@@ -99,6 +99,97 @@ for `/proc/self/exe` (as today) and should do the same for an `execveat` of a de
 CI's namespace job before it is relied on.** If it does not hold, a confined start with namespaces under the holder fails in the
 step (`unshare` succeeds, then the `uid_map` write is refused), the node runs the agent itself, and nothing is weakened.
 
+#### Measured: the profile attaches through `execveat` (gmktec, 2026-12-12)
+
+The attachment itself is measured; the full start under the holder is still CI's proof 2 below.
+
+**Machine:** Ubuntu with `kernel.apparmor_restrict_unprivileged_userns = 1` and ADR-0151's profile `agora` for
+`/usr/libexec/agora-step/agora` (0.3.66, root-owned). The probe changes nothing on the machine.
+
+**Method:** a throwaway script, run unprivileged from an unconfined shell. Each variant forks; the child calls
+`ptrace(PTRACE_TRACEME)` and then execs `agora --version` with an empty environment, so it stops just after a successful exec. The
+parent reads the stopped child's label from `/proc/PID/attr/current` and its `/proc/PID/exe`, then kills it. The `execveat` is
+the raw syscall (322 on x86_64) with `""` and `AT_EMPTY_PATH`, as step 3 runs it.
+
+| Variant | Label |
+| --- | --- |
+| `execve("/usr/libexec/agora-step/agora")`, as today's step | `agora (unconfined)` |
+| `execveat` of an `O_RDONLY` descriptor of that path | `agora (unconfined)` |
+| `execveat` of an `O_PATH` descriptor | `agora (unconfined)` |
+| `execveat` of an `O_RDONLY \| O_CLOEXEC` descriptor | `agora (unconfined)` |
+| `execveat` of a descriptor opened from `/proc/PID/exe` of a running step, as the node opens `/proc/self/exe` | `agora (unconfined)` |
+| control: `execveat` of a descriptor of a byte-identical copy at another path | `unconfined` |
+| control: `execve` of that copy by its path | `unconfined` |
+
+**The commands:** save the script below as `probe.py` in an empty scratch folder and run `python3 -I probe.py <that folder>`.
+It needs no root and no node, and removes its copy when done.
+
+```python
+import ctypes, os, shutil, signal, sys
+libc = ctypes.CDLL(None, use_errno=True)
+SYS_execveat, AT_EMPTY_PATH, PTRACE_TRACEME = 322, 0x1000, 0  # x86_64
+PROFILED = "/usr/libexec/agora-step/agora"
+
+def cargv(items):
+    arr = (ctypes.c_char_p * (len(items) + 1))(*[s.encode() for s in items], None)
+    return arr
+
+argv, envp = cargv(["agora", "--version"]), cargv([])
+
+def run(name, do_exec):
+    pid = os.fork()
+    if pid == 0:
+        libc.ptrace(PTRACE_TRACEME, 0, None, None)
+        do_exec()
+        os._exit(127)
+    _, status = os.waitpid(pid, 0)
+    if not os.WIFSTOPPED(status):
+        print(name, "exec failed", status)
+        return
+    label = open(f"/proc/{pid}/attr/current").read().strip("\x00\n")
+    print(f"{name:50s} {label!r:24s} {os.readlink(f'/proc/{pid}/exe')}")
+    os.kill(pid, signal.SIGKILL)
+    os.waitpid(pid, 0)
+
+def by_path(path):
+    return lambda: libc.execve(path.encode(), argv, envp)
+
+def by_fd(path, flags):
+    return lambda: libc.syscall(SYS_execveat, os.open(path, flags), b"", argv, envp, AT_EMPTY_PATH)
+
+run("execve by path", by_path(PROFILED))
+run("execveat O_RDONLY", by_fd(PROFILED, os.O_RDONLY))
+run("execveat O_PATH", by_fd(PROFILED, os.O_PATH))
+run("execveat O_RDONLY|O_CLOEXEC", by_fd(PROFILED, os.O_RDONLY | os.O_CLOEXEC))
+step = os.fork()  # a running step, stopped after its exec: its /proc/PID/exe is the profiled file
+if step == 0:
+    libc.ptrace(PTRACE_TRACEME, 0, None, None)
+    libc.execve(PROFILED.encode(), argv, envp)
+    os._exit(127)
+os.waitpid(step, 0)
+run("execveat of /proc/PID/exe", by_fd(f"/proc/{step}/exe", os.O_RDONLY))
+os.kill(step, signal.SIGKILL)
+os.waitpid(step, 0)
+copy = os.path.join(sys.argv[1], "agora-copy")
+shutil.copy(PROFILED, copy)
+run("control: execveat of a copy", by_fd(copy, os.O_RDONLY))
+run("control: execve of the copy", by_path(copy))
+os.remove(copy)
+```
+
+So the profile attaches by the descriptor's file, not by how the exec names it. The controls show that the label tells the profile
+apart: a copy anywhere else gets no profile, however it is run.
+
+**What follows for the plan:**
+
+- **Run from the profiled file.** The image descriptor must be of the profiled file. That holds when the node itself runs
+  `/usr/libexec/agora-step/agora`, as the login services do on a machine with the root step (ADR-0151 Amendment A). A node run from
+  `~/.local/bin/agora` gets no profile for its step today either.
+- **Not measured: a replaced file.** After `sudo install` replaces the root copy and before the node restarts, the node's
+  `/proc/self/exe` is an unlinked file. Measuring that needs a root step on the profiled path, which this probe avoids. If the
+  profile does not attach there, those starts fail in the step and the node runs the agent itself, as above. CI's proof 2 can add
+  this case.
+
 ### macOS
 
 Seatbelt is in the program's arguments, so the confinement already travels in what the node asks for. There is no Landlock and no
@@ -234,7 +325,8 @@ confined agent on Windows ends with its node, as the window says.
      - stopping it removes its Git file.
    - **Update:** the same with the program file replaced before the next node starts (an update).
 2. **Linux with namespaces:** CI's namespace job, a root-owned program under the AppArmor profile. A confined start with
-   namespaces under the holder must succeed: this is where the `execveat` attachment is proved or refuted.
+   namespaces under the holder must succeed. The `execveat` attachment itself is measured above; this proves the whole start, and can
+   add the replaced-file case.
 3. **macOS:** the same as 1 on the Mac. The write is refused by Seatbelt after the take-up.
 4. **The F2662 proof turned around:** "ACTUAL: the confined agent runs after the stop: true".
 
