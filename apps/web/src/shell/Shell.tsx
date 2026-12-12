@@ -1,6 +1,6 @@
 // The window shell (t-3703): the top bar (search, Tools, the theme and Lock), the icon bar of places, the place's second area and its
 // main area. Everything comes in as props; the shell keeps no state of its own beyond what nav.ts remembers.
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getLanguage, t } from '../i18n';
 import { Icon } from '../components/Icon';
 import { badgeText } from '../components/rail';
@@ -72,7 +72,8 @@ export function Shell({ places, props, start, search, end, status, side = true, 
   }, [side, healthOn, place?.id]);
   // One click handler for the life of the shell, reading the latest state, so the ring (a memo) is not drawn again for a new handler.
   const healthNow = useRef({ healthOn, side, onSide });
-  healthNow.current = { healthOn, side, onSide };
+  // Kept after each draw, not during it (a render only reads it); a click comes after the draw, so it reads the state on screen.
+  useLayoutEffect(() => { healthNow.current = { healthOn, side, onSide }; });
   const toggleHealth = useCallback(() => {
     const now = healthNow.current;
     if (now.healthOn) { setHealthShown(false); return; }

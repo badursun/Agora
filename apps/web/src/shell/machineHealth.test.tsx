@@ -161,6 +161,18 @@ describe('the icon bar\'s machine health', () => {
     expect(ring().dataset.health).toBe('busy');
   });
 
+  it('draws a busy CPU\'s bar in the tone of its words, as the memory\'s is', () => {
+    const busy = (atMs: number) => machines.filter((m) => m.online && m.machine).slice(0, 1).map((m) => ({ ...m, machine: { ...m.machine!, disks: [], memAvailable: m.machine!.memTotal, cpuBusy: 950, atMs } }));
+    draw({ list: busy(1) });
+    draw({ list: busy(2) });
+    act(() => ring().click());
+    const row = side()!.querySelector('[data-health-group="attention"] [data-machine-health-row]')!;
+    expect(row.querySelector('[data-kind="cpu-high"]')).not.toBeNull();
+    const [cpu, ram] = row.querySelectorAll<HTMLElement>('.machine-health-meter');
+    expect(cpu!.dataset.tone).toBe('busy');
+    expect(ram!.dataset.tone).toBeUndefined();
+  });
+
   it('draws the ring again only when what it shows changes', () => {
     draw();
     const first = ringDraws.n;

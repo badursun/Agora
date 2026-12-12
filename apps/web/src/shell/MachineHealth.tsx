@@ -73,7 +73,7 @@ export const HealthRing = memo(function HealthRing({ level, percent, summary, sh
 });
 
 /** One machine's CPU, memory and fullest disk on one line, each a word, a value and a thin bar (the glance's figures, ADR-0136). The
- *  memory's bar takes the tone of its reason, so the two never disagree. */
+ *  CPU's and the memory's bars take the tone of their reasons, so the words and the bars never disagree. */
 function Meters({ m, reasons = [] }: { m: MachineModel; reasons?: readonly HealthReason[] }) {
   const g = m.machine && glanceOf(m.machine);
   if (!g) return <span className="text-caption text-muted">{t('usage-machine-none')}</span>;
@@ -83,7 +83,7 @@ function Meters({ m, reasons = [] }: { m: MachineModel; reasons?: readonly Healt
       <span className="machine-meter__bar" aria-hidden><span style={{ '--share': `${percent}%` } as CSSProperties} /></span>
     </span>;
   return <span className="machine-health-meters">
-    {meter(t('machine-cpu'), g.cpu)}
+    {meter(t('machine-cpu'), g.cpu, reasons.some((r) => r.kind === 'cpu-high') ? 'busy' : '')}
     {meter(t('usage-machine-ram'), g.ram, reasons.some((r) => r.kind === 'ram-critical') ? 'critical' : reasons.some((r) => r.kind === 'ram-high') ? 'busy' : '')}
     {g.disk && meter(t('usage-machine-disk'), g.disk.used, g.disk.level === 'ok' ? '' : g.disk.level)}
   </span>;
