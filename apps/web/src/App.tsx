@@ -457,12 +457,13 @@ export function App() {
   // ADR-0142: a machine's list of agents it can install, its plan for one, and the install at this device's signature over that plan.
   const installActions = useMemo<InstallActions | undefined>(() => (api && device ? {
     list: async (node) => {
-      const ok = await api.command(node, { agentPackageList: {} });
+      // ADR-0142 Amendment C: this window shows a tree's files before it signs, so a tree entry may be offered to it.
+      const ok = await api.command(node, { agentPackageList: { tree: true } });
       if (!ok.agentPackageList) throw { code: 'protocol.capability_missing' };
       return packagesOf(ok.agentPackageList);
     },
     plan: async (node, name, version) => {
-      const ok = await api.command(node, { agentInstallPlan: { name, version } });
+      const ok = await api.command(node, { agentInstallPlan: { name, version, tree: true } });
       const plan = planOf(ok.agentInstallPlan);
       if (!plan) throw { code: 'protocol.capability_missing' };
       return plan;

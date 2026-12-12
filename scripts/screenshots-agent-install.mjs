@@ -26,6 +26,10 @@ for (const scheme of ['dark', 'light']) {
   await dialog.getByText('Goes to').waitFor();
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, `settings-agent-install-plan-${scheme}.png`) });
+  // ADR-0142 Amendment C: Codex is a folder of files; every one is listed before it is signed.
+  await dialog.getByText(/^Show all \d+ files/).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(out, `settings-agent-install-tree-files-${scheme}.png`) });
   await dialog.getByRole('button', { name: 'Update' }).click();
   await dialog.getByText(/^Installed Codex/).waitFor({ timeout: 5000 });
   await page.screenshot({ path: join(out, `settings-agent-install-done-${scheme}.png`) });

@@ -372,6 +372,10 @@ Built (t-6554), in this order:
   offered one; `agora agent install` lists every file. A tree has no go-back yet.
 - **S3b**: the second list kept, fetched by `agora update`, kept by `agora hub releases add` and carried to nodes (`ReleaseEntry` 12
   and 13); a node offers from it when it holds one.
+- **S4**: the window sends `tree` in its list and plan requests, builds the v2 bytes (and never signs a plan whose tree fields disagree
+  with its installer), and the Add an agent card says how many files and which one runs, and lists every file on request. Decision
+  4's "client capability" is carried by `AgentPackageList.tree` and `AgentInstallPlan.tree`, because a window sends no Hello
+  capabilities; `agent.install.tree.v1` stays named, reserved and unused (agent-224, 2026-12-12).
 
 ## Consequences
 

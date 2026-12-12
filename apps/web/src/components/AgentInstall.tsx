@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
-import { installable, installErrorKey, planHolds, sourceHost, type InstallFinished, type InstallPlan, type Package } from '../net/agentInstall';
+import { ARCHIVE_TREE, installable, installErrorKey, planHolds, sourceHost, type InstallFinished, type InstallPlan, type Package } from '../net/agentInstall';
 import { plainText } from '../net/agentKinds';
 import { Icon } from './Icon';
 import { Button, KeyValue, Pill, Tag } from './kit';
@@ -131,6 +131,9 @@ export function InstallDialog({ machine, pkg, goBack, actions, finished, onClose
   const a = plan?.action;
   // A version the machine keeps (ADR-0142 Amendment A): switched back to without a download.
   const kept = a?.installer === 'kept';
+  // ADR-0142 Amendment C: a folder of files, every one shown before this device signs.
+  const tree = a?.installer === ARCHIVE_TREE;
+  const entrypoint = tree ? a?.files.find((f) => f.exec && `${a.launcher}` === f.path.split('/').pop())?.path ?? '' : '';
   const facts = a ? [
     { label: t('install-fact-agent'), value: plainText(a.display || a.name, 40) },
     { label: t('install-fact-publisher'), value: plainText(a.publisher, 40) },
@@ -138,6 +141,7 @@ export function InstallDialog({ machine, pkg, goBack, actions, finished, onClose
     kept ? { label: t('install-fact-from'), value: t('install-fact-from-kept') }
       : { label: t('install-fact-from'), value: <span title={a.url}>{plainText(sourceHost(a.url), 60)}</span>, mono: true },
     { label: t('install-fact-to'), value: <bdi title={a.targetDir}>{plainText(a.targetDir, 80)}</bdi>, mono: true },
+    ...(tree ? [{ label: t('install-fact-files'), value: t('install-fact-files-value', { count: a.files.length, program: plainText(entrypoint, 80) }) }] : []),
     { label: t('install-fact-checks'), value: kept ? t('install-fact-checks-kept') : a.signatureKey ? t('install-fact-checks-signed', { key: plainText(a.signatureKey, 32) }) : t('install-fact-checks-hash') },
   ] : [];
   const waiting = !!installId && !done;
@@ -182,6 +186,22 @@ export function InstallDialog({ machine, pkg, goBack, actions, finished, onClose
           ) : (
             <>
               <KeyValue items={facts} />
+              {tree && a && (
+                <details className="install-files" data-install-files>
+                  <summary className="install-files__head">
+                    <Icon name="chevron" className="install-files__chev size-3.5" />
+                    <span>{t('install-files-show', { count: a.files.length, from: plainText(a.archiveRoot, 80) })}</span>
+                  </summary>
+                  <ul className="install-files__list">
+                    {a.files.map((f) => (
+                      <li key={f.path} className="install-files__row">
+                        <bdi className="font-mono wrap-anywhere">{plainText(f.path, 200)}</bdi>
+                        {f.exec && <Tag>{t('install-files-program')}</Tag>}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               <p className="m-0 text-xs text-muted">{t('install-running-agents')}</p>
               <div className="flex flex-wrap justify-end gap-2">
                 <Button data-keep disabled={busy} onClick={onClose}>{t('install-not-now')}</Button>

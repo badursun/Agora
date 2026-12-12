@@ -9,6 +9,8 @@ const unhex = (s: string) => new Uint8Array((s.match(/../g) ?? []).map((x) => pa
 
 interface Case { name: string; action: Record<string, unknown>; action_bytes_hex: string; action_hash: string; nonce: string; expires_at_ms: number; signed_hex: string }
 const vectors = JSON.parse(readFileSync('../../schema/fixtures/signing/agent-install-v1.json', 'utf8')) as { cases: Case[] };
+// ADR-0142 Amendment C: an `archive-tree` plan's bytes are `agent-install-action-v2`.
+const vectors2 = JSON.parse(readFileSync('../../schema/fixtures/signing/agent-install-v2.json', 'utf8')) as { cases: Case[] };
 
 const actionOf = (a: Record<string, unknown>): InstallAction => ({
   nodeId: a.node_id as string, name: a.name as string, display: a.display as string, version: a.version as string,
@@ -16,10 +18,11 @@ const actionOf = (a: Record<string, unknown>): InstallAction => ({
   platform: a.platform as string, url: a.url as string, sha256: a.sha256 as string, archivePath: a.archive_path as string,
   publisher: a.publisher as string, publisherKey: a.publisher_key as string, signatureKey: a.signature_key as string,
   targetDir: a.target_dir as string, launcher: a.launcher as string, listVersion: a.list_version as number, verifyArgs: a.verify_args as string[],
+  archiveRoot: (a.archive_root as string | undefined) ?? '', files: (a.files as { path: string; exec: boolean }[] | undefined) ?? [],
 });
 
-it('builds the same plan and signed bytes as the node (agent-install-v1 vectors)', async () => {
-  for (const c of vectors.cases) {
+it('builds the same plan and signed bytes as the node (agent-install-v1 and v2 vectors)', async () => {
+  for (const c of [...vectors.cases, ...vectors2.cases]) {
     const a = actionOf(c.action);
     expect(hex(actionBytes(a)), c.name).toBe(c.action_bytes_hex);
     const hash = unhex(c.action_hash);
@@ -63,5 +66,22 @@ it('words every refusal from the locale', () => {
   for (const code of ['agent.install.approval_mismatch', 'agent.install.in_progress', 'agent.install.downgrade', 'node.policy_denied', 'auth.forbidden', 'protocol.capability_missing', 'something.else']) {
     const key = installErrorKey(code);
     expect(t(key), code).not.toBe(key);
+  }
+});
+
+it('binds a tree\'s every file into its bytes, and signs no plan whose tree fields disagree with its installer', async () => {
+  const c = vectors2.cases[0]!;
+  const a = actionOf(c.action);
+  const hash = unhex(c.action_hash);
+  expect(new TextDecoder().decode(actionBytes(a).slice(0, 23))).toBe('agent-install-action-v2');
+  expect(await planHolds(a.nodeId, { action: a, hash })).toBe(true);
+  // A file moved, dropped or made a program: another hash, never signed.
+  for (const files of [a.files.slice(1), a.files.map((f, i) => i === 1 ? { ...f, exec: !f.exec } : f), [...a.files, { path: 'extra', exec: false }]]) {
+    expect(await planHolds(a.nodeId, { action: { ...a, files }, hash })).toBe(false);
+  }
+  // Tree fields on a one-program plan, or a tree with no files: never signed, whatever hash comes with it.
+  for (const bad of [{ ...a, installer: 'binary-download' }, { ...a, files: [] }]) {
+    const own = new Uint8Array(await crypto.subtle.digest('SHA-256', actionBytes(bad) as BufferSource));
+    expect(await planHolds(a.nodeId, { action: bad, hash: own })).toBe(false);
   }
 });

@@ -1416,6 +1416,14 @@
   .set-kinds-fold__head { @apply flex cursor-pointer items-start gap-2 rounded-s; }
   .set-kinds-fold__chev { @apply mt-1 flex-none text-muted transition-transform duration-150 rtl:-scale-x-100; }
   .set-kinds-fold[open] > summary .set-kinds-fold__chev { @apply rotate-90; }
+  /* ADR-0142 Amendment C: a tree plan's file list in the install card, folded under the kit's chevron. */
+  .install-files > summary { list-style: none; }
+  .install-files > summary::-webkit-details-marker { display: none; }
+  .install-files__head { @apply flex cursor-pointer items-center gap-2 rounded-s text-sm; }
+  .install-files__chev { @apply flex-none text-muted transition-transform duration-150 rtl:-scale-x-100; }
+  .install-files[open] > summary .install-files__chev { @apply rotate-90; }
+  .install-files__list { @apply m-0 mt-1.5 mb-1 grid gap-1 p-0 text-xs; list-style: none; }
+  .install-files__row { @apply flex items-center gap-2; }
   /* One column where two would cut the names (1024 px windows and below). */
   @container (max-width: 44rem) { .set-kinds { grid-template-columns: minmax(0, 1fr); } }
   .set-kind--missing { @apply border-dashed bg-transparent; }

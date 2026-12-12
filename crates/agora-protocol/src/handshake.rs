@@ -70,10 +70,10 @@ pub const BOARD_FINISH_V1: &str = "board.finish.v1";
 /// offers `board.finish.v1` alone. Not published to windows.
 pub const BOARD_FINISH_SIGNED_V1: &str = "board.finish.signed.v1";
 
-/// ADR-0142 Amendment C: a window's own word (offered in its hello to the hub): it can show an `archive-tree` plan's files before it is
-/// signed. It says so in each list and plan request it sends (`AgentPackageList.tree`, `AgentInstallPlan.tree`), and the node reads only
-/// those fields (it never sees the window's handshake): without them it lists a tree entry as not offered here and refuses its plan,
-/// detail `window`. Named in the schema step; offered by no window yet.
+/// ADR-0142 Amendment C: named for decision 4's window word and kept reserved and unused: a window sends no Hello capabilities, so
+/// what it says (that it shows an `archive-tree` plan's files before it is signed) is carried by each list and plan request it sends
+/// (`AgentPackageList.tree`, `AgentInstallPlan.tree`), and the node gates on those fields alone (without them it lists a tree entry as
+/// not offered here and refuses its plan, detail `window`).
 pub const AGENT_INSTALL_TREE_V1: &str = "agent.install.tree.v1";
 
 /// ADR-0125 Amendment C (t-6479): the hub answers the unscoped owner's `TaskReviewSet` (a shared board's Review on or off); a window

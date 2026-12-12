@@ -21,9 +21,21 @@ const PLAN: InstallPlan = {
     nodeId: a.node_id, name: a.name, display: a.display, version: a.version, installedVersion: a.installed_version, change: a.change,
     installer: a.installer, platform: a.platform, url: a.url, sha256: a.sha256, archivePath: a.archive_path, publisher: a.publisher,
     publisherKey: a.publisher_key, signatureKey: a.signature_key, targetDir: a.target_dir, launcher: a.launcher, listVersion: a.list_version,
-    verifyArgs: a.verify_args,
+    verifyArgs: a.verify_args, archiveRoot: '', files: [],
   } as InstallAction,
   hash: unhex(c.action_hash),
+};
+// ADR-0142 Amendment C: the second set's first vector, a tree for Codex 0.175.0 on `laptop`.
+const tree2 = (JSON.parse(readFileSync('../../schema/fixtures/signing/agent-install-v2.json', 'utf8')) as typeof fixture).cases[0]!;
+const t2 = tree2.action;
+const TREE: InstallPlan = {
+  action: {
+    nodeId: t2.node_id, name: t2.name, display: t2.display, version: t2.version, installedVersion: t2.installed_version, change: t2.change,
+    installer: t2.installer, platform: t2.platform, url: t2.url, sha256: t2.sha256, archivePath: t2.archive_path, publisher: t2.publisher,
+    publisherKey: t2.publisher_key, signatureKey: t2.signature_key, targetDir: t2.target_dir, launcher: t2.launcher, listVersion: t2.list_version,
+    verifyArgs: t2.verify_args, archiveRoot: t2.archive_root, files: t2.files,
+  } as InstallAction,
+  hash: unhex(tree2.action_hash),
 };
 const MACHINE = { id: 'laptop', name: 'laptop' };
 const pkg = (name: string, state: string, over: Partial<Package> = {}): Package => ({
@@ -139,6 +151,23 @@ describe('installing an agent from the window', () => {
     expect(text()).toContain('Installed OpenCode 1.4.2.');
     render([{ node: 'laptop', installId: 'install-7', name: 'opencode', version: '1.4.2', previous: '', code: 'agent.install.checksum_mismatch', detail: 'sha256' }]);
     expect(text()).toContain('not the one the list names');
+  });
+
+  // ADR-0142 Amendment C: a folder of files says how many and which one runs, and lists every one on request, before it is signed.
+  it('shows a tree\'s every file before it signs it', async () => {
+    const install = vi.fn(async () => 'install-8');
+    const actions: InstallActions = { list: async () => [], plan: async () => TREE, install };
+    act(() => root.render(<InstallDialog machine={MACHINE} pkg={pkg('codex', 'missing', { display: 'Codex' })} actions={actions} finished={[]} onClose={() => {}} />));
+    await until('Files');
+    expect(text()).toContain('4 files, run as bin/codex');
+    const files = document.querySelector<HTMLDetailsElement>('[data-install-files]')!;
+    expect(files.open).toBe(false);
+    expect(files.querySelector('summary')!.textContent).toBe('Show all 4 files (from package/vendor/x86_64-unknown-linux-musl)');
+    const rows = Array.from(files.querySelectorAll('li'), (li) => li.textContent);
+    expect(rows).toEqual(['bin/codexprogram', 'codex-path/rgprogram', 'codex-package.json', 'codex-resources/voice/lib/libvoice.so.1']);
+    act(() => button(/^Install$/)!.click());
+    await settle();
+    expect(install).toHaveBeenCalledWith('laptop', TREE, '');
   });
 
   it('never signs a plan whose fields do not hash to what the machine sent', async () => {

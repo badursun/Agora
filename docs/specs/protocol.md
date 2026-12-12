@@ -2835,8 +2835,8 @@ approved). A node lists a tree entry as `AGENT_PACKAGE_STATE_NOT_OFFERED_HERE` t
 here.
 The release's second list, `agora-agent-list-2.json` (format 2) and its SSHSIG under `agora-agent-list-2`, rides in `ReleaseEntry.
 agent_list_2` (12) and `agent_list_2_sig` (13) under the rules of 8 and 9, after the first list and before the detection rules. The
-capability `agent.install.tree.v1` is a window's own word in its hello (the node reads only the requests' `tree`), named and offered
-by no window yet. Fixtures: `schema/fixtures/agent-install-tree/`. ADR-0117 Amendment A step S4 (t-3857): the same way, the newest entry that has a signed
+capability `agent.install.tree.v1` is named, reserved and unused: a window sends no Hello capabilities, so the requests' `tree` carry
+its word, and the node gates on them. Fixtures: `schema/fixtures/agent-install-tree/`. ADR-0117 Amendment A step S4 (t-3857): the same way, the newest entry that has a signed
 detection-rule list (kept by `agora hub releases add`, at most 256 KiB) carries it whole in `detection_rules` (10,
 `agora-detection-rules.json` as published) and `detection_rules_sig` (11, its SSHSIG under `agora-detection-rules`), only in a node's
 answer, never through a link, and only in the room the agent list leaves: the hub settles the agent list first, then leaves both

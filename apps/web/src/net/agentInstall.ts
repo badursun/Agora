@@ -4,7 +4,9 @@ import { num, type MachineModel } from './view';
 
 // ADR-0142: installing an agent program on a machine from the window. The machine plans the install from its own signed list; the window
 // shows every field of that plan, checks that the hash it is asked to sign is the hash of exactly those fields, and this device signs it
-// (`agent-install-v1`; vectors in schema/fixtures/signing/agent-install-v1.json, shared with the node).
+// (`agent-install-v1`; vectors in schema/fixtures/signing/agent-install-v1.json, shared with the node). ADR-0142 Amendment C: a plan that
+// writes a folder of files (`archive-tree`) names every file, and its bytes are `agent-install-action-v2` (agent-install-v2.json); this
+// window shows them all before it signs, and says so in its requests (`tree`).
 
 /** The machine installs from its signed list (it offers `agents.install` and the hub publishes it). */
 export const canInstallAgents = (m: Pick<MachineModel, 'online' | 'capabilities'>): boolean =>
@@ -65,7 +67,13 @@ export interface InstallAction {
   launcher: string;
   listVersion: number;
   verifyArgs: string[];
+  /** ADR-0142 Amendment C: a tree's folder in the archive, and every file written from under it (empty for one program). */
+  archiveRoot: string;
+  files: { path: string; exec: boolean }[];
 }
+
+/** ADR-0142 Amendment C: the installer that writes a folder of files. */
+export const ARCHIVE_TREE = 'archive-tree';
 
 export interface InstallPlan { action: InstallAction; hash: Uint8Array }
 
@@ -92,6 +100,8 @@ export function planOf(r: agora.v1.IAgentInstallPlanResult | null | undefined): 
       launcher: a.launcher ?? '',
       listVersion: num(a.listVersion),
       verifyArgs: [...(a.verifyArgs ?? [])],
+      archiveRoot: a.archiveRoot ?? '',
+      files: (a.files ?? []).map((f) => ({ path: f.path ?? '', exec: !!f.exec })),
     },
     hash: r?.actionHash ? new Uint8Array(r.actionHash) : new Uint8Array(),
   };
@@ -104,16 +114,28 @@ function field(out: number[], x: string | Uint8Array) {
   out.push(...enc.encode(`${bytes.length}:`), ...bytes);
 }
 
-/** `agent-install-action-v1`: every field of the action in field-number order (ADR-0142 item 5). */
+/** `agent-install-action-v1`: every field of the action in field-number order (ADR-0142 item 5). ADR-0142 Amendment C: an
+ * `archive-tree` plan's bytes are `agent-install-action-v2`, the same fields, then the folder, the count and each file with its flag. */
 export function actionBytes(a: InstallAction): Uint8Array {
-  const out: number[] = [...enc.encode('agent-install-action-v1'), 0];
+  const tree = a.installer === ARCHIVE_TREE;
+  const out: number[] = [...enc.encode(tree ? 'agent-install-action-v2' : 'agent-install-action-v1'), 0];
   for (const x of [a.nodeId, a.name, a.display, a.version, a.installedVersion, String(a.change), a.installer, a.platform, a.url, a.sha256,
     a.archivePath, a.publisher, a.publisherKey, a.signatureKey, a.targetDir, a.launcher, String(a.listVersion), String(a.verifyArgs.length)]) {
     field(out, x);
   }
   for (const arg of a.verifyArgs) field(out, arg);
+  if (tree) {
+    field(out, a.archiveRoot);
+    field(out, String(a.files.length));
+    for (const f of a.files) { field(out, f.path); field(out, f.exec ? '1' : '0'); }
+  }
   return new Uint8Array(out);
 }
+
+/** ADR-0142 Amendment C: tree fields only on a tree, and a tree only with files (as the node holds them); a plan that breaks this is
+ * never signed. */
+export const treeFieldsAgree = (a: InstallAction): boolean =>
+  a.installer === ARCHIVE_TREE ? a.files.length > 0 : a.archiveRoot === '' && a.files.length === 0;
 
 /** `agent-install-v1`: what this device signs. */
 export function installMessage(node: string, name: string, version: string, hash: Uint8Array, nonce: string, expires: number): Uint8Array {
@@ -124,7 +146,7 @@ export function installMessage(node: string, name: string, version: string, hash
 
 /** Whether `plan.hash` is the SHA-256 of exactly the fields shown, for `node`. A window never signs a hash it did not compute itself. */
 export async function planHolds(node: string, plan: InstallPlan): Promise<boolean> {
-  if (plan.action.nodeId !== node || plan.hash.length !== 32) return false;
+  if (plan.action.nodeId !== node || plan.hash.length !== 32 || !treeFieldsAgree(plan.action)) return false;
   const own = new Uint8Array(await crypto.subtle.digest('SHA-256', actionBytes(plan.action) as BufferSource));
   return own.every((b, i) => b === plan.hash[i]);
 }

@@ -543,18 +543,28 @@ function useDemoInstalls(): { actions: InstallActions; finished: InstallFinished
           nodeId: node, name, display: 'Claude Code', version: asked, installedVersion: '2.1.0', change: 4, installer: 'kept', platform: 'linux-x86_64',
           url: '', sha256: 'b'.repeat(64), archivePath: '', publisher: 'anthropic', publisherKey: '2'.repeat(64), signatureKey: '',
           targetDir: `/home/you/.agora/agents/${name}/${asked}`, launcher: 'claude', listVersion: 7, verifyArgs: ['--version'],
+          archiveRoot: '', files: [],
         };
         return { action, hash: new Uint8Array(await crypto.subtle.digest('SHA-256', actionBytes(action) as BufferSource)) };
       }
       const back = name === 'gemini';
       const goose = name === 'registry-goose';
+      // ADR-0142 Amendment C: Codex is a folder of files (its code-mode host, its rg, its voice host's libraries).
+      const tree = name === 'codex';
       const version = back ? asked || '0.8.5' : name === 'codex' ? '0.9.0' : goose ? '1.61.1' : '1.4.2';
       const action: InstallAction = {
         nodeId: node, name, display: back ? 'Gemini CLI' : name === 'codex' ? 'Codex' : goose ? 'goose' : 'OpenCode', version,
-        installedVersion: back ? '0.9.0' : name === 'codex' ? '0.8.0' : '', change: back ? 4 : name === 'codex' ? 2 : 1, installer: 'binary-download',
-        platform: 'linux-x86_64', url: `https://downloads.example.org/${name}-linux-x86_64.tar.gz`, sha256: 'a'.repeat(64), archivePath: goose ? 'goose' : name,
+        installedVersion: back ? '0.9.0' : name === 'codex' ? '0.8.0' : '', change: back ? 4 : name === 'codex' ? 2 : 1, installer: tree ? 'archive-tree' : 'binary-download',
+        platform: 'linux-x86_64', url: `https://downloads.example.org/${name}-linux-x86_64.tar.gz`, sha256: 'a'.repeat(64), archivePath: tree ? '' : goose ? 'goose' : name,
         publisher: back ? 'google' : name === 'codex' ? 'openai' : goose ? 'block' : 'sst', publisherKey: '1'.repeat(64), signatureKey: name === 'codex' ? 'openai-2026' : '',
         targetDir: `/home/you/.agora/agents/${name}/${version}`, launcher: goose ? 'goose' : name, listVersion: 7, verifyArgs: ['--version'],
+        archiveRoot: tree ? 'package/vendor/x86_64-unknown-linux-musl' : '',
+        files: tree ? [
+          { path: 'bin/codex', exec: true }, { path: 'bin/codex-code-mode-host', exec: true }, { path: 'codex-path/rg', exec: true },
+          { path: 'codex-resources/bwrap', exec: true }, { path: 'codex-resources/voice/bin/codex-voice-host', exec: true },
+          { path: 'codex-resources/voice/lib/libvoice.so.1', exec: false }, { path: 'codex-package.json', exec: false },
+          { path: 'LICENSE', exec: false },
+        ] : [],
       };
       const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', actionBytes(action) as BufferSource));
       return { action, hash };
