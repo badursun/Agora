@@ -43,6 +43,23 @@ jobs:
           echo "comparing with $base"
           scripts/check-schema.sh "$base"
 
+  prices:
+    # ADR-0021: the live models.dev catalog still parses the way the hub's price table reads it (scripts/check-prices-catalog.sh).
+    # Report only: the tag is already pushed when this runs, so a third party's catalog never fails a published tag half-built. The
+    # check that can be acted on is scripts/local-ci.sh's `check-prices-catalog` step, before the release commit is tagged; the
+    # snapshot is refreshed there too (docs/design/usage-and-cost.md, "The bundled snapshot").
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: The live catalog parses and holds what the price table needs
+        run: |
+          status=0
+          bash scripts/check-prices-catalog.sh || status=$?
+          if [ "$status" = 2 ]; then echo "::warning::models.dev was not reachable; its catalog was not checked"; exit 0; fi
+          if [ "$status" != 0 ]; then echo "::warning::the live models.dev catalog is not what the hub's price table expects (see the log)"; fi
+          exit "$status"
+
   build:
     needs: [web, schema]
     env:

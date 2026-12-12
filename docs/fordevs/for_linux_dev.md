@@ -33,6 +33,7 @@ Work in `../agora-worktrees/<task-slug>`: `git worktree add ../agora-worktrees/<
 ## Usually done here
 Cross-review of the other machines' pull requests, schema and ADR drafting (the maintainer accepts ADRs), release preparation
 (the maintainer authorized the merger to push the tag, `git tag vX.Y.Z && git push origin vX.Y.Z`, once main `ci` and `bench` are
-green on the release commit; see `CHANGELOG.md`). Once SignPath is set up (ADR-0077, the comments in `.github/workflows/release.yml`),
+green on the release commit; see `CHANGELOG.md`). Before the release commit, `scripts/update-prices.sh` refreshes the bundled model price snapshot
+and `scripts/local-ci.sh` (which runs `scripts/check-prices-catalog.sh`) is green. Once SignPath is set up (ADR-0077, the comments in `.github/workflows/release.yml`),
 the Windows build of a tag waits up to an hour for the maintainer to approve its signing request in SignPath, so tell them when you
 push the tag.

@@ -92,6 +92,21 @@ provider's price, or the only provider that lists it; several resellers with dif
 `usage.report` command returns tokens and the estimate per agent; the window shows it in Focus and per machine, always as an
 estimate with the price date. Not yet: quota profiles, per-day totals (the hub keeps no usage history yet; per-project totals are summed in the web client from the hub's per-agent answer), budget alerts, agent-reported costs.
 
+## The bundled snapshot
+
+The snapshot in `crates/agora-hub/data/prices.json` is what a hub prices with until it fetches the live catalog (ADR-0021: a copy per
+release). It is refreshed by hand before the release commit: `scripts/update-prices.sh` rebuilds it from the live catalog (a catalog
+that does not parse stops it with python's error and leaves the old file), and the change is committed with the release's other
+changes (`git diff --stat crates/agora-hub/data/prices.json` shows what moved; a few hundred lines is normal).
+
+Whether the live catalog still has the shape the table reads is checked by `scripts/check-prices-catalog.sh` (it must parse and hold
+the providers the usage report needs, Anthropic, OpenAI and Google, with a floor of priced models each, and at least a thousand in
+all). It is a step of `scripts/local-ci.sh`, which is the gate before a release is tagged: exit 1 fails the run, so the catalog's
+change is fixed (the parser in `agora-hub::usage`, `update-prices.sh`) before the tag; exit 2 (models.dev not reachable from that
+machine) is only said. The release workflow's `prices` job runs the same check as a report only (`continue-on-error`): the tag is
+already pushed by then, so a third party's catalog never fails a published tag half-built. `scripts/test-check-prices-catalog.sh`
+tests the check on small catalogs, with no network.
+
 ## Views
 
 Totals per project and day; per agent session; per account; quota bars with confidence; budget alerts through
