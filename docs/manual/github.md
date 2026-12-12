@@ -23,16 +23,19 @@ per person.
 Select **Review action** on a draft to check the item on GitHub through the connected machine.
 The preview shows the machine, GitHub App, exact comment and current PR commit or issue state and
 update time. The machine keeps the preparation for five minutes. Reviewing a draft also uses the
-shared request limit.
+shared request limit. When the hub and the machine both support it, a comment or review ends with
+one more line, shown under the text as **Agora adds this line, hidden on GitHub, so it can find
+what it sent**: an HTML comment naming only this action. It is signed and sent with the text.
 
 To enable **Approve and send to GitHub**, set `allow_actions = true` on the binding and allow the
 GitHub App to write the corresponding **Issues** or **Pull requests** permission. The browser
 signs the action with its trusted device key. The machine checks the exact decision, current
 binding and current item revision before sending it. The **Recent actions** list reads receipts
 from the machine, including unconfirmed attempts. An unconfirmed attempt blocks another action
-for that item. For an unconfirmed close or reopen, choose **Check issue on GitHub** to resolve
-the attempt when the machine observes the requested issue state. Other unconfirmed operations
-still need a manual check on GitHub. Choose **Draft reopening a closed issue** and enter its
+for that item. For an unconfirmed attempt, choose **Check on GitHub**: a close or reopen is
+resolved when the machine observes the requested issue state, and a comment or review when exactly
+one entry on the item is the App's with the signed text (and, with the hidden line, only its own
+action's), so two attempts with the same words are told apart. Choose **Draft reopening a closed issue** and enter its
 number to prepare a reopen request. The machine verifies the issue is closed during preparation.
 The node prunes expired
 prepared text periodically.

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agora } from '../gen/agora.js';
 import { setLanguage, t } from '../i18n';
 import type { CommandBody } from '../net/live';
-import { ProjectGitHubDrafts } from './ProjectGitHubDrafts';
+import { ActionPreview, ProjectGitHubDrafts } from './ProjectGitHubDrafts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -56,5 +56,36 @@ describe('the GitHub action history (ADR-0143, t-3217)', () => {
     await flush();
     expect(buttons(t('github-action-check-delivery'))).toHaveLength(0);
     expect(command.mock.calls.every(([, body]) => !body.githubActionStatuses)).toBe(true);
+  });
+});
+
+describe('the GitHub action preview (ADR-0146, t-6185)', () => {
+  const marker = '\n\n<!-- agora:receipt:v1:00112233445566778899aabbccddeeff -->';
+  const action = (operation: number, text: string, receiptSuffix: string): agora.v1.GitHubPreparedAction.$Properties => ({
+    repository: 'acme/shop', nodeId: 'n', appId: 3, providerRevision: 'r', receiptSuffix,
+    input: { kind: agora.v1.GitHubItemKind.GIT_HUB_ITEM_KIND_ISSUE, number: 7, operation, text },
+  });
+  const show = (a: agora.v1.GitHubPreparedAction.$Properties) =>
+    act(() => root.render(<ActionPreview action={a} onClose={() => {}} busy={false} />));
+
+  it('shows the receipt marker as its own named line after the saved text', () => {
+    show(action(Op.GIT_HUB_ACTION_OPERATION_ISSUE_COMMENT, `Fixed @sam${marker}`, marker));
+    const receipt = host.querySelector('[data-github-receipt]');
+    expect(receipt?.textContent).toContain(t('github-action-receipt'));
+    expect(receipt?.querySelector('code')?.textContent).toBe('<!-- agora:receipt:v1:00112233445566778899aabbccddeeff -->');
+    expect(host.querySelector('p[dir="auto"]')?.textContent).toBe('Fixed @sam');
+    expect(host.textContent).toContain(t('github-action-mentions'));
+  });
+
+  it('shows an approval with no words as the marker alone', () => {
+    show(action(Op.GIT_HUB_ACTION_OPERATION_PULL_APPROVE, marker, marker));
+    expect(host.querySelector('[data-github-receipt]')).not.toBeNull();
+    expect(host.querySelector('p[dir="auto"]')).toBeNull();
+  });
+
+  it('shows the text whole and no marker line when the machine added none', () => {
+    show(action(Op.GIT_HUB_ACTION_OPERATION_ISSUE_COMMENT, 'Fixed', ''));
+    expect(host.querySelector('[data-github-receipt]')).toBeNull();
+    expect(host.querySelector('p[dir="auto"]')?.textContent).toBe('Fixed');
   });
 });

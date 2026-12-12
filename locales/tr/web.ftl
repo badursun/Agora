@@ -4112,6 +4112,7 @@ github-action-machine = Makine
 github-action-app = GitHub App kimliği
 github-action-revision = GitHub sürümü
 github-action-mentions = Yorum gönderildiğinde etiketlenen kişilere bildirim gidebilir.
+github-action-receipt = Agora, gönderdiğini yeniden bulabilmek için GitHub'da görünmeyen bu satırı ekler:
 github-action-preview-expires = Bu önizleme { $time } saatine kadar geçerli.
 github-action-sign-and-send = Onayla ve GitHub’a gönder
 github-action-delivery-completed = GitHub işlemi doğruladı.

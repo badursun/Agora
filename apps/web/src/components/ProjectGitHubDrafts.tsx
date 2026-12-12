@@ -75,7 +75,7 @@ function Editor({ target, busy, ready, onCancel, onSave }: {
   </form>;
 }
 
-function ActionPreview({ action, onClose, onApprove, busy }: {
+export function ActionPreview({ action, onClose, onApprove, busy }: {
   action: PreparedAction; onClose: () => void; onApprove?: () => void; busy: boolean;
 }) {
   const close = useRef<HTMLButtonElement>(null);
@@ -83,6 +83,12 @@ function ActionPreview({ action, onClose, onApprove, busy }: {
   const input = action.input;
   const label = input?.operation && OPERATIONS[input.operation as keyof typeof OPERATIONS];
   const expires = num(action.expiresAtMs);
+  // ADR-0146 (t-6185): the machine may end the text with a receipt marker (hidden on GitHub). The whole text is what is signed and
+  // sent; the marker is shown as its own line, named for what it is, so nothing of the body is left out of the preview.
+  const text = input?.text ?? '';
+  const suffix = action.receiptSuffix ?? '';
+  const marked = suffix !== '' && text.endsWith(suffix);
+  const saved = marked ? text.slice(0, text.length - suffix.length) : text;
   return <section className="kit-card min-w-0 gap-3" aria-label={t('github-action-preview')}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="m-0 text-sm font-semibold normal-case tracking-normal">{t('github-action-preview')}</h3>
@@ -98,10 +104,14 @@ function ActionPreview({ action, onClose, onApprove, busy }: {
       <div className="min-w-0 sm:col-span-2"><dt className="text-muted">{t('github-action-revision')}</dt>
         <dd className="m-0 break-all font-mono" dir="ltr">{visible(action.providerRevision ?? '')}</dd></div>
     </dl>
-    {input?.text && <div className="grid min-w-0 gap-1 text-sm">
+    {text && <div className="grid min-w-0 gap-1 text-sm">
       <span className="text-muted">{t('github-action-text')}</span>
-      <p className="m-0 whitespace-pre-wrap break-words rounded-s border border-line p-2" dir="auto">{visible(input.text)}</p>
-      {input.text.includes('@') && <p className="m-0 text-xs text-muted">{t('github-action-mentions')}</p>}
+      {saved && <p className="m-0 whitespace-pre-wrap break-words rounded-s border border-line p-2" dir="auto">{visible(saved)}</p>}
+      {marked && <div className="grid min-w-0 gap-1" data-github-receipt>
+        <span className="text-xs text-muted">{t('github-action-receipt')}</span>
+        <code className="block break-all rounded-s border border-line p-2 font-mono text-xs" dir="ltr">{visible(suffix.trim())}</code>
+      </div>}
+      {saved.includes('@') && <p className="m-0 text-xs text-muted">{t('github-action-mentions')}</p>}
     </div>}
     {expires > 0 && expires < 8.64e15 && <p className="m-0 text-xs text-muted">{t('github-action-preview-expires', {
       time: new Intl.DateTimeFormat(getLanguage(), { timeStyle: 'medium' }).format(expires),

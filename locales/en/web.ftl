@@ -4264,6 +4264,8 @@ github-action-machine = Machine
 github-action-app = GitHub App ID
 github-action-revision = GitHub revision
 github-action-mentions = Mentions may notify people when the comment is sent.
+# ADR-0146: the receipt marker line after the comment's text, sent with it and not shown on GitHub.
+github-action-receipt = Agora adds this line, hidden on GitHub, so it can find what it sent:
 github-action-preview-expires = This preview is valid until { $time }.
 github-action-sign-and-send = Approve and send to GitHub
 github-action-delivery-completed = GitHub confirmed the action.
