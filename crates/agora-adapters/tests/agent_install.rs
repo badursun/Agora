@@ -2732,8 +2732,15 @@ const TREE_GZ: &str = "https://agents.example.com/fake-agent-1.2.3-tree.tar.gz";
 const TREE_MAIN: &str =
     "#!/bin/sh\n. \"$(dirname \"$0\")/../lib/ver.sh\"\necho \"fake-agent $V\"\n";
 
-/// A format-2 owner list whose one entry is a tree at [`TREE_GZ`] with `files` under `pkg/`.
+/// This system's platform key: a tree's list names it, since the list holds a `windows-*` key's entrypoint to `.exe` and the plan
+/// wants the name this system gives a program, so the fixture is one a real list for this system would be.
+fn host() -> String {
+    agora_platform::platform_key().unwrap()
+}
+
+/// A format-2 owner list whose one entry is a tree at [`TREE_GZ`] with `files` under `pkg/`, for this system's key ([`host`]).
 fn tree_list(sha256: &str, files: &[(&str, bool)]) -> AgentList {
+    let host = host();
     let root = Ed25519KeyPair::from_seed_unchecked(&[1; 32]).unwrap();
     let files: Vec<serde_json::Value> = files
         .iter()
@@ -2748,7 +2755,7 @@ fn tree_list(sha256: &str, files: &[(&str, bool)]) -> AgentList {
             "publisher": "fake-official", "version_policy": "track", "version": "1.2.3",
             "provides": ["fake-agent"],
             "verify": {"args": ["--version"], "regex": "fake-agent [0-9]+"},
-            "installer": {"kind": "archive-tree", "platforms": {PLATFORM: {
+            "installer": {"kind": "archive-tree", "platforms": {host: {
                 "url": TREE_GZ, "sha256": sha256, "root": "pkg", "entrypoint": TREE_ENTRY.as_str(), "files": files}}},
         }],
     })
@@ -2788,7 +2795,7 @@ fn run_tree(
     files: &[(&str, bool)],
 ) -> Result<agora_adapters::agent_install::Outcome, InstallError> {
     let l = tree_list(&hex(digest::digest(&digest::SHA256, body).as_ref()), files);
-    let p = plan(&l, "fake-agent", PLATFORM, &home.0)?;
+    let p = plan(&l, "fake-agent", &host(), &home.0)?;
     let mut net = Net::serving("");
     net.bodies.insert(TREE_GZ.into(), body.to_vec());
     install(&p, &approval(&p), &home.0, &tools(&net, &Sig(true)))
@@ -2857,7 +2864,7 @@ fn a_tree_plan_names_every_file_and_has_no_kept_versions() {
         &hex(digest::digest(&digest::SHA256, &body).as_ref()),
         &tree_files(),
     );
-    let p = plan(&l, "fake-agent", PLATFORM, &home.0).unwrap();
+    let p = plan(&l, "fake-agent", &host(), &home.0).unwrap();
     let a = action(&p, "laptop", 3);
     assert_eq!(a.installer, "archive-tree");
     assert_eq!(a.archive_root, "pkg");
@@ -2873,7 +2880,7 @@ fn a_tree_plan_names_every_file_and_has_no_kept_versions() {
         agora_protocol::agent_install::action_bytes(&a).starts_with(b"agent-install-action-v2\0")
     );
     assert_ne!(action_hash(&p, "laptop", 3), [0u8; 32]);
-    assert!(kept_versions(&l, "fake-agent", PLATFORM, &home.0).is_empty());
+    assert!(kept_versions(&l, "fake-agent", &host(), &home.0).is_empty());
 }
 
 /// A tree whose archive breaks a rule installs nothing: no version folder, no launcher, no temporary folder.
