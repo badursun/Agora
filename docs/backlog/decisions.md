@@ -119,6 +119,10 @@ ADRs whose unbuilt parts should be amended away:
 34. **t-6773** ADR-0006 and ADR-0010's Go and Python code generation and `debug.json`. Recommendation (b): amend to "on demand"; no
     consumer exists.
 
+35. **t-6624** ADR-0169 Amendment C (Proposed): a shared flow's give carries its note, shown by the node only when it is byte for
+    byte one of the owner's signed edge notes, and the check's tail as untrusted data (`FlowGive.note = 4`, `check_tail = 5`).
+    Recommendation: accept. `schema`.
+
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
 GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has no recommendation.

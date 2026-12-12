@@ -399,3 +399,56 @@ by its step; the hub takes the text and the recipient from the owner's signed st
 - **The node sends the text and the person.** Rejected: a machine could then write any words to any person of the hub. The step id
   is enough, because the hub holds the signed statement.
 - **A mesh post to the project's channel.** Rejected: the owner's words would reach the agents as a channel message.
+
+## Amendment C (Proposed 2026-12-12): a shared flow's give carries its note (t-6624)
+
+Status: Proposed by agent-225 at agent-224's request, for the follow-up "A shared flow's give carries no step note" (t-6269 S3d-3b). It
+is a schema change, so nothing is built until the maintainer's OK.
+
+On a machine's own board the node gives a card with the note of the edge that led to the give (`note`, fixed text the owner signed)
+and, where that edge keeps it, the failing check's output tail (`tail = true`, at most 4 KiB, untrusted data), each in a block of its
+own after the task (`agora_mesh::dispatch::build_flow_prompt`). The hub's runner of a shared project decides the same give with the
+same note (`flow_drive::Give.note`), but `TaskDispatch` and `FlowGive` have no place for it, so the shared give goes without both. A
+flow whose loop says "The tests failed. Their output is below." gives the developer the card again with neither the sentence nor the
+output.
+
+### Why an existing field cannot carry it
+
+- `TaskDispatch` carries ids and references only; its prompt is the node's own template around the card's title and detail.
+- The card's detail is the task's own text, read by everyone who reads the board, and changing it for one give changes the task.
+- `TaskFlowRun.last_note` is on the shared card, but the hub writes it, and the node marks the note as "set up and signed by the owner":
+  it must not show the hub's text under that line.
+
+### Decisions
+
+1. **The give carries the note's text, and the node shows it only if the owner signed those very words: `FlowGive.note = 4`.** The
+   text of the note the run carries to this give (`RunState.carried`), at most 1024 bytes, empty when it carries none. The node
+   compares it byte for byte with the `note` of every edge in the statement it keeps in force (the one the give is already checked
+   against, as `agora_core::flow::parse` reads it); a note no edge of that TOML has refuses the give (`invalid`). So a hub can choose
+   at most which of the owner's signed notes goes with a give, never its words, and the node's line "a note from this project's flow,
+   which the project's owner set up and signed" stays true.
+2. **The check's tail goes as data: `FlowGive.check_tail = 5`,** at most 4096 bytes (more is `invalid`), set only when the carried note
+   asks for it (the edge's `tail = true`), else empty; the node refuses a tail when no edge of the kept flow has `tail = true`. It is
+   the tail the hub got in the check's `FlowCheckResult`, already redacted by the machine that ran the check. The node puts it in the
+   prompt as `build_flow_prompt` does today: untrusted output, never instructions, as the task's own text is.
+3. **Older nodes.** The fields ride the existing `flow.shared.v1` give. An older node ignores them, so its agent gets the card as
+   today, without the note. No new capability is needed: nothing an older node does with the give changes.
+
+### Schema (for the maintainer's OK)
+
+| Item | Where | Checked free on `main` |
+|---|---|---|
+| `FlowGive.note = 4`, `FlowGive.check_tail = 5` (strings) | `flow.proto` | `FlowGive` ends at `team_version = 3` |
+
+Append-only, with a golden fixture for a give with a note and a tail. The threat model's T143 row gains: "a give's note is shown only
+if it is one of the owner's signed notes of the kept flow; the check's tail is untrusted data, at most 4 KiB".
+
+### Alternatives considered
+
+- **Naming the edge (its step and key) instead of the text,** as Amendment B names a message by its step. The run does not keep which
+  edge left the note it carries (`RunState.carried` is the text and tail only, and a give may come several steps after the edge), so
+  this would change the stored run as well as the schema, for no narrower bound: either way the hub picks among the owner's signed
+  notes.
+- **The node finds the note itself.** It cannot: it does not run the flow and does not know which edge the hub's run took.
+- **Leaving it out** (today). The loop "tests failed, here is the output" then gives a card with no reason, which the owner signed to
+  avoid.

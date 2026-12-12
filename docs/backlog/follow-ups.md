@@ -58,7 +58,7 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   would need the device's own name in the sealed preview. **decision**
 - **A shared flow's give carries no step note** (t-6269 S3d-3b, ADR-0169 Amendment A, 2026-12-12). On a machine's own board the node
   puts the give step's `note` (and a check's tail when the edge keeps it) into the agent's prompt; `TaskDispatch` has no field for it,
-  so the hub's give of a shared card goes without it. Carrying it needs a schema field (a decision).
+  so the hub's give of a shared card goes without it. Carrying it needs a schema field: proposed in ADR-0169 Amendment C (t-6624).
 - **A machine's own board records no history of its flow's steps** (t-6269 S3d-2b, ADR-0169 Amendment A decision 5, 2026-12-12). The
   hub writes `FLOW_STEP` for each step of a shared project's flow (`docs/specs/flows.md` "The hub's runner of a shared project"); the
   node's driver gets the same steps from `agora_mesh::flow_drive::decide` (`Write.taken`) and drops them for now.
