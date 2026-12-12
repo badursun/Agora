@@ -207,6 +207,10 @@ message GitHubPreparedAction {
   string provider_revision = 10;
   uint64 expires_at_ms = 11;
   bool can_execute = 12;
+  // ADR-0146: the receipt marker the machine appended to a comment's or a review's saved text, so `input.text` ends with it and is
+  // the exact body it sends and the decision signs. Empty when nothing was appended: an issue close or reopen, or a hub and machine
+  // that did not both agree on `github.action-receipts.v1`.
+  string receipt_suffix = 13;
 }
 
 message GitHubActionDecision {
@@ -229,7 +233,9 @@ enum GitHubDeliveryState {
   GIT_HUB_DELIVERY_STATE_UNSPECIFIED = 0;
   GIT_HUB_DELIVERY_STATE_UNKNOWN = 1;
   GIT_HUB_DELIVERY_STATE_COMPLETED = 2;
-  GIT_HUB_DELIVERY_STATE_OBSERVED = 3; // The requested issue state was observed after an unconfirmed send.
+  // The requested issue state, or the one comment or review attributed to the attempt (`provider_id`), was observed after an
+  // unconfirmed send.
+  GIT_HUB_DELIVERY_STATE_OBSERVED = 3;
 }
 
 message GitHubActionDelivery {
@@ -242,7 +248,7 @@ message GitHubActionStatuses {
   string project_id = 1;
   uint64 repository_id = 2;
   string binding_node_id = 3;
-  bytes check_action_id = 4; // Optional, owner-requested evidence check for one unknown issue transition.
+  bytes check_action_id = 4; // Optional, owner-requested evidence check for one unknown outcome (ADR-0143, ADR-0146).
 }
 
 message GitHubDraftDelivery {

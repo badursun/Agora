@@ -1,0 +1,20 @@
+{
+  "projectId": "github.com/acme/shop",
+  "repositoryId": "123456",
+  "draftId": "d-7",
+  "input": {
+    "kind": "GIT_HUB_ITEM_KIND_PULL_REQUEST",
+    "number": 42,
+    "operation": "GIT_HUB_ACTION_OPERATION_PULL_COMMENT",
+    "text": "Looks good once the test is in.\n\n<!-- agora:receipt:v1:00112233445566778899aabbccddeeff -->"
+  },
+  "nodeId": "blackview",
+  "actionId": "ABEiM0RVZneImaq7zN3u/w==",
+  "bindingRevision": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "repository": "acme/shop",
+  "appId": "987",
+  "providerRevision": "0123456789abcdef0123456789abcdef01234567",
+  "expiresAtMs": "1797504800000",
+  "canExecute": true,
+  "receiptSuffix": "\n\n<!-- agora:receipt:v1:00112233445566778899aabbccddeeff -->"
+}

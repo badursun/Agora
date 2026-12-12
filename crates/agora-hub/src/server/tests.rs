@@ -3817,6 +3817,7 @@ mod github_access_tests {
             provider_revision: "OPEN@2026-12-01T00:00:00Z".into(),
             expires_at_ms: 4,
             can_execute: false,
+            receipt_suffix: String::new(),
         };
         let wrap = |action| v1::CommandResponse {
             result: Some(command_response::Result::Ok(v1::CommandOk {

@@ -3632,6 +3632,12 @@ t-3217) answers such a check with the list unchanged.
 A reopen draft may name a closed issue that is outside the open-item feed. Preparation checks
 the bound repository, exact issue number and current closed state before offering approval.
 
+ADR-0146 (t-6185) adds `GitHubPreparedAction.receipt_suffix` (13): the receipt marker a machine appends to a comment's or a review's
+saved text, `"\n\n<!-- agora:receipt:v1:<the action id in lowercase hex> -->"`, so `input.text` is the saved text followed by it, the
+exact body the preview shows, the decision signs and GitHub receives (an approval with no text gets it too). It is empty for an issue
+close or reopen, and until the hub and the machine both agree on `github.action-receipts.v1`; until then a machine sends none and the
+hub accepts only the saved text unchanged. The schema step is on main; the machine and hub that use it come next.
+
 
 ### GitHub delivery facts (ADR-0144)
 
