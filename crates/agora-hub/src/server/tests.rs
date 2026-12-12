@@ -3858,6 +3858,111 @@ mod github_access_tests {
         );
     }
 
+    /// ADR-0146 (t-6185): the only difference from the saved draft a prepared comment may carry is the receipt marker of its own
+    /// action id, and only from a machine whose link agreed on `github.action-receipts.v1`.
+    #[tokio::test]
+    async fn github_prepare_accepts_only_its_own_receipt_marker_from_a_machine_that_agreed() {
+        use crate::router::ToNode;
+        use crate::users::{Access, Role};
+        use agora_protocol::github_action::receipt_suffix;
+        for agreed in [true, false] {
+            let hub = hub_with_test_github_binding();
+            let mut capabilities = vec![agora_protocol::handshake::GITHUB_ACTION_PREPARE_V1.into()];
+            if agreed {
+                capabilities.push(agora_protocol::handshake::GITHUB_ACTION_RECEIPTS_V1.into());
+            }
+            let (_registration, mut routed) =
+                hub.router().register_with_capabilities("n", capabilities);
+            let owner = Access {
+                role: Role::Owner,
+                user: "owner".into(),
+                projects: None,
+                session: String::new(),
+            };
+            let scope = v1::ProjectGitHubDrafts {
+                project_id: "github.com/owner/repo#root".into(),
+                repository_id: 14,
+                binding_node_id: "n".into(),
+                change: Some(v1::project_git_hub_drafts::Change::Create(
+                    v1::GitHubActionDraftInput {
+                        kind: v1::GitHubItemKind::Issue.into(),
+                        number: 1,
+                        operation: v1::GitHubActionOperation::IssueComment.into(),
+                        text: "Exact comment".into(),
+                    },
+                )),
+            };
+            let draft_id = hub.github_drafts(&scope).unwrap().drafts[0]
+                .draft_id
+                .clone();
+            let prepare = v1::ProjectGitHubActionPrepare {
+                project_id: scope.project_id.clone(),
+                repository_id: 14,
+                binding_node_id: "n".into(),
+                draft_id: draft_id.clone(),
+            };
+            let envelope = v1::CommandRequest {
+                command: Some(command_request::Command::ProjectGithubActionPrepare(
+                    prepare.clone(),
+                )),
+                ..Default::default()
+            };
+            let pending = github_prepare::command(&hub, &owner, &envelope, &prepare, 0)
+                .unwrap()
+                .github_prepare
+                .unwrap();
+            let Some(ToNode::Command { request, .. }) = routed.recv().await else {
+                panic!("expected a routed preparation")
+            };
+            let Some(command_request::Command::GithubActionPrepare(forwarded)) = request.command
+            else {
+                panic!("expected a machine-only command")
+            };
+            let marker = receipt_suffix(&[1; 16]);
+            let mut action = v1::GitHubPreparedAction {
+                project_id: forwarded.project_id,
+                repository_id: 14,
+                draft_id,
+                node_id: "n".into(),
+                input: forwarded.input,
+                action_id: vec![1; 16],
+                binding_revision: vec![2; 32],
+                repository: "owner/repo".into(),
+                app_id: 3,
+                provider_revision: "OPEN@2026-12-01T00:00:00Z".into(),
+                expires_at_ms: 4,
+                receipt_suffix: marker.clone(),
+                ..Default::default()
+            };
+            action.input.as_mut().unwrap().text.push_str(&marker);
+            let wrap = |action| v1::CommandResponse {
+                result: Some(command_response::Result::Ok(v1::CommandOk {
+                    result: Some(command_ok::Result::GithubPreparedAction(action)),
+                })),
+                ..Default::default()
+            };
+            let verdict = |action| pending.verify(&hub, Some(&owner), &wrap(action));
+            assert_eq!(verdict(action.clone()).is_ok(), agreed, "agreed: {agreed}");
+            // Never: a marker of another id, a marker the text does not end with, or a marker kept in the text but not named.
+            let other = receipt_suffix(&[9; 16]);
+            let mut wrong = action.clone();
+            wrong.receipt_suffix.clone_from(&other);
+            wrong.input.as_mut().unwrap().text = format!("Exact comment{other}");
+            assert!(verdict(wrong).is_err());
+            let mut unended = action.clone();
+            unended.input.as_mut().unwrap().text = "Exact comment".into();
+            assert!(verdict(unended).is_err());
+            let mut unnamed = action.clone();
+            unnamed.receipt_suffix.clear();
+            assert!(verdict(unnamed).is_err());
+            // Without a marker, the saved draft unchanged, from either machine.
+            let mut plain = action;
+            plain.receipt_suffix.clear();
+            plain.input.as_mut().unwrap().text = "Exact comment".into();
+            assert!(verdict(plain).is_ok());
+        }
+    }
+
     #[tokio::test]
     async fn github_execute_is_owner_only_and_cannot_override_the_bound_machine() {
         use crate::router::ToNode;

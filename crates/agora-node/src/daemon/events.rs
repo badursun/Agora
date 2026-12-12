@@ -130,6 +130,7 @@ impl EventSink {
             shared: std::sync::OnceLock::new(),
             quota_routes: std::sync::OnceLock::new(),
             held_notice: std::sync::OnceLock::new(),
+            github_receipts: std::sync::OnceLock::new(),
             hooks_dir: std::sync::OnceLock::new(),
             usage: Mutex::new(crate::usage_merge::UsageMerge::default()),
             secrets: std::sync::OnceLock::new(),
@@ -309,6 +310,17 @@ impl EventSink {
     /// See [`Self::set_held_notice`]; `None` while the machine's policy has the look off.
     pub fn held_notice(&self) -> Option<&Arc<crate::quota_routes::HubAgreement>> {
         self.held_notice.get()
+    }
+
+    /// ADR-0146 (t-6185): the hub agreement GitHub's prepared comments and reviews wait for before carrying a receipt marker. The hub
+    /// link offers `github.action-receipts.v1` only when it is set, and records each Welcome's answer in it. A second call is ignored.
+    pub fn set_github_receipts(&self, agreement: Arc<crate::quota_routes::HubAgreement>) {
+        let _ = self.github_receipts.set(agreement);
+    }
+
+    /// See [`Self::set_github_receipts`].
+    pub fn github_receipts(&self) -> Option<&Arc<crate::quota_routes::HubAgreement>> {
+        self.github_receipts.get()
     }
 
     pub fn set_shared(&self, shared: Arc<crate::shared_items::SharedItems>) {

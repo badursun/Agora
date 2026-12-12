@@ -983,6 +983,10 @@ impl Node {
             )
         };
         clones.finish_interrupted();
+        // ADR-0146 (t-6185): whether the connected hub agreed on `github.action-receipts.v1`, recorded by the hub link and read by the
+        // GitHub preparation.
+        let receipts_hub = Arc::new(crate::quota_routes::HubAgreement::default());
+        events.set_github_receipts(Arc::clone(&receipts_hub));
         let mut ctx = ControlContext::new(
             Arc::clone(&supervisor),
             projects,
@@ -1009,7 +1013,11 @@ impl Node {
         // ADR-0156 slice 3 (t-3205 S4b): a task handed on here fetches its checkpoint only under the machine's own policy.
         .with_checkpoint_fetch(policy.checkpoint_fetch, cfg.data_dir.clone())
         .with_previews(Arc::clone(&previews))
-        .with_github_actions(cfg.data_dir.clone(), Arc::clone(&stop))
+        .with_github_actions(
+            cfg.data_dir.clone(),
+            Arc::clone(&stop),
+            Arc::clone(&receipts_hub),
+        )
         .with_installs(installs)
         .with_self_updates(self_updates)
         .with_clones(clones)

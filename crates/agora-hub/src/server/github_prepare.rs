@@ -112,9 +112,17 @@ impl Pending {
             Some(command_response::Result::Err(_)) => return Ok(()),
             _ => return Err(invalid("result")),
         };
+        // ADR-0146: the only difference from the saved draft is the receipt marker of this action's own id, and only from a machine
+        // that agreed on receipts (`agora_protocol::github_action::saved_draft`).
+        let receipt = prepared.receipt_suffix.is_empty()
+            || hub.router().has_capability(
+                &scope.binding_node_id,
+                agora_protocol::handshake::GITHUB_ACTION_RECEIPTS_V1,
+            );
         // The owner may have discarded the draft or removed its binding while GitHub was answering.
         if draft(hub, scope, draft_id)? != *input
-            || prepared.input.as_ref() != Some(input)
+            || !receipt
+            || agora_protocol::github_action::saved_draft(prepared).as_ref() != Ok(input)
             || prepared.project_id != scope.project_id
             || prepared.node_id != scope.binding_node_id
             || prepared.repository_id != scope.repository_id

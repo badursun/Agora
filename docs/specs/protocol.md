@@ -3636,7 +3636,11 @@ ADR-0146 (t-6185) adds `GitHubPreparedAction.receipt_suffix` (13): the receipt m
 saved text, `"\n\n<!-- agora:receipt:v1:<the action id in lowercase hex> -->"`, so `input.text` is the saved text followed by it, the
 exact body the preview shows, the decision signs and GitHub receives (an approval with no text gets it too). It is empty for an issue
 close or reopen, and until the hub and the machine both agree on `github.action-receipts.v1`; until then a machine sends none and the
-hub accepts only the saved text unchanged. The schema step is on main; the machine and hub that use it come next.
+hub accepts only the saved text unchanged. A node offers `github.action-receipts.v1` (`handshake::GITHUB_ACTION_RECEIPTS_V1`) and
+prepares with the marker only while its link's Welcome agreed on it; the hub agrees, and accepts a prepared action only when its
+text, the suffix taken off (`github_action::saved_draft`), is the saved draft, and a suffix only from a machine that agreed and only
+the marker of the action's own id. Because the journal keeps the SHA-256 of the whole signed text, a check then attributes a lost
+comment or review to the one entry carrying its own marker, so two attempts with the same words are told apart.
 
 
 ### GitHub delivery facts (ADR-0144)

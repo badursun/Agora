@@ -1756,6 +1756,11 @@ where
     if quota_routes.is_some() {
         capabilities.push(agora_protocol::handshake::QUOTA_ROUTES_V1);
     }
+    // ADR-0146 (t-6185): offered by a daemon whose GitHub preparation reads the answer (the sink then holds the agreement).
+    let github_receipts = sink.github_receipts().cloned();
+    if github_receipts.is_some() {
+        capabilities.push(agora_protocol::handshake::GITHUB_ACTION_RECEIPTS_V1);
+    }
     // ADR-0173 (t-5974): offered only while the machine's `workspace.held_notice` is on (the sink then holds the agreement), so a hub
     // never agrees on a folder's held paths from a machine that keeps them to itself.
     let held_notice = sink.held_notice().cloned();
@@ -1856,6 +1861,16 @@ where
                 .capabilities
                 .iter()
                 .any(|c| c == agora_protocol::handshake::QUOTA_ROUTES_V1),
+        )
+    });
+    // ADR-0146 (t-6185): a prepared comment or review carries its receipt marker only while this hub agreed; the word ends with this
+    // connection.
+    let _github_receipts = github_receipts.as_ref().map(|a| {
+        a.welcome(
+            welcome
+                .capabilities
+                .iter()
+                .any(|c| c == agora_protocol::handshake::GITHUB_ACTION_RECEIPTS_V1),
         )
     });
     // ADR-0173 (t-5974): a folder's held state is recorded only while this hub agreed; the word ends with this connection.

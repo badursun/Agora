@@ -2,8 +2,10 @@
 Status: Accepted 2026-12-09 (the maintainer's explicit message: "tüm bu adr teklifleri onaylıyorum tek tek onaylıyorum")
 Date: 2026-12-02
 Deferred 2026-12-02 (the maintainer's answer to agent-113's question: "Ertele"); accepted as proposed 2026-12-09. The additive
-negotiated capability and its schema step are approved with this acceptance. Not built; until it is, an unknown review or comment
-attempt stays closed by the owner with `agora node github forget`.
+negotiated capability and its schema step are approved with this acceptance. Built (t-6185): the schema step
+(`GitHubPreparedAction.receipt_suffix`), then the node's marker under `github.action-receipts.v1`, the hub's check and the
+attribution; the window's label for the marker line is the last step. An unknown attempt from before stays closed by the owner with
+`agora node github forget`.
 
 ## Context
 

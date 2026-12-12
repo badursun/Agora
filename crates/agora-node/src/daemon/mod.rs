@@ -234,6 +234,8 @@ pub struct EventSink {
     quota_routes: std::sync::OnceLock<Arc<crate::quota_routes::HubAgreement>>,
     /// ADR-0173 (t-5974): whether the connected hub agreed on `workspace.held_notice.v1`; set only while `workspace.held_notice` is on.
     held_notice: std::sync::OnceLock<Arc<crate::quota_routes::HubAgreement>>,
+    /// ADR-0146 (t-6185): whether the connected hub agreed on `github.action-receipts.v1`; set once by the daemon.
+    github_receipts: std::sync::OnceLock<Arc<crate::quota_routes::HubAgreement>>,
     /// ADR-0118 step 4: the folder of the agents' hooks files, each removed when its agent ends.
     hooks_dir: std::sync::OnceLock<PathBuf>,
     /// Usage reports gathered before they are logged ([`crate::usage_merge`]). Never held with `log`.

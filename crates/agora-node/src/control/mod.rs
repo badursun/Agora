@@ -407,9 +407,16 @@ impl ControlContext {
         self
     }
 
+    /// ADR-0143; ADR-0146: `receipts` is the hub link's record of whether the hub agreed on `github.action-receipts.v1`.
     #[must_use]
-    pub(crate) fn with_github_actions(mut self, data: PathBuf, stop: Arc<AtomicBool>) -> Self {
-        self.github_actions = Some(crate::github::actions::Preparer::new(data, stop));
+    pub(crate) fn with_github_actions(
+        mut self,
+        data: PathBuf,
+        stop: Arc<AtomicBool>,
+        receipts: Arc<crate::quota_routes::HubAgreement>,
+    ) -> Self {
+        self.github_actions =
+            Some(crate::github::actions::Preparer::new(data, stop).with_receipts(receipts));
         self
     }
 

@@ -1,0 +1,1 @@
+- A comment or review that Agora sends to GitHub ends with a hidden marker naming only its own action, so a reply lost on the way is matched to the one comment it wrote, even when another says the same words (ADR-0146, t-6185).

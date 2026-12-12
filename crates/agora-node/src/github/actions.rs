@@ -33,6 +33,9 @@ pub(crate) struct Preparer {
     stop: Arc<AtomicBool>,
     api: OnceLock<Http>,
     state: Mutex<PreparationState>,
+    /// ADR-0146: whether the connected hub agreed on `github.action-receipts.v1`; a comment or a review prepared meanwhile carries
+    /// the receipt marker of its action id.
+    receipts: Arc<crate::quota_routes::HubAgreement>,
 }
 
 type ReadTokens = BTreeMap<Vec<u8>, Installation>;
@@ -50,7 +53,18 @@ impl Preparer {
             stop,
             api: OnceLock::new(),
             state: Mutex::default(),
+            receipts: Arc::default(),
         }
+    }
+
+    /// ADR-0146: prepare with the hub link's record of each Welcome's answer on `github.action-receipts.v1`.
+    #[must_use]
+    pub(crate) fn with_receipts(
+        mut self,
+        receipts: Arc<crate::quota_routes::HubAgreement>,
+    ) -> Self {
+        self.receipts = receipts;
+        self
     }
 
     pub(crate) fn prepare(
@@ -118,6 +132,9 @@ impl Preparer {
         if current? != binding_revision {
             return Err(invalid("binding"));
         }
+        // ADR-0146: asked now, so a record made while no agreeing hub is connected is the saved draft unchanged.
+        let receipts = self.receipts.current() != 0
+            && agora_protocol::github_action::carries_receipt(input.operation());
         store_prepared(
             &self.data,
             GitHubPreparedAction {
@@ -133,6 +150,7 @@ impl Preparer {
                 can_execute: binding.allow_actions,
                 ..Default::default()
             },
+            receipts,
             crate::daemon::now_ms(),
         )
     }
@@ -306,9 +324,26 @@ fn item_revision(
     Ok((repository.to_owned(), revision, id.to_owned()))
 }
 
+/// ADR-0146: `action` with the receipt marker of `id` after its saved text, when it carries one.
+fn with_receipt(
+    mut action: GitHubPreparedAction,
+    id: &[u8],
+    receipt: bool,
+) -> GitHubPreparedAction {
+    action.action_id = id.to_vec();
+    if receipt {
+        action.receipt_suffix = agora_protocol::github_action::receipt_suffix(id);
+        if let Some(input) = action.input.as_mut() {
+            input.text.push_str(&action.receipt_suffix);
+        }
+    }
+    action
+}
+
 fn store_prepared(
     data: &Path,
-    mut action: GitHubPreparedAction,
+    action: GitHubPreparedAction,
+    receipt: bool,
     now: u64,
 ) -> Result<GitHubPreparedAction, Error> {
     let path = data.join(PREPARED_FILE);
@@ -318,10 +353,11 @@ fn store_prepared(
     let error = || internal("github.action_store");
     let kept = read_prepared(&path, now)?;
     for record in &kept {
-        action.action_id.clone_from(&record.action_id);
-        action.expires_at_ms = record.expires_at_ms;
-        if *record == action {
-            return Ok(action);
+        // The same draft prepared again under the same binding, with a marker or without as before, is the record already kept.
+        let mut same = with_receipt(action.clone(), &record.action_id, receipt);
+        same.expires_at_ms = record.expires_at_ms;
+        if *record == same {
+            return Ok(same);
         }
     }
     if kept.len() >= MAX_RECORDS {
@@ -331,7 +367,7 @@ fn store_prepared(
     }
     let mut id = [0; 16];
     SystemRandom::new().fill(&mut id).map_err(|_| error())?;
-    action.action_id = id.to_vec();
+    let mut action = with_receipt(action, &id, receipt);
     action.expires_at_ms = now.saturating_add(KEEP_MS);
     write_prepared(&path, kept.iter().chain(std::iter::once(&action)))?;
     Ok(action)
@@ -734,11 +770,14 @@ mod tests {
             repository_id: 14,
             ..Default::default()
         };
-        let first = store_prepared(&data, draft.clone(), 42).unwrap();
+        let first = store_prepared(&data, draft.clone(), false, 42).unwrap();
         assert_eq!(first.action_id.len(), 16);
         assert_eq!(first.input.as_ref(), Some(&input));
-        assert_eq!(store_prepared(&data, draft.clone(), 43).unwrap(), first);
-        let expired = store_prepared(&data, draft, first.expires_at_ms).unwrap();
+        assert_eq!(
+            store_prepared(&data, draft.clone(), false, 43).unwrap(),
+            first
+        );
+        let expired = store_prepared(&data, draft, false, first.expires_at_ms).unwrap();
         assert_ne!(expired.action_id, first.action_id);
         let bytes = std::fs::read(data.join("github-actions-prepared.bin")).unwrap();
         let mut wire = bytes.as_slice();
@@ -749,6 +788,49 @@ mod tests {
         assert!(wire.is_empty());
         prune_expired(&data, expired.expires_at_ms).unwrap();
         assert!(std::fs::read(data.join(PREPARED_FILE)).unwrap().is_empty());
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    /// ADR-0146 (t-6185): while the hub agreed on receipts, a comment's record ends with the marker of its own id after the saved
+    /// text; preparing it again gives the same record, and a record from before (or from a hub that did not agree) stays apart.
+    #[test]
+    fn github_prepare_appends_the_receipt_marker_of_its_own_id() {
+        let data =
+            std::env::temp_dir().join(format!("agora-github-receipt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        let input = GitHubActionDraftInput {
+            kind: agora_protocol::v1::GitHubItemKind::Issue as i32,
+            number: 7,
+            operation: GitHubActionOperation::IssueComment as i32,
+            text: "Thanks, fixed in the next build.".into(),
+        };
+        let draft = GitHubPreparedAction {
+            input: Some(input.clone()),
+            project_id: "p".into(),
+            draft_id: "draft".into(),
+            repository_id: 14,
+            ..Default::default()
+        };
+        let plain = store_prepared(&data, draft.clone(), false, 42).unwrap();
+        assert!(plain.receipt_suffix.is_empty());
+        let marked = store_prepared(&data, draft.clone(), true, 43).unwrap();
+        assert_ne!(marked.action_id, plain.action_id);
+        let marker = agora_protocol::github_action::receipt_suffix(&marked.action_id);
+        assert_eq!(marked.receipt_suffix, marker);
+        assert_eq!(
+            marked.input.as_ref().unwrap().text,
+            format!("{}{marker}", input.text)
+        );
+        assert_eq!(
+            agora_protocol::github_action::saved_draft(&marked).unwrap(),
+            input
+        );
+        assert_eq!(
+            store_prepared(&data, draft.clone(), true, 44).unwrap(),
+            marked
+        );
+        assert_eq!(store_prepared(&data, draft, false, 45).unwrap(), plain);
         std::fs::remove_dir_all(&data).unwrap();
     }
 }

@@ -851,6 +851,53 @@ mod tests {
         }
     }
 
+    /// ADR-0146 (t-6185): two attempts with the same words, each with the receipt marker of its own id, are told apart: each is
+    /// attributed the one comment that carries its marker, where without markers neither could be.
+    #[test]
+    fn same_words_with_their_own_receipt_markers_are_attributed_each_to_its_own() {
+        use agora_protocol::github_action::receipt_suffix;
+        let words = "Looks right.";
+        let attempt_with = |n: usize, text: &str| Attempt {
+            item_id: "issue-9".into(),
+            operation: GitHubActionOperation::IssueComment.into(),
+            text_sha256: text_sha256(text),
+            revision: "OPEN@2026-12-06T10:00:00Z".into(),
+            ..attempt(n, false, 0)
+        };
+        let (a, b) = (receipt_suffix(&[1; 16]), receipt_suffix(&[2; 16]));
+        let (first, second) = (format!("{words}{a}"), format!("{words}{b}"));
+        let page = |bodies: &[(&str, &str)]| {
+            let nodes: Vec<Value> = bodies
+                .iter()
+                .map(|(id, body)| json!({"id": id, "body": body, "createdAt": "2026-12-06T10:00:05Z", "viewerDidAuthor": true}))
+                .collect();
+            json!({"data":{"node":{"__typename":"Issue","repository":{"id":"bound-repo"},
+                "comments":{"pageInfo":{"hasPreviousPage":false},"nodes":nodes}}}})
+        };
+        let none = BTreeSet::new();
+        let both = page(&[("c-1", &first), ("c-2", &second)]);
+        assert_eq!(
+            attribute(&attempt_with(1, &first), &both, "bound-repo", &none).as_deref(),
+            Some("c-1")
+        );
+        assert_eq!(
+            attribute(&attempt_with(2, &second), &both, "bound-repo", &none).as_deref(),
+            Some("c-2")
+        );
+        // The same words with no marker, or the marker gone from the body: not this attempt's.
+        let bare = page(&[("c-3", words)]);
+        assert_eq!(
+            attribute(&attempt_with(1, &first), &bare, "bound-repo", &none),
+            None
+        );
+        // Without markers the two are twins, and neither is attributed.
+        let twins = page(&[("c-1", words), ("c-2", words)]);
+        assert_eq!(
+            attribute(&attempt_with(1, words), &twins, "bound-repo", &none),
+            None
+        );
+    }
+
     /// t-3217: a comment or review is the attempt's only on positive evidence naming one; anything less leaves it unknown.
     #[test]
     fn a_lost_comment_or_review_is_attributed_only_to_one_matching_receipt() {
@@ -1274,8 +1321,13 @@ mod tests {
             }),
             ..Default::default()
         };
-        let action =
-            store_prepared(&data, prepared_template.clone(), crate::daemon::now_ms()).unwrap();
+        let action = store_prepared(
+            &data,
+            prepared_template.clone(),
+            false,
+            crate::daemon::now_ms(),
+        )
+        .unwrap();
         let sign = |prepared: &GitHubPreparedAction, device: &str| {
             let mut decision = GitHubActionDecision {
                 action_id: action.action_id.clone(),
@@ -1458,6 +1510,7 @@ mod tests {
                 draft_id: "draft-2".into(),
                 ..prepared_template.clone()
             },
+            false,
             crate::daemon::now_ms(),
         )
         .unwrap();

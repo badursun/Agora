@@ -8,6 +8,9 @@ use crate::v1::{Hello, Resume, ResumeOk, Welcome};
 pub const GITHUB_TRACKING_V1: &str = "github.tracking.v1";
 pub const GITHUB_ACTION_PREPARE_V1: &str = "github.action-prepare.v1";
 pub const GITHUB_ACTIONS_V1: &str = "github.actions.v1";
+/// ADR-0146: a prepared comment or review carries the receipt marker of its action id (`GitHubPreparedAction.receipt_suffix`), which
+/// the hub accepts as the only difference from the saved draft. Each side sends or accepts it only when both agreed.
+pub const GITHUB_ACTION_RECEIPTS_V1: &str = "github.action-receipts.v1";
 
 /// The node can answer a signed default subscription login query (ADR-0149).
 pub const DEFAULT_LOGIN_V1: &str = "agent.default_login.v1";
@@ -293,6 +296,7 @@ pub const NAMED: &[&str] = &[
     GITHUB_TRACKING_V1,
     GITHUB_ACTION_PREPARE_V1,
     GITHUB_ACTIONS_V1,
+    GITHUB_ACTION_RECEIPTS_V1,
     DEFAULT_LOGIN_V1,
     LAST_REPLY_V1,
     CHAT_TRANSCRIPT_V1,
