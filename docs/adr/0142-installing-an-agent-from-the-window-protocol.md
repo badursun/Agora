@@ -376,6 +376,10 @@ Built (t-6554), in this order:
   with its installer), and the Add an agent card says how many files and which one runs, and lists every file on request. Decision
   4's "client capability" is carried by `AgentPackageList.tree` and `AgentInstallPlan.tree`, because a window sends no Hello
   capabilities; `agent.install.tree.v1` stays named, reserved and unused (agent-224, 2026-12-12).
+- **S5a**: `scripts/build-agent-list.sh` writes the second list beside the first from the same reviewed entries (the first without the
+  `archive-tree` ones), and the release workflow signs it under `agora-agent-list-2` and publishes it as `agora-agent-list-2.json`.
+- **S5b**: the reviewed Codex entry (`manifests/agents/list/codex.archive-tree.entry.json`, its checks in the `.review.md` beside it),
+  installed and run once on macOS, Linux and Windows before it ships.
 
 ## Consequences
 

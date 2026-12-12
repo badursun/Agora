@@ -266,7 +266,8 @@ fn an_entry_that_is_not_installable_as_reviewed_is_refused() {
 }
 
 /// The reviewed entries committed under manifests/agents/list/ assemble as they are (what `scripts/build-agent-list.sh` reads), so a
-/// reviewed entry that a node would refuse fails here first.
+/// reviewed entry that a node would refuse fails here first: the first list without the `archive-tree` entries, which its readers do
+/// not know, and the second (ADR-0142 Amendment C) with every entry.
 #[test]
 fn the_committed_reviewed_entries_assemble() {
     let reviewed = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../manifests/agents/list");
@@ -281,7 +282,13 @@ fn the_committed_reviewed_entries_assemble() {
             );
         }
     }
-    assemble_list(1, 2_000_000_000_000, &publishers, &entries).unwrap();
+    let first: Vec<Value> = entries
+        .iter()
+        .filter(|e| e["installer"]["kind"] != "archive-tree")
+        .cloned()
+        .collect();
+    assemble_list(1, 2_000_000_000_000, &publishers, &first).unwrap();
+    assemble_list_2(1, 2_000_000_000_000, &publishers, &entries).unwrap();
 }
 
 /// t-6182: the first-party list's one publisher is `agora`, whose key is the release key's (docs/security/release-key.pub), the key that
@@ -312,8 +319,10 @@ fn the_reviewed_entries_are_the_release_keys_and_name_a_manifest_kind() {
             );
         }
     }
-    let payload = assemble_list(1, 2_000_000_000_000, &publishers, &entries).unwrap();
+    // The second list holds every reviewed entry, so its checks cover them all.
+    let payload = assemble_list_2(1, 2_000_000_000_000, &publishers, &entries).unwrap();
     let list = verify_list(&sign(&key(1), &payload), &pubhex(&key(1)), 1, 0).unwrap();
+    assert!(list.skipped().is_empty(), "{:?}", list.skipped());
     let mut kinds = Vec::new();
     for f in fs::read_dir(root.join("manifests/agents"))
         .unwrap()
@@ -342,11 +351,14 @@ fn the_reviewed_entries_are_the_release_keys_and_name_a_manifest_kind() {
     ];
     for name in list.names() {
         for p in list.offer(name).unwrap() {
-            if let Installer::BinaryDownload { platforms } = &p.installer {
-                assert!(!platforms.is_empty(), "{name}");
-                for key in platforms.keys() {
-                    assert!(known.contains(&key.as_str()), "{name}: {key}");
-                }
+            let keys: Vec<&String> = match &p.installer {
+                Installer::BinaryDownload { platforms } => platforms.keys().collect(),
+                Installer::ArchiveTree { platforms } => platforms.keys().collect(),
+                _ => continue,
+            };
+            assert!(!keys.is_empty(), "{name}");
+            for key in keys {
+                assert!(known.contains(&key.as_str()), "{name}: {key}");
             }
         }
     }

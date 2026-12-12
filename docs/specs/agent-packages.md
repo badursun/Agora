@@ -216,7 +216,7 @@ typing at. Code: `crates/agora-adapters/src/agent_install.rs` (the logic, with t
    paths, `.agora-origin` (its last line the entrypoint's SHA-256) and `.agora-entrypoint` (the entrypoint's relative path). The
    verify runs the entrypoint by its full path in the new folder; the launcher in `agents/bin` resolves to it (a copy on Windows,
    which the node never starts: its lookup returns the folder's own entrypoint). A tree has no go-back yet (`kept_versions` is empty
-   for it). `agora agent install` lists every file before the name is typed. Writing a tree into its version folder is a later build step. `cmd` with a `.zip` is
+   for it). `agora agent install` lists every file before the name is typed. `cmd` with a `.zip` is
    refused with the detail `zip` (its reader is a later step, for Windows), and with any other download with `archive`.
 7. **Layout.** `<AGORA_HOME>/agents/<name>/<version>/<exe>` (folders `0700`, program `0700` on Unix; a protected ACL on Windows),
    `<AGORA_HOME>/agents/<name>/current` (the installed version), and the launcher `<AGORA_HOME>/agents/bin/<exe>`: a relative symbolic
@@ -228,7 +228,9 @@ typing at. Code: `crates/agora-adapters/src/agent_install.rs` (the logic, with t
    lock; they are not handle-relative.
    The folder is made in `.tmp-<pid>` and renamed into place; nothing in `bin` changes until `verify` passed.
 8. **Verify, then switch.** The new program is run with the entry's `verify` arguments, 10 seconds, stdin closed, an empty environment
-   but `PATH=/usr/bin:/bin` (system folders on Windows) and a home inside its own folder (no token or secret of Agora reaches it); the
+   but `PATH=/usr/bin:/bin` (system folders on Windows) and a throwaway home and working folder beside the stage, removed when it ends
+   (no token or secret of Agora reaches it, and nothing it writes for itself stays in the version folder, which holds only the checked
+   files and the records); the
    first 4096 bytes of its output (standard output then standard error) must match the entry's regex and it must exit with success,
    and the `provides` program must exist (`verify_failed`, `timeout`). Only then the launcher moves (atomic rename) and `current` is
    written; if either step fails the previous launcher is put back first. A failed verify removes the new folder and leaves the old

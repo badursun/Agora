@@ -19,9 +19,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   so it ends with the node's process. The proof is in [the review](../reviews/2026-12-12-evidence-audit-restart-from-window.md): a real
   `agora node run` under the holder, stopped as a restart stops it. The window now says which agents stop (agent-216). Making them
   survive needs the holder to carry a confinement, as ADR-0079 decision 6 planned.
-- **Codex needs an installer that writes more than one program before it gets a first-party list entry** (t-6182, 2026-12-11). Its npm
-  platform package fits rung 3 (no redirect, 156 MB), but Codex also needs the code-mode host, the voice host and its own `rg` from
-  the same archive, and rung 3 writes one program only, so an install would start a Codex without code mode or voice.
 - **Claude Code's archive leaves little room under the 200 MiB download cap** (t-6182, 2026-12-11). The 2.1.332 platform archives are
   174 to 187 MB; a release past the cap would make the reviewed entry fail at download, so the next review checks the size first.
 - **Self-update window, from its Linux real run** (ADR-0166, t-5518, 2026-12-11; `docs/reviews/2026-12-11-agent-self-update-linux.md`).

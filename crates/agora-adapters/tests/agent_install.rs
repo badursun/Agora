@@ -2855,6 +2855,60 @@ fn a_tree_is_installed_whole_and_its_entrypoint_runs_in_its_folder() {
     nothing_live(&home, "none");
 }
 
+/// Every file under `dir`, by its path relative to it (`/`-separated), sorted.
+fn files_under(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            if e.file_type().unwrap().is_dir() {
+                todo.push(e.path());
+            } else {
+                let rel = e.path().strip_prefix(dir).unwrap().to_path_buf();
+                let parts: Vec<String> = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                out.push(parts.join("/"));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// t-6554 S5b: what the program writes for itself while it is verified (its home, its working folder; Codex's `.codex`) never stays
+/// in the version folder, which holds exactly the listed files and the two records; the throwaway home goes too.
+#[test]
+fn a_verify_leaves_nothing_in_the_version_folder() {
+    if skip() {
+        return;
+    }
+    let main = "#!/bin/sh
+mkdir -p \"$HOME/.fake-agent/tmp\" && echo s > \"$HOME/.fake-agent/tmp/lock\" && echo c > ./cwd-note && \
+                . \"$(dirname \"$0\")/../lib/ver.sh\" && echo \"fake-agent $V\"\n";
+    let entry = format!("pkg/{}", TREE_ENTRY.as_str());
+    let body = tar_gz(&[
+        (entry.as_str(), main.as_bytes()),
+        ("pkg/lib/ver.sh", b"V=1.2.3\n"),
+        ("pkg/share/notes.txt", b"notes"),
+    ]);
+    let home = Home::new();
+    let o = run_tree(&home, &body, &tree_files()).unwrap();
+    assert_eq!(
+        files_under(&o.dir),
+        [
+            ".agora-entrypoint",
+            ".agora-origin",
+            TREE_ENTRY.as_str(),
+            "lib/ver.sh",
+            "share/notes.txt"
+        ]
+    );
+    assert!(released(&home));
+    nothing_live(&home, "none");
+}
+
 /// The plan carries the tree, its action is `archive-tree` with every file (bound into v2 bytes), and a tree has no go-back.
 #[test]
 fn a_tree_plan_names_every_file_and_has_no_kept_versions() {

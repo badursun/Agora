@@ -1,0 +1,1159 @@
+{
+  "name": "codex",
+  "display": "Codex",
+  "publisher": "agora",
+  "changelog": "https://github.com/openai/codex/releases",
+  "homepage": "https://github.com/openai/codex",
+  "version_policy": "track",
+  "version": "0.177.3",
+  "provides": [
+    "codex"
+  ],
+  "verify": {
+    "args": [
+      "--version"
+    ],
+    "regex": "^codex-cli 0\\.177\\.3\\b"
+  },
+  "installer": {
+    "kind": "archive-tree",
+    "platforms": {
+      "linux-x86_64": {
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.3-linux-x64.tgz",
+        "sha256": "1f073be2c74e5e2377e7e0590ba428b1638f38e22939bc1796f8d9040187c008",
+        "root": "package/vendor/x86_64-unknown-linux-musl",
+        "entrypoint": "bin/codex",
+        "files": [
+          {
+            "path": "bin/codex",
+            "exec": true
+          },
+          {
+            "path": "bin/codex-code-mode-host",
+            "exec": true
+          },
+          {
+            "path": "codex-package.json"
+          },
+          {
+            "path": "codex-path/rg",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/bwrap",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/NOTICE.md"
+          },
+          {
+            "path": "codex-resources/voice/bin/codex-voice-host",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstapp.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstaudioconvert.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstaudioresample.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstcoreelements.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstopus.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstrtp.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstrtpmanager.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/libffi.so.8"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgio-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libglib-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgmodule-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgobject-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstallocators-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstapp-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstaudio-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstbase-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstnet-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstpbutils-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstreamer-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstrtp-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgsttag-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstvideo-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libintl.so.8"
+          },
+          {
+            "path": "codex-resources/voice/lib/libopus.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libpcre2-8.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libz.so.1"
+          },
+          {
+            "path": "codex-resources/voice/licenses/LGPL-2.1.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/Opus.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/PCRE2.md"
+          },
+          {
+            "path": "codex-resources/voice/licenses/libffi.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/proxy-libintl.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/sljit.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/zlib.txt"
+          },
+          {
+            "path": "codex-resources/voice/manifest.json"
+          },
+          {
+            "path": "codex-resources/voice/runtime.json"
+          },
+          {
+            "path": "codex-resources/voice/sources.json"
+          }
+        ]
+      },
+      "linux-aarch64": {
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.3-linux-arm64.tgz",
+        "sha256": "b0e25a0111b6302ede307ce9736daa7623c88cfe174dab345d0a94f6840a91dd",
+        "root": "package/vendor/aarch64-unknown-linux-musl",
+        "entrypoint": "bin/codex",
+        "files": [
+          {
+            "path": "bin/codex",
+            "exec": true
+          },
+          {
+            "path": "bin/codex-code-mode-host",
+            "exec": true
+          },
+          {
+            "path": "codex-package.json"
+          },
+          {
+            "path": "codex-path/rg",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/bwrap",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/NOTICE.md"
+          },
+          {
+            "path": "codex-resources/voice/bin/codex-voice-host",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstapp.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstaudioconvert.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstaudioresample.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstcoreelements.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstopus.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstrtp.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstrtpmanager.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/libffi.so.8"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgio-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libglib-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgmodule-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgobject-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstallocators-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstapp-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstaudio-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstbase-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstnet-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstpbutils-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstreamer-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstrtp-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgsttag-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstvideo-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libintl.so.8"
+          },
+          {
+            "path": "codex-resources/voice/lib/libopus.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libpcre2-8.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libz.so.1"
+          },
+          {
+            "path": "codex-resources/voice/licenses/LGPL-2.1.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/Opus.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/PCRE2.md"
+          },
+          {
+            "path": "codex-resources/voice/licenses/libffi.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/proxy-libintl.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/sljit.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/zlib.txt"
+          },
+          {
+            "path": "codex-resources/voice/manifest.json"
+          },
+          {
+            "path": "codex-resources/voice/runtime.json"
+          },
+          {
+            "path": "codex-resources/voice/sources.json"
+          }
+        ]
+      },
+      "linux-x86_64-musl": {
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.3-linux-x64.tgz",
+        "sha256": "1f073be2c74e5e2377e7e0590ba428b1638f38e22939bc1796f8d9040187c008",
+        "root": "package/vendor/x86_64-unknown-linux-musl",
+        "entrypoint": "bin/codex",
+        "files": [
+          {
+            "path": "bin/codex",
+            "exec": true
+          },
+          {
+            "path": "bin/codex-code-mode-host",
+            "exec": true
+          },
+          {
+            "path": "codex-package.json"
+          },
+          {
+            "path": "codex-path/rg",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/bwrap",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/NOTICE.md"
+          },
+          {
+            "path": "codex-resources/voice/bin/codex-voice-host",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstapp.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstaudioconvert.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstaudioresample.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstcoreelements.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstopus.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstrtp.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstrtpmanager.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/libffi.so.8"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgio-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libglib-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgmodule-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgobject-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstallocators-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstapp-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstaudio-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstbase-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstnet-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstpbutils-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstreamer-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstrtp-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgsttag-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstvideo-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libintl.so.8"
+          },
+          {
+            "path": "codex-resources/voice/lib/libopus.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libpcre2-8.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libz.so.1"
+          },
+          {
+            "path": "codex-resources/voice/licenses/LGPL-2.1.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/Opus.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/PCRE2.md"
+          },
+          {
+            "path": "codex-resources/voice/licenses/libffi.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/proxy-libintl.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/sljit.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/zlib.txt"
+          },
+          {
+            "path": "codex-resources/voice/manifest.json"
+          },
+          {
+            "path": "codex-resources/voice/runtime.json"
+          },
+          {
+            "path": "codex-resources/voice/sources.json"
+          }
+        ]
+      },
+      "linux-aarch64-musl": {
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.3-linux-arm64.tgz",
+        "sha256": "b0e25a0111b6302ede307ce9736daa7623c88cfe174dab345d0a94f6840a91dd",
+        "root": "package/vendor/aarch64-unknown-linux-musl",
+        "entrypoint": "bin/codex",
+        "files": [
+          {
+            "path": "bin/codex",
+            "exec": true
+          },
+          {
+            "path": "bin/codex-code-mode-host",
+            "exec": true
+          },
+          {
+            "path": "codex-package.json"
+          },
+          {
+            "path": "codex-path/rg",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/bwrap",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/NOTICE.md"
+          },
+          {
+            "path": "codex-resources/voice/bin/codex-voice-host",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstapp.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstaudioconvert.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstaudioresample.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstcoreelements.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstopus.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstrtp.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/gstreamer-1.0/libgstrtpmanager.so"
+          },
+          {
+            "path": "codex-resources/voice/lib/libffi.so.8"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgio-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libglib-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgmodule-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgobject-2.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstallocators-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstapp-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstaudio-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstbase-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstnet-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstpbutils-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstreamer-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstrtp-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgsttag-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstvideo-1.0.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libintl.so.8"
+          },
+          {
+            "path": "codex-resources/voice/lib/libopus.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libpcre2-8.so.0"
+          },
+          {
+            "path": "codex-resources/voice/lib/libz.so.1"
+          },
+          {
+            "path": "codex-resources/voice/licenses/LGPL-2.1.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/Opus.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/PCRE2.md"
+          },
+          {
+            "path": "codex-resources/voice/licenses/libffi.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/proxy-libintl.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/sljit.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/zlib.txt"
+          },
+          {
+            "path": "codex-resources/voice/manifest.json"
+          },
+          {
+            "path": "codex-resources/voice/runtime.json"
+          },
+          {
+            "path": "codex-resources/voice/sources.json"
+          }
+        ]
+      },
+      "darwin-x86_64": {
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.3-darwin-x64.tgz",
+        "sha256": "6b2129bbbca3acd3cc297a2d882c6a011cc4b10666331afa5bff750108d5c8ef",
+        "root": "package/vendor/x86_64-apple-darwin",
+        "entrypoint": "bin/codex",
+        "files": [
+          {
+            "path": "bin/codex",
+            "exec": true
+          },
+          {
+            "path": "bin/codex-code-mode-host",
+            "exec": true
+          },
+          {
+            "path": "codex-package.json"
+          },
+          {
+            "path": "codex-path/rg",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/NOTICE.md"
+          },
+          {
+            "path": "codex-resources/voice/bin/codex-voice-host",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/lib/libffi.8.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgio-2.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libglib-2.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgmodule-2.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgobject-2.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstapp-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstaudio-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstbase-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstnet-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstpbutils-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstreamer-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstrtp-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgsttag-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstvideo-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libintl.8.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libopus.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libpcre2-8.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libz.1.dylib"
+          },
+          {
+            "path": "codex-resources/voice/licenses/LGPL-2.1.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/Opus.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/PCRE2.md"
+          },
+          {
+            "path": "codex-resources/voice/licenses/libffi.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/proxy-libintl.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/sljit.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/zlib.txt"
+          },
+          {
+            "path": "codex-resources/voice/manifest.json"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstapp.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstaudioconvert.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstaudioresample.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstcoreelements.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstopus.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstrtp.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstrtpmanager.dylib"
+          },
+          {
+            "path": "codex-resources/voice/runtime.json"
+          },
+          {
+            "path": "codex-resources/voice/sources.json"
+          }
+        ]
+      },
+      "darwin-aarch64": {
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.3-darwin-arm64.tgz",
+        "sha256": "36c1be20358cb69de2152265ebede052e9fc5cc0160f26a739d429e87cebe357",
+        "root": "package/vendor/aarch64-apple-darwin",
+        "entrypoint": "bin/codex",
+        "files": [
+          {
+            "path": "bin/codex",
+            "exec": true
+          },
+          {
+            "path": "bin/codex-code-mode-host",
+            "exec": true
+          },
+          {
+            "path": "codex-package.json"
+          },
+          {
+            "path": "codex-path/rg",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/NOTICE.md"
+          },
+          {
+            "path": "codex-resources/voice/bin/codex-voice-host",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/lib/libffi.8.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgio-2.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libglib-2.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgmodule-2.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgobject-2.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstapp-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstaudio-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstbase-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstnet-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstpbutils-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstreamer-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstrtp-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgsttag-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libgstvideo-1.0.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libintl.8.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libopus.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libpcre2-8.0.dylib"
+          },
+          {
+            "path": "codex-resources/voice/lib/libz.1.dylib"
+          },
+          {
+            "path": "codex-resources/voice/licenses/LGPL-2.1.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/Opus.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/PCRE2.md"
+          },
+          {
+            "path": "codex-resources/voice/licenses/libffi.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/proxy-libintl.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/sljit.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/zlib.txt"
+          },
+          {
+            "path": "codex-resources/voice/manifest.json"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstapp.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstaudioconvert.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstaudioresample.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstcoreelements.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstopus.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstrtp.dylib"
+          },
+          {
+            "path": "codex-resources/voice/plugins/libgstrtpmanager.dylib"
+          },
+          {
+            "path": "codex-resources/voice/runtime.json"
+          },
+          {
+            "path": "codex-resources/voice/sources.json"
+          }
+        ]
+      },
+      "windows-x86_64": {
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.3-win32-x64.tgz",
+        "sha256": "f519573db75b9a5174d8e28339e7a5d523c663ab5d66b1fdaee822092324dcc3",
+        "root": "package/vendor/x86_64-pc-windows-msvc",
+        "entrypoint": "bin/codex.exe",
+        "files": [
+          {
+            "path": "bin/codex-code-mode-host.exe",
+            "exec": true
+          },
+          {
+            "path": "bin/codex.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-package.json"
+          },
+          {
+            "path": "codex-path/rg.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/codex-command-runner.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/codex-windows-sandbox-setup.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/NOTICE.md"
+          },
+          {
+            "path": "codex-resources/voice/bin/codex-voice-host.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/bin/gio-2.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/glib-2.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gmodule-2.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gobject-2.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstapp-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstapp.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstaudio-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstaudioconvert.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstaudioresample.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstbase-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstcoreelements.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstnet-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstopus.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstpbutils-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstreamer-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstrtp-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstrtp.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstrtpmanager.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gsttag-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstvideo-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/intl-8.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/libffi-8.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/opus.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/pcre2-8.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/vcruntime140.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/z.dll"
+          },
+          {
+            "path": "codex-resources/voice/licenses/LGPL-2.1.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/Opus.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/PCRE2.md"
+          },
+          {
+            "path": "codex-resources/voice/licenses/libffi.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/proxy-libintl.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/sljit.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/zlib.txt"
+          },
+          {
+            "path": "codex-resources/voice/manifest.json"
+          },
+          {
+            "path": "codex-resources/voice/runtime.json"
+          },
+          {
+            "path": "codex-resources/voice/sources.json"
+          },
+          {
+            "path": "codex-resources/voice/windows-crt.json"
+          }
+        ]
+      },
+      "windows-aarch64": {
+        "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.177.3-win32-arm64.tgz",
+        "sha256": "ba9d34945cb789b52f072f93cdfb8bdd0a6e7c505be16ac262eab658e59dd407",
+        "root": "package/vendor/aarch64-pc-windows-msvc",
+        "entrypoint": "bin/codex.exe",
+        "files": [
+          {
+            "path": "bin/codex-code-mode-host.exe",
+            "exec": true
+          },
+          {
+            "path": "bin/codex.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-package.json"
+          },
+          {
+            "path": "codex-path/rg.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/codex-command-runner.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/codex-windows-sandbox-setup.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/NOTICE.md"
+          },
+          {
+            "path": "codex-resources/voice/bin/codex-voice-host.exe",
+            "exec": true
+          },
+          {
+            "path": "codex-resources/voice/bin/gio-2.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/glib-2.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gmodule-2.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gobject-2.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstapp-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstapp.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstaudio-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstaudioconvert.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstaudioresample.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstbase-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstcoreelements.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstnet-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstopus.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstpbutils-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstreamer-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstrtp-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstrtp.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstrtpmanager.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gsttag-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/gstvideo-1.0-0.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/intl-8.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/libffi-8.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/opus.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/pcre2-8.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/vcruntime140.dll"
+          },
+          {
+            "path": "codex-resources/voice/bin/z.dll"
+          },
+          {
+            "path": "codex-resources/voice/licenses/LGPL-2.1.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/Opus.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/PCRE2.md"
+          },
+          {
+            "path": "codex-resources/voice/licenses/libffi.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/proxy-libintl.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/sljit.txt"
+          },
+          {
+            "path": "codex-resources/voice/licenses/zlib.txt"
+          },
+          {
+            "path": "codex-resources/voice/manifest.json"
+          },
+          {
+            "path": "codex-resources/voice/runtime.json"
+          },
+          {
+            "path": "codex-resources/voice/sources.json"
+          },
+          {
+            "path": "codex-resources/voice/windows-crt.json"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -2362,14 +2362,27 @@ fn install_locked(
         std::fs::rename(stage, &version_path).map_err(|e| io_err(&e))?;
     }
 
-    // Verify before anything live changes.
+    // Verify before anything live changes. Its HOME and working folder are a new folder in this attempt's temporary folder, never
+    // the version folder, so what the program writes for itself (Codex's `.codex`) is not left beside the files that were checked: it
+    // is removed as soon as the verify ends, and with the temporary folder (or by `clean_leftovers` after a crash) at the latest.
+    let tmp_name = format!(".tmp-{}", std::process::id());
+    let _kept_tmp = staged.is_none().then(|| TempDir {
+        path: agents.join(&tmp_name),
+    });
+    let verify_home = agents.join(&tmp_name).join(VERIFY_HOME);
     let checked = (|| {
         let program = version_path.join(plan.program_rel());
         if !std::fs::symlink_metadata(&program).is_ok_and(|m| m.is_file()) {
             return err(Code::VerifyFailed, "program_missing");
         }
+        root.subdir(OsStr::new(&tmp_name), true)
+            .and_then(|t| t.subdir(OsStr::new(VERIFY_HOME), true))
+            .map_err(|e| io_err(&e))?;
+        agora_platform::restrict_to_owner(&verify_home).map_err(|e| io_err(&e))?;
         // ADR-0142 Amendment C: a tree's entrypoint runs by its full path in the new folder, beside the files it looks for.
-        run_verify(&program, &plan.verify, &version_path, tools.verify_timeout)
+        let ran = run_verify(&program, &plan.verify, &verify_home, tools.verify_timeout);
+        let _ = std::fs::remove_dir_all(&verify_home);
+        ran
     })();
     // A kept program is read again after it ran: what is linked is what the person signed, or nothing changes.
     let checked = checked.and_then(|()| {
@@ -2756,8 +2769,12 @@ fn prune(name_path: &Path, launcher: &Path, name: &str, new: &str, previous: Opt
     }
 }
 
-/// Runs `program args...` with a 10 second limit, an empty environment but a fixed safe `PATH` and a home inside the version
-/// folder (no token or secret of the caller reaches it), stdin closed, and matches the first 4096 bytes of its output.
+/// The verify's own HOME, in the install's temporary folder (`.tmp-<pid>/verify-home`).
+const VERIFY_HOME: &str = "verify-home";
+
+/// Runs `program args...` with a 10 second limit, an empty environment but a fixed safe `PATH` and `cwd` as its home and working
+/// folder (a throwaway one beside the stage: no token or secret of the caller reaches it, and nothing it writes stays in the version
+/// folder), stdin closed, and matches the first 4096 bytes of its output.
 fn run_verify(
     program: &Path,
     verify: &Verify,
