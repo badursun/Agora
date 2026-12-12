@@ -125,5 +125,13 @@ agent-3 stand ended=item secs=647
 - **Seen, not of the stand:** the scratch folder was inside the Agora checkout, so Claude Code asked once whether to allow the
   checkout's `CLAUDE.md` import of `AGENTS.md`, outside its folder (answered no). Folder trust took Down and Enter, as on Linux.
 - **Seen, not of the stand:** after the block, each of Codex's mesh tool calls showed "Calling agora-mesh.… · Running hooks" for about
-  a minute before its approval appeared. No hook process was running then, and every hook but `Stop` has a 5 s `timeout`.
+  a minute before its approval appeared. t-6612 (2026-12-13) found the cause: not a hook of Agora's. That machine's own
+  `~/.codex/hooks.json` holds another program's `PermissionRequest` hook. It posts each approval to a local app on 127.0.0.1 and waits
+  for the answer, with `curl --max-time 3600`. Codex runs a user's hooks beside the `-c hooks.*` ones the node gives, so an agent
+  Agora starts waits on it too. On a scratch node with codex-cli 0.177.3, a process watch under the agent saw:
+  - Agora's `UserPromptSubmit` and `PostToolUse` reports, each done in about 1.5 s (Windows PowerShell 7 start included);
+  - that `curl` running for 27 s, after which the call went on without Codex's own prompt.
+
+  The earlier check missed it because it looked only for command lines naming the scratch folder. Machines without such a user hook
+  (gmktec, mac) have no wait. Nothing for Agora to change.
 - Left behind: folder trust for the deleted scratch folder in Claude Code's and Codex's own settings, and Codex's "Trust all" hooks.
