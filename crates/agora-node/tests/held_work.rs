@@ -166,18 +166,20 @@ impl Env {
 
 #[test]
 fn a_folders_agents_are_told_of_work_held_past_the_threshold_and_not_again_once_it_is_pushed() {
-    let env = Env::new();
+    // Before the node starts: its watch's first tick would otherwise wait the default 15 s while the loop below moves the clock.
     agora_node::held_watch::set_tick_for_tests(Duration::from_millis(500));
+    let env = Env::new();
     let a = env.launch();
     let b = env.launch();
-    // Agent a leases one of the two files, for longer than the clock will move.
+    // Agent a leases one of the two files, for longer than the clock will move: the lease is judged on the watch's moved
+    // clock, which the loops below move up to about 60 h on a slow machine (10 minutes a step), so a day was not enough.
     {
         let mesh = env.node().mesh.mesh();
         let mut m = mesh.lock().unwrap();
         let r = agora_mesh::mcp::board_tool(
             &AgentId::new(a.as_str()),
             "lease_acquire",
-            &json!({"paths": ["leased.txt"], "ttl_s": 86_400}),
+            &json!({"paths": ["leased.txt"], "ttl_s": 30 * 86_400}),
             &mut m,
             now_ms(),
         )
