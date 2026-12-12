@@ -42,11 +42,11 @@ fn hub_cold_start_against_history_size() {
     let mut kinds: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for e in &events {
         let ev = Event::decode(e.payload.as_slice()).unwrap();
-        let k = format!("{:?}", ev.body.as_ref().unwrap())
-            .split('(')
-            .next()
-            .unwrap()
-            .to_string();
+        // An event whose body this build does not know decodes with none: counted, not a panic.
+        let k = ev.body.as_ref().map_or_else(
+            || "(no body)".to_string(),
+            |b| format!("{b:?}").split('(').next().unwrap().to_string(),
+        );
         let c = kinds.entry(k).or_default();
         c.0 += 1;
         c.1 += e.payload.len();
@@ -58,7 +58,7 @@ fn hub_cold_start_against_history_size() {
         events.len(),
         events.iter().map(|e| e.payload.len()).sum::<usize>()
     );
-    for (k, (n, b)) in by.iter().take(12) {
+    for (k, (n, b)) in by.iter().take(25) {
         println!("MEASURE   {k:<24} {n:>7} events {:>9} bytes", b);
     }
     let max_seq: BTreeMap<&str, u64> = events.iter().fold(BTreeMap::new(), |mut m, e| {
@@ -69,7 +69,13 @@ fn hub_cold_start_against_history_size() {
     let dir = std::env::temp_dir().join(format!("agora-r4-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    for copies in [1u64, 10, 50, 100] {
+    // `AGORA_MEASURE_COPIES=1,2` limits the repeats (a big log times 100 is tens of GB); default as before.
+    let copies_list: Vec<u64> = std::env::var("AGORA_MEASURE_COPIES")
+        .ok()
+        .map(|v| v.split(',').filter_map(|c| c.trim().parse().ok()).collect())
+        .filter(|v: &Vec<u64>| !v.is_empty())
+        .unwrap_or_else(|| vec![1, 10, 50, 100]);
+    for copies in copies_list {
         let file = dir.join(format!("hub-{copies}.db"));
         {
             let store = SqliteStore::open(&file).unwrap();

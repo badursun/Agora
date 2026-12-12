@@ -129,6 +129,46 @@ usage events, which moves the budget from about three months of such use to year
 tail) stays the next step if a hub's history still grows past it; it needs its own design for versioning, corruption fallback and
 backups.
 
+#### Re-measured on today's log (2026-12-13, t-6782, ADR-0135 decision 1)
+
+The same test, on a read-only snapshot (SQLite's backup API) of gmktec's standby copy of blackview's hub log: **514 258 events**
+over 31 days (2026-11-11 to 2026-12-12), 118.5 MB of payload, 7 nodes and 497 agents in the view. The test now counts an event whose
+body it cannot read as `(no body)` and takes `AGORA_MEASURE_COPIES` (it still repeats 1, 10, 50 and 100 times by default; a log this
+size repeated 100 times is tens of GB). Release build of `agora-hub`, Linux, AMD Ryzen 7 PRO 6850H (gmktec-ubuntu), no other cargo
+running, three runs; the snapshot was deleted afterwards.
+
+| Events | Database | Rebuild (3 runs) | `Hub::open` (3 runs) |
+| --- | --- | --- | --- |
+| 514 258 (the log as it is) | 149 MiB | 610, 546, 549 ms | 612, 599, 593 ms |
+| 1 028 516 (twice over) | 298 MiB | 1 101, 1 087, 1 080 ms | 1 130, 1 087, 1 101 ms |
+
+**The log is over the 500 ms budget now: `Hub::open` takes about 0.6 s, 20% over.** The cost is about 1.15 ms per 1 000 events,
+twice the 0.55 of 2026-11-14, so the budget is passed near 430 000 events. Twice the events takes twice the time, so the replay
+is still linear. Why the rate doubled was not measured (the view holds more agents and kinds, and the events are bigger).
+
+What the log is made of (events, then share of the events):
+
+| Kind | Events | Share | Payload |
+| --- | --- | --- | --- |
+| `AgentUsageReported` | 178 395 | 34.7% | 10.2 MB |
+| `MessagePosted` | 93 127 | 18.1% | 78.9 MB (66.5% of all payload) |
+| `AgentUnreadChanged` | 58 822 | 11.4% | 10.8 MB |
+| `NodeResources` | 54 569 | 10.6% | 5.4 MB |
+| `AgentStateChanged` | 40 697 | 7.9% | 1.5 MB |
+| `LeaseGranted` / `LeaseReleased` | 24 589 / 16 484 | 4.8% / 3.2% | 3.3 MB |
+| `WorkspaceStatusChanged` | 16 624 | 3.2% | 1.9 MB |
+| every other kind | 30 951 | 6.0% | 6.6 MB |
+
+Usage reports are still the biggest kind but are 35% of the log, not 96%, since the node merges them (`usage_merge`). The rest is
+chatty by count (unread counts, node resources, state changes and leases are 38% together) and Team chat is two thirds of the bytes.
+The 500 ms budget is therefore passed by a hub with about a month of five-agent-plus use, not by one kind alone.
+
+Per ADR-0135, decision 2 (replay checkpoints) is now due. A cheaper first step may exist: in the view,
+`NodeResources`, `AgentUnreadChanged` and `AgentStateChanged` overwrite the node's or agent's earlier figures (latest wins), so
+coalescing them at the source (as usage reports are) would shrink the log before a checkpoint format is built. That is a design
+question, not measured here. The choice is the
+maintainer's; it is card t-6820 ("Decide: ADR-0135 decision 2").
+
 ### Hub delivery during local-board churn (t-803, 2026-12-04)
 
 Blackview, Ryzen 5 7430U, release build of `489fcefeb`. The hub used two distinct pinned CPU cores and SQLite on disk.
