@@ -5,7 +5,8 @@ which systems it applies to, what to do on a real machine with the released Agor
 written down in this repository. The entries added after 0.3.33 need a newer release, named in each one's **Builds:** line: RM-64
 needs 0.3.34, RM-62 0.3.35, RM-63 and RM-65 0.3.36, and RM-61 0.3.38; on an older release they are recorded as **skip**. A run on a
 newer release builds `agora-fake-agent` from that release's tag (S2). When a row is added to `docs/capabilities.md`, add its entry
-here in the same change. The release-specific checks in RM-66 through RM-73 cover the features added after the 2026-12-03 runs.
+here in the same change. The release-specific checks in RM-66 through RM-85 cover the features added after the 2026-12-03 runs;
+RM-74 through RM-85 cover 0.3.68 to 0.3.70, and each names its release in its **Builds:** line.
 Use the tagged executable and its embedded web window for those checks. Record separately any capability that the tag does not offer.
 
 This is a first draft written from the docs and the code, not from a run. Where a step turns out to be wrong on a real machine, fix
@@ -914,6 +915,9 @@ for one. Record the version's unavailable parts as skips, with the part that was
   project. Read the message at desktop and phone widths. Reload and reopen the same project.
 - **See:** mailbox folders and their unread counts match the intended recipients. The post is still visible in the correct project
   after reload.
+- **Builds (own posts):** 0.3.71 (ADR-0106 Amendment A). **Do:** as the signed-in person, post to the project, reload, and open the
+  same window again as a second window of that person. **See:** the post says "You" and sits under From me, not To me, and is not
+  unread to its writer; an older hub keeps only what the window itself wrote.
 
 ### RM-68 Agents start agents under an owner's grant
 - **OS:** Linux, macOS, Windows.
@@ -969,3 +973,114 @@ for one. Record the version's unavailable parts as skips, with the part that was
   check both profiles.
 - **See:** the second profile receives the same string, with nothing sent to the agent until the person chooses Send. The item
   disappears from both profiles after Clear.
+
+### RM-74 A machine's own name
+- **OS:** Linux, macOS, Windows (the hub's window; the machine can be any).
+- **Builds:** 0.3.68 (`agora hub machines rename`; the window's Rename… from 0.3.68; ADR-0073 Amendment A).
+- **Do:** In the owner's window open a machine card's ⋯ menu, choose Rename…, and give it "Build server". Then run
+  `agora hub machines rename ID ""`. Try Rename… and the command as a member and as a viewer of the test hub.
+- **See:** the machine is shown by the name first, with its host name and id beside it in a muted face; its id, agents, roles and
+  permissions are unchanged, and the id still shows where a machine is chosen or acted on (Start, Update, Forget). The empty name
+  brings the host name back. A member and a viewer are refused (`auth.forbidden`); the audit trail says "Renamed a machine" with the
+  name before and after.
+
+### RM-75 Restart a machine's Agora from its card
+- **OS:** Linux, macOS, Windows (a supervised disposable node).
+- **Builds:** 0.3.69 (ADR-0019 Amendment D).
+- **Do:** Run a disposable node under `agora supervise` with a fake agent. In the owner's window open its ⋯ menu and choose
+  **Restart Agora on this machine**; confirm. Do it again within 2 minutes of the start. Set `node.restart = off` in the node's
+  policy file and try once more. Restart the hub the same way when the window offers it.
+- **See:** the node restarts without an update and the fake agent keeps running on Linux and macOS (record what Windows does). The
+  window reconnects by itself. The restart inside 2 minutes and the one with the policy off are refused with their reasons, and the
+  node does not restart.
+
+### RM-76 An agent's own updates, from the machine's page
+- **OS:** Linux, macOS, Windows.
+- **Builds:** 0.3.69 (ADR-0166 and Amendment A).
+- **Do:** Open Machines › a machine › Manage. Use Check for update on a kind that has a check, and Update on a kind that does not.
+  With a fake kind whose updater is a copy of a fake program, run Update on a kind with no running agent, then on a kind while one of
+  its agents runs, once without and once with "Update even while they run". Use **Update all agents** beside Add a machine, and Settings → Agents, which links there.
+- **See:** Check for update is offered only for kinds that have a check, and the list names only agents the machine would update.
+  A kind with a running agent says "Agents of this kind are running. Stop them first, or choose to update even while they run."
+  without the choice, and with it the running agents keep their current program until they start again. Update all agents asks
+  first ("Update all agents on N machines?") and updates each machine that can.
+
+### RM-77 Forgetting a known folder
+- **OS:** Linux, macOS, Windows.
+- **Builds:** 0.3.68 (ADR-0157 Amendment B; `agora hub folders` from 0.3.68).
+- **Do:** Start an agent in a folder so the hub remembers it, then move or delete that folder. Open Start an agent and Add a
+  project. Use the row's × (**Forget**) as the owner. Run `agora hub folders` and `agora hub folders forget --machine ID PATH`.
+  Try the × as a member.
+- **See:** the missing folder is listed last as **Not found** and is not filled in as the default. Forgetting removes it for that
+  machine in every window until the machine reports it again; the command lists and forgets the same. A member cannot forget.
+
+### RM-78 A shared project's flow runs on the hub
+- **OS:** Linux, macOS, Windows (two or more machines in one hub's project).
+- **Builds:** 0.3.70 (ADR-0169 Amendment A; `scripts/e2e-flow-shared.mjs`).
+- **Do:** With two nodes in a shared project, open the board's Flow page as the owner and set up a flow (Set up a flow…) with a give,
+  a check and a report step. Move a card in. Stop the flow while a check runs. Enable it again. Restart the hub and watch the card.
+- **See:** the hub takes the next card and gives it to an agent on a machine whose policy allows flow work. The flow's line and page
+  say "N of M tasks taken · K of L checks this hour". Stopping ends the running check, and enabling again sends it again. After the
+  hub restarts the flow carries on with no board call, and a give that waits on a spent plan limit tells the leader once.
+
+### RM-79 A flow's message to you
+- **OS:** Linux, macOS, Windows (the window and the terminal client).
+- **Builds:** 0.3.70 (ADR-0169 Amendment B, `flow.person_message.v1`).
+- **Do:** Run a flow with a step that messages the person; let a card reach it. Open the right sidebar's Team chat on a second
+  window of the same person and reload. Open the terminal client's Team chat.
+- **See:** a row says "Flow <name> · to you", then the flow's own text as plain text, with the task's link; the
+  same row after a reload and in the terminal client; one row per step, not per window.
+
+### RM-80 Mark done and Send to review are signed on a machine's own board
+- **OS:** Linux, macOS, Windows.
+- **Builds:** 0.3.70 (ADR-0163 Amendment B, `board.finish.signed.v1`; `scripts/e2e-machine-board-edit.mjs`).
+- **Do:** On a machine that writes a board of its own, with Review on and a card in Review, use Mark done and Send to review from
+  the owner's window on a trusted device, and from a window that cannot pass the signature on.
+- **See:** the finish goes through when the owner's device signed it; without a signature the machine refuses it and nothing is
+  sent. A window too old to sign says its Agora must be updated (the window's own words).
+
+### RM-81 An agent's mesh mail inside its own turn, and standing by
+- **OS:** Linux, macOS, Windows.
+- **Builds:** 0.3.69 for the mail in the turn, 0.3.70 for standing by (ADR-0175). Needs a real Claude Code or Codex on a scratch
+  account; with none, record **skip** and cite `docs/reviews/2026-12-12-hook-mail-real-runs.md`.
+- **Do:** Start the agent through Agora. While it works, have another agent send it a direct message. After its turn ends, send
+  another. Set `mesh.wake_terminal = off` on the machine and send one more.
+- **See:** inside its turn the agent's context gets one line, "You have N unread Agora mesh messages…", without the message's text,
+  and its turn does not end until it has looked (at most 3 times in a row). After the turn it stands by for the next direct message
+  for up to 30 minutes and `agora agent list` says idle, not working. With the setting off it gets no line.
+
+### RM-82 An agent reads its project's channel notices
+- **OS:** Linux, macOS, Windows.
+- **Builds:** 0.3.70 (ADR-0130 Amendment C, the mesh tool `project_notices`).
+- **Do:** Let a task of a fake project be accepted so it makes a notice. From a fake agent of that project call `project_notices`;
+  call it from an agent of another project.
+- **See:** the first returns that project's notices of the last 7 days (ids and times, as the window shows them); the other
+  returns none of them.
+
+### RM-83 A machine whose certificate ended says it must join again
+- **OS:** Linux, macOS, Windows (the hub's window and the terminal client).
+- **Builds:** 0.3.69 (ADR-0085, t-6183).
+- **Do:** On a disposable node, let its certificate end while the node is offline (the renewal tests' short-lived certificate), then
+  bring it online. Open Machines and the terminal client. Run the two commands it names (`agora hub code`, then `agora node enroll`).
+- **See:** the machine says **Needs to join again** with the two commands under its own name, the terminal client says so on its
+  line, and `agora hub machines` shows the certificate's real end. After the commands it reconnects within a minute with no restart
+  and keeps its agents and waiting work.
+
+### RM-84 A shared folder that holds work too long
+- **OS:** Linux, macOS, Windows.
+- **Builds:** 0.3.68 (ADR-0173; `scripts/e2e-changes-shared-folder.mjs`).
+- **Do:** Run two fake agents in one folder. Set `workspace.held_after = 30m` in the node's policy. One agent leaves a changed file
+  with no lease; the other commits without pushing. Wait past the limit. Set `workspace.held_notice = off` and wait again.
+- **See:** the pane's header and the rail's Changes list say so beside the changed files, as "3 files uncommitted for 3 hr · 1 commit
+  not pushed" in the window's words. The project's running leader (else the agents in that folder) gets one notice in its inbox,
+  then again after a longer time, and none with the notice off.
+
+### RM-85 A project's GitHub tab through a machine's own login
+- **OS:** Linux, macOS, Windows (a machine with the GitHub CLI signed in; a throwaway repository).
+- **Builds:** 0.3.68 (ADR-0172).
+- **Do:** In an empty GitHub tab as the owner, use "Connect with <machine>'s GitHub login". Or run `agora node github connect` in the
+  project's folder. Sign the CLI out, then reload the tab. Set `github.gh_read = off` in the machine's policy and run
+  `agora doctor`.
+- **See:** the tab lists the repository's open pull requests, issues and checks and says it reads through that machine's login; it
+  never writes and keeps no token. After the CLI is signed out the tab says the login stopped working. With the policy off it
+  stops. `agora node github disconnect` removes the connection, and `agora doctor` lists each one.
