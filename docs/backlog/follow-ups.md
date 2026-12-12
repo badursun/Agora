@@ -12,15 +12,9 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   task's notice (ADR-0130) and a flow's message to the person (ADR-0169 Amendment B) are rows of the right sidebar's Team chat only
   (`ChannelNotices`); the mailbox that the Team chat place and the phone now draw lists messages alone, so a person on the phone never
   sees a flow's message.
-- **One damaged review on a machine's board below version 6 sets the whole store aside** (t-6485, 2026-12-12; not proved). The
-  version-6 check (`local_board.rs`, before `sort_rows`) refuses the whole store when any row looks person-finished, and a review whose
-  metadata decodes to its default (empty bytes) counts as one; t-6454 sets a damaged card aside alone. Making it a per-row reason
-  ("version") would change t-6360's deliberate whole-store assertion in `person_finish_open_card_done_and_review_and_version_6_round_trip`;
-  only a damaged row reaches it.
-- **A machine-board card read is not checked again against a grant revoked while it was in flight** (t-6485, 2026-12-12; not proved).
-  `scope.rs` `confine_answer` passes every `TaskRead` answer, where the folder answers re-check access when they arrive, so a member
-  whose project grant is revoked within the command deadline still gets the answer of a read sent before. Its history rows also keep
-  their `text`; latent while a node sends no history.
+- **A machine-board card read's history keeps its rows' `text` for a scoped window** (t-6485, 2026-12-12; latent): `scope.rs`
+  `confine_answer` clears a `TaskRead` history row's actors but not its `text`. No machine sends history today (t-6381); before one
+  does, clear the text of a row whose actor the window may not see, as the hub's own read does.
 - **F2691's Windows variant needs a Windows run** (t-6472, 2026-12-12): std's `Instant` on Windows cannot go back past the machine's
   start, so a resume older than the uptime could not be placed. The fix counts it as now; prove on WHITE that a reboot within the hour
   after resumes keeps the bounds.

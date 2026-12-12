@@ -20,7 +20,7 @@ pub(super) struct Inflight {
     pub(super) approval_decision: Option<crate::audit::ApprovalDecision>,
     /// ADR-0049 Amendment A: a member's folder listing or folder details, by the command's schema name. The answer reaches them only
     /// when the folder the machine opened is inside their projects (`Scope::confine_answer`), otherwise `auth.forbidden` naming it.
-    pub(super) confined: Option<String>,
+    pub(super) confined: Option<Confined>,
     /// ADR-0130 Amendment B: the reference this dispatch carries, settled by the node's answer (or its absence).
     pub(super) dispatch_ref: Option<Vec<u8>>,
     /// ADR-0088 Amendment A point 7: the person who sent this `AgentLaunch`, remembered as the agent's starter when the node answers.
@@ -41,6 +41,32 @@ pub(super) struct Inflight {
 
 /// t-3777: the member's own devices, as the hub registered them, and their `GrantRevoke` waiting for the machine's grant list with
 /// the action a refusal names.
+/// A member's command whose answer is checked against their scope as it is when the answer arrives ([`Inflight::confined`]).
+pub(super) struct Confined {
+    /// The command's schema name, named by the `auth.forbidden` that refuses its answer.
+    pub(super) action: String,
+    /// t-6622: a card read's project on the machine it was sent to. Its answer names no project, so it reaches the member only while
+    /// they still hold this one there (a grant revoked while the read was in flight rebuilds the scope without it).
+    pub(super) read_project: Option<String>,
+}
+
+impl Confined {
+    #[cfg(test)]
+    pub(super) fn read(action: &str, project: &str) -> Self {
+        Self {
+            action: action.into(),
+            read_project: Some(project.into()),
+        }
+    }
+
+    /// Whether the answer may reach a member with `scope`, before [`crate::scope::Scope::confine_answer`] reads it.
+    fn still_held(&self, scope: &crate::scope::Scope, node: &str) -> bool {
+        self.read_project
+            .as_ref()
+            .is_none_or(|project| scope.holds_project_on(node, project))
+    }
+}
+
 pub(super) struct GrantCheck {
     pub(super) signers: std::collections::BTreeSet<String>,
     pub(super) revoke: Option<(v1::CommandRequest, String)>,
@@ -1176,7 +1202,13 @@ where
                 .then_some(req.command.as_ref())
                 .flatten()
                 .filter(|c| crate::scope::Scope::answers_confined(c))
-                .map(|_| command_name(&req)),
+                .map(|c| Confined {
+                    action: command_name(&req),
+                    read_project: match c {
+                        command_request::Command::TaskRead(read) => Some(read.project_id.clone()),
+                        _ => None,
+                    },
+                }),
             dispatch_ref: dispatch_ref.clone(),
             starter: matches!(req.command, Some(command_request::Command::AgentLaunch(_)))
                 .then(|| who.user.clone()),
@@ -1395,12 +1427,16 @@ fn settle(
                 hub.quota_word_taken(&item.node, word.clone(), now_ms());
             }
             // A member's folder answer: only a folder inside their projects (a scope is always there when this is set).
-            if let Some(action) = &item.confined {
+            if let Some(confined) = &item.confined {
                 let signers = item.grant_check.as_ref().map(|c| &c.signers);
-                if !scope.is_some_and(|s| s.confine_answer(&item.node, &mut r, signers)) {
+                if !scope.is_some_and(|s| {
+                    confined.still_held(s, &item.node)
+                        && s.confine_answer(&item.node, &mut r, signers)
+                }) {
                     r = error_response(
                         &item.client_request_id,
-                        &Error::new(ErrorCode::AuthForbidden).with("action", action.as_str()),
+                        &Error::new(ErrorCode::AuthForbidden)
+                            .with("action", confined.action.as_str()),
                     );
                 }
             }

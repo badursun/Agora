@@ -3343,6 +3343,85 @@ mod audit_cleanup_tests {
         assert!(inflight.is_empty());
     }
 
+    /// t-6622 (t-6485's follow-up): a member's read of a card on a machine's own board is answered only while they still hold that
+    /// project there. A grant revoked while the read was in flight rebuilds the window's scope without it; the answer that arrives then
+    /// is refused (`auth.forbidden`), as a folder answer outside the scope is.
+    #[tokio::test]
+    #[allow(clippy::unwrap_used, clippy::expect_used)]
+    async fn a_card_read_answered_after_its_project_grant_is_revoked_is_refused() {
+        let hub =
+            Arc::new(Hub::open(crate::store::SqliteStore::open_in_memory().unwrap()).unwrap());
+        let view = View::default();
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let accepting = tokio::spawn(async move {
+            agora_protocol::ws::accept_with_token(server)
+                .await
+                .unwrap()
+                .0
+        });
+        let mut window = agora_protocol::ws::connect(client, "ws://localhost/")
+            .await
+            .unwrap();
+        let mut conn = accepting.await.unwrap();
+        let access = || None;
+        // Held, and revoked: the member's scope before and after the read's answer.
+        let held = crate::scope::Scope::from_view(["n1/p".into()].into(), &view);
+        let revoked = crate::scope::Scope::from_view(["n1/other".into()].into(), &view);
+        for (scope, ok) in [(&held, true), (&revoked, false)] {
+            let (send, reply) = tokio::sync::oneshot::channel();
+            assert!(send
+                .send(v1::CommandResponse {
+                    result: Some(command_response::Result::Ok(v1::CommandOk {
+                        result: Some(v1::command_ok::Result::TaskRead(v1::TaskReadResult {
+                            detail: "the card's text".into(),
+                            ..Default::default()
+                        })),
+                    })),
+                    ..Default::default()
+                })
+                .is_ok());
+            let mut inflight = vec![Inflight {
+                client_request_id: "read".into(),
+                node: "n1".into(),
+                relay: None,
+                audit: None,
+                fresh_command: true,
+                approval_decision: None,
+                reply,
+                answered: None,
+                deadline: tokio::time::Instant::now() + Duration::from_secs(5),
+                confined: Some(super::commands::Confined::read("TaskRead", "p")),
+                dispatch_ref: None,
+                starter: None,
+                clone_session: None,
+                quota_word: None,
+                github_prepare: None,
+                rollup: None,
+                grant_check: None,
+            }];
+            answer_ready(&mut conn, &mut inflight, &hub, Some(scope), &access)
+                .await
+                .unwrap();
+            let f = tokio::time::timeout(Duration::from_secs(2), window.recv())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let r = v1::CommandResponse::decode(f.payload.as_slice()).unwrap();
+            match r.result {
+                Some(command_response::Result::Ok(_)) => assert!(
+                    ok,
+                    "the card reached a member who no longer holds its project"
+                ),
+                Some(command_response::Result::Err(e)) => {
+                    assert!(!ok, "{e:?}");
+                    assert_eq!(e.code, "auth.forbidden");
+                }
+                None => panic!("no answer"),
+            }
+        }
+    }
+
     #[tokio::test]
     async fn an_older_command_must_time_out_while_cleanup_waits_for_a_newer_one(
     ) -> Result<(), crate::store::StoreError> {

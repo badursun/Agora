@@ -1015,7 +1015,8 @@ impl Scope {
             }),
             // ADR-0163 (t-6381): a card read from a machine's own board: no claim revision, as the hub's own read sends a scoped
             // window none (`Hub::task_read`; Take back is the owner's), and no person or agent behind a history line (a machine's
-            // board sends none today).
+            // board sends none today). The answer names no project: the caller checks the read's own project against the scope as it
+            // is when the answer arrives (t-6622, `Confined::still_held`).
             Some(R::Ok(v1::CommandOk {
                 result: Some(Ok_::TaskRead(r)),
             })) => {

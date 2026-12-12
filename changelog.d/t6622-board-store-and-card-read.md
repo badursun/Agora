@@ -1,0 +1,2 @@
+- A machine's board whose store is older than the person-finished cards no longer sets the whole store aside for one damaged card. That card is kept aside, and the rest of the board opens.
+- A member whose project grant is taken away while a card's details are loading from a machine no longer gets that card's details (`auth.forbidden`).

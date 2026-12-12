@@ -380,14 +380,72 @@ fn person_finish_open_card_done_and_review_and_version_6_round_trip() {
     );
     drop(s);
 
-    // Bidirectional guard: a store holding VERSION_6 rows stamped with version 5 is set aside.
+    // Bidirectional guard: VERSION_6 rows in a store stamped with version 5 are not read. t-6622: each is set aside alone and kept
+    // beside the store (before, the whole store was set aside), and the board opens without them.
     let mut downgraded = v6_json;
     downgraded["version"] = serde_json::json!(5);
     std::fs::write(&store_path, serde_json::to_vec(&downgraded).unwrap()).unwrap();
     let s = MeshServer::new(&d.0.join("m"), Limits::default()).unwrap();
     s.open_local_boards(&d.0, "n", &["p".to_owned()].into());
-    assert!(s.local_boards.lock().unwrap().is_none());
-    assert!(d.0.join("local-task-boards.json.corrupt").exists());
+    assert!(s.local_boards.lock().unwrap().is_some());
+    assert!(!d.0.join("local-task-boards.json.corrupt").exists());
+    assert!(s
+        .mesh
+        .lock()
+        .unwrap()
+        .export_tasks()
+        .1
+        .iter()
+        .all(|t| t.id.as_str() != done_id && t.id.as_str() != review_id));
+    assert_eq!(rows_aside::count(&d.0).unwrap(), 2);
+    drop(s);
+}
+
+/// t-6622 (t-6485's follow-up): below VERSION_6 no release writes a card a person finished (Done or Review with no holder, or a review
+/// no agent reported), so such a row there is damaged: it is set aside alone, kept beside the store as t-6454 keeps any row this node
+/// cannot read, and the rest of the board opens. Before, the whole store was set aside (quarantined), and every other card with it.
+#[test]
+fn a_person_finished_row_in_a_store_below_version_6_is_set_aside_alone() {
+    let d = dir("person-finish-below-6");
+    let s = server(&d.0);
+    let kept = s
+        .edit_own_board("p", create("kept", TaskStage::Todo), 1)
+        .unwrap();
+    let spoiled = s
+        .edit_own_board("p", create("spoiled", TaskStage::Todo), 2)
+        .unwrap();
+    drop(s);
+    let path = d.0.join("local-task-boards.json");
+    let mut store: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(store["version"].as_u64().unwrap() < 6);
+    let row = store["tasks"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["id"] == spoiled.as_str())
+        .unwrap();
+    row["state"] = serde_json::json!("done");
+    row["owner"] = serde_json::Value::Null;
+    std::fs::write(&path, serde_json::to_vec(&store).unwrap()).unwrap();
+
+    let s = MeshServer::new(&d.0.join("m"), Limits::default()).unwrap();
+    s.open_local_boards(&d.0, "n", &["p".to_owned()].into());
+    assert!(
+        s.local_boards.lock().unwrap().is_some(),
+        "the board opens with the card it can read"
+    );
+    assert!(!d.0.join("local-task-boards.json.corrupt").exists());
+    assert_eq!(task(&s, &kept).title, "kept");
+    assert!(s
+        .mesh
+        .lock()
+        .unwrap()
+        .export_tasks()
+        .1
+        .iter()
+        .all(|t| t.id.as_str() != spoiled));
+    assert_eq!(rows_aside::count(&d.0).unwrap(), 1);
     drop(s);
 }
 

@@ -639,10 +639,6 @@ impl LocalBoards {
                 if teams::any_flow(&boards.teams) && stored.version < VERSION_5 {
                     return Err(invalid());
                 }
-                // Person-finished ownerless Done/Review cards require VERSION_6.
-                if stored.tasks.iter().any(Row::has_person_finish) && stored.version < VERSION_6 {
-                    return Err(invalid());
-                }
                 boards.flows = flows::restore(stored.flows.clone(), &boards.teams)?;
                 boards.flow_runs = boards.flow_runs_now();
                 if !boards.teams.keys().all(|p| stored.projects.contains(p)) {
@@ -673,6 +669,7 @@ impl LocalBoards {
                     std::mem::take(&mut stored.tasks),
                     node,
                     stored.revision,
+                    stored.version,
                     mesh.limits(),
                 )?;
                 // ADR-0155: a store written before the team writer was on does not say who held its cards. Once it is on, every such card
@@ -762,6 +759,7 @@ impl LocalBoards {
         rows: Vec<Row>,
         writer: &str,
         revision: u64,
+        version: u32,
         limits: Limits,
     ) -> io::Result<(Vec<Row>, Vec<TaskEntry>, Vec<(Row, &'static str)>)> {
         if next == 0 || next >= super::MAX_FIRST_ID || rows.len() > MAX_TASKS {
@@ -807,6 +805,9 @@ impl LocalBoards {
                     Some("duplicate")
                 } else if row.clone().into_entry().is_err() {
                     Some("entry")
+                } else if version < VERSION_6 && row.has_person_finish() {
+                    // A card a person finished is written only at VERSION_6 (t-6360): below it, such a row is damaged (t-6622).
+                    Some("version")
                 } else {
                     None
                 }

@@ -3720,7 +3720,8 @@ taken out), its dependencies, no history, and while the card is claimed its clai
 `task.not_found`, a project the board does not hold `board.unavailable`. The hub forwards it for the unscoped owner or a reader whose
 grant holds the project on that node, only to a node that writes that project's board (else `protocol.invalid_message`, `field:
 target_node`) and offers the word (else `protocol.capability_missing`); a scoped window's answer carries claim revision 0 and no actor
-in its history. The hub publishes the word, and the window opens such a card's details, read-only, only then. A `TaskRead` naming no
+in its history, and reaches it only while the person still holds that project on that node when the answer arrives (a grant revoked
+while the read was in flight: `auth.forbidden`, t-6622). The hub publishes the word, and the window opens such a card's details, read-only, only then. A `TaskRead` naming no
 node is the hub's shared board's, as before.
 
 - **To do.** `TaskFields.stage` (9, `TaskStage`) is the column a person put an open task in: `TASK_STAGE_UNSPECIFIED` (0) is the
