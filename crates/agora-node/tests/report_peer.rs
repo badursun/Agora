@@ -327,7 +327,14 @@ fn a_report_sent_before_its_starts_put_back_waits_for_it_and_is_taken() {
                 // The reporter connects and asks within this.
                 std::thread::sleep(Duration::from_millis(300));
                 let Some(sup) = sup.upgrade() else { return };
-                let free = sup.try_lock();
+                // The node's own threads take the lock for a moment now and then, so one try can meet one of them (CI macOS,
+                // 2026-12-12). A spawn that held it would hold it for this whole hook: every try within the second fails.
+                let end = Instant::now() + Duration::from_secs(1);
+                let mut free = sup.try_lock();
+                while free.is_err() && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(5));
+                    free = sup.try_lock();
+                }
                 let starting = free.as_ref().map(|s| s.starting()).unwrap_or_default();
                 *seen.lock().unwrap() = Some((free.is_ok(), starting, first.exists()));
             }));
