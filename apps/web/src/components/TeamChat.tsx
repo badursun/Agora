@@ -97,7 +97,9 @@ function FlowRow({ n, flow, now }: { n: NoticeRowModel; flow: NonNullable<Notice
   </div>;
 }
 
-function NoticeRow({ n, now }: { n: NoticeRowModel; now: number }) {
+/** A notice or a flow's message to the person, as every Team chat draws it: the side panel, a layout panel and the mailbox of the Team chat
+ *  place and the phone (t-6613). */
+export function NoticeRow({ n, now }: { n: NoticeRowModel; now: number }) {
   if (n.flow) return <FlowRow n={n} flow={n.flow} now={now} />;
   return <div className="team-msg team-msg--notice" data-notice-id={n.id}>
     <span aria-hidden className="kit-chip kit-tone-finished team-msg__mark"><Icon name="check" className="size-3.5" /></span>

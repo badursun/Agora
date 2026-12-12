@@ -8,10 +8,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 
 ## Bugs and design gaps
 
-- **The Team chat place and the phone's Team chat show no notice rows** (t-6526, 2026-12-12; seen in the demo window). An accepted
-  task's notice (ADR-0130) and a flow's message to the person (ADR-0169 Amendment B) are rows of the right sidebar's Team chat only
-  (`ChannelNotices`); the mailbox that the Team chat place and the phone now draw lists messages alone, so a person on the phone never
-  sees a flow's message.
 - **A machine-board card read's history keeps its rows' `text` for a scoped window** (t-6485, 2026-12-12; latent): `scope.rs`
   `confine_answer` clears a `TaskRead` history row's actors but not its `text`. No machine sends history today (t-6381); before one
   does, clear the text of a row whose actor the window may not see, as the hub's own read does.

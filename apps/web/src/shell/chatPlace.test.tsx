@@ -14,6 +14,8 @@ import { setChatFocus } from '../components/chatFocus';
 import { setTeamChatPostAccess } from '../net/teamChatPost';
 import { roomKey, talkKey } from '../net/chatRooms';
 import type { MachineModel, MessageModel } from '../net/view';
+import type { NoticeRowModel } from '../net/notices';
+import { chatFolderView } from './ChatPlace';
 import { PLACES } from './places';
 import { Shell } from './Shell';
 import type { PlaceProps } from './place';
@@ -135,5 +137,16 @@ describe('Team chat’s second area', () => {
   it('falls back to All messages when the chosen room or conversation is gone', () => {
     draw(talkKey('a1', 'gone'));
     expect(host.querySelector('main .chat-mailbox__title')?.textContent).toBe('All messages');
+  });
+  // t-6613: a flow's message is addressed to the person, so To me lists it; an accepted task's notice stays in All messages and the room.
+  it('lists a flow’s message in To me and All messages, and an accepted task’s notice in All messages only', () => {
+    const notices: NoticeRowModel[] = [
+      { id: 'flow-1', channel: '', project: 'p1', atMs: 3, title: 'T', flow: { name: 'triage', text: 'Look at it' } },
+      { id: 'mine-1', channel: '', project: 'p1', atMs: 2, personal: true, title: 'Mine' },
+    ];
+    const ids = (item: string | undefined) => chatFolderView(item, demoAgents, demoMessages, notices).shownNotices.map((n) => n.id);
+    expect(ids(undefined)).toEqual(['flow-1', 'mine-1']);
+    expect(ids('to-me')).toEqual(['flow-1']);
+    for (const folder of ['from-me', 'needs-reply', 'activity']) expect(ids(folder)).toEqual([]);
   });
 });

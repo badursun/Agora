@@ -10,9 +10,14 @@ import { AgentAvatar, RoleBadge, Tag } from './kit';
 import { Icon } from './Icon';
 import { EmptyState } from './EmptyState';
 import { TeamChatComposer } from './TeamChatComposer';
-import { fromLabel, When } from './TeamChat';
+import { fromLabel, NoticeRow, When } from './TeamChat';
 import { useAgentRoles } from './useAgentRole';
 import { foldActivityPairs, groupPatchParts, matchesMailboxSearch, parseMailboxMessage, previewLine, tokenizeInline, type BodyBlock, type GroupedAttachment, type InlineToken } from './chatMailboxParse';
+
+/** A notice's words as its row shows them, for the search (t-6613). */
+function noticeWords(n: NoticeRowModel): string {
+  return [n.channel, n.title ?? '', n.project, n.flow?.name ?? '', n.flow?.text ?? ''].join('\n').toLowerCase();
+}
 
 export function msgKey(m: MessageModel): string {
   return m.person?.messageId ? `p:${m.person.messageId}` : `${m.atMs}:${m.from}:${m.to}`;
@@ -139,10 +144,27 @@ export function TeamChatMailbox({
     return folded.map(({ m, p, durationMs }) => ({ m, key: msgKey(m), p, durationMs }));
   }, [messages, archivedIds, folderKey, showActivity, query]);
 
-  const virtualize = parsed.length > 80;
+  // t-6613: the notices (an accepted task, a flow's message to the person) are rows of the list too, as in the side panel's Team chat: by
+  // time among the messages, newest first, a notice before a message of the same time. They are read where they stand: not opened, marked
+  // or archived, and the search finds them by their words.
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const found = q ? notices.filter((n) => noticeWords(n).includes(q)) : notices;
+    const out: ({ notice: NoticeRowModel; item?: undefined } | { notice?: undefined; item: (typeof parsed)[number] })[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < parsed.length || j < found.length) {
+      const item = parsed[i];
+      const n = found[j];
+      if (n && (!item || n.atMs >= item.m.atMs)) { out.push({ notice: n }); j++; } else if (item) { out.push({ item }); i++; }
+    }
+    return out;
+  }, [parsed, notices, query]);
+
+  const virtualize = rows.length > 80;
   const startIdx = virtualize ? Math.max(0, Math.floor(scrollTop / ROW_EST) - 8) : 0;
-  const endIdx = virtualize ? Math.min(parsed.length, Math.ceil((scrollTop + viewH) / ROW_EST) + 8) : parsed.length;
-  const visibleRows = parsed.slice(startIdx, endIdx);
+  const endIdx = virtualize ? Math.min(rows.length, Math.ceil((scrollTop + viewH) / ROW_EST) + 8) : rows.length;
+  const visibleRows = rows.slice(startIdx, endIdx);
 
   // An open message the folder no longer holds (archived, or gone from the history) shows the list rather than another message.
   const active = open?.key !== undefined ? parsed.find((x) => x.key === open.key) : parsed.find((x) => x.key === selectedKey) ?? parsed[0];
@@ -286,11 +308,13 @@ export function TeamChatMailbox({
             setScrollTop(e.currentTarget.scrollTop);
             setViewH(e.currentTarget.clientHeight || 600);
           }}>
-          {parsed.length === 0 && notices.length === 0 ? (
+          {rows.length === 0 ? (
             <EmptyState icon="chat" title={t('empty-messages-title')} hint={t('empty-messages-hint')} />
           ) : <>
             {virtualize && startIdx > 0 && <div style={{ height: startIdx * ROW_EST, flexShrink: 0 }} aria-hidden="true" />}
-            {visibleRows.map(({ m, key, p, durationMs }) => {
+            {visibleRows.map((row) => {
+            if (row.notice) return <div key={`notice:${row.notice.id}`} role="option" aria-selected={false} aria-disabled="true" className="chat-mailbox__notice"><NoticeRow n={row.notice} now={now} /></div>;
+            const { m, key, p, durationMs } = row.item;
             const agent = senderOf(m);
             const role = agent ? roles.get(agent.id) : undefined;
             const unread = isUnread(key, m);
@@ -327,7 +351,7 @@ export function TeamChatMailbox({
               </button>
             );
           })}
-            {virtualize && endIdx < parsed.length && <div style={{ height: (parsed.length - endIdx) * ROW_EST, flexShrink: 0 }} aria-hidden="true" />}
+            {virtualize && endIdx < rows.length && <div style={{ height: (rows.length - endIdx) * ROW_EST, flexShrink: 0 }} aria-hidden="true" />}
           </>}
         </div>
       </div>

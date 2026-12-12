@@ -11,6 +11,8 @@
 //      Search; Team chat opens from it and its Back returns to More.
 //   4. Board's top bar is the other tabs' bar (t-4501): its title, Search and the theme button, no Back, as tall as Agents'.
 //   5. Agents' grouping tabs and Board's column tabs each take a finger, 44 px both ways (t-5395).
+//   6. Team chat's All messages lists a flow's message to the person and an accepted task's notice among the messages, newest first,
+//      none wider than the screen (t-6613, the demo's `?demo-flow-message`), at every size and in both languages.
 //
 //   cd apps/web && npm ci && npm run gen
 //   PW_DIR=<dir with node_modules/playwright-core> node scripts/e2e-phone-frame.mjs
@@ -125,6 +127,20 @@ try {
           check(laneTabs.length > 0 && laneTabs.every(([w, h]) => w >= 44 && h >= 44), `${tag}: Board's column tabs take a finger (${laneTabs.map(([w, h]) => `${w}×${h}`).join(' ')})`);
           if (shots) await board.screenshot({ path: join(shots, `phone-frame-board-${scheme}.png`) });
         }
+  // t-6613: All messages lists a flow's message to the person and an accepted task's notice among the messages, newest first, as
+  // the window's side panel does, and no row is wider than the screen, at every size and in both languages.
+  const mail = await ctx.newPage();
+  await mail.goto(`${base}?demo-flow-message#/messages/all`);
+  await mail.waitForSelector('.chat-mailbox [data-notice-id]', { timeout: 60000 }).catch(() => {});
+  const nr = await mail.evaluate(() => {
+    const list = document.querySelector('.chat-mailbox__list');
+    const kids = list ? [...list.children].filter((c) => !c.matches('[aria-hidden="true"]')) : [];
+    return { order: kids.map((c) => c.querySelector('[data-notice-id]')?.getAttribute('data-notice-id') ?? 'message'),
+      wide: kids.filter((c) => c.getBoundingClientRect().right > innerWidth + 0.5).length, scrolls: (list?.scrollWidth ?? 0) > (list?.clientWidth ?? 0) + 1 };
+  });
+  check(nr.order[0] === 'flow-demo' && nr.order.at(-1) === 'personal-demo' && nr.order.filter((x) => x === 'message').length >= 1 && nr.wide === 0 && !nr.scrolls,
+    `${tag}: All messages lists the flow's message and the accepted task among the messages, newest first, none wider than the screen (${nr.order.join(' ')})`);
+  await mail.close();
         await ctx.close();
       }
     }

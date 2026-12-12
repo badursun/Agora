@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { demoAgents } from '../fixtures';
 import { setLanguage } from '../i18n';
+import type { NoticeRowModel } from '../net/notices';
 import type { MessageModel } from '../net/view';
 import { msgKey, TeamChatMailbox } from './TeamChatMailbox';
 
@@ -102,5 +103,51 @@ describe('TeamChatMailbox', () => {
     expect(onOpen).toHaveBeenLastCalledWith(undefined);
     draw('gone');
     expect(box().classList.contains('chat-mailbox--reading')).toBe(false);
+  });
+  // t-6613: the Team chat place and the phone list the notices as the side panel does: by time among the messages, as plain text.
+  it('lists notices and flow messages among the messages by time, as plain text, found by the search and never opened', () => {
+    // Newest first, as the window gives them (App's noticeRowList).
+    const notices: NoticeRowModel[] = [
+      { id: 'flow-1', channel: '', project: 'agora', atMs: now - 30_000, title: 'Fix **the** redirect',
+        flow: { name: 'triage', text: 'Look at **this**\u202e [link](https://x.test) `code`' } },
+      { id: 'same-1', channel: '#review', project: 'agora', atMs: now - 60_000, title: 'Same time as a message' },
+      { id: 'mine-1', channel: '', project: 'agora', atMs: now - 150_000, personal: true, title: 'Add a fragment' },
+    ];
+    const draw = (lang: 'en' | 'tr') => { setLanguage(lang); act(() => root.render(
+      <TeamChatMailbox messages={messages} notices={notices} fleet={demoAgents} now={now} title="All messages" folderKey="all" />,
+    )); };
+    draw('en');
+    const order = () => [...host.querySelectorAll('.chat-mailbox__list > *')].map((el) => el.querySelector('[data-notice-id]')?.getAttribute('data-notice-id') ?? (el.matches('.chat-mailbox__row') ? 'm' : '?'));
+    // Newest first; a notice goes before a message of the same time. The Activity message is hidden in All, as before.
+    expect(order()).toEqual(['flow-1', 'same-1', 'm', 'm', 'mine-1']);
+    const flow = host.querySelector('[data-notice-id="flow-1"]')!;
+    expect(flow.textContent).toContain('Flow triage');
+    expect(flow.textContent).toContain('to you');
+    // Plain text: no markup is drawn, and the direction mark is gone.
+    expect(flow.querySelector('strong, a, code')).toBeNull();
+    expect(flow.textContent).not.toContain('\u202e');
+    expect(host.querySelector('[data-notice-id="mine-1"]')?.textContent).toContain('A task you gave');
+    // A notice is read where it stands: it is no message to open, and j/k step over it.
+    expect(host.querySelectorAll('.chat-mailbox__row')).toHaveLength(2);
+    expect(host.querySelector('[data-notice-id="flow-1"]')?.closest('button')).toBeNull();
+    // The search finds a notice by its words, and leaves the messages that do not match.
+    const search = host.querySelector<HTMLInputElement>('.chat-mailbox__search input')!;
+    const type = (v: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, v);
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    type('fragment');
+    expect(order()).toEqual(['mine-1']);
+    type('nothing like it');
+    expect(host.querySelector('.chat-mailbox__list')?.textContent).toContain('No messages');
+    type('');
+    // Notices alone are a list, not the empty state.
+    act(() => root.render(<TeamChatMailbox messages={[]} notices={notices.slice(0, 1)} fleet={demoAgents} now={now} title="All messages" folderKey="all" />));
+    expect(order()).toEqual(['flow-1']);
+    // Turkish draws the same rows in its words.
+    act(() => root.render(<TeamChatMailbox messages={messages} notices={notices} fleet={demoAgents} now={now} title="All messages" folderKey="all" />));
+    draw('tr');
+    expect(host.querySelector('[data-notice-id="flow-1"]')?.textContent).not.toContain('to you');
+    expect(order()).toEqual(['flow-1', 'same-1', 'm', 'm', 'mine-1']);
   });
 });

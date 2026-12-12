@@ -92,7 +92,8 @@ terminals get the key bar when the screen is a touch screen.
    its sender's name with the folder in a small line beneath: who
    sent it to whom and from which machine, its subject with task, file and commit chips, Reply, Mark unread and Archive, its text and
    attachment cards, and up to four messages of its thread. Opening it marks it read. **Back to messages** returns to the list, as do
-   the phone's back and Archive; a message the folder no longer holds shows the list. Under the message, the composer is one line,
+   the phone's back and Archive; a message the folder no longer holds shows the list. All messages and a project's room list an accepted task's notice and a flow's message to the person among the
+   messages, and To me the flow's messages, as the window does (t-6613). Under the message, the composer is one line,
    **Reply to <sender>**, until it or Reply is tapped: then it opens addressed to the sender with the text box focused, and folds again
    on another message or the list unless it holds a draft. The message scrolls as one screen with the composer pinned at its bottom, so
    with the keyboard up (the window follows the visible part of the screen) the header scrolls away and Send stays in sight; below

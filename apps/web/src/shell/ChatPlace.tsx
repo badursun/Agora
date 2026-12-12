@@ -150,7 +150,8 @@ function ChatSecond(p: PlaceProps) {
 export function chatFolderView(item: string | undefined, fleet: PanelState['fleet'], messages: readonly MessageModel[], notices: readonly NoticeRowModel[]) {
   const { rooms, talks } = chatRooms(fleet, messages);
   const c = chosen(item, fleet, rooms, talks, channelsOf(messages));
-  const folder = (shown: MessageModel[], title: string, folderKey: string) => ({ shown, shownNotices: [] as NoticeRowModel[], title, facts: undefined as string | undefined, folderKey, machineTags: true, roomProjectId: undefined as string | undefined, hideComposer: false });
+  // t-6613: To me also lists a flow's message, which is addressed to the person; an accepted task's notice stays in All messages and the room.
+  const folder = (shown: MessageModel[], title: string, folderKey: string) => ({ shown, shownNotices: folderKey === 'to-me' ? notices.filter((n) => !!n.flow) : [], title, facts: undefined as string | undefined, folderKey, machineTags: true, roomProjectId: undefined as string | undefined, hideComposer: false });
   if (c.folder === 'to-me') return folder(messages.filter((m) => !isOwnPost(m.person) && !parseMailboxMessage(m).isActivity), t('team-chat-folder-to-me'), 'to-me');
   if (c.folder === 'from-me') return folder(messages.filter((m) => isOwnPost(m.person)), t('team-chat-folder-from-me'), 'from-me');
   if (c.folder === 'needs-reply') return folder(messages.filter((m) => parseMailboxMessage(m).needsReply), t('team-chat-folder-needs-reply'), 'needs-reply');
