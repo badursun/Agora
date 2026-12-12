@@ -233,6 +233,48 @@ Tasks tab. "Start a new board…" stays disabled until a checked download in tha
 member, a viewer or a scoped owner sees no notice: STATUS is the owner's alone, so their windows cannot tell a refused board from an
 empty one (point 6's "everyone else sees the first sentence" is not built).
 
+## Amendment F (Proposed 2026-12-12, t-6750) — A member or a viewer sees that a board could not be read
+
+**Why.** Amendment E's point 6 promised everyone who can see a refused board the sentence "the board's saved copy could not be read and
+nothing on it was changed", and that the owner can recover it. Its Built note says that part is not built: the window of a member, a
+viewer or a scoped owner has no way to ask, `BoardRecover` is the unscoped owner's alone (`auth.forbidden` for anyone else, the
+capability `board.recover.v1` offered to that owner only), so a refused board shows as an empty one. A member then thinks the team has
+no tasks.
+
+**Decision (no `schema/` change).**
+
+1. **A capability word `board.recover.notice.v1`**, offered by the hub to every window. It says: STATUS, asked by someone who is not
+   the unscoped owner, is answered as point 2 says. It is a name in `handshake.rs`, not a message or a field.
+2. **STATUS by a member, a viewer or a scoped owner whose grant covers the project** is answered with existence only, never
+   `total_bytes` or `sha256`: `board.unavailable` (parameter `project_id`) while the board is refused, `board.recover_not_needed` while
+   it reads or has no saved copy. A project outside the asker's grant stays `auth.forbidden`, as for any board command, so no one learns
+   that a board they cannot see exists. STATUS stays read only and not audited. The unscoped owner's answer is unchanged.
+3. **EXPORT and RESET stay the unscoped owner's** (`auth.forbidden`, and a refused RESET is audited, as Amendment E says). Nothing
+   about the saved record leaves the hub for anyone else.
+4. **The window** of a person who is not the unscoped owner, on a hub that offers the capability, asks once when it opens a shared
+   project's Board panel (as the owner's window does) and, for `board.unavailable`, shows the first sentence of point 6 and that the
+   owner can recover it, with no buttons (en and tr below). An older hub, or no answer, shows what it shows today. The notice appears
+   at the top of the Tasks tab where the owner's does.
+
+**Words (`locales/*/web.ftl`).**
+- en: "This board's saved copy could not be read, and nothing on it was changed. The owner can recover it."
+- tr: "Bu panonun kayıtlı kopyası okunamadı ve üzerinde hiçbir şey değiştirilmedi. Sahibi onu kurtarabilir."
+
+**Verification.** Hub scope tests per role: a member, a viewer and a scoped owner of the project get `board.unavailable` for a refused
+board and `board.recover_not_needed` for a healthy one, and never `total_bytes` or `sha256` (the answer's fields are empty); the same
+three asking about a project outside their grant get `auth.forbidden`; EXPORT and RESET are `auth.forbidden` for them, a refused RESET
+audited; the unscoped owner's STATUS, EXPORT and RESET are unchanged. The capability is in the welcome of every role. Web: a vitest
+that the notice shows for each role on `board.unavailable`, shows no buttons, shows nothing for `board.recover_not_needed` or an older
+hub, and the owner's panel is unchanged; the Docker visual regression if a screen changes.
+
+**Consequences.** One new capability word, no message change; Amendment E's sentence "Anyone else gets `auth.forbidden`" holds for
+EXPORT and RESET and for projects outside a grant, and no longer for STATUS inside one. The existence of a refused board is not secret
+from people who can already see the project's board panel; its size and hash stay the owner's.
+
+**Alternatives.** A flag on the board snapshot (a proto field in every board frame): rejected, a schema change for a rare case. A
+notice with the recovery buttons for members: rejected, recovery is a hub-wide owner act (Amendment E). Leave point 6 unbuilt: the harm
+it was written to remove (a member reading a refused board as an empty team) stays.
+
 ## Consequences
 - Hub: a board per project in the store, atomic task and lease operations, TTL expiry, a command handler on the node connection.
 - Node: the mesh server routes shared-project tool calls through the uplink (as `MeshPost` does) and renews leases; local-only

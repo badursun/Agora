@@ -122,6 +122,10 @@ ADRs whose unbuilt parts should be amended away:
 35. **t-6624** ADR-0169 Amendment C (Proposed): a shared flow's give carries its note, shown by the node only when it is byte for
     byte one of the owner's signed edge notes, and the check's tail as untrusted data (`FlowGive.note = 4`, `check_tail = 5`).
     Recommendation: accept. `schema`.
+36. **t-6750** ADR-0039 Amendment F (Proposed): a member, a viewer or a scoped owner sees that a board could not be read, and that the
+    owner can recover it. STATUS answers them with existence only (`board.unavailable` or `board.recover_not_needed`, never the size
+    or hash) for a project in their grant, under a new capability word `board.recover.notice.v1`; EXPORT and RESET stay the owner's.
+    No proto change; it changes Amendment E's "anyone else gets `auth.forbidden`" for STATUS inside a grant. Recommendation: accept.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
