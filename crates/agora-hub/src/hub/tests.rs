@@ -2179,7 +2179,8 @@ mod hub_tests {
                 ..Default::default()
             };
         // A hub whose machine n2 (with `caps`) runs the leader and a developer, the flow enabled on card t-1.
-        let open = |tag: &str, caps: Vec<String>| {
+        // t-6624: with `busy`, a second developer `a-dev` (ordered before `dev` in the team) holds card t-1, and the flow's card is t-2.
+        let open_with = |tag: &str, caps: Vec<String>, busy: bool| {
             let dir =
                 std::env::temp_dir().join(format!("hub-flow-give-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
@@ -2202,7 +2203,11 @@ mod hub_tests {
                 };
                 hub.ingest(&mut session, &seen.encode_to_vec()).unwrap();
                 if node == "n2" {
-                    for (seq, who, first, run) in [(3, "lead", 1, 2), (4, "dev", 3, 4)] {
+                    let mut agents = vec![(3, "lead", 1, 2), (4, "dev", 3, 4)];
+                    if busy {
+                        agents.push((5, "a-dev", 5, 6));
+                    }
+                    for (seq, who, first, run) in agents {
                         let mut started = Event::decode(agent("n2", seq, who).as_slice()).unwrap();
                         if let Some(Body::AgentStarted(a)) = &mut started.body {
                             a.first_run_id = vec![first; 16];
@@ -2222,16 +2227,34 @@ mod hub_tests {
             hub.shared_team_command(&role("dev", 3, 4, 1, v::TeamRole::Developer), "owner", now)
                 .unwrap()
                 .unwrap();
+            if busy {
+                hub.shared_team_command(
+                    &role("a-dev", 5, 6, 2, v::TeamRole::Developer),
+                    "owner",
+                    now,
+                )
+                .unwrap()
+                .unwrap();
+                let _ = hub.board_call(
+                    "n2",
+                    &call("lead", "task_create", r#"{"title":"Other"}"#),
+                    now,
+                );
+                let mut held = call("a-dev", "task_claim", r#"{"task_id":"t-1"}"#);
+                held.from_run_id = vec![6; 16];
+                let _ = hub.board_call("n2", &held, now);
+            }
             let _ = hub.board_call(
                 "n2",
                 &call("lead", "task_create", r#"{"title":"First"}"#),
                 now,
             );
-            hub.shared_flow_command(&enable(2), "owner", now)
+            hub.shared_flow_command(&enable(if busy { 3 } else { 2 }), "owner", now)
                 .unwrap()
                 .unwrap();
             (hub, link, rx, dir)
         };
+        let open = |tag: &str, caps: Vec<String>| open_with(tag, caps, false);
         // The flow's gives a machine was sent since the last look.
         let gives = |rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::router::ToNode>| {
             let mut got = Vec::new();
@@ -2279,6 +2302,34 @@ mod hub_tests {
                 .flow("p")
                 .and_then(|(_, f)| f.run.run.and_then(|r| r.paused))
         };
+
+        // t-6624 (t-6269's follow-up): the give's candidates hold no card first, by the shared board's own owner ids (`node/agent`): the
+        // idle developer is given the task before the one ordered first that holds a card.
+        let (hub, _link, mut rx, dir) = open_with(
+            "busy",
+            vec![
+                "task.dispatch".to_string(),
+                agora_protocol::handshake::FLOW_SHARED_V1.to_string(),
+            ],
+            true,
+        );
+        assert_eq!(
+            hub.boards.board_task("p", "t-1").unwrap().status,
+            TaskStatus::Claimed,
+            "a-dev holds t-1"
+        );
+        assert!(hub.drive_shared_flows(now) >= 1, "the take");
+        let given = gives(&mut rx);
+        assert_eq!(
+            given
+                .iter()
+                .map(|d| (d.task_id.as_str(), d.agent_id.as_str()))
+                .collect::<Vec<_>>(),
+            [("t-2", "dev")],
+            "given to the idle developer"
+        );
+        drop(hub);
+        let _ = std::fs::remove_dir_all(dir);
 
         // S3d-3b-2: the developer's route has its plan limit nearly used. The task is taken and not given, and the leader is told
         // once; a newer reading with room gives it.

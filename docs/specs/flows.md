@@ -209,7 +209,8 @@ task's history, kind `FLOW_STEP` (decision 5): the actor is the person who enabl
 recorded as `FlowChanged` with no person, and the machines are told it as a stop. A `message` goes to the team's agent on its machine
 as a mesh post from `flow` (`[flow <name>] <text>`), best effort; one to the person is kept in the hub's log.
 
-A give (S3d-3b) goes to the first agent bound to the step's slot that runs now, under that identity, on a machine that agreed on
+A give (S3d-3b) goes to the first agent bound to the step's slot (a role's members in the team's order, those holding no card on the
+shared board first, t-6624) that runs now, under that identity, on a machine that agreed on
 `flow.shared.v1` (none: the give waits, said once in the log), as a `TaskDispatch` with `flow_give` (the flow's hash, the slot, the
 team version) and a reference bound to the run as stored and to the run with the give in it. The machine checks it against the
 owner's statement it keeps (S3d-3a, `docs/specs/protocol.md` "A shared project's flow"), never against the hub's word, and claims the

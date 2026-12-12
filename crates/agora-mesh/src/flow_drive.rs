@@ -229,6 +229,15 @@ impl Reach<'_> {
             Self::Anywhere => true,
         }
     }
+
+    /// t-6624: the id the board holds `i`'s cards by: its own agent id on a machine's own board, `node/agent` on the hub's shared
+    /// board, which names its owners so.
+    fn board_id(&self, i: &AgentIdentity) -> AgentId {
+        match self {
+            Self::Machine(_) => i.agent.clone(),
+            Self::Anywhere => AgentId::new(format!("{}/{}", i.node.as_str(), i.agent.as_str())),
+        }
+    }
 }
 
 /// A notice to send once the step is committed.
@@ -607,7 +616,7 @@ fn decide_step(
                     );
                     after.run = Some(given);
                     let mut candidates = slot_agents(s.team, statement, &slot, s.reach);
-                    candidates.sort_by_key(|i| mesh.claimed_task(&i.agent).is_some());
+                    candidates.sort_by_key(|i| mesh.claimed_task(&s.reach.board_id(i)).is_some());
                     // Recorded with the claim that makes the give (the hub's history; a node's own board writes none yet).
                     taken.push(acted("given", &run));
                     return Some(Decision::Give(Box::new(Give {
@@ -654,9 +663,10 @@ fn decide_step(
                     let mut candidates = slot_agents(s.team, statement, &slot, s.reach);
                     // One that held the task may not review it (the claim refuses it): the others first.
                     candidates.sort_by_key(|i| {
+                        let id = s.reach.board_id(i);
                         (
-                            mesh.check_task_claim(&i.agent, &review).is_err(),
-                            mesh.claimed_task(&i.agent).is_some(),
+                            mesh.check_task_claim(&id, &review).is_err(),
+                            mesh.claimed_task(&id).is_some(),
                         )
                     });
                     taken.push(acted("given", &run));
