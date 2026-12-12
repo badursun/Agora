@@ -25,6 +25,16 @@ export function welcomeTime(payload: Uint8Array): number {
   }
 }
 
+/** ADR-0106 Amendment A (t-6367): the person a `Welcome` names, the id their own Team chat posts carry; empty for one that names
+ *  nobody (a node's, an older hub's) or that cannot be read. */
+export function welcomePerson(payload: Uint8Array): string {
+  try {
+    return agora.v1.Welcome.decode(payload).personId ?? '';
+  } catch {
+    return '';
+  }
+}
+
 export function welcomeRole(payload: Uint8Array): PersonRole {
   try {
     return ROLES[agora.v1.Welcome.decode(payload).personRole ?? 0] ?? 'unspecified';

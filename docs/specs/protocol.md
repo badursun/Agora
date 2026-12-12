@@ -8,7 +8,7 @@ Encoding and transport: ADR-0009, ADR-0010, ADR-0011.
 ```
 connect (WSS + mTLS for nodes, session token for clients)
   → Hello      { role, protocol_generations[], capabilities[], build, locale? }
-  ← Welcome    { chosen_generation, capabilities[], peer_id, server_time, person_role }
+  ← Welcome    { chosen_generation, capabilities[], peer_id, server_time, person_role, hub_epoch, person_id }
   → Resume     { last_acked_seq? }         (nodes and clients reconnecting)
   ← ResumeOk   { from_seq }  |  ← SnapshotRequired
   → SnapshotRequired                       (node only, when it no longer has from_seq; ADR-0054)
@@ -33,6 +33,11 @@ reconnects into a new `Welcome`; no event carries a role change. It is a hint fo
 the hub still checks every command. A window that gets something else first is talking to an older hub (`PERSON_ROLE_UNSPECIFIED`) and
 keeps its earlier behaviour (learning the role from a refused `PairStatus`); an older window ignores the frame, as it ignores every
 control frame it does not use. A node's `Welcome` (the answer to its `Hello`) leaves `person_role` unspecified.
+Since ADR-0106 Amendment A (t-6367) the window's `Welcome` also says who: `person_id` (7) is the hub's id for that person (ADR-0049;
+`owner` for a session that names nobody), the id a `PersonMessagePosted.person_id` names, so a window files the person's own Team chat
+posts as theirs after a reload and in a second window, not only the posts it wrote itself. Like the role it holds for the connection
+and is a hint, never a permission. A node's `Welcome` and an older hub's leave it empty; a window then keeps its earlier behaviour (only
+the posts it wrote on this connection are its own).
 
 Roles: `node`, `client`, `adapter`. Capability names are lowercase dotted strings (`terminal.raw`,
 `terminal.cells`, `acp`, `mesh`, `files.watch`, `debug.json`). Unknown capabilities are ignored.

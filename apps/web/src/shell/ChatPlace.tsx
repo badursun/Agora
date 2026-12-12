@@ -12,7 +12,7 @@ import { parseMailboxMessage } from '../components/chatMailboxParse';
 import { chatRooms, chatUnread, inChat, talkPair, type ChatRoom, type ChatTalk } from '../net/chatRooms';
 import { agentKindOf } from '../net/fleet';
 import { visible } from '../net/hidden';
-import { isMine } from '../net/teamChatPost';
+import { isOwnPost, useMineVersion } from '../net/teamChatPost';
 import type { MessageModel } from '../net/view';
 import type { NoticeRowModel } from '../net/notices';
 import type { PanelState } from '../layout/panels';
@@ -88,6 +88,8 @@ export function ChatFolders({ fleet, messages, now, item, pick, marked = true }:
   const unreadIn = useMemo(() => chatUnread(fleet, messages), [fleet, messages]);
   const channels = useMemo(() => channelsOf(messages), [messages]);
   const c = chosen(marked ? item : NO_FOLDER, fleet, rooms, talks, channels);
+  // t-6367: which posts are the person's own changes when this window writes one or learns who it is.
+  const mineV = useMineVersion();
 
   const counts = useMemo(() => {
     let all = 0; let toMe = 0; let fromMe = 0; let needsReply = 0; let activity = 0;
@@ -95,12 +97,12 @@ export function ChatFolders({ fleet, messages, now, item, pick, marked = true }:
       const pm = parseMailboxMessage(m);
       if (pm.isActivity) { activity++; continue; }
       all++;
-      if (m.person && isMine(m.person.messageId)) fromMe++;
+      if (isOwnPost(m.person)) fromMe++;
       else toMe++;
       if (pm.needsReply) needsReply++;
     }
     return { all, toMe, fromMe, needsReply, activity };
-  }, [messages]);
+  }, [messages, mineV]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="shell-list">
@@ -149,8 +151,8 @@ export function chatFolderView(item: string | undefined, fleet: PanelState['flee
   const { rooms, talks } = chatRooms(fleet, messages);
   const c = chosen(item, fleet, rooms, talks, channelsOf(messages));
   const folder = (shown: MessageModel[], title: string, folderKey: string) => ({ shown, shownNotices: [] as NoticeRowModel[], title, facts: undefined as string | undefined, folderKey, machineTags: true, roomProjectId: undefined as string | undefined, hideComposer: false });
-  if (c.folder === 'to-me') return folder(messages.filter((m) => !(m.person && isMine(m.person.messageId)) && !parseMailboxMessage(m).isActivity), t('team-chat-folder-to-me'), 'to-me');
-  if (c.folder === 'from-me') return folder(messages.filter((m) => !!(m.person && isMine(m.person.messageId))), t('team-chat-folder-from-me'), 'from-me');
+  if (c.folder === 'to-me') return folder(messages.filter((m) => !isOwnPost(m.person) && !parseMailboxMessage(m).isActivity), t('team-chat-folder-to-me'), 'to-me');
+  if (c.folder === 'from-me') return folder(messages.filter((m) => isOwnPost(m.person)), t('team-chat-folder-from-me'), 'from-me');
   if (c.folder === 'needs-reply') return folder(messages.filter((m) => parseMailboxMessage(m).needsReply), t('team-chat-folder-needs-reply'), 'needs-reply');
   if (c.folder === 'activity') return folder(messages.filter((m) => parseMailboxMessage(m).isActivity), t('team-chat-folder-activity'), 'activity');
   if (c.folder === 'channel' && c.chan) return folder(messages.filter((m) => parseMailboxMessage(m).channel === c.chan), c.chan, `chan:${c.chan}`);
@@ -186,8 +188,9 @@ function ChatMain(p: PlaceProps) {
   }, [item, rooms, talks, state.fleet, messages]);
   useEffect(() => { if (opensOn !== undefined) go('chat', opensOn); }, [opensOn, go]);
 
+  const mineV = useMineVersion();
   const { shown, shownNotices, title, facts, folderKey, machineTags, roomProjectId, hideComposer } = useMemo(
-    () => chatFolderView(item, state.fleet, messages, notices), [item, state.fleet, messages, notices]);
+    () => chatFolderView(item, state.fleet, messages, notices), [item, state.fleet, messages, notices, mineV]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <TeamChatMailbox

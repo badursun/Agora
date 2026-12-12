@@ -432,6 +432,8 @@ pub fn negotiate(
         person_role: crate::v1::PersonRole::Unspecified as i32,
         // ADR-0086 step 2: a hub fills it in from the record in force; a node's stays 0.
         hub_epoch: 0,
+        // ADR-0106 Amendment A: a hub fills it in for a client connection, from the person's access; a node's stays empty.
+        person_id: String::new(),
     })
 }
 

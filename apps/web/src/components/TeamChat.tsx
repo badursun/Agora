@@ -15,7 +15,7 @@ import { Icon } from './Icon';
 import { kindOf } from './AgentTile';
 import { AgentAvatar, RoleBadge, Tag } from './kit';
 import { useAgentRoles } from './useAgentRole';
-import { isMine, useMineVersion } from '../net/teamChatPost';
+import { isOwnPost, useMineVersion } from '../net/teamChatPost';
 
 // The team chat (the mesh, in the UI's words): what agents wrote to each other, newest first. Each row is the sender's avatar, who wrote to
 // whom, how long ago, and the text cut to two lines; the row opens the whole text in a reading view (Esc closes it). Agent text is untrusted
@@ -127,7 +127,7 @@ export function toLabel(m: MessageModel): string {
  *  nobody (outside team mode) writes as its owner. */
 export function fromLabel(m: MessageModel): string {
   if (!m.person) return visible(m.from);
-  if (isMine(m.person.messageId)) return t('team-chat-you');
+  if (isOwnPost(m.person)) return t('team-chat-you');
   if (m.person.name) return visible(m.person.name);
   return m.person.personId === 'owner' ? t('team-chat-person-owner') : t('team-chat-person-someone');
 }

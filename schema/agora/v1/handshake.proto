@@ -58,6 +58,10 @@ message Welcome {
   PersonRole person_role = 5;
   // ADR-0086 step 2 (M3.9): the hub's own epoch (0 without a record).
   uint64 hub_epoch = 6;
+  // ADR-0106 Amendment A (t-6367): the person a window's connection is signed in as, by the hub's id for them (ADR-0049; `owner` for
+  // a session that names nobody), the id a `PersonMessagePosted.person_id` names. Empty on a node's link and from an older hub. A hint
+  // for what the window shows as the person's own, never a permission.
+  string person_id = 7;
 }
 
 // Sent by a reconnecting node or client after Welcome.

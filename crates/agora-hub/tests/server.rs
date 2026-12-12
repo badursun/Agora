@@ -2629,6 +2629,61 @@ async fn a_hub_not_in_team_mode_tells_its_window_owner_and_a_node_is_told_no_rol
     );
 }
 
+/// ADR-0106 Amendment A (t-6367): a window's first frame names the person it signed in as, by the id the hub writes into their own
+/// Team chat posts; a hub not in team mode names its owner, and a node's `Welcome` names nobody.
+#[tokio::test]
+async fn a_window_is_told_who_it_signed_in_as_and_a_node_nobody() {
+    let scoped = Arc::new(ServerState {
+        hub: Arc::new(Hub::open(SqliteStore::open_in_memory().unwrap()).unwrap()),
+        support: support(),
+        ca: None,
+        lockout: Arc::new(Lockout::new()),
+        auth: Box::new(Scoped),
+        assets: None,
+        sessions: None,
+    });
+    for (st, want) in [(scoped, "eda"), (state(None), "owner")] {
+        let addr = start(Arc::clone(&st)).await;
+        let mut c = dial(addr, Some("good-token")).await;
+        c.send(&f(
+            STREAM_EVENTS,
+            kinds::SUBSCRIBE,
+            v1::Subscribe::default().encode_to_vec(),
+        ))
+        .await
+        .unwrap();
+        let first = tokio::time::timeout(Duration::from_secs(10), c.recv())
+            .await
+            .expect("timeout")
+            .unwrap()
+            .expect("closed");
+        assert_eq!(
+            (first.stream_id, first.kind),
+            (STREAM_CONTROL, kinds::WELCOME)
+        );
+        let w = v1::Welcome::decode(first.payload.as_slice()).unwrap();
+        assert_eq!(w.person_id, want);
+    }
+    let st = state(None);
+    let (mut node, _t) = node_conn(&st, "n1").await;
+    let hello = v1::Hello {
+        known_hub_epoch: 0,
+        hub_record: None,
+        role: v1::Role::Node as i32,
+        protocol_generations: vec![1],
+        capabilities: vec![],
+        build: "t".into(),
+        locale: None,
+    };
+    node.send(&f(STREAM_CONTROL, kinds::HELLO, hello.encode_to_vec()))
+        .await
+        .unwrap();
+    let w = recv(&mut node).await;
+    assert_eq!((w.stream_id, w.kind), (STREAM_CONTROL, kinds::WELCOME));
+    let w = v1::Welcome::decode(w.payload.as_slice()).unwrap();
+    assert_eq!((w.person_id.as_str(), w.peer_id.as_str()), ("", "n1"));
+}
+
 /// A member who was granted one project (ADR-0049).
 struct Scoped;
 

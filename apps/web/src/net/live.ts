@@ -9,7 +9,7 @@ import { decodeTerminalFrame, historyPairing, type TerminalEvent } from '../term
 import type { TerminalSource } from '../terminal/source';
 import { CONTROL_KIND, decodeFrame, encodeFrame, EVENT_KIND, STREAM_COMMANDS, STREAM_CLOSE, STREAM_CONTROL, STREAM_EVENTS } from './frame';
 import { decodePairFrame, type PairNote } from './pairing';
-import { mayChange, welcomeRole, welcomeTime, type PersonRole } from './role';
+import { mayChange, welcomePerson, welcomeRole, welcomeTime, type PersonRole } from './role';
 import { noteHubTime } from './hubClock';
 import { BEHIND_AFTER_MS, LAG_PROBE_GAP_MS, LAG_RESET, LAG_SLEPT_MS, lagAnswered, lagSent, lagWaited, type Lag } from './behind';
 import { grantFor } from './grant';
@@ -50,6 +50,8 @@ export interface LiveOptions {
   // ADR-0106: the role of the person this window signed in as, as the hub's first frame on each connection names it (the hub ends a
   // connection whose role changed); `unspecified` from an older hub, which never says. Called when it changes.
   onRole?: (r: PersonRole) => void;
+  /** ADR-0106 Amendment A (t-6367): who this connection is signed in as (`Welcome.person_id`); empty from an older hub. */
+  onPerson?: (personId: string) => void;
   onCapabilities?: (caps: readonly string[]) => void;
   socket?: SocketFactory;
   // Waits before reconnect attempt n (0-based); capped exponential with jitter by default (`defaultBackoff`).
@@ -464,7 +466,7 @@ export function connectLive(o: LiveOptions): Live {
       if (f.streamId >= 3 && !later) owe(s, f.payload.length);
       // ADR-0106: the first frame says the role: a `Welcome`, or anything else from an older hub, which names none.
       const welcome = f.streamId === STREAM_CONTROL && f.kind === CONTROL_KIND.WELCOME;
-      if (!roleKnown && !welcome) settle('unspecified');
+      if (!roleKnown && !welcome) { o.onPerson?.(''); settle('unspecified'); }
       if (f.streamId === STREAM_COMMANDS && f.kind === 1) {
         try {
           const r = agora.v1.CommandResponse.decode(f.payload);
@@ -515,6 +517,7 @@ export function connectLive(o: LiveOptions): Live {
           catch { o.onCapabilities([]); }
         }
         noteHubTime(welcomeTime(f.payload));
+        o.onPerson?.(welcomePerson(f.payload));
         settle(welcomeRole(f.payload));
         return;
       }

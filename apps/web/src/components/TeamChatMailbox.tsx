@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import type { AgentTileModel } from '../model';
 import { visible } from '../net/hidden';
-import { isMine, useMineVersion } from '../net/teamChatPost';
+import { isOwnPost, useMineVersion } from '../net/teamChatPost';
 import type { NoticeRowModel } from '../net/notices';
 import type { MessageModel } from '../net/view';
 import { kindOf } from './AgentTile';
@@ -242,7 +242,7 @@ export function TeamChatMailbox({
     }
   };
 
-  const isUnread = (key: string, m: MessageModel) => !(m.person && isMine(m.person.messageId)) && !readIds.has(key);
+  const isUnread = (key: string, m: MessageModel) => !isOwnPost(m.person) && !readIds.has(key);
 
   const threadItems = useMemo(() => {
     if (!active) return [];

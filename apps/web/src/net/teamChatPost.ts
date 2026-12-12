@@ -72,14 +72,23 @@ export function useRegisterTeamChatPost(command: Command | undefined, offered: b
   }, [command, offered]);
 }
 
-// The posts this window wrote, by the hub's id, so their rows say "You". Memory only: another window of the same person shows its own
-// posts by the person's name (the window is not told its own person id).
+// The posts this window wrote, by the hub's id, so their rows say "You", and (ADR-0106 Amendment A, t-6367) the person this window's
+// connection is signed in as, from its `Welcome`: a post with that person id is theirs too, after a reload and in another window. An
+// older hub names nobody, and then only the posts this window wrote are its own.
 const mine = new Set<string>();
+let me = '';
 let mineVersion = 0;
 const mineListeners = new Set<() => void>();
 export function markMine(messageId: string): void {
   if (!messageId || mine.has(messageId)) return;
   mine.add(messageId);
+  mineVersion++;
+  for (const l of [...mineListeners]) l();
+}
+/** Who this window's connection is signed in as (`Welcome.person_id`; empty: an older hub, or no connection). */
+export function setMyPersonId(personId: string): void {
+  if (personId === me) return;
+  me = personId;
   mineVersion++;
   for (const l of [...mineListeners]) l();
 }
@@ -90,6 +99,9 @@ function clearMine(): void {
   for (const l of [...mineListeners]) l();
 }
 export const isMine = (messageId: string | undefined): boolean => !!messageId && mine.has(messageId);
+/** A person's Team chat post is this person's own: this window wrote it, or the hub names this window's person as its sender. */
+export const isOwnPost = (person: { messageId: string; personId: string } | undefined): boolean =>
+  !!person && (isMine(person.messageId) || (me !== '' && person.personId === me));
 const subscribeMine = (l: () => void) => { mineListeners.add(l); return () => { mineListeners.delete(l); }; };
 /** Re-renders when this window writes a post; read `isMine` after it. */
 export const useMineVersion = (): number => useSyncExternalStore(subscribeMine, () => mineVersion, () => mineVersion);

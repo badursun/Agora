@@ -8,18 +8,20 @@ import type { MessageModel } from '../net/view';
 import { msgKey, TeamChatMailbox } from '../components/TeamChatMailbox';
 import { ChannelNotices, fromLabel } from '../components/TeamChat';
 import { ChatFolders, chatFolderView } from '../shell/ChatPlace';
+import { useMineVersion } from '../net/teamChatPost';
 import { t } from '../i18n';
 
 /** The phone's Team chat screen title: Team chat on the folders, the folder's own name on a folder, and on a message its sender with the
  * folder as a small line under it (agent-224's review, so the screen says where it is). */
 export function usePhoneChatTitle(item: string | undefined, message: string | undefined, fleet: readonly AgentTileModel[], messages: readonly MessageModel[]): { title: string; under?: string } {
   const notices = useContext(ChannelNotices);
+  const mineV = useMineVersion();
   return useMemo(() => {
     if (item === undefined) return { title: t('ide-tab-messages') };
     const view = chatFolderView(item, fleet, messages, notices);
     const open = message === undefined ? undefined : view.shown.find((m) => msgKey(m) === message);
     return open ? { title: fromLabel(open), under: view.title } : { title: view.title };
-  }, [item, message, fleet, messages, notices]);
+  }, [item, message, fleet, messages, notices, mineV]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export function PhoneChat({ item, message, fleet, messages, onFolder, onBack, onOpen }: {
@@ -36,7 +38,9 @@ export function PhoneChat({ item, message, fleet, messages, onFolder, onBack, on
 }) {
   const notices = useContext(ChannelNotices);
   const now = Date.now();
-  const view = useMemo(() => (item === undefined ? undefined : chatFolderView(item, fleet, messages, notices)), [item, fleet, messages, notices]);
+  // t-6367: "To me" and "From me" follow who this window learns it is.
+  const mineV = useMineVersion();
+  const view = useMemo(() => (item === undefined ? undefined : chatFolderView(item, fleet, messages, notices)), [item, fleet, messages, notices, mineV]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!view) {
     return <div className="phone-chat phone-chat--folders" data-phone-chat="folders">
       <ChatFolders fleet={fleet} messages={messages} now={now} marked={false} pick={(key) => onFolder(key ?? 'all')} />

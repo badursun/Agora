@@ -101,7 +101,15 @@ try {
     if ((await page.getByText(body).count()) === 0) await teamChat();
     check(await page.locator(rows, { hasText: body }).first().waitFor({ timeout: 15000 }).then(() => true, () => false), `Team chat shows the post after reload ${round}`);
     check((await page.locator(rows, { hasText: body }).count()) === 1, `the post is shown once after reload ${round}`);
+    // t-6367 (ADR-0106 Amendment A): the hub's Welcome names this window's person, so the post stays its own after a reload.
+    check((await page.locator(rows, { hasText: body }).first().locator('.chat-mailbox__from, .team-msg__from').textContent()) === 'You',
+      `the row still says it is this window's own after reload ${round}`);
   }
+  // And it is in "From me", where the mailbox shows its folders.
+  const fromMe = page.locator('button', { hasText: /^From me/ }).locator('visible=true').first();
+  check(await fromMe.waitFor({ timeout: 15000 }).then(() => true, () => false), 'the mailbox shows its From me folder');
+  await fromMe.click();
+  check(await page.locator(rows, { hasText: body }).first().waitFor({ timeout: 15000 }).then(() => true, () => false), 'the post is in From me after the reloads');
   check(stack.errors.length === 0, `no page errors: ${stack.errors.join(' | ')}`);
 } catch (e) {
   check(false, e.message.split('\n')[0]);

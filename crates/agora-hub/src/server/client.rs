@@ -21,8 +21,10 @@ pub trait ClientAuth {
 /// The protocol generation a window speaks: windows send no `Hello`, and the hub's own is `schema/agora/v1`.
 pub(super) const CLIENT_GENERATION: u32 = 1;
 
-/// ADR-0106: the `Welcome` a window gets first on its connection, naming the signed-in person's role and available hub features.
-/// A hub outside team mode answers for its owner ([`ClientAuth::access`]). Every command is still checked against `access`.
+/// ADR-0106: the `Welcome` a window gets first on its connection, naming the signed-in person's role and available hub features,
+/// and (Amendment A, t-6367) who they are: `access.user`, the id the hub writes into their own Team chat posts
+/// (`PersonMessagePosted.person_id`). A hub outside team mode answers for its owner ([`ClientAuth::access`]). Every command is still
+/// checked against `access`.
 pub(crate) fn client_welcome(access: &crate::users::Access, now_ms: u64) -> v1::Welcome {
     use crate::users::Role;
     let role = match access.role {
@@ -33,6 +35,7 @@ pub(crate) fn client_welcome(access: &crate::users::Access, now_ms: u64) -> v1::
     let mut welcome = v1::Welcome {
         chosen_generation: CLIENT_GENERATION,
         server_time_ms: now_ms,
+        person_id: access.user.clone(),
         ..v1::Welcome::default()
     };
     welcome

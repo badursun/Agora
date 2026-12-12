@@ -91,7 +91,7 @@ import { QUOTA_SHARE_CAPABILITY, useRegisterProjectQuota } from './net/projectQu
 import { HUB_RELEASES_CHECK_CAPABILITY, hubReleaseAccess, releaseShownInline, setHubRelease, useRegisterHubRelease } from './net/hubRelease';
 import { HUB_RESTART_CAPABILITY } from './net/updateEverything';
 import { QUOTA_VIEW_CAPABILITY, useRegisterQuotaView } from './net/quotaView';
-import { setTeamChatPostAccess, TEAM_CHAT_POST_CAPABILITY, useRegisterTeamChatPost } from './net/teamChatPost';
+import { setMyPersonId, setTeamChatPostAccess, TEAM_CHAT_POST_CAPABILITY, useRegisterTeamChatPost } from './net/teamChatPost';
 import { canSignIn, opensSignInCard, SIGN_IN_CARD, signSignIn, type PendingSignIn, type SignInMethodV } from './net/signIn';
 import { num } from './net/view';
 import { plainText, runsAs, validProvider } from './net/agentKinds';
@@ -970,7 +970,7 @@ export function App() {
     forgetGiveSupport();
     const bundle = watchBundle(bundleEntry(document));
     const c = connectLive({ url: hub.url, token: hub.token, onView: (v) => setLive(shown(v)),
-      onState: (state) => { setLink(state); bundle.link(state === 'live'); }, onPair: pairing.dispatch, onRole: setRole, onCapabilities: setHubCapabilities,
+      onState: (state) => { setLink(state); bundle.link(state === 'live'); }, onPair: pairing.dispatch, onRole: setRole, onPerson: setMyPersonId, onCapabilities: setHubCapabilities,
       onCloneProgress: (line) => cloneBoard.progress(line), onCloneFinished: (f) => cloneBoard.finished(f),
       onRejected: () => {
         forgetToken(hub.token);

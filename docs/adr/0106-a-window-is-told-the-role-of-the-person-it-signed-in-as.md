@@ -140,3 +140,32 @@ message Welcome {
     them. The session itself refuses to send a viewer's `AgentPrompt`,
     `AgentSetMode` or `AgentSetModel`. The terminal client never offers cancelling a turn. An older hub (role unspecified) keeps the
     answers and the prompt line.
+
+## Amendment A (Accepted 2026-12-12): the window is told who, too (t-6367)
+
+The maintainer accepted it with its schema on 2026-12-12 (`docs/backlog/decisions.md`, the sixth round).
+
+**Context.** Team chat files a person's own post under "From me" and draws it as "You" only by the message ids this window wrote,
+kept in memory (`apps/web/src/net/teamChatPost.ts`). After a reload, or in the person's second window, their own post shows under "To
+me" with their name and counts as unread in its own room (seen on Windows 0.3.68, t-6320 RM-67). The post itself carries
+`PersonMessagePosted.person_id`, but the window is not told its own person id.
+
+**Decision.** `Welcome.person_id = 7`: on a window's connection, the hub's id for the person it signed in as (`Access.user`, ADR-0049;
+`owner` for a session that names nobody), the same id the hub writes into `PersonMessagePosted.person_id`. It holds for the connection,
+whose session is one person's. It is a hint for what the window shows as the person's own, never a
+permission: the hub checks every command as before. A node's `Welcome` and an older hub's leave it empty, and a window then keeps its
+earlier behaviour. No capability: the field's presence says it.
+
+**Build order.** (1) The schema, a fixture in `schema/fixtures/welcome-person/`, `protocol.md`. (2) The hub fills it from the
+access, with a test per role and outside team mode. (3) The window files a post as the person's own by `person_id`, as well as by its
+own ids, with tests for a reload and a second window and `e2e-team-chat-reload` checking the folder.
+
+**Built (t-6367).** All three steps in one commit: `client_welcome` sets `person_id` from `Access.user`
+(`crates/agora-hub/tests/server.rs`, a member, a hub not in team mode, a node); the window's live connection reports it (`onPerson`),
+and `teamChatPost.isOwnPost` takes a post as the person's own by that id or by this window's ids, for "You", "From me", "To me" and
+unread (`apps/web/src/net/ownPost.test.ts`). The browser check is in `scripts/e2e-team-chat-post.mjs`, the script that writes a
+person's post: after each reload the row still says "You", and the post is in "From me". `e2e-team-chat-reload` posts only between
+agents, so it has no post of the person's to check.
+
+**Alternatives considered.** A capability or a separate command to ask for one's own id (a second round trip for a fact the connection
+already has); matching by the person's display name (names are not unique and change).
