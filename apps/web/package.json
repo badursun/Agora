@@ -5,8 +5,9 @@
   "scripts": {
     "gen": "sh ../../scripts/gen-ts.sh",
     "dev": "vite",
-    "build": "tsc && tsc -p plugins && vite build && node ../../scripts/check-web-size.mjs",
+    "build": "tsc && tsc -p plugins && vite build && node ../../scripts/check-web-size.mjs && node ../../scripts/check-web-licenses.mjs",
     "size": "node ../../scripts/check-web-size.mjs",
+    "licenses": "node ../../scripts/check-web-licenses.mjs",
     "typecheck": "tsc && tsc -p plugins",
     "test": "vitest run"
   },

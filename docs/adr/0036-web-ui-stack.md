@@ -21,6 +21,9 @@ made accessible by hand (WCAG 2.2 AA is a stated target).
 
 ## Consequences
 - Three new npm dependencies (one build-time) with exact pins; MIT licensed. `THIRD_PARTY.md` lists them.
+  (Amended 2026-12-13, t-6749: the window's runtime dependencies are now sixteen direct packages, all exact-pinned; `THIRD_PARTY.md`
+  lists them with their licences, and `scripts/check-web-licenses.mjs`, run by the web build, fails on a runtime package outside
+  MIT, ISC, BSD-2/3-Clause, Apache-2.0 and 0BSD.)
 - The hand-written `components.css` becomes Tailwind component classes in `app.css`; class names used by components stay.
 - UI pull requests still include screenshots in both themes (`scripts/screenshots.mjs`).
 

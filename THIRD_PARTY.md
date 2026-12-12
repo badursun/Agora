@@ -11,7 +11,34 @@
 | Rosé Pine palette | Colour values of Rosé Pine (main) in `apps/web/src/themes/starter/rose-pine.json` | MIT, Copyright (c) mvllow | https://github.com/rose-pine/rose-pine-palette |
 | Tokyo Night (Neovim) | Colour values of Tokyo Night (the Night style, from its generated `extras/lua/tokyonight_night.lua`) in `apps/web/src/themes/starter/tokyo-night.json` | Apache-2.0, by Folke Lemaitre (the LICENSE names no copyright line; the generated extras say MIT) | https://github.com/folke/tokyonight.nvim |
 
-Rust dependencies are checked by `cargo deny` (`deny.toml` lists the licenses allowed in the dependency tree; the desktop shell has its own list in `apps/desktop/src-tauri/deny.toml`). JavaScript dependencies are pinned by `apps/web/package-lock.json` and are not license-checked by CI yet; ADR-0036 asks for the web client's third-party packages to be listed here, which is still to do. The project's own license is Apache-2.0 (`LICENSE`, ADR-0016); Apache-2.0 needs no `NOTICE` file, and this repository has none.
+**The web client's runtime packages** (`apps/web/package.json` `dependencies`, exact pins from `apps/web/package-lock.json`; ADR-0036). The
+build-time packages (`tailwindcss`, `vite`, `typescript`, `vitest`, the type packages and the rest of `devDependencies`) ship nothing in
+the window. Every package the window's build can include, direct or indirect (43 in the lock file), is under MIT, BSD-3-Clause,
+Apache-2.0 or 0BSD (`tslib`, which the Radix packages' helpers use): `scripts/check-web-licenses.mjs`, run in the web gate, fails on any
+other licence.
+
+| Package | Version | License | Use | Source |
+| --- | --- | --- | --- | --- |
+| @fluent/bundle | 0.19.1 | Apache-2.0 | Fluent message formatting for the window's text (en, tr) | https://github.com/projectfluent/fluent.js |
+| @radix-ui/react-dialog | 1.3.1 | MIT | Dialogs | https://github.com/radix-ui/primitives |
+| @radix-ui/react-dismissable-layer | 1.2.1 | MIT | Dismissing the menu (`layout/Menu.tsx`) | https://github.com/radix-ui/primitives |
+| @radix-ui/react-focus-scope | 1.3.1 | MIT | Focus in the menu (`layout/Menu.tsx`) | https://github.com/radix-ui/primitives |
+| @xterm/addon-fit | 0.11.0 | MIT | A terminal addon (fit) | https://github.com/xtermjs/xterm.js |
+| @xterm/addon-search | 0.16.0 | MIT | A terminal addon (search) | https://github.com/xtermjs/xterm.js |
+| @xterm/addon-unicode11 | 0.9.0 | MIT | A terminal addon (unicode11) | https://github.com/xtermjs/xterm.js |
+| @xterm/addon-web-links | 0.12.0 | MIT | A terminal addon (web-links) | https://github.com/xtermjs/xterm.js |
+| @xterm/addon-webgl | 0.19.0 | MIT | A terminal addon (webgl) | https://github.com/xtermjs/xterm.js |
+| @xterm/xterm | 6.0.0 | MIT | The terminal view | https://github.com/xtermjs/xterm.js |
+| highlight.js | 11.12.0 | BSD-3-Clause | Syntax colours of a shown file (`highlight/hl.ts`, a lazy chunk) | https://github.com/highlightjs/highlight.js |
+| protobufjs | 8.8.1 | BSD-3-Clause | The wire protocol's generated codecs | https://github.com/protobufjs/protobuf.js |
+| react | 19.3.1 | MIT | The window | https://github.com/facebook/react |
+| react-dom | 19.3.1 | MIT | The window | https://github.com/facebook/react |
+| smol-toml | 1.9.1 | BSD-3-Clause | Reads a flow's TOML in the window (`flows/flowRead.ts`) | https://github.com/squirrelchat/smol-toml |
+| three | 0.187.0 | MIT | The optional 3D Office (also listed above) | https://github.com/mrdoob/three.js |
+
+Each package's licence text and copyright line stay with the package in the registry tarball and in `node_modules`; the built window carries no copy of them.
+
+Rust dependencies are checked by `cargo deny` (`deny.toml` lists the licenses allowed in the dependency tree; the desktop shell has its own list in `apps/desktop/src-tauri/deny.toml`). JavaScript dependencies are pinned by `apps/web/package-lock.json`, listed above and checked by `scripts/check-web-licenses.mjs`. The project's own license is Apache-2.0 (`LICENSE`, ADR-0016); Apache-2.0 needs no `NOTICE` file, and this repository has none.
 
 **Third-party starter themes** (`apps/web/src/themes/starter/`, `docs/ux/themes.md`) hold only colour values (hex) published by each
 palette's project, placed in Agora's own theme format; no theme file of those projects is copied. The licences above allow this with
