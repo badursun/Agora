@@ -132,7 +132,9 @@ parser to keep the two aligned.
 
 The drafts for the whole registry are committed as `manifests/agents/registry/<id>.package.json` (unsigned review drafts, never
 entries). A reviewed entry is committed under `manifests/agents/list/` as `<name>.<installer>.entry.json`, with the publishers in
-`publishers.json`; `scripts/build-agent-list.sh VERSION EXPIRES_MS OUT` (`assemble_list`, M2.9) writes the first-party list's payload
+`publishers.json`; `scripts/build-agent-list.sh VERSION EXPIRES_MS OUT [OUT2]` (`assemble_list`, M2.9) writes the first-party list's payload
+(and with OUT2 the second list's, ADR-0142 Amendment C: every entry, the `<name>.archive-tree.entry.json` ones included, which the
+first leaves out; the release workflow signs it under `agora-agent-list-2`)
 from them: the same bytes on every run for the same files (no time is read; publishers sorted by id, entries by name and installer
 kind, keys in order, one trailing newline), and every entry passes the node's own checks or nothing is written (a draft as committed
 never does: `tests/agent_packages.rs`). It prints the payload's SHA-256 for a second person to compare, and signs nothing itself: the

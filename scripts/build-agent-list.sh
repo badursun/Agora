@@ -8,12 +8,15 @@
 # It signs nothing itself: the release workflow signs its output with the release key under the namespace `agora-agent-list` and
 # publishes both as `agora-agent-list.json` and `.sig` (ADR-0142 Amendment B).
 #
-# Usage: scripts/build-agent-list.sh VERSION EXPIRES_MS OUT
+# ADR-0142 Amendment C: with OUT2 it also writes the second list (`"format": 2`, every entry, the `archive-tree` ones included, which the
+# first list leaves out), which the release workflow signs under `agora-agent-list-2` and publishes as `agora-agent-list-2.json`.
+#
+# Usage: scripts/build-agent-list.sh VERSION EXPIRES_MS OUT [OUT2]
 set -eu
-if [ "$#" -ne 3 ]; then
-  echo "usage: scripts/build-agent-list.sh VERSION EXPIRES_MS OUT" >&2
+if [ "$#" -ne 3 ] && [ "$#" -ne 4 ]; then
+  echo "usage: scripts/build-agent-list.sh VERSION EXPIRES_MS OUT [OUT2]" >&2
   exit 2
 fi
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-cargo run -q -p agora-adapters --example assemble_agent_list -- manifests/agents/list "$1" "$2" "$3"
+cargo run -q -p agora-adapters --example assemble_agent_list -- manifests/agents/list "$@"
