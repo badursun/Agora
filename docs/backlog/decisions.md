@@ -26,7 +26,102 @@ Schema means an additive protocol step that the maintainer approves before it is
   confined, failing closed. macOS: `StartConfined`. Windows is left for its own card. A kept agent runs under the confinement it started
   with (a restart is not a policy event). No schema change; capability `node.holder.confined.v1` so the restart dialog stops listing
   kept agents as stopping. Unproved risk: AppArmor attaching through `execveat`; if it fails, the node starts those agents itself, never
-  weaker. Recommendation: accept (agent-224).
+  weaker. Recommendation: accept (agent-224). Measured since (f65a35be9, gmktec): the profile attaches through `execveat` of the
+  profiled file, so the Linux step holds; an image replaced before the node restarts is unmeasured and fails closed.
+
+### Seventh round (2026-12-13): the decisions the plan-1212 sweep found
+
+The maintainer asked (2026-12-12) for every piece of remaining work as a card and every ADR checked against the code. The agents made
+about 150 cards (label `plan-1212`) and two sweep tables (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md` and
+`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`). These are the items in them that wait on the maintainer. Each line gives
+the card, the question and the recommendation; the options are in the card. "Amend" means an ADR amendment that records what is built
+as the decision, with no build. `schema` marks an additive protocol step that this answer would approve. Recommendations are the
+card authors' (agent-41, agent-42, agent-75, agent-225, agent-226), checked by agent-224.
+
+Flows (M8.12, ADR-0169):
+
+1. **t-6674** A reported task sent back along a back edge (check false): today the run pauses. Recommendation (c): the flow reopens
+   and gives again only a task it gave itself in this run, never one out of Review. No schema expected.
+2. **t-6675** The flow's review task asks the owner for a second accept. Recommendation (c): the person's Accept or Return of the
+   reviewed task settles the review task too, recorded as the person's. No schema expected.
+3. **t-6689** Phase (c)'s next step kind. Recommendation: none until the real run (t-6687); then timers across tasks first.
+4. **t-6712** A give dropped on a leader change, a flow stop or an expiry says why on its card. Recommendation (b): an optional reason
+   enum on the node's dispatch-failed call and `TaskHistoryEntry.reason = 7`; an older node sends none. `schema`.
+
+Teams, grants and plan limits:
+
+5. **t-6705** A refused carried give reaches the owner's window, not only Team chat. Recommendation (a): an ADR-0155 amendment with
+   a `TeamGiveRefused` notice. `schema`.
+6. **t-6785** Standing grants in the terminal client. Recommendation: amend ADR-0119: the terminal client signs one start only;
+   standing grants stay a window choice.
+7. **t-6787** How a node tells that its default login changed (ADR-0156 decision 5). Recommendation (A): a node-local keyed
+   fingerprint of the login, never sent; a change starts a new plan-limit route.
+8. **t-6794** ADR-0165 (Proposed), matching subscription accounts across machines. Recommendation: defer until a provider exposes a
+   stable account id; owner groups stay the way.
+9. **t-6633** ADR-0049 Amendment C: Postgres (team mode T3) starts only on a measured trigger. Recommendation: accept.
+10. **t-6772** OIDC sign-in for team mode (ADR-0015, ADR-0049). Recommendation: amend to "when team mode needs it".
+
+Confinement and the node:
+
+11. **t-6791** The `worktree-offline` level outside macOS. Recommendation: Landlock network rules for it on Linux; amend ADR-0047 to
+    drop "manifest-named hosts".
+12. **t-6744** A confined Windows agent's npm tree walk at each start. Recommendation: keep the walk now; a lasting "program readers"
+    SID (an ADR-0050 amendment) before Windows confinement turns on by default (t-6630).
+13. **t-6725** In namespace mode a confined agent's memory is open to the user's unconfined processes. Recommendation (c): accept it
+    and write it in the threat model; measure `PR_SET_DUMPABLE=0` as its own card only if wanted.
+14. **t-6724** The window shows a machine's confinement mode and why it fell back. Recommendation (a): one additive NodeSnapshot
+    field, shown on the machine card with the doctor's fix line. `schema`.
+15. **t-6726** After the administrator installs the root step, the supervisor restarts the node itself. Recommendation (b): the
+    restart only (an ADR-0151 amendment); a node-to-hub message only if a gap remains.
+16. **t-6727** A machine whose update the hub refused as divergent has no way out. Recommendation (a): at the owner's word
+    (`agora node reset-buffer` or a signed command), it sets its buffer aside and starts over (an ADR-0054 amendment).
+17. **t-6715** A macOS held agent's jobs in other process groups. Recommendation (a): a session walk by PID with the start time
+    checked just before each signal.
+18. **t-6783** When the node stops accepting v1/v2 holder links on Unix. Recommendation: in the next minor release; the doctor names
+    a refused holder.
+19. **t-6784** A terminal agent taken up by the next node. Recommendation: amend ADR-0118: it uses screen detection until its next
+    launch, as built; no secret kept at rest.
+20. **t-6737** Rewriting old project ids that once held a remote's token. Recommendation (b): don't; a revoked token is harmless and
+    the log is append-only. Drop the follow-ups line.
+
+Agents, installs and updates:
+
+21. **t-6701** Agora starts Codex with its own update check off, leaving updates to ADR-0166's updater. Recommendation: yes (one
+    manifest line).
+22. **t-6767** ADR-0087 rung 6 (npm-global, package-manager and vendor-script installers). Recommendation: amend: archive-tree and
+    binary downloads replace them.
+23. **t-6765** ADR-0066's per-model `start.models` allow-list. Recommendation (b): drop it; ADR-0059's launch-option grants already
+    bound starts.
+24. **t-6764** ADR-0064's leftovers. Recommendation (b): build the "Clean build output" offer only (no schema); drop the size hint and
+    removing a workspace that holds work.
+25. **t-6644** Install channels. Recommendation: a published preview channel now; the Homebrew tap with M4 (it needs signed macOS
+    builds).
+
+Window, plugins and scripting:
+
+26. **t-6693** The Clipboard's Remove removes the item on every device, and the label names the sending device after a reload.
+    Recommendation (a): an ADR-0164 amendment with `ClipboardDelete`. `schema`.
+27. **t-6728** A plugin's status segment that shows only its marker. Recommendation: a shorter marker with the full text in its
+    tooltip, if cheap.
+28. **t-6697** Chrome per layout block. Recommendation: keep chrome global to the theme and close the line (ADR-0024).
+29. **t-6713** A pushed event stream for scripts and a published API description (M6.4). Recommendation (a), when started: one ADR
+    for a local subscribe stream with sequence numbers and an `agora manual api --json` description.
+30. **t-6720** Images in terminals (M6.6). Recommendation (a), when started: sixel and iTerm2 images in the window, off by default,
+    in a lazy chunk with a memory cap; measured first.
+31. **t-6650** A documentation site (M7.12). Recommendation: a static site versioned by the release, and the window's Help opens the
+    page for the hub's version.
+
+ADRs whose unbuilt parts should be amended away:
+
+32. **t-6775** ADR-0018's hub allow-list of adapter publishers. Recommendation (b): amend it away; a private registry's own root key
+    is the stronger allow-list.
+33. **t-6774** ADR-0065 3b, pairing by typing the number. Recommendation (b): keep approve-on-the-hub; no `spake2` dependency.
+34. **t-6773** ADR-0006 and ADR-0010's Go and Python code generation and `debug.json`. Recommendation (b): amend to "on demand"; no
+    consumer exists.
+
+Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
+automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
+GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has no recommendation.
 
 ## Decided, waiting on the build
 
