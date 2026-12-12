@@ -950,7 +950,7 @@ read later, never all at once. Nothing of this touches the PTY read, the VT pars
   the base at the exact threshold for every scenario.
 - **CI gate:** a reduced benchmark suite runs on every PR touching hot-path crates; a regression above 10% on
   any budget scenario's throughput, or a p95 latency above its ceiling, fails the build. Base and head are built on the same runner and measured alternately (three
-  rounds each, best of each metric per side), so drift on a shared runner hits both sides alike. It runs when started by hand (`gh workflow run bench.yml --ref main`, AGENTS.md); a hot-path change still carries its own local benchmark result in the commit message.
+  rounds each, best of each metric per side), so drift on a shared runner hits both sides alike. It runs when started by hand (AGENTS.md): `gh workflow run bench.yml --ref main` builds the base too, the latest `v*` release tag that is not the run's own commit, and fails on a regression over 10%; `-f base=<commit, tag or branch>` names another base (t-6745); a hot-path change still carries its own local benchmark result in the commit message.
 - **Latency tracing:** every input and command carries timestamps per hop (client, hub, node, adapter) so the
   breakdown is visible, not guessed.
 - **Performance HUD:** a developer overlay in the client (also usable by users as "connection details") shows

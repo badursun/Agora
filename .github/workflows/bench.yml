@@ -3,8 +3,15 @@ name: bench
 on:
   # Started by hand only (the maintainer, 2026-12-01: CI minutes are spent only when a run is needed). Every machine runs the checks
   # that cover its change before it pushes (AGENTS.md); start this with `gh workflow run bench.yml --ref main` before a release, or
-  # after a change whose other systems no machine ran.
+  # after a change whose other systems no machine ran. It builds the base too and fails on a regression over 10% (ADR-0022): `base`
+  # is the commit, tag or branch to compare with (empty: the latest `v*` release tag), so `gh workflow run bench.yml --ref main`
+  # compares main with the last release, and `-f base=v0.3.69` names the release.
   workflow_dispatch:
+    inputs:
+      base:
+        description: The commit, tag or branch to compare with (empty is the latest v* release tag)
+        required: false
+        default: ""
 
 concurrency:
   group: bench-${{ github.ref }}
@@ -37,11 +44,29 @@ jobs:
           name: footprint-${{ github.sha }}
           path: footprint.json
           if-no-files-found: ignore
-      # Regression gate (ADR-0022): on PRs, build the base commit too and compare on the same runner.
-      - name: Build base
-        if: github.event_name == 'pull_request'
+      # Regression gate (ADR-0022): build the base too and compare on the same runner. A run started by hand compares with `base`
+      # (the latest release tag when none is named); a pull request, if this workflow is ever triggered by one, with its base commit.
+      - name: Choose the base
+        id: base
         run: |
-          git checkout --quiet "${{ github.event.pull_request.base.sha }}"
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+          else
+            base="${{ inputs.base }}"
+            if [ -z "$base" ]; then
+              # The latest release tag by version that is not this commit (a run on a release tag compares with the one before it).
+              head=$(git rev-parse HEAD)
+              for t in $(git tag --list 'v*' --sort=-v:refname); do
+                if [ "$(git rev-parse "$t^{commit}")" != "$head" ]; then base=$t; break; fi
+              done
+            fi
+          fi
+          echo "comparing with ${base:-nothing}"
+          echo "ref=$base" >> "$GITHUB_OUTPUT"
+      - name: Build base
+        if: steps.base.outputs.ref != ''
+        run: |
+          git checkout --quiet "${{ steps.base.outputs.ref }}"
           if [ -d bench ]; then
             cargo build -q --release -p agora-bench && cp target/release/agora-bench ./agora-bench-base
           else
@@ -69,7 +94,7 @@ jobs:
           name: bench-${{ github.sha }}
           path: bench-*.json
       - name: Compare
-        if: github.event_name == 'pull_request'
+        if: steps.base.outputs.ref != ''
         run: |
           if [ -f bench-base.json ]; then
             ./agora-bench-head compare bench-base.json bench-head.json --threshold 10
