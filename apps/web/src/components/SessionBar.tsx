@@ -35,10 +35,14 @@ const waitWord = (w: Wait): string => t(w.state === 'confirming' ? 'session-wait
 const NOBODY_MS = 30_000; // how long a switch is held when the window has no view of the cards at all
 const refusedKey = (control: string, value: string) => `${control}|${value}`;
 
+/** Whether ContextBar draws anything for this session: a row that holds it draws no empty box without it (t-6626). */
+export const hasContextBar = (session?: SessionModel): session is SessionModel =>
+  !!session && contextPercent(session) !== undefined && !!contextLabel(session);
+
 export function ContextBar({ session, compact }: { session?: SessionModel; compact?: boolean }) {
   const pct = contextPercent(session);
   const label = contextLabel(session);
-  if (pct === undefined || !session || !label) return null;
+  if (!hasContextBar(session) || pct === undefined || !label) return null;
   const said = t(label.key, { percent: label.percent });
   const tip = compact
     ? t('session-context-compact', { used: shortCount(session.contextTokens), size: shortCount(session.contextWindow), percent: pct })

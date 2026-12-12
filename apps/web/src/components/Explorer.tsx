@@ -20,7 +20,7 @@ import { ProjectChip, ProjectColourMenu, ProjectFolder } from './ProjectMark';
 import { useProjectColourOf } from '../net/projectColour';
 import { toggleFolded, useFoldedGroups } from '../net/foldedGroups';
 import { modelWords } from './ModelChip';
-import { ContextBar } from './SessionBar';
+import { ContextBar, hasContextBar } from './SessionBar';
 import { plain } from './boardColumns';
 import { cleanAgentName, MAX_AGENT_NAME, setAgentName } from '../net/agentNames';
 import { groupFleet, projectKeyOf, sharedAcross, sortByUrgency, type GroupBy, type ProjectSpread } from '../net/fleet';
@@ -297,9 +297,10 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
                   <span className="hidden flex-none whitespace-nowrap text-muted @[7.5rem]:inline" data-agent-effort>· {visible(plain(a.effort ?? '', 24))}</span>
                 )}
               </span>
-              <span className="hidden flex-none items-center @[13rem]:inline-flex">
+              {/* t-6626: only with a context to show; an empty box would still be a second item on the line. */}
+              {hasContextBar(a.session) && <span className="hidden flex-none items-center @[13rem]:inline-flex" data-agent-context>
                 <ContextBar session={a.session} compact />
-              </span>
+              </span>}
             </>
           )}
           <LimitChip agent={a} compact fit />

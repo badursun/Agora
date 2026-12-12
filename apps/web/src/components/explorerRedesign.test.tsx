@@ -332,8 +332,12 @@ describe('no bar on one side (the stylesheet and the components)', () => {
     expect(partial.querySelector('[data-agent-model-line]')?.textContent).toBe('Sonnet 4');
     expect(partial.querySelector('[data-agent-effort]')).toBeNull();
     expect(partial.querySelector('[role="meter"]')).toBeNull();
+    // t-6626: no session, no context box: line two holds the model line alone (an empty box was a second item on it).
+    expect(partial.querySelector('[data-agent-context]')).toBeNull();
+    expect(known.querySelector('[data-agent-context] [role="meter"]')).not.toBeNull();
     const unknown = host.querySelector('[data-agent-row="laptop/unknown"]')!;
     expect(unknown.querySelector('[data-agent-model-line]')?.textContent).toBe('Claude Code');
     expect(unknown.querySelector('[role="meter"]')).toBeNull();
+    expect(unknown.querySelector('[data-agent-context]')).toBeNull();
   });
 });

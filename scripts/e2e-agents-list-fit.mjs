@@ -7,7 +7,8 @@
 //      never over the name. Where all the counts fit they are shown, else the one count (what needs you, with its shape).
 //   2. The head's + and ⋯ take no room until the head is hovered, and then show.
 //   3. Each agent is listed once; the one that needs you comes first in its project.
-//   4. A card's second line shows one fact: what the agent asks or does, else its state and for how long.
+//   4. A card's second line shows one fact: what the agent asks, else its model and effort or its kind (t-5849). A compact context bar joins
+//      it only with a session to measure (none here), never as an empty box (t-6626).
 //   5. (t-4362, round 3 close audit gap 9) The projects with a running agent come first: a project kept in the list with no agent, added
 //      last, is listed below them. "Agents on 2 machines have changes" is a mark in the project's head, its words in the head's
 //      tooltip, never a note under it.
