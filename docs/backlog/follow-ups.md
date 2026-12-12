@@ -55,14 +55,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 - **A machine's own board records no history of its flow's steps** (t-6269 S3d-2b, ADR-0169 Amendment A decision 5, 2026-12-12). The
   hub writes `FLOW_STEP` for each step of a shared project's flow (`docs/specs/flows.md` "The hub's runner of a shared project"); the
   node's driver gets the same steps from `agora_mesh::flow_drive::decide` (`Write.taken`) and drops them for now.
-- **A flow's message to the person on a machine's own board is only in the node's log** (t-6003 Q9, t-6005 S5, 2026-12-11). That board
-  has no inbox for the person (`docs/specs/flows.md` "Running a flow on a node's board"); the window shows nothing of it. (A card the flow
-  set aside there now says "Blocked by the flow" in Backlog.) The way it would reach the person is ADR-0169 Amendment B (Proposed,
-  t-6497).
-- **A flow's give does not yet look at the plan's routes** (t-6003 S3b-3b, ADR-0169 decision 7, 2026-12-11). On a machine's own
-  board a flow gives as a leader does; when the project shares its plan limits (ADR-0156) and the holder's route is `critical` or
-  `exhausted`, the flow should message the leader instead of giving a new task on that route. A machine's own board shares no plan
-  limits today, so this comes with the hub's runner (S3d).
 - **Claude Code's todo tool is not yet a plan in its Chat view** (t-5520, ADR-0168, 2026-12-11). Its edit hunks are read (from
   `toolUseResult.structuredPatch`), but no session on gmktec uses a todo tool: Claude Code 2.1.345 offers none outside team mode, so
   its keys are unknown and a todo call shows as a plain step. When a Claude Code writes one again, capture one session's keys only (as
@@ -334,20 +326,13 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 - **Agent names beyond the person's windows** (kept per person by K21, 2026-12-03). ADR-0140 keeps a name given from the agent list the same on the person's
   devices (the `agent_names` settings value, opaque to the hub). Showing it in the terminal client and to other agents would need the
   hub to keep names as data it reads, which ADR-0140 left out.
-- **ADR-0130 channel notices, the rest**: agents' reads through the board need their exact messages approved first. A channel offered
-  from older Team chat than the window's last 50 messages is also pending. (The recipient for an accepted leader-assigned task was
-  decided, 13 (a), and built in t-6239.)
+- **ADR-0130 channel notices, the rest**: a channel offered from older Team chat than the window's last 50 messages is
+  pending. (Agents read their project's notices with `project_notices` since 760118c38, ADR-0130 Amendment C; the recipient for
+  an accepted leader-assigned task was decided, 13 (a), and built in t-6239.)
 - **Hub CA for browsers, if ever** (narrowed after the guides steer people away from trusting the CA, T85): name constraints on the
   hub's CA itself would cut machines off when the leaf's names move, so it stays unconstrained. A second, browser-only CA constrained
   to the names of the moment (re-made when they change) is the shape that would fit; build it only if people keep asking to drop the
   warning without Tailscale.
-- **Lowering confinement per project or kind** (ADR-0047 decision 1, decided 2026-11-30): `sandbox.project.<id>` and `sandbox.kind.<kind>`
-  only raise the default, and no exemption lowers it; a policy file the node cannot read refuses every start (done). An agent the holder kept running from
-  before a line raised its level stays as it was launched until its next launch (a running process cannot be confined later). The
-  window cannot say so: no message carries an agent's confinement, and after a take-up not even the node knows the level a held run
-  was launched with. Since t-577 the node's ledger records both levels and `agora agent list` says when a restart would confine a run
-  more; the window needs two schema fields (the maintainer's OK):
-  [design/confinement-restart-to-apply.md](../design/confinement-restart-to-apply.md).
 - **Durable node handoff writes**: the node writes, syncs and prunes records while it holds the broker mutex. Measured 2026-11-30 on
   blackview (NVMe, load average 4, three runs of 1024 inserts of 30 KiB records): an insert (file and folder synced) takes 6-8 ms at
   p50 and p99 under 10 ms, but its worst was 0.35-1.1 s (a sync stall), during which every mesh call on that node waits; pruning a
@@ -404,12 +389,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
     worktree `git_dirs` cannot verify (a moved worktree with a stale back-pointer), or a Git folder with links inside (an old `repo`
     layout) is no longer read by the node at all: no changes, no log or status, and it cannot be added as a project
     (`discover_checkout` says it is not a repository). Allowing a verified superproject path for submodules would bring that case back.
-- t-947 4b (replication): the table feed sends `settings` whole on any change (265 KB on blackview), and busy keys (task pickup outcomes,
-  dispatch provenance, owed board notices) can change every 5 s round: up to about 53 KB/s to each standby on a busy hub. Sending only
-  the changed keys needs a later schema item (an additive field or a new message meaning "replace only these keys"; today a
-  non-append `ReplicaTable` replaces the whole table). The board is kept by card from store version 27 (t-3461); the row delta of
-  [the settings delta supplement](../reviews/2026-12-06-replica-settings-delta-schema-supplement.md) is what is left, and waits on the
-  maintainer.
 - **Open question: can a Codex dialog appear after the empty composer, while the node types?** ([the framed composer audit](../reviews/2026-12-04-codex-framed-composer-audit.md),
   O3, 2026-12-04). ADR-0057 gates the Enter after typing (`[[typed]]` and `input_box`). The typing itself is gated by `[[ready]]` only
   when it starts. A Codex dialog that appeared between that check and the typing would take the typed letters as its keys. The worst case
@@ -425,10 +404,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   the machine's buffer by hand. Its agents keep running meanwhile. A way out needs a decision. One option is for the machine to set its
   buffer aside and start over, as after `SnapshotRequired` (ADR-0054), at the owner's word. No path on `main` reaches a divergence today
   ([the event resend audit](../reviews/2026-12-04-event-resend-audit.md)'s R0).
-- **Drop the twin suffix now that each agent shows its number?** (agent-191, 2026-12-05, t-2346, **decision**). Two agents of one kind
-  and colour on a machine get a twin suffix in their name ("shell · rose 2"). Since 471f726f8 the window also shows each agent's number
-  after its name, so such a row reads "shell · rose 2 #2". The name is shared by the window, the TUI and the mesh, so dropping the
-  suffix in only one client would split them. If it goes, it goes everywhere at once.
 - **ADR-0155 point 11: a role preset does not pin the guide's version yet** (t-2126, 0a7a2f9b0 and 3f808eae9, 2026-12-05). The
   window's role presets (`apps/web/src/net/teamStart.ts`) and the Agora guide (`apps/web/src/net/guide.ts`) are built, but a preset does
   not name the guide's text it expects, and starting from one does not check that the shared `agora-mesh` is that text. Today the Team
@@ -508,12 +483,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   2.9 s before. A round over 3 s on WHITE now means a loaded machine; look at what else ran before changing the redial waits.
   The desktop tunnel's own copy of the dial (`crates/agora-desktop-tunnel/src/lib.rs` `dial`, kept so the desktop shell does not
   link `agora-protocol`) is unchanged: a loopback name one address after the other, IPv4 first, with no bound and no race.
-- **CI HKCU read by the confined token: a test fixture fault, hosted proof pending (t-1110).** On Windows runs `47406773627` and
-  `47507288547`, the confined CMD printed only `HKCU-SOFTWARE-READ`. The test's script was `reg.cmd`, and a bare `reg` in it, run in
-  its own folder, found the script itself before `reg.exe` wherever `NoDefaultCurrentDirectoryInExePath` is unset (as on the hosted
-  runner; WHITE confirmed it without registry access). So `reg.exe` never ran there. The test now names its script `hkcu-probe.cmd`
-  and calls `%SystemRoot%\System32\reg.exe`; the synthetic AccessCheck control passed on the hosted runner. Remove this item when a
-  hosted Windows run passes `a_confined_agent_reads_no_key_of_the_users_registry`.
 
 - **Per-agent namespaces for confined agents, what is left** (ADR-0151, built 2026-12-04/05 by gmktec/agent-2: 487e1e776, 99232c354,
   da23c54b1, 6e9da580b): on a system that refuses unprivileged user namespaces (stock Ubuntu 24.04 and later without
@@ -590,15 +559,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   needed, cap the link's send buffer or pace preview frames.
 - The default budgets are "no limit" for the rate and the forward's total (only the chunk, the window and the connection caps hold):
   choose real defaults once previews run against real dev servers.
-
-## Agent discovery
-
-- **The window's "not installed" reason does not name the node's PATH** (#1262 part 2, 2026-12-03). `install_dirs` (WrongStack's
-  `~/.wrongstack/bin`) and the `agora service install` warning cover the reported case, and `agora doctor` now finds programs as the
-  node does. But the start window and Settings → Agents still say only "cannot find the program on PATH", and the CLI's doctor runs
-  with the shell's PATH, not the node's. Showing the node's own PATH, or "found in a folder not on it", needs a field in the kinds
-  answer (`AgentKinds`): a schema decision.
-
 
 ## Flaky tests (fix with a proof)
 
@@ -693,7 +653,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   t-805): the first combined Cargo run stopped at `Running tests/helper_signin.rs` / `running 1 test`, with shell exit status
   `143` and no assertion or test result. The isolated retry passed in 21.94 s and the next CLI suite reached a pass for this test
   in 17.01 s. The source of the interruption is unknown.
-
 
 - `scripts/e2e-plugin-gesture.mjs --engine webkit` on macOS (Playwright WebKit, mac/agent-40, 2026-12-01, on the frame-origin
   policy of 8083277c): 1 of 3 runs had timing misses, which the script before 8083277c shows too; the sandbox checks passed 45/45.
