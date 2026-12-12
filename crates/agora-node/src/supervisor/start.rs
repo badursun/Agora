@@ -1345,9 +1345,14 @@ impl PreparedStart {
             &self.worktree,
             &self.branch,
             self.base.as_deref(),
+            START_CLEAN_WAIT,
         )
     }
 }
+
+/// ADR-0064 decision 6 (t-6763): the longest a start over the workspaces' cap waits for the node's clean-up pass before it is refused.
+/// Only a start that holds no supervisor lock waits ([`PreparedStart::make_worktree`]); the pass asks the supervisor who is in a workspace.
+const START_CLEAN_WAIT: Duration = Duration::from_secs(20);
 
 /// t-5903: a start between its first and its last step, counted by [`Supervisor::check_limits`] until it is dropped, so two starts at
 /// once cannot both take the last place. Let go by an atomic, never by a lock: dropped anywhere (an unwinding panic while the worktree is

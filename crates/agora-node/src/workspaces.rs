@@ -590,6 +590,9 @@ pub struct Workspaces {
     wake: AtomicBool,
     /// Claims this process found with no stamp on its last pass ([`Self::release_stale_claims`]).
     unstamped: Mutex<std::collections::HashSet<PathBuf>>,
+    /// t-6763: how many passes of the node's clean-up have finished, and a signal for each: a start refused for the cap waits for the
+    /// next one ([`Self::room_after_clean`]).
+    passes: (Mutex<u64>, std::sync::Condvar),
 }
 
 impl Workspaces {
@@ -615,6 +618,7 @@ impl Workspaces {
             settings: Mutex::new(Settings::default()),
             wake: AtomicBool::new(false),
             unstamped: Mutex::new(std::collections::HashSet::new()),
+            passes: (Mutex::new(0), std::sync::Condvar::new()),
         }
     }
 
@@ -636,6 +640,13 @@ impl Workspaces {
 
     pub fn take_wake(&self) -> bool {
         self.wake.swap(false, Ordering::AcqRel)
+    }
+
+    /// The node's clean-up pass finished one (called by it after every pass): a start waiting in [`Self::room_after_clean`] looks again.
+    pub fn pass_done(&self) {
+        let mut n = self.passes.0.lock().unwrap_or_else(|e| e.into_inner());
+        *n += 1;
+        self.passes.1.notify_all();
     }
 
     /// The record's file name: a hash of the worktree's place (its name is the agent's, but a hash never needs checking).
@@ -810,6 +821,40 @@ impl Workspaces {
             }
         }
         Ok(())
+    }
+
+    /// ADR-0064 decision 6: [`Self::room`], but a refusal first lets the node's own clean-up pass run (it is woken) and looks again once
+    /// it has finished, waiting at most `wait`; refused only when that was not enough, with the first refusal's resource and limit.
+    /// For a start that holds no lock the pass needs (it asks the supervisor who is in a workspace), never for one that does. No wait
+    /// when `workspaces.clean = off` (the pass only lists) or `wait` is zero.
+    pub fn room_after_clean(&self, wait: std::time::Duration) -> Result<(), (&'static str, u64)> {
+        // Read before the refusal wakes the pass, so a pass that finishes at once is not missed.
+        let before = *self.passes.0.lock().unwrap_or_else(|e| e.into_inner());
+        let refused = match self.room() {
+            Ok(()) => return Ok(()),
+            Err(refused) => refused,
+        };
+        if wait.is_zero() || !self.settings().auto_clean {
+            return Err(refused);
+        }
+        let deadline = std::time::Instant::now() + wait;
+        let mut n = self.passes.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *n <= before {
+            let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) else {
+                break;
+            };
+            let (guard, timeout) = self
+                .passes
+                .1
+                .wait_timeout(n, left)
+                .unwrap_or_else(|e| e.into_inner());
+            n = guard;
+            if timeout.timed_out() {
+                break;
+            }
+        }
+        drop(n);
+        self.room().map_err(|_| refused)
     }
 
     /// The worktree is still a real folder directly in the worktree folder at its recorded place, and its links hold what git wrote.

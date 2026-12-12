@@ -704,6 +704,8 @@ pub(super) fn clean_workspaces(
             // Said for the place the node made it at (`WorktreeCreated`), and for its canonical spelling when that differs.
             ev.worktree_removed(&o.path, root);
         }
+        // t-6763: a start refused for the cap waits for this (`Workspaces::room_after_clean`).
+        workspaces.pass_done();
         next = Instant::now() + WORKSPACE_EVERY;
     }
 }

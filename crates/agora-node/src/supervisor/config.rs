@@ -176,7 +176,14 @@ impl Supervisor {
         branch: &str,
         base: Option<&str>,
     ) -> Result<git::StartWorktree, SupervisorError> {
-        make_start_worktree(self.workspaces.as_deref(), checkout, worktree, branch, base)
+        make_start_worktree(
+            self.workspaces.as_deref(),
+            checkout,
+            worktree,
+            branch,
+            base,
+            Duration::ZERO,
+        )
     }
 
     /// Gives back a start's worktree after the start failed, and its record.
@@ -2219,9 +2226,12 @@ pub(crate) fn make_start_worktree(
     worktree: &Path,
     branch: &str,
     base: Option<&str>,
+    // ADR-0064 decision 6 (t-6763): how long a start over the cap waits for the node's clean-up pass before it is refused. Zero when
+    // the caller holds the supervisor's lock, which that pass needs.
+    clean_wait: Duration,
 ) -> Result<git::StartWorktree, SupervisorError> {
     if let Some(w) = workspaces {
-        w.room()
+        w.room_after_clean(clean_wait)
             .map_err(|(resource, limit)| SupervisorError::ResourceLimit { resource, limit })?;
     }
     // t-5219 F2560: a worktree is a copy of the person's project, so it is made only in a folder that is the person's only (made

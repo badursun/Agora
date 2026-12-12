@@ -67,16 +67,14 @@ Built without a schema change (roadmap M3.7, `crates/agora-node/src/workspaces.r
   and holds nothing tracked.
 - **Decisions 5 and 6, in part.** The node refuses to make a worktree when the worktrees it recorded hold the cap (as last measured)
   or the disk has less than the minimum free, with the existing `node.resource_limit` (`resource` = `workspaces_gb` or
-  `free_disk_gb`, `limit` in GB), and wakes its clean-up pass. Starting in a shared folder still works.
+  `free_disk_gb`, `limit` in GB), after waking its clean-up pass and letting it finish (decision 6, below). Starting in a shared folder still works.
 - **Settings** (node policy file): `workspaces.clean = auto | off` (default `auto`; `off` only lists), `workspaces.grace_hours`
   (24), `workspaces.max_gb` (50; 0: no cap), `workspaces.min_free_gb` (3; 0: never refuses). A value not understood keeps the default
   (and switches automatic clean-up off) and is a line the node did not understand.
 
 Not built:
-- **Needs schema:** free space and workspace sizes in the node report, the machine's "12 GB free, workspaces 40 GB" and the "Needs
-  you" alert under the warning threshold (decision 5: a field in the node report); "Remove workspace", "Clean up workspaces on this
-  machine" and "Clean build output" in the window and the terminal client (decisions 3, 4: commands with a listing and a confirmation
-  that names the loss); the left-behind list in the window (decision 2).
+- **Decision 5's free space and workspace sizes** are ADR-0136's (`NodeResources`, `NodeSnapshot`): its warning is a disk **low** under 10 %
+  of its size or under 5 GB and **critical** under 3 GB, which replace this decision's "10 % or 20 GB".
 - **Decisions 3 and 4, the window's commands** (schema approved 2026-11-30, t-325): `WorkspacesList` and `WorkspacesClean`, capability
   `workspaces.v1` (docs/specs/protocol.md, "Workspace clean-up"). The node answers them: the listing as `agora workspaces` sees it
   (with the size of each workspace's build output), and a person's clean-up of the named workspaces (`Workspaces::clean_chosen`,
@@ -86,11 +84,15 @@ Not built:
   project-limited device is refused. Removing a workspace that holds work is not part of it. The hub sends them only to a node
   that offers `workspaces.v1` and publishes it to windows. The web window has **Clean up workspaces** in a machine's More menu
   (docs/ux/main-window.md): what can go, what stays and why, the space freed, **Clean build output**, and a removal of exactly the
-  paths ticked; a closed agent's **Remove workspace…** opens it for that agent's workspace alone. Not yet: the terminal client.
+  paths ticked; a closed agent's **Remove workspace…** opens it for that agent's workspace alone. The terminal client has it too (5fdda649a, t-617): **Clean up workspaces on a machine…** and a closed agent's own removal.
 - ~~**Needs a manifest-format change:** `[workspace] clean = [...]` (decision 4)~~: built as a node policy line instead (Amendment A).
-- Decision 1's cost hint in the start window ("needs about N MB of disk"); decision 6's clean-up runs after a refusal rather than
-  before it (the start is refused at once, the pass is woken, and a retry may pass); build output of selected folders (open question:
-  only offered, never automatic) is not offered.
+- Decision 1's cost hint in the start window ("needs about N MB of disk"); build output of selected folders (open question: only
+  offered, never automatic) is not offered.
+- **Decision 6, built (t-6763):** a start over the cap runs the node's own pass first. The refusal wakes it, and a start that holds no
+  supervisor lock (an agent start through the node's control commands, `PreparedStart::make_worktree`) waits for that pass to finish, at most 20 s,
+  then looks again once (`Workspaces::room_after_clean`); it is refused, with the same `node.resource_limit`, only when that was not
+  enough. A start that holds the lock the pass needs (a selected folder's own worktree) and `workspaces.clean = off` are refused at once,
+  the pass woken, as before. The pass is the node's own (its grace period and guards), so a workspace in use or within its grace stays.
 
 ## Amendment A: the owner names more build output in the node policy, not in a manifest or project file
 

@@ -649,6 +649,90 @@ fn the_cap_and_free_disk_refuse_a_new_worktree() {
     assert!(matches!(rig.ws.room(), Err(("free_disk_gb", _))));
 }
 
+/// ADR-0064 decision 6 (t-6763): a start over the cap lets the node's pass run first and goes on when that made room.
+#[test]
+fn a_start_over_the_cap_waits_for_the_pass_and_goes_on_when_it_made_room() {
+    let rig = Rig::new("cap-room");
+    // Its size is ignored build output (never the person's work), so the pass may remove the whole workspace.
+    fs::create_dir_all(rig.work.join("node_modules")).unwrap();
+    fs::write(rig.work.join("node_modules/big.bin"), vec![0u8; 8192]).unwrap();
+    let users = rig.ended(T0);
+    // The node's pass measures the workspace and starts its grace period.
+    rig.clean(&users, T0, true);
+    let mut s = rig.ws.settings();
+    s.max_bytes = 4096;
+    rig.ws.set_settings(s);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            // The node's pass: woken by the refusal, it removes what stood free past its grace and says it has finished.
+            while !rig.ws.take_wake() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert_eq!(rig.clean(&users, T0 + 24 * H, true), vec![Action::Removed]);
+            rig.ws.pass_done();
+        });
+        assert_eq!(
+            rig.ws.room_after_clean(std::time::Duration::from_secs(60)),
+            Ok(())
+        );
+    });
+    assert!(!rig.work.exists(), "the pass removed the free workspace");
+}
+
+/// ADR-0064 decision 6 (t-6763): when the pass was not enough, the start is refused as before; nothing in use is touched.
+#[test]
+fn a_start_over_the_cap_is_refused_when_the_pass_did_not_free_enough() {
+    let rig = Rig::new("cap-full");
+    fs::write(rig.work.join("big.bin"), vec![0u8; 8192]).unwrap();
+    let mut busy = Users::default();
+    busy.busy(&rig.work);
+    rig.clean(&busy, T0, true);
+    let mut s = rig.ws.settings();
+    s.max_bytes = 4096;
+    rig.ws.set_settings(s);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !rig.ws.take_wake() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert_eq!(
+                rig.clean(&busy, T0 + 24 * H, true),
+                vec![Action::Kept(State::InUse)]
+            );
+            rig.ws.pass_done();
+        });
+        assert_eq!(
+            rig.ws.room_after_clean(std::time::Duration::from_secs(60)),
+            Err(("workspaces_gb", 0))
+        );
+    });
+    assert!(
+        rig.work.join("big.bin").is_file(),
+        "a workspace in use stays whole"
+    );
+}
+
+/// ADR-0064 decision 6 (t-6763): with `workspaces.clean = off` the pass only lists, so a refusal does not wait for it.
+#[test]
+fn a_refusal_does_not_wait_when_the_clean_up_is_off() {
+    let rig = Rig::new("cap-off");
+    fs::write(rig.work.join("big.bin"), vec![0u8; 8192]).unwrap();
+    let mut busy = Users::default();
+    busy.busy(&rig.work);
+    rig.clean(&busy, T0, true);
+    let mut s = rig.ws.settings();
+    s.max_bytes = 4096;
+    s.auto_clean = false;
+    rig.ws.set_settings(s);
+    let start = std::time::Instant::now();
+    assert_eq!(
+        rig.ws.room_after_clean(std::time::Duration::from_secs(60)),
+        Err(("workspaces_gb", 0))
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    assert!(rig.ws.take_wake(), "the pass is still woken");
+}
+
 /// A claim file as a process left it: the record, stamped (or not) with when and by whom it was claimed.
 fn write_claim(rig: &Rig, stamp: Option<(u64, u32, u64)>) -> PathBuf {
     let dir = rig.data.join("workspaces");
