@@ -354,9 +354,9 @@ impl Totals {
 }
 
 /// t-6184 (ADR-0033 "Model ids", ADR-0123): the provider each machine's kinds name (`AgentKind.provider`), as the hub saw them in
-/// that machine's last `AgentKinds` answer it relayed (a window asks each online machine once per connection). Memory only: after a
-/// hub start a kind's provider is unknown until a window has asked, and a bare model id several providers list stays without a price
-/// until then. Bounded: at most [`KIND_PROVIDERS_PER_NODE`] kinds a machine, each id and provider as the manifest rules bound them.
+/// that machine's last `AgentKinds` answer: the one the hub asks for as the machine's link starts (t-6702), or one it relayed for a
+/// window. Memory only, so after a hub start each machine's kinds are asked again as it reconnects, and a bare model id several
+/// providers list has no price only until then. Bounded: at most [`KIND_PROVIDERS_PER_NODE`] kinds a machine, each id and provider as the manifest rules bound them.
 #[derive(Debug, Default)]
 pub struct KindProviders {
     by_node: std::sync::Mutex<std::collections::HashMap<String, BTreeMap<String, String>>>,

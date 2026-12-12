@@ -674,6 +674,24 @@ where
         String,
         tokio::sync::oneshot::Sender<v1::CommandResponse>,
     > = std::collections::HashMap::new();
+    // t-6702: a machine that agreed `agent.self_update.v1` (ADR-0166: it reports its kinds' updaters, so it is a release that also names
+    // their providers) is asked for its kinds as its link starts, so their providers are known for pricing usage (ADR-0033) with no
+    // window having asked. The answer is read below like any other (`kind_providers().note`); nobody waits on it, so a machine that
+    // never answers costs nothing. A link that did not agree is sent nothing it did not expect before.
+    if self_updates {
+        let kinds_ask = v1::CommandRequest {
+            request_id: "hub-agent-kinds".into(),
+            idempotency_key: String::new(),
+            target_node: String::new(),
+            command: Some(command_request::Command::AgentKinds(v1::AgentKinds {})),
+        };
+        put(
+            conn,
+            &frame(STREAM_COMMANDS, 0, kinds_ask.encode_to_vec()),
+            silence,
+        )
+        .await?;
+    }
     // Mesh posts this node sent for another node (ADR-0031): answers come back here from tasks that wait on the target.
     let (posted_tx, mut posted) = tokio::sync::mpsc::unbounded_channel::<v1::CommandResponse>();
     let posts_open = Arc::new(std::sync::atomic::AtomicUsize::new(0));

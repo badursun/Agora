@@ -2535,6 +2535,60 @@ mod event_writer_tests {
         let _ = plain_link.await;
     }
 
+    /// t-6702: the hub asks a machine for its kinds as its link starts, so a kind's provider is known for pricing usage with no window
+    /// having asked; the answer is kept for that machine only.
+    #[tokio::test]
+    async fn a_machines_kinds_are_asked_for_as_its_link_starts() {
+        let hub = Arc::new(Hub::open(SqliteStore::open_in_memory().unwrap()).unwrap());
+        // A machine that did not agree `agent.self_update.v1` is sent nothing it did not expect (control).
+        let (mut plain, plain_link) = open_link(&hub, "n0", &[]).await;
+        ping(&mut plain).await;
+        drop(plain);
+        let _ = plain_link.await;
+        let (mut node, link) = open_link(
+            &hub,
+            "n1",
+            &[agora_protocol::handshake::AGENT_SELF_UPDATE_V1],
+        )
+        .await;
+        assert_eq!(hub.kind_providers().provider("n1", "shell"), None);
+        let ask = loop {
+            let f = recv(&mut node).await;
+            if f.stream_id != STREAM_COMMANDS {
+                continue;
+            }
+            break v1::CommandRequest::decode(f.payload.as_slice()).unwrap();
+        };
+        assert!(matches!(
+            ask.command,
+            Some(command_request::Command::AgentKinds(_))
+        ));
+        let answer = v1::CommandResponse {
+            request_id: ask.request_id,
+            result: Some(v1::command_response::Result::Ok(v1::CommandOk {
+                result: Some(v1::command_ok::Result::AgentKinds(v1::AgentKindsResult {
+                    kinds: vec![v1::AgentKind {
+                        kind: "shell".into(),
+                        provider: "reseller".into(),
+                        ..Default::default()
+                    }],
+                })),
+            })),
+        };
+        node.send(&frame(STREAM_COMMANDS, 1, answer.encode_to_vec()))
+            .await
+            .unwrap();
+        // The hub reads the answer on its own task: ping until it has (a pong follows every frame read before it).
+        ping(&mut node).await;
+        assert_eq!(
+            hub.kind_providers().provider("n1", "shell").as_deref(),
+            Some("reseller")
+        );
+        assert_eq!(hub.kind_providers().provider("n2", "shell"), None);
+        drop(node);
+        let _ = link.await;
+    }
+
     /// ADR-0086 step 2: a machine that accepted a newer epoch than this hub's is refused with `hub.superseded`, written to the audit trail
     /// and the hub's settings; one at the hub's epoch is welcomed with it.
     #[tokio::test]

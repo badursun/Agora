@@ -33,9 +33,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   (`npm install -g @openai/codex`, 0.175.0 → 0.177.1, reverted at once). Captures now turn the update check off in their throwaway
   config and send a key only on a settled screen with no menu. The node waits 1.5 s of an empty box for Codex (`[waits]`); whether it
   should also start Codex with `-c check_for_update_on_startup=false`, leaving updates to ADR-0166's updater, is open.
-- **`agora usage` right after a hub start can't price a model id only its provider's prefix makes unambiguous** (t-6184, 2026-12-11).
-  The hub learns a kind's provider from a machine's `AgentKinds` answer, which it only relays when a window asks (once per connection).
-  Until then a bare id that several providers list at their own prices has no estimate; its tokens are still counted.
 - **A shared flow signed with a project id in the older, unfolded form may have every check refused** (t-6181,
   [the audit](../reviews/2026-12-12-evidence-audit-flow-checks.md), unproven). The hub keeps such a statement under its folded key and
   sends `FlowCheckRun.project_id` folded (`flow_drive`), while the node's `FlowChecks::start` requires the statement's own spelling
