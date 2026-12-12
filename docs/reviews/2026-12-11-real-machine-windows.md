@@ -20,7 +20,8 @@ Chromium.
 - **Result:** of the 73 rows, 33 pass, 7 pass in part (said where), 0 fail, 33 skip (RM-66 to RM-73, added during this run, were not
   run). One finding (RM-21: the helper permission cannot be revoked from the window), two checklist steps out of date (S5 and the
   Home-based steps), and the smaller observations below. RM-66 to RM-73, the PowerShell 7 Shell and Rename… on a machine card were run
-  at **0.3.68** on 2026-12-12 ([below](#follow-up-at-0368-2026-12-12)).
+  at **0.3.68** on 2026-12-12 ([below](#follow-up-at-0368-2026-12-12)); RM-66 was run again at **0.3.70** on 2026-12-13
+  ([below](#rm-66-re-run-at-0370-2026-12-13)) and passes.
 
 ## Setup
 
@@ -398,3 +399,23 @@ a disposable run folder, processes started outside the session's job, WHITE's ow
   Conversation showed "This agent's conversation file is gone, so its chat stops here. …" and then the conversation again. What started
   it again was not found; the corrected fixture did not do it.
 - Home shows the panes of the agents opened before, so the e2e's `[data-agent-row]` list was not there; an agent's card opens its pane.
+
+## RM-66 re-run at 0.3.70, 2026-12-13
+
+RM-66 (Flows on a machine's board) was in part at 0.3.68 because the team never reached a machine's own board (finding 3, t-6375). It was
+run again on WHITE at **0.3.70** (the `agora.exe` WHITE runs, `--version` 0.3.70) by the same agent session (t-6320's owed re-run).
+
+- **How:** the `v0.3.70` tag's `scripts/e2e-flow.mjs` on a disposable hub, a node `desk` with the project on its own board
+  (`board.local_review`, `flow = give_and_check`) and three fake agents, in headless Chromium 141. Two changes were made to a copy of
+  the script, not to the tree: the window comes from the release binary's embedded web (no `--web`), and its `mesh()` helper speaks
+  through `agora mesh stdio --socket <data>\r\agent-N.sock` (below). One line was added: after task 2's card shows "The flow is paused",
+  the window is reloaded and the card is read again.
+- **Result: RM-66 passes.** All 27 checks pass (the script's 26 and the added reload check), including the ones that failed at 0.3.68: the team (leader, developer and reviewer)
+  is accepted on the machine's own board (team versions 1 to 3, no "Someone changed the team first"), Start flow is offered and
+  accepted with the owner's signature, task 1 goes through give, check, review, Accept and the leader's notice, and task 2's failed check
+  pauses its flow with the edge's note and the check's output. After a reload the card shows the same flow and step ("The flow is paused",
+  step 2, "Went back 1 of 3 times"), and the Flow page counts "Checks this hour 2 of 20".
+- **Finding:** `scripts/e2e-flow.mjs`, `e2e-flow-shared.mjs`, `e2e-team.mjs`, `e2e-machine-board-edit.mjs` and
+  `screenshots-office-states.mjs` open a node's relay socket with `net.connect(path)`. On Windows that fails (`ENOTSOCK`): Node treats the
+  path as a named pipe, and the socket is an AF_UNIX one. These scripts cannot run on Windows as they are; `agora mesh stdio --socket`
+  as a child process carries the same lines.
