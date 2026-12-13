@@ -86,3 +86,9 @@ Known gap (threat model T27): a fixed, predictable port can still be bound by an
 To verify on Windows (compile-checked only here): with `SO_EXCLUSIVEADDRUSE`, Windows may keep the port unbindable while connections
 the panel closed are in `TIME_WAIT`, so `agora panel` run again at once after Ctrl+C could report the port taken (and the desktop app
 fall back to another port).
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Amendment A's "Not built: the desktop app's own use of a stored port, and plain `agora` on such a machine opening the panel by itself" is built: the desktop app saves and retries its preferred tunnel port and plain `agora` opens the panel on a node-only machine when the browser is the chosen interface (roadmap M7.6, 2026-11-30).

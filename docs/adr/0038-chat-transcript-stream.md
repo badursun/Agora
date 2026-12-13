@@ -49,3 +49,9 @@ message ChatSnapshot { repeated ChatEntry entries = 1; }
 - Events in the store (`ChatItemAdded`): simple and gives history across hub restarts, but puts unbounded model output in the
   durable log, which the performance ADR forbids for terminal bytes and which would also leak into every client's snapshot.
 - Poll `chat.read`: no stream machinery, but latency and wasted traffic for a live conversation.
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- "The transcript is not written to disk and is lost when the node restarts" was replaced by ADR-0089: the node writes each conversation's history to its disk (`crates/agora-node/src/chat/mod.rs`) and pages it to the window.

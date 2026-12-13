@@ -32,3 +32,9 @@ A first usable TUI needs no protocol change and no hub change, so slice 1 can be
 relay's terminal stream being consumable from Rust (the node-side pieces exist; the client-side codec is TypeScript today and needs a
 Rust counterpart in `agora-protocol`, which the generated types already cover for messages). An SSH-only user gets a console without a
 browser or a port forward, as ADR-0005 intends.
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Decision 3's "adds no TUI framework" was amended by ADR-0063: the terminal client draws with ratatui over crossterm (`crates/agora-tui/Cargo.toml`).

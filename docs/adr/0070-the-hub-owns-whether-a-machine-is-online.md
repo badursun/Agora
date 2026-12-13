@@ -22,3 +22,9 @@ Measured: after a hub restart the machine returns (its link resyncs); after a *s
 
 ## Consequences
 One new event and fixtures, projection change, hub/node/web silence logic (the tested parts of #453 are the starting point), tests with a fake peer (frozen node, frozen hub, a real hub outage, a flapping link), `observability.md` and the backlog item R1 closed, and probes `scripts/e2e-link-silent.mjs`/`e2e-link-resilience.mjs` (Windows) as the acceptance tests on all three platforms.
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Decision 1's `NodeLink { node_id, up, at, reason }` is built with `generation` (4) and `last_heard_ms` (5) in place of `at` (`schema/agora/v1/events.proto`).

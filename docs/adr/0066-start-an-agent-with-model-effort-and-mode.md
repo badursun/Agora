@@ -57,3 +57,9 @@ Manifest format (`[[launch.setting]]`), schema (`AgentStart`/`AgentLaunch` setti
 - **Not built yet:** the owner's `start.models` allow-list and the model's price class on the card (decisions 4 and 5: the ADR
   does not specify the policy key's place or the catalog lookup closely enough for a small change), `mode` as a shipped setting, and
   keeping the settings across a resume after a node restart.
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The TUI's own start picker and remembering the last choice per kind and machine are built (bdc0ff620, #1242; roadmap M2.2). `docs/specs/protocol.md` no longer lists them as not built.

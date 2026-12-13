@@ -36,3 +36,9 @@ Where decision 8's rungs stand on `main` (a status note; the decision is unchang
 
 ## Consequences
 `docs/ux/layout.md` and `docs/ux/themes.md` (the specs), a layout engine in the web client (tree, drag/drop, presets, persistence), token files and a loader, a panel registry, new tests (layout reducer, serialisation round trip, theme parsing, only visible terminals subscribe), screenshots in both default themes and one custom theme, a per-user settings message on the hub only if sync is accepted (additive, ADR-needed at that point).
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Build status 6, "A native client. Not yet", is closed: ADR-0099 rejected its stages (roadmap M2.11).

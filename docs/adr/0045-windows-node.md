@@ -53,3 +53,10 @@ standard library does not expose, so it needs a dependency decision (AGENTS.md) 
 - **`uds_windows` or another socket crate**: a second small dependency for a channel the OS already offers as named pipes.
 - **Running the Windows node only through WSL:** works today and stays supported, but it does not see Windows projects, tools or
   agents installed on Windows.
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Decision 3's pipe name is not `agora-<user sid>-<name>`: `pipe_name` in `crates/agora-platform/src/windows.rs` builds it from the socket file's name and a hash of its full path.
+- Windows services, which decision 6 lists as out of scope, are built (ADR-0062, `crates/agora-platform/src/winservice.rs`), and WHITE runs the tests on Windows, so CI is not the only Windows test environment.

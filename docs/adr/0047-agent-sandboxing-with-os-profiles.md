@@ -81,3 +81,9 @@ folder) and reads the rest (`config`, `hooks`, `info/`), as ADR-0050 does on Win
 ran in the main checkout, outside the sandbox (threat model T8b). Landlock cannot grant one new file in a folder without the folder's tree,
 so git's `packed-refs.lock` cannot be made and a confined agent on Linux cannot delete a branch or tag; writes to the shared config
 (`git push -u`, `git config`) are refused there as on macOS. No owner setting brings the old grant back.
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Decision 2's one function is `confine_command(cmd, &Sandbox)` in `crates/agora-platform/src/lib.rs`, not `confine(command, &Policy)`.

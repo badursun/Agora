@@ -46,3 +46,9 @@ maintainer on three machines took a whole evening and still left two machines un
 `machine.toml`; `agora` front door and first-run flow; `agora join`, `agora hub join-string`, `agora status`, `agora up|down`, `agora service install|remove|status`, `agora web|desktop`, `--ui`; detached process management and locks; the captured login environment and an honest
 "not installed" explanation; the ledger-driven resume at start (ADR-0060) with the survivor check first; per-OS service registration in `agora-platform`; the terminal client (ADR-0063) as the default interface; docs (a "Get started in two minutes" page) and the threat model
 (autostart persistence is the owner's choice; automatic resume starts processes without a person present, under the node's confinement and policy; the join string carries a one-time secret that expires).
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Decision 2's `agora hub join-string` and the `agora://` text were never built; pairing is ADR-0065's (`agora pair open`, `agora join`), with `agora hub code` and `agora node enroll` as the fallback. `agora up` and `agora up --resume` in decision 4 and the Consequences are plain `agora` and `agora --resume ask|auto` (`crates/agora/src/main.rs`).

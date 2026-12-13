@@ -35,3 +35,9 @@ All changes are additive (new messages, fields, capabilities, error codes).
 ## Consequences
 Schema (`adapter.proto`, `commands.proto`, `events.proto`), new fixtures, protocol and adapter-protocol docs, bridge, node, hub
 (audit of mode and model changes) and both clients. No change to approvals or confinement.
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The event the node raises is `AgentSessionOptions` (`schema/agora/v1/events.proto`), not `SessionOptions`; the adapter's notice carries the options as in `docs/specs/adapter-protocol.md`.

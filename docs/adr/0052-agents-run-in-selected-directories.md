@@ -175,3 +175,9 @@ hub replaces the checkout's entry (it is keyed by the checkout's path), so `agor
 board tasks stored under the checkout's id stay under it (none existed on blackview: every Agora run there was already under the
 file's id). Ticking "Create a shared project identity" in a node's own project while the node runs takes effect at its next start.
 
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The Windows permission entries that "wait for ADR-0050's design": ADR-0050's confinement is built and switched off (`ENABLED = false` in `crates/agora-platform/src/winconfine.rs`; `AGORA_WINDOWS_CONFINEMENT` turns it on for a check).

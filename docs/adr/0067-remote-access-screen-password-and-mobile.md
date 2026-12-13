@@ -122,3 +122,9 @@ warning. New rows, written when each part is built:
 2. "Also trust it on my machines" ticked by default after the numbers were compared (proposed: yes)?
 3. The desktop app and other machines through serve or a tunnel (proposed: not now; they connect directly).
 4. Previews through serve or a tunnel (proposed: not now; the window says why).
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Decision 4 names `agora remote cloudflare` and a supervised `cloudflared`. The built commands are `agora remote tailscale|proxy|status|off`, and Amendment A4 says Agora runs no `cloudflared` and holds no Cloudflare credentials.

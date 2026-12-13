@@ -1096,7 +1096,7 @@ All additions; nothing published changed.
   `AgentLaunch` has no `settings` and is signed over `directory-action-v1`/`v3` as before) and signs the chosen pairs in the kind's order
   over `directory-action-v4`. The TUI card lists the settings under the request line and signs `agora-approval-start-v2` for an
   `agent.start` that carries them (v1 byte for byte without); there is no other message it signs for a start.
-- **What is not built yet.** The TUI's own start picker; remembering the last choice per kind and machine; the owner's `start.models`
+- **What is not built yet.** The owner's `start.models`
   allow-list and the price class on the card; settings are not kept across a node restart's resume.
 
 ### Provider, model and effort (ADR-0123)

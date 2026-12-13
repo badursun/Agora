@@ -185,3 +185,9 @@ second store needs does not grow. When T3 starts, the deployment shape (a Postgr
 database's own and takes over through an advisory lock), the optional dependency and the networked append's budget (ADR-0022) are an
 ADR of their own.
 
+
+## Status of the build (2026-12-13, t-6777)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The Consequences name role errors such as `hub.role_denied`. No such code exists; a refused role answers `auth.forbidden` (`docs/specs/error-codes.md`).
