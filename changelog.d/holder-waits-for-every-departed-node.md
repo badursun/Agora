@@ -1,0 +1,1 @@
+- When a second computer connects to a machine's holder while an earlier one's link has dropped but its program still runs, the holder now keeps waiting for both to end before it reads the terminals itself, so two programs never read one terminal.

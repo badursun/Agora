@@ -254,10 +254,10 @@ pub(crate) struct Holder {
     /// ADR-0093: the structured agents.
     pipes: Vec<PipeAgent>,
     node: Option<Node>,
-    /// The node whose link dropped while its process runs: it still holds its copies of the terminals and reads them itself, so the
-    /// holder reads none until that process has ended (a read of a terminal two processes read blocks, and ending it would never
-    /// return). `docs/specs/holder-link.md`.
-    departed: Option<ProcessWatch>,
+    /// The nodes whose links dropped while their processes run: each still holds its copies of the terminals and reads them itself, so
+    /// the holder reads none until every one of those processes has ended (a read of a terminal two processes read blocks, and ending
+    /// it would never return). `docs/specs/holder-link.md`.
+    departed: Vec<ProcessWatch>,
     /// An agent was ever started: a holder that never had one waits for its first.
     had_agents: bool,
     pid: u32,
@@ -297,7 +297,7 @@ impl Holder {
             agents: Vec::new(),
             pipes: Vec::new(),
             node: None,
-            departed: None,
+            departed: Vec::new(),
             had_agents: false,
             pid,
             start,
@@ -364,9 +364,11 @@ impl Holder {
         }
         self.reap();
         self.publish();
-        if self.departed.as_ref().is_some_and(ProcessWatch::ended) {
-            self.departed = None;
-            self.start_readers();
+        if !self.departed.is_empty() {
+            self.departed.retain(|w| !w.ended());
+            if self.departed.is_empty() {
+                self.start_readers();
+            }
         }
         let served = self.serve_node();
         if served == Some(true) {
@@ -392,7 +394,7 @@ impl Holder {
             }
         }
         let now = Instant::now();
-        let node_may_read = self.departed.is_some();
+        let node_may_read = !self.departed.is_empty();
         for a in &mut self.agents {
             if a.exit.is_none() {
                 a.exit = a.term.try_wait().unwrap_or(None);
@@ -488,8 +490,9 @@ impl Holder {
         if stream.set_write_timeout(Some(WRITE_SLICE)).is_err() {
             return;
         }
-        // A node that comes back takes over the terminals from the one before it: the holder reads none for it.
-        self.departed = None;
+        // A node that comes back takes over the terminals from the one before it: the holder reads none for it. One before it whose
+        // process still runs stays watched: it may still read them, and the holder reads none until it has ended too.
+        self.departed.retain(|w| !w.ended());
         self.node = Some(Node {
             version,
             stream,
@@ -529,10 +532,12 @@ impl Holder {
         let Some(node) = self.node.take() else {
             return;
         };
-        if node.watch.ended() {
+        if !node.watch.ended() {
+            self.departed.push(node.watch);
+        }
+        self.departed.retain(|w| !w.ended());
+        if self.departed.is_empty() {
             self.start_readers();
-        } else {
-            self.departed = Some(node.watch);
         }
     }
 
@@ -1692,5 +1697,57 @@ mod tests {
             drop(holder);
             let _ = std::fs::remove_dir_all(&home);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_node_that_ends_does_not_start_readers_while_an_earlier_departed_node_still_runs() {
+        let (mut holder, node_a, home) = passing_holder("departed-two", LINK_VERSION);
+        let req = StartRequest {
+            agent: "a-1".into(),
+            argv: vec!["/bin/sh".into(), "-c".into(), "sleep 10".into()],
+            cwd: Some(home.to_string_lossy().into_owned()),
+            env: Vec::new(),
+            env_remove: Vec::new(),
+            cols: 80,
+            rows: 24,
+            cpu_seconds: None,
+            memory_bytes: None,
+        };
+        let mut node_a = node_a;
+        write_frame(&mut node_a, &Request::Start(req).encode(), None).expect("start");
+        assert_eq!(holder.serve_node(), Some(false));
+        let _ = read_frame(&mut node_a, Duration::from_secs(5)).expect("started");
+        // Node A's link drops while its process (this test process) runs: it still holds its copy of the terminal.
+        drop(node_a);
+        holder.detach();
+        assert!(holder.agents[0].reader.is_none(), "node A may still read");
+
+        // Node B connects and its process has ended; its link then drops through the real `detach`.
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "sleep 5"])
+            .spawn()
+            .expect("spawn");
+        let child_pid = child.id();
+        let child_start = agora_platform::process_start_time(child_pid).expect("start time");
+        let child_watch = ProcessWatch::open(child_pid, child_start).expect("watch");
+        let _ = child.kill();
+        let _ = child.wait();
+        let _b = agora_platform::local_connect(&socket_path(&home)).expect("connect");
+        let stream = holder.listener.accept().expect("accept");
+        holder.node = Some(Node {
+            stream,
+            version: LINK_VERSION,
+            watch: child_watch,
+            attached: false,
+        });
+        holder.detach();
+        assert!(
+            holder.agents[0].reader.is_none(),
+            "a reader started although node A still runs and may read the same terminal"
+        );
+        holder.end_agents();
+        drop(holder);
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
