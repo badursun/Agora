@@ -1,0 +1,1 @@
+- A hidden or direction-changing character in a Clipboard row (a copy of yours or another device's) or in a Team chat channel name an agent chose shows as its escape (`\u{202e}`) instead of being drawn; pasting and copying still use the text as it is.

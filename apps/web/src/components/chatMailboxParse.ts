@@ -191,7 +191,7 @@ export function parseMailboxMessage(m: MessageModel): ParsedMailboxMessage {
 
   const cleanBody = visible(m.body).replace(/\r\n/g, '\n');
   const chMatch = CHANNEL_PREFIX.exec(cleanBody);
-  const channel = chMatch?.[1] ?? (m.to.startsWith('#') ? m.to : undefined);
+  const channel = chMatch?.[1] ?? (m.to.startsWith('#') ? visible(m.to) : undefined);
   const bodyNoChan = chMatch ? cleanBody.slice(chMatch[0].length) : cleanBody;
   const rawLines = bodyNoChan.split('\n');
   const { kept, attachments } = extractAttachments(rawLines);

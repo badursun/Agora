@@ -10,6 +10,7 @@ import { writeClipboardText } from '../net/clipboard';
 import { pasteTargets, subscribeTargets, targetsVersion, type PasteTarget } from '../net/clipboardTarget';
 import { copyHistory, type CopyHistory, type CopyItem } from '../net/copyHistory';
 import { visible } from '../net/hidden';
+import { visibleText } from '../net/untrustedText';
 import { looksSecret } from '../net/secretText';
 import { sharedClipboard, type SharedClipboard, type SharedEntry, type SharedState } from '../net/sharedClipboard';
 import { ago } from '../net/time';
@@ -164,7 +165,7 @@ function ClipboardRow({ row, now, targets, said, say }: { row: Row; now: number;
     <div className="clipboard-row__text line-clamp-2 whitespace-pre-wrap break-words font-mono text-xs" dir="auto" tabIndex={row.secret ? 0 : undefined}
       onMouseEnter={() => setShown(true)} onMouseLeave={() => setShown(false)} onFocus={() => setShown(true)} onBlur={() => setShown(false)}
       aria-label={masked ? t('clipboard-secret-masked') : undefined} title={masked ? t('clipboard-secret-masked') : undefined} data-masked={masked || undefined}>
-      {masked ? MASK : row.preview}
+      {masked ? MASK : visibleText(row.preview)}
     </div>
     <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
       <span className="min-w-0 flex-1 truncate" title={row.where}>{row.where}</span>
