@@ -8,6 +8,14 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 
 ## Bugs and design gaps
 
+- **Returning work reopens its flow-created review card** (t-6675, 2026-12-13, **decision**). The person's Return also returns the
+  pending linked review report. Its card becomes Open and unclaimed and keeps the original title and link. Another agent can take
+  that stale review card. Decide whether to finish it as Done by the person or archive it, and keep the person's decision in its history.
+- **A late flow review report can still require a second decision** (t-6675, 2026-12-13, **decision**). If the person accepts the work
+  before the reviewer reports, the review card's later report enters Review as Pending. Decide whether its `task_complete` should
+  settle the report using the person's recorded decision on that exact work report. Keep the person's identity on the decision and
+  preserve the separate decision for an agent-created review card.
+
 - **A corrupt revocations file blocks endorsing and owner signing** (t-6963, 2026-12-13): since the F2756 fix an unreadable, linked or non-text `device-revocations` file in the node's data folder makes `endorse`, the owner signer and the owner check refuse (and `untrust` too), instead of treating the list as empty and overwriting it. What a person does: the node's log has a line naming the file (`trusted devices: ... not rewritten`); fix or delete the bad line in `device-revocations` (keep the others: they stop an old endorsement coming back) or restore the file from a backup. No window word for it yet; remove this line when one exists.
 - **A malformed row in the revocations or owners file is dropped and then written away** (t-6963, 2026-12-13; agent-83's read): `read_revocations`, `parse_owners` and `parse_entries` skip a non-blank row that does not parse (a bad id or timestamp) on purpose, because the same files are read by an older program that skips a line it does not know, and because a read path must not stop the node. The cost: the next rewrite of the file leaves the bad row out, so a hand-edited or damaged row is lost silently. A narrow change (keep non-blank rows that do not parse as they are when the file is rewritten, and say so in the log) touches every writer of the three files and needs its own proof per file; not done. Remove this line when it is.
 - **A machine-board card read's history keeps its rows' `text` for a scoped window** (t-6485, 2026-12-12; latent): `scope.rs`
