@@ -569,7 +569,14 @@ fn led_below(
             return Ok(());
         }
         if let Some((_, names)) = closed.folders.iter().find(|(place, _)| *place == here) {
-            if !names.iter().any(|name| spelled.starts_with(name)) {
+            let spelled_below = names.iter().any(|name| {
+                spelled.strip_prefix(name).is_ok_and(|rest| {
+                    !rest
+                        .components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir))
+                })
+            });
+            if !spelled_below {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     crate::SandboxRefusal::ProtectedPathReachable,
@@ -3010,6 +3017,36 @@ mod closed_grant_tests {
                 .is_ok(),
             "ruleset blocked on FIFO"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_grant_with_dotdot_leaving_a_closed_folder_is_refused_f2740() {
+        if !super::sandbox_supported() {
+            eprintln!("skipped: no Landlock on this machine");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("agora-f2740-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::fs::canonicalize(&dir).unwrap();
+        let node = base.join("node");
+        let data = node.join("data");
+        let secrets = data.join("secrets");
+        let shared = base.join("shared");
+        for d in [&secrets, &shared] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let link = shared.join("link");
+        std::os::unix::fs::symlink(&secrets, &link).unwrap();
+        let closed = vec![node, data.clone()];
+        let dotdot = data.join("..").join("..").join("shared").join("link");
+        assert_eq!(
+            refusal(&grant(&dotdot, &closed), None).as_deref(),
+            Some("protected_path_reachable")
+        );
+        // A direct spelling below data without `..` is still allowed.
+        assert_eq!(refusal(&grant(&secrets, &closed), None), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

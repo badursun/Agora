@@ -1,0 +1,1 @@
+- A sandboxed agent's folder grant spelled with `..` that climbs out of a closed folder through a link (such as `data/../../shared/link`) is now refused instead of being allowed.
