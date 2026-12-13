@@ -123,6 +123,25 @@ where
     follow_heard(conn, copy, timing, acked, &mut || {}).await
 }
 
+/// What a standby's replication `Hello` states. `drill` is `AGORA_STATE_AUTO_TAKEOVER`'s value, read only in a program built with
+/// `--features test-seams` (t-6793): the automatic-takeover drills run a standby that states what S6c will state. In every other
+/// build the argument is not looked at and `hub.auto_takeover.v1` is never in the list.
+fn hello_capabilities(drill: Option<&str>) -> Vec<String> {
+    #[allow(unused_mut)] // only the drills' build adds to it
+    let mut capabilities = vec![
+        agora_protocol::handshake::HUB_REPLICA_V1.to_string(),
+        // ADR-0086 Amendment D: the copy proves its last event, and the hub's head comes with each events frame.
+        agora_protocol::handshake::HUB_REPLICA_HEAD_V1.to_string(),
+    ];
+    #[cfg(feature = "test-seams")]
+    if drill == Some("1") {
+        capabilities.push(agora_protocol::handshake::HUB_AUTO_TAKEOVER_V1.to_string());
+    }
+    #[cfg(not(feature = "test-seams"))]
+    let _ = drill;
+    capabilities
+}
+
 /// [`follow`], and `heard` is told each frame the hub sends (ADR-0086 Amendment E, t-3558 S1: the standby watches its hub's silences
 /// on its monotonic clock, [`crate::lease_watch::SilenceWatch`]).
 pub async fn follow_heard<S>(
@@ -135,14 +154,15 @@ pub async fn follow_heard<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    #[cfg(feature = "test-seams")]
+    let drill = std::env::var("AGORA_STATE_AUTO_TAKEOVER").ok();
+    #[cfg(not(feature = "test-seams"))]
+    let drill: Option<String> = None;
+    let capabilities = hello_capabilities(drill.as_deref());
     let hello = v1::Hello {
         role: v1::Role::Standby as i32,
         protocol_generations: vec![GENERATION],
-        capabilities: vec![
-            agora_protocol::handshake::HUB_REPLICA_V1.to_string(),
-            // ADR-0086 Amendment D: the copy proves its last event, and the hub's head comes with each events frame.
-            agora_protocol::handshake::HUB_REPLICA_HEAD_V1.to_string(),
-        ],
+        capabilities,
         ..Default::default()
     };
     send(conn, kinds::HELLO, STREAM_CONTROL, hello.encode_to_vec()).await?;

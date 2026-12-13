@@ -42,6 +42,11 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 
+[features]
+# t-6793: a standby built for the automatic-takeover drills states `hub.auto_takeover.v1` in its replication Hello when
+# `AGORA_STATE_AUTO_TAKEOVER=1`. Off by default and in every release and CI build; `agora`'s own `test-seams` turns it on.
+test-seams = []
+
 [dev-dependencies]
 # Tests on tokio's paused clock (`#[tokio::test(start_paused = true)]`), so a timing test measures the code, not a loaded machine.
 tokio = { version = "1", features = ["test-util"] }

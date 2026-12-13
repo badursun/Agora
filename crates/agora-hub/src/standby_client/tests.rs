@@ -1625,3 +1625,22 @@ async fn a_standby_taking_a_long_snapshot_is_still_heard_within_the_lease_window
     let busy = longest_quiet_from_standby(true, timing).await;
     assert!(busy < window, "a standby busy with a snapshot went quiet for {busy:?}, past the lease window of {window:?}");
 }
+
+/// t-6793 (agent-224's condition): a standby states `hub.auto_takeover.v1` only in a program built with `--features test-seams`, and
+/// there only when the drill asks; every other build, the release's included, never has it in its `Hello`, whatever it is asked.
+#[test]
+fn a_standby_states_automatic_takeover_only_in_a_drill_build_that_is_asked() {
+    use agora_protocol::handshake::{HUB_AUTO_TAKEOVER_V1, HUB_REPLICA_HEAD_V1, HUB_REPLICA_V1};
+    let base = vec![HUB_REPLICA_V1.to_string(), HUB_REPLICA_HEAD_V1.to_string()];
+    assert_eq!(hello_capabilities(None), base, "not asked");
+    for other in ["0", "", "yes", "true"] {
+        assert_eq!(hello_capabilities(Some(other)), base, "{other:?}");
+    }
+    let asked = hello_capabilities(Some("1"));
+    if cfg!(feature = "test-seams") {
+        assert_eq!(asked.last().map(String::as_str), Some(HUB_AUTO_TAKEOVER_V1));
+        assert_eq!(asked[..2], base[..]);
+    } else {
+        assert_eq!(asked, base, "a default build never states it");
+    }
+}
