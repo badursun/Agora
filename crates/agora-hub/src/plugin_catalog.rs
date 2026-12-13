@@ -710,6 +710,13 @@ pub fn save(
 ) -> Result<(), UpdateError> {
     let mut conn = store.lock()?;
     let tx = write_tx(&mut conn)?;
+    let pinned = setting_in(&tx, KEY_SETTING)?
+        .and_then(|v| String::from_utf8(v).ok())
+        .and_then(|t| PublicKey::parse(&t).ok())
+        .ok_or(UpdateError::NoKey)?;
+    if pinned != *key {
+        return Err(UpdateError::Signature(SigError::WrongKey));
+    }
     above(floor_in(&tx, key)?.as_ref(), fetched)?;
     tx.execute("DELETE FROM plugin_catalog", [])?;
     for e in &fetched.entries {
@@ -1540,5 +1547,41 @@ mod tests {
         assert_eq!(signature_url(&u).path, "/cat/main/index.json.sig");
         assert_eq!(index_url(DEFAULT_INDEX_URL), None);
         assert_eq!(index_url("http://h.example/index.json"), None);
+    }
+
+    #[test]
+    fn f2796_save_rejects_a_catalog_signed_by_another_key_than_the_pinned_one() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let k1 = PublicKey::parse(
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERERERERERERERERERERERERERERERERER",
+        )
+        .unwrap();
+        let k2 = PublicKey::parse(
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIi",
+        )
+        .unwrap();
+        set_key(&store, &k1.line(), 1000).unwrap();
+        let idx = serde_json::json!({
+            "agora-plugin-catalog": 1,
+            "serial": 1,
+            "plugins": [entry("demo")],
+        });
+        let f1 = read_index(&idx.to_string()).unwrap();
+        save(&store, &f1, "https://example.invalid/index.json", &k1, 1001).unwrap();
+        set_key(&store, &k2.line(), 2000).unwrap();
+        let idx2 = serde_json::json!({
+            "agora-plugin-catalog": 1,
+            "serial": 2,
+            "plugins": [entry("demo")],
+        });
+        let f2 = read_index(&idx2.to_string()).unwrap();
+        assert!(matches!(
+            save(&store, &f2, "https://example.invalid/index.json", &k1, 2001),
+            Err(UpdateError::Signature(SigError::WrongKey))
+        ));
+        let st = status(&store).unwrap();
+        assert_eq!(st.plugins, 0);
+        assert_eq!(st.serial, 0);
+        assert_eq!(st.updated_ms, 0);
     }
 }
