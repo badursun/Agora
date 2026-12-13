@@ -443,6 +443,8 @@ pub struct HubSessions {
     hub: Arc<crate::hub::Hub>,
     lockout: Arc<Lockout>,
     guard: Guard,
+    /// Limits on opening WebSockets, per address and for the hub (ADR-0067 rung 5, t-6753).
+    upgrades: crate::upgrade_limit::UpgradeLimit,
     challenges: crate::passkey::Challenges,
     password_rounds: u32,
     remote_password_slots: Arc<tokio::sync::Semaphore>,
@@ -466,6 +468,7 @@ impl HubSessions {
             hub,
             lockout: Arc::new(Lockout::new()),
             guard: Guard::new(),
+            upgrades: crate::upgrade_limit::UpgradeLimit::new(),
             challenges: crate::passkey::Challenges::new(),
             password_rounds: crate::password::ITERATIONS,
             remote_password_slots: Arc::new(tokio::sync::Semaphore::new(PASSWORD_JOBS)),
@@ -518,6 +521,10 @@ impl HubSessions {
 impl crate::web::SessionApi for HubSessions {
     fn proxy(&self) -> Option<&crate::proxy::ProxyHandle> {
         self.proxy.as_deref()
+    }
+
+    fn upgrade(&self, client: &Client) -> Result<(), crate::upgrade_limit::Refused> {
+        self.upgrades.check(client, crate::server::now_ms())
     }
 
     fn complete_revocation(&self, action: &'static str) -> crate::web::SessionReply<'_, ()> {

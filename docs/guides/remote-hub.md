@@ -46,6 +46,13 @@ The hub stays on the server's own loopback address. Tailscale gives it a real HT
    already yours. If Tailscale is not installed or not signed in, it says so (`remote.tailscale_missing`,
    `remote.tailscale_logged_out`) and changes nothing. If it waits for you to allow HTTPS on your tailnet, open the link
    `tailscale serve status` shows once and run it again.
+
+   The hub limits how fast live connections (the window's WebSocket) may be opened: one address may open 30 at once, then one every
+   2 seconds, and the whole hub 300 at once, then ten a second; past that it answers `429 ws.rate_limited` and the window tries
+   again by itself after a short wait. `tailscale serve` sets no address header, so everyone who comes through it counts as **one**
+   address: many windows behind it share those 30 and the one-every-2-seconds refill (a hub restart makes them all reconnect at
+   once, and a few may wait a few seconds). The same holds behind a tunnel or proxy that sends no visitor address (section C names the
+   header that gives each visitor their own). The hub's own machine is never limited.
 4. **Get a sign-in code** on the server: `agora hub login` prints `Sign-in code for the web app: ... (valid for 10 minutes).`
 5. **Open the address on your phone** (the phone needs Tailscale on). Enter the code and the screen password. Add the page to your
    home screen if you like.
@@ -131,7 +138,8 @@ What the hub does when you turn it on (`agora remote proxy`), and only then:
   connector) or from a proxy address you list. Anyone else's copy of that header is ignored. The proxy must set the header itself
   on every request and overwrite what a visitor sent; never name `X-Forwarded-For`, which proxies append to.
 - A proxied visitor is never "the owner at the machine": the screen password and the sign-in code apply to everyone who comes
-  through it, and each visitor address has its own lockout (without this, they would all share one).
+  through it, and each visitor address has its own lockout and its own limit on opening live connections (without this, they would
+  all share one; see the note in A on the limit).
 - It answers only the host names you give (and the machine's own loopback names). Another `Host`, or a browser `Origin` of another
   site, is refused (`421` / `403`), the live connection (WebSocket) included.
 
@@ -170,7 +178,7 @@ this machine (start it on `127.0.0.1` so that the proxy is the only way in). **T
 
 **Check it from outside, and know the one gap.** The hub cannot tell the owner's own browser at the machine from a proxy that forwards to `127.0.0.1` with that `Host`, sends no address header and adds no other proxy header (nginx's `proxy_pass` does exactly this unless you set `Host` and `proxy_set_header`): such a request is taken for the owner and is not asked for the screen password. (Only a POST or a WebSocket from the page of the public name is caught, because its `Origin` names the public host; a plain page load carries no `Origin`, so the gap remains there.) A tunnel connector sends the public host name, which is refused the owner's rights, but with any other proxy set the public `Host` and the address header, and after turning it on open the host name from a phone on mobile data to see the sign-in ask for the password.
 
-**With Tailscale serve at the same time.** `tailscale serve` visitors also arrive from loopback, with the machine's `.ts.net` name as `Host`. While the proxy is on, that name must be one of your `--host` names or they get `421`; and since `tailscale serve` sets no address header they all share one unknown-address sign-in bucket, as before.
+**With Tailscale serve at the same time.** `tailscale serve` visitors also arrive from loopback, with the machine's `.ts.net` name as `Host`. While the proxy is on, that name must be one of your `--host` names or they get `421`; and since `tailscale serve` sets no address header they all share one unknown-address sign-in bucket, as before, and one unknown-address limit on opening live connections (30 at once, then one every 2 seconds).
 
 **A damaged settings file.** If `<hub dir>/remote-proxy` is damaged, a running hub keeps the last good settings, including the Host and Origin checks, until the file is good or removed; a hub that starts with it damaged trusts no proxy and checks no Host or Origin. `agora remote status` and `agora doctor` say so; fix it with `agora remote off` and `agora remote proxy` again.
 

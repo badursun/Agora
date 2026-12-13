@@ -37,6 +37,12 @@ pub trait SessionApi: Send + Sync {
         None
     }
 
+    /// ADR-0067 rung 5 (t-6753): whether `client` may open another WebSocket now. `Err` says how long it should wait and whether the
+    /// hub's own bucket (not the address's) was empty. Hubs without sessions do not limit.
+    fn upgrade(&self, _client: &Client) -> Result<(), crate::upgrade_limit::Refused> {
+        Ok(())
+    }
+
     /// `DELETE /api/session`: ends the session `bearer` (sign out, "Lock"). Returns the status.
     fn end(&self, _bearer: &str) -> u16 {
         404
@@ -140,6 +146,9 @@ pub enum SignInReply {
 
 /// How long a refused sign-in waits before it is answered: a fixed cost for every wrong guess, the same for each kind.
 pub const FAILURE_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// The stable code a WebSocket upgrade refused by [`crate::upgrade_limit`] carries (`429`, with `Retry-After`).
+pub const UPGRADE_RATE_LIMITED: &str = "ws.rate_limited";
 
 /// Largest body of the sign-in request.
 const MAX_BODY: usize = 8 * 1024;
@@ -693,12 +702,36 @@ where
             return Ok(First::Answered);
         }
     };
+    // A reverse proxy on this machine (`tailscale serve`, a tunnel) connects from loopback for visitors from anywhere. A request that
+    // says it was forwarded is never "the owner at the hub's own machine": its address is unknown, so the screen password applies,
+    // and the limit on upgrades counts it as an address of its own, not as the hub's machine.
+    let peer = if peer.is_some_and(|p| Client::new(Some(p), "").is_local()) && forwarded(&text) {
+        None
+    } else {
+        peer
+    };
     let upgrade = text.split("\r\n").skip(1).any(|l| {
         l.split_once(':').is_some_and(|(k, v)| {
             k.eq_ignore_ascii_case("upgrade") && v.trim().eq_ignore_ascii_case("websocket")
         })
     });
     if upgrade {
+        // ADR-0067 rung 5: per-address and hub-wide limits, before the hub does any more work for this connection.
+        if let Some(refused) = sessions.and_then(|api| api.upgrade(&Client::new(peer, "")).err()) {
+            let body = format!(r#"{{"error":"{}"}}"#, UPGRADE_RATE_LIMITED);
+            let extra = format!("Retry-After: {}\r\n", refused.wait_ms.div_ceil(1000).max(1));
+            respond_extra(
+                &mut stream,
+                429,
+                "application/json",
+                body.as_bytes(),
+                false,
+                Page::Private,
+                &extra,
+            )
+            .await?;
+            return Ok(First::Answered);
+        }
         return Ok(First::WebSocket(Rewind::new(head, stream)));
     }
     let path = target.split(['?', '#']).next().unwrap_or("/");
@@ -717,13 +750,6 @@ where
                 .eq_ignore_ascii_case("bearer")
                 .then(|| token.trim().to_string())
         })
-    };
-    // A reverse proxy on this machine (`tailscale serve`, a tunnel) connects from loopback for visitors from anywhere. A request that
-    // says it was forwarded is never "the owner at the hub's own machine": its address is unknown, so the screen password applies.
-    let peer = if peer.is_some_and(|p| Client::new(Some(p), "").is_local()) && forwarded(&text) {
-        None
-    } else {
-        peer
     };
     let client = Client::new(peer, &header("user-agent").unwrap_or_default());
     // ADR-0067 rung 5: the person's own list of where they are signed in, and ending one of them. A bearer, never a cookie.
@@ -2171,6 +2197,89 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(task.await.unwrap().unwrap(), b"GET / HTTP/1.1\r\nUpgrad");
+    }
+
+    /// ADR-0067 rung 5 (t-6753): WebSocket upgrades are limited per address and for the hub. An address past its burst gets `429`
+    /// with `Retry-After` and `ws.rate_limited`; another address, a plain request from the flooding one and the hub's own machine
+    /// are not refused; a request a proxy on this machine forwarded counts as the address it is, not as the hub's own machine.
+    #[tokio::test]
+    async fn upgrades_are_limited_per_address_and_a_refusal_is_a_429_with_a_code() {
+        use crate::upgrade_limit::{ADDRESS_BURST, GLOBAL_BURST};
+        let hub = Arc::new(
+            crate::hub::Hub::open(crate::store::SqliteStore::open_in_memory().unwrap()).unwrap(),
+        );
+        let api = crate::signin::HubSessions::new(hub);
+        let upgrade = |extra: &str| {
+            format!("GET /ws HTTP/1.1\r\nHost: hub.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n{extra}\r\n")
+        };
+        // An upgrade that goes through is handed on, so nothing is written to the peer; a refused one is answered.
+        for i in 0..ADDRESS_BURST {
+            let (out, _) = ask(&api, "203.0.113.5", upgrade("")).await;
+            assert_eq!(out, "", "upgrade {i} is handed on");
+        }
+        let (out, took) = ask(&api, "203.0.113.5", upgrade("")).await;
+        assert!(out.starts_with("HTTP/1.1 429 Too Many Requests"), "{out}");
+        assert!(out.contains("Retry-After: 2\r\n"), "{out}");
+        assert!(out.ends_with(r#"{"error":"ws.rate_limited"}"#), "{out}");
+        assert!(
+            took < std::time::Duration::from_millis(200),
+            "refused at once, not after the failure delay: {took:?}"
+        );
+        // The flooding address's other requests are not touched, and another address is not affected.
+        let (out, _) = ask(
+            &api,
+            "203.0.113.5",
+            "GET /api/session HTTP/1.1\r\nHost: hub.example\r\n\r\n".into(),
+        )
+        .await;
+        assert!(!out.contains(" 429 "), "{out}");
+        let (out, _) = ask(&api, "203.0.113.6", upgrade("")).await;
+        assert_eq!(out, "");
+        // The hub's own machine: never limited.
+        for _ in 0..(ADDRESS_BURST * 3) {
+            let (out, _) = ask(&api, "127.0.0.1", upgrade("")).await;
+            assert_eq!(out, "");
+        }
+        // A request a proxy on this machine forwarded is not the owner at the hub's machine: it has a bucket, shared by the visitors
+        // whose address the request does not carry.
+        for _ in 0..ADDRESS_BURST {
+            let (out, _) = ask(
+                &api,
+                "127.0.0.1",
+                upgrade("X-Forwarded-For: 198.51.100.9\r\n"),
+            )
+            .await;
+            assert_eq!(out, "");
+        }
+        let (out, _) = ask(
+            &api,
+            "127.0.0.1",
+            upgrade("X-Forwarded-For: 198.51.100.9\r\n"),
+        )
+        .await;
+        assert!(out.starts_with("HTTP/1.1 429 "), "{out}");
+        let (out, _) = ask(&api, "127.0.0.1", upgrade("")).await;
+        assert_eq!(
+            out, "",
+            "the hub's own machine, not forwarded, still goes through"
+        );
+        // Many addresses: the hub's own bucket is what refuses the one that is far from its limit (the forwarded visitors above and
+        // the two addresses so far spent tokens too).
+        let used = ADDRESS_BURST + 2 + ADDRESS_BURST;
+        let mut refused = None;
+        for i in 0..(GLOBAL_BURST - used + 5) {
+            let peer = format!("198.51.{}.{}", 1 + i / 250, 1 + i % 250);
+            let (out, _) = ask(&api, &peer, upgrade("")).await;
+            if out.starts_with("HTTP/1.1 429 ") {
+                refused = Some(i);
+                break;
+            }
+        }
+        let i = refused.expect("the hub's bucket ran out");
+        assert!(
+            i + used >= GLOBAL_BURST - 3 && i + used <= GLOBAL_BURST + 3,
+            "{i}"
+        );
     }
 
     async fn ask(

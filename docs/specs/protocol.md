@@ -427,7 +427,7 @@ Screen password (ADR-0067, `agora-hub::password`; additive JSON on the same HTTP
 also takes `"password"`; without the right one from a non-loopback peer it is 401 like a bad code (the code is not spent). Wrong codes,
 passwords and passkeys are limited per address (5 tries, then 1 minute doubling to 1 hour; loopback at most 1 minute) and codes and
 passwords also hub-wide (50), 429 while locked out; every 401/429 is answered after 250 ms. A 429 to `POST /api/session` carries
-`Retry-After: <seconds>`, the time left of the lockout rounded up (t-6158). The terminal client does as the window: with `--code` from
+`Retry-After: <seconds>`, the time left of the lockout rounded up (t-6158). A WebSocket upgrade is limited too (ADR-0067 rung 5, t-6753): per address (30 at once, then one every 2 seconds) and for the hub (300 at once, then ten a second); past either it is answered `429` with `Retry-After` and `{"error":"ws.rate_limited"}` before anything is read of it, and the hub's own machine is never limited. The terminal client does as the window: with `--code` from
 another machine it reads `passwordRequired` first, and when it is true it asks for the password (echo off, from a terminal only;
 without one nothing is sent) and sends it with the code. `DELETE /api/session` with a bearer ends that
 session ("Lock"). `POST /api/password` (`{"password", "current"?}`, owner session; `current` needed when one is set) sets it and ends

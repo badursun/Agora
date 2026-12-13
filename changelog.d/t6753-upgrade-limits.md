@@ -1,0 +1,1 @@
+- The hub limits WebSocket upgrades per address (30 at once, then one every 2 seconds) and for the whole hub (300 at once, then ten a second): past a limit an upgrade is answered `429` with `Retry-After` and `ws.rate_limited`; the hub's own machine is never limited (ADR-0067 rung 5, t-6753).
