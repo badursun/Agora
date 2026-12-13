@@ -18,6 +18,17 @@ One file that collects the one-line answers to the review cards' evidence gaps. 
   `settings-phone-light.png`. In `settings-desktop-dark.png` the URL server `issues` (`https://mcp.example.com/issues`) reads "No machine refused it", and
   no server says it "is not given yet"; the machines' refusals shown (`docs-search`, `pg-schema`) are the refused-on-N-machines lines. No new shots were taken.
 
+- **t-6718** (the board's finished-card trim, "is a finished child's parent link cleaned when the parent is removed?"): answered by the spec, which says
+  the done children KEEP the parent id (`docs/specs/mesh-tools.md`), and pinned by test: in memory they do. Fixed: after a node restart the store loader set
+  aside any done card whose parent or dependency the trim had removed (a done chain longer than 500 cards lost cards at the next start); fixed in
+  406152c1b (red tests `a_trimmed_done_parent_leaves_its_done_child_whole_and_one_with_an_open_child_stays`,
+  `a_done_card_whose_dependency_was_trimmed_is_still_there_after_a_restart`; the store-level pin for a link to a card that is set aside).
+- **t-6714** (the spawn record's leftovers; one line per point): (1) the file write under the supervisor's lock: **measured and kept** (12.6 ms median per
+  `note`, once per person-driven first launch or sign-in terminal; 7c325aabc, agent-224's pick); a sign-in's terminal recorded under the waiting agent's id:
+  **deferred** (still a follow-up line); (2) a kept row dropped when its agent starts again: **fixed** (ea4ca113f, keyed on agent and pid, two red tests);
+  (3) `settle` looks at a pid only: **deferred** (not reachable in practice: a row lives one tick); (4) a terminal agent's launch spawns under the lock
+  (about 3 ms): **deferred, parked with its numbers**. No ordinary trial in a temporary home was run beyond those tests.
+
 ## credentials tests, gmktec full-workspace run (agent-42, 2026-12-13)
 
 agent-46's `cargo test --workspace --no-fail-fast` on gmktec (c6a147357) failed `credentials`' `a_grant_that_reaches_the_secrets_folder_refuses_the_start`
@@ -34,4 +45,3 @@ and `..._refuses_an_adapter_start_and_resume` (`unwrap_err()` on an Ok: the star
 - **Left:** the failing run's own environment. Running the binary directly without `CARGO` or the toolchain on `PATH` fails the other way (the test
   builds the fake agent with `cargo`, `NotFound`), which is not this failure. To decide it: run the failing test from a shell that is not an agent
   (or under strace for `landlock_*`), and compare; agent-46 (Codex) did not give its process environment.
-
