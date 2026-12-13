@@ -521,6 +521,77 @@ under 1.5 s. Event times are not used: they are each machine's clock, and a mach
 needs no protocol change, and it covers every cause: the hub's buffer, the window's own, and the network. Phones and hidden pages do
 not measure it.
 
+### Bounding a slow window's staleness: the proposal (t-6736, 2026-12-13)
+
+**Status.** A proposal with numbers, for agent-224 to decide whether to build. Nothing in the hub is changed. It consolidates what t-5189 and
+t-5252 measured, adds a model that reproduces both measurements, and prices the options on the windows that are not slow. The one row it
+does not have is owed (below).
+
+**What is bounded today, and what is not.** A window is dropped when its 1,024-event channel fills, and the channel fills only once
+the hub's write to the window blocks. In front of the channel sit two kernel buffers: the hub's send buffer `H` (4,094 KiB, the autotuned
+maximum of `tcp_wmem`) and the window's receive buffer `W` (1,282 KiB, measured). A window that reads at `ρ` KiB/s while the stream runs at
+`λ` (401 KiB/s in row 2 of `scripts/perf-hub-fanout.mjs`) therefore shows events up to
+
+- **stale ≈ (H + W) ÷ ρ** once the buffers are full, and
+- is dropped about **(H + W) ÷ (λ − ρ)** after it started falling behind (never, in a run, once ρ is within a few percent of λ).
+
+The model against the two measured rows: today, ρ = 215 KiB/s measured (the bucket's 256): predicted 25 s stale and a drop at 29 s,
+measured 19–21 s and 28.7 s. With `H` = 256 KiB (t-5252 option (a), ρ = 256): predicted 6.0 s stale and a drop at 11 s, measured
+5.3 s and 10–14 s.
+
+| Hub send buffer `H` | stale at ρ = 128 / 256 / 350 KiB/s | dropped after, at ρ = 128 / 256 / 350 |
+| --- | --- | --- |
+| today (4,094 KiB, autotuned) | 42 / 21 / 15 s | 20 / 37 / 105 s |
+| 1 MiB | 18 / 9.0 / 6.6 s | 8 / 16 / 45 s |
+| 512 KiB | 14 / 7.0 / 5.1 s | 7 / 12 / 35 s |
+| 256 KiB | 12 / 6.0 / 4.4 s | 6 / 11 / 30 s |
+
+`W` is the floor: 1,282 KiB ÷ ρ (5 s at 256 KiB/s, 3.7 s at 350) is in the window's own kernel and out of the hub's reach under every
+option below. That is what the window's "Catching up" mark (t-5406, `net/behind.ts`) covers, by a round trip on the same connection.
+
+**Option 1: a smaller send buffer for window sockets** (`SO_SNDBUF`, set on the accepted socket once the peer is a window; setting it
+turns the kernel's autotuning off for that socket).
+
+- **What it buys:** the staleness above, so 3 to 5 times less for a slow window at 1 MiB or 512 KiB, and a window that never catches
+  up is let go sooner.
+- **What it costs normal windows: a rate cap of `H` ÷ round trip.** The hub's send window can never exceed `H`.
+
+| `H` | cap at 50 ms | 200 ms | 500 ms | round trip at which the cap is below the stream (401 KiB/s) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB | 20 MiB/s | 5.0 MiB/s | 2.0 MiB/s | 2.6 s |
+| 512 KiB | 10 MiB/s | 2.5 MiB/s | 1.0 MiB/s | 1.3 s |
+| 256 KiB | 5.0 MiB/s | 1.25 MiB/s | 0.5 MiB/s | 0.64 s |
+
+  A window on the LAN, a VPN or a phone over a good mobile link (50 to 200 ms) is far inside every row. The loss shows only above half a
+  second round trip, and at 256 KiB there. Row 2's stream is a stress rate (5,200 board events a second to 50 windows); a normal window's
+  stream is far below it, so the cap is further away than the table says.
+- **Memory:** it goes down, not up: at most `H` per window in the kernel instead of 4 MiB; the hub's own heap is unchanged.
+- **Measured so far:** 256 KiB, in t-5252: slow windows dropped at 10 to 14 s with the oldest event 5.3 s; that section reports no
+  figure for the full-speed windows under it. **Not measured: phones through a relay (200 ms, 1 MiB/s) and the full-speed windows' tail with 512 KiB or 1 MiB.**
+  That is the row owed before a build.
+
+**Option 2: an age rule on the queued events** (drop and re-snapshot a window whose oldest queued event is older than N seconds).
+
+- **On today's channel it never fires** (t-5252 (b)): once the hub's write blocks, the 1,024-event channel (0.2 s of events) fills first.
+  An age rule is only reachable with a longer channel.
+- **With a longer channel** (t-5252 (d), measured): 8,192 events, a 5 s rule and `TCP_NOTSENT_LOWAT` of 128 KiB halved the staleness (slow
+  windows dropped at 7.5 s, oldest event 8.3 s) but dropped both phones that keep up today, took full-speed windows' max from 335 to
+  520 ms and cost the hub 74 MiB against 59 MiB. At 32,768 events: 124 MiB. The cost to normal windows is memory and a worse tail, which
+  is what the table of option 1 does not have.
+- **A rule that needs the event's age** also needs a clock the hub can trust for it. Event times are each machine's clock, and a machine
+  that comes back sends old events by design (t-5406's reason for not using them), so the age would have to be the time spent in the
+  queue, which the channel does not record today.
+
+**Recommendation: option 1, at 1 MiB, and not before the owed row.** It is the cheapest and the one whose cost is a bound a normal window
+never reaches; option 2 buys less, costs memory and phones, and needs a new field. At 1 MiB a slow window is shown 6.6 to 18 s late where
+today it is 15 to 42, which is under half of today's, with `W` still there. If the staleness is not hurting anyone, the honest
+choice is to build nothing: the window already says "Catching up", and the harm needs a window that reads slower than the stream for a long time.
+
+**The row owed, if built (a perf window, quiet machine):** row 2 of `scripts/perf-hub-fanout.mjs`, 60 s, with 2 slow windows at 256 KiB/s
+and 2 phones through a relay (100 ms each way, 1 MiB/s), for `H` = 1 MiB and 512 KiB against today's build, 3 runs each. The gate: no
+phone dropped, the full-speed windows' p95 within 10 ms of today's, a slow window's oldest event under the table's figure. The experiment
+build is a one-line `setsockopt` on the accepted window socket, which is not on main.
+
 ### The hub's WAL checkpoint off its lock (t-5140, 2026-12-09)
 
 **Where ingest's time went.** `crates/agora-hub/tests/ingest_measure.rs` ingests 20,000 writable board changes. The hub folds each and

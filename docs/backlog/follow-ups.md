@@ -174,8 +174,10 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
     sent and encrypted for each window. Both end when legacy windows are gone.
   - A window that reads slower than the stream is dropped only once the kernel's socket buffers in front of its 1,024-event queue are
     full (about 5.3 MB on Linux), so before that it can be up to that much ÷ its read rate stale: 13–21 s at 256 KiB/s, and for
-    minutes when it is only a little slower. Bounding it (a smaller send buffer for windows, or a rule on the age of what is queued)
-    needs a proposal with numbers first.
+    minutes when it is only a little slower. The proposal with numbers is written
+    ([a smaller send buffer for windows, or an age rule](../design/performance.md#bounding-a-slow-windows-staleness-the-proposal-t-6736-2026-12-13)):
+    it recommends a 1 MiB send buffer after one owed measurement (phones and full-speed windows), and says nothing is built until
+    agent-224 decides.
   - Ingest holds the hub's lock per event, mostly for the store's per-event commit: about 0.055–0.07 ms on blackview since the WAL
     checkpoint left the lock (t-5140, 08f8827be, [numbers](../design/performance.md#the-hubs-wal-checkpoint-off-its-lock-t-5140-2026-12-09)), from
     0.10–0.14; on gmktec the t-803 rows' catch-up p50 fell by about a third.
