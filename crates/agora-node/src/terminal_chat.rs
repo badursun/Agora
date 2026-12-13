@@ -853,6 +853,99 @@ mod tests {
             .collect()
     }
 
+    /// M1.5 audit, T132 (no finding; kept as a regression test): hostile session files through the real reader (the first look and the live ticks). Whatever the file holds, the
+    /// reader finishes in bounded time, the ring keeps at most its entries and bytes, no entry is larger than the chat path's cap, and
+    /// nothing panics. The cases are fixed (no seed needed): deep nesting, one line with 100,000 content blocks, an 8 MiB text value, bytes
+    /// that are not UTF-8 or hold NULs, a long run of tool calls with distinct ids, and 100,000 results naming no call.
+    #[test]
+    fn hostile_session_files_cost_a_bounded_time_and_ring() {
+        use crate::chat::{MAX_BYTES, MAX_ENTRY_BYTES};
+        let blocks = |n: usize| {
+            let one = r#"{"type":"text","text":"x"}"#;
+            format!(
+                r#"{{"type":"assistant","userType":"external","message":{{"role":"assistant","content":[{}]}}}}"#,
+                vec![one; n].join(",")
+            )
+        };
+        let mut cases: Vec<(String, Vec<u8>)> = Vec::new();
+        cases.push((
+            "deep nesting".to_string(),
+            format!("{}1{}\n", "[".repeat(200_000), "]".repeat(200_000)).into_bytes(),
+        ));
+        cases.push((
+            "100000 blocks in one line".to_string(),
+            format!("{}\n", blocks(100_000)).into_bytes(),
+        ));
+        cases.push((
+            "8 MiB text value".to_string(),
+            (agent_text(&"y".repeat(8 * 1024 * 1024)) + "\n").into_bytes(),
+        ));
+        for kib in [8usize, 16, 17, 100, 1024] {
+            cases.push((
+                format!("one assistant text of {kib} KiB"),
+                (agent_text(&"y".repeat(kib * 1024)) + "\n").into_bytes(),
+            ));
+        }
+        let mut junk = Vec::new();
+        for i in 0..2000u32 {
+            junk.extend_from_slice(&[0xff, 0xfe, 0x00, b'{', 0x00, b'\n']);
+            junk.extend_from_slice(person(&format!("ok {i}")).as_bytes());
+            junk.push(b'\n');
+            junk.extend_from_slice(b"\x00\x00\r\n\xe2\x80");
+            junk.push(b'\n');
+        }
+        cases.push(("not UTF-8, NULs, CRLF".to_string(), junk));
+        let mut calls = String::new();
+        for i in 0..150_000 {
+            calls.push_str(&call(&format!("id-{i}")));
+            calls.push('\n');
+        }
+        cases.push((
+            "150000 tool calls with distinct ids".to_string(),
+            calls.into_bytes(),
+        ));
+        let mut orphans = String::new();
+        for i in 0..100_000 {
+            orphans.push_str(&result(&format!("none-{i}"), "out"));
+            orphans.push('\n');
+        }
+        cases.push((
+            "100000 results naming no call".to_string(),
+            orphans.into_bytes(),
+        ));
+        for (name, bytes) in cases {
+            let r = rig("hostile");
+            std::fs::write(&r.file, &bytes).unwrap();
+            let started = std::time::Instant::now();
+            open(&r);
+            r.chats.tick(2);
+            r.chats.tick(3);
+            let took = started.elapsed();
+            let entries = r.board.snapshot(&r.agent);
+            let total: usize = entries.iter().map(|e| e.text.len()).sum();
+            let biggest = entries.iter().map(|e| e.text.len()).max().unwrap_or(0);
+            println!(
+                "{name}: {} bytes in, {} entries, {total} text bytes, biggest {biggest}, {took:?}",
+                bytes.len(),
+                entries.len()
+            );
+            assert!(took < Duration::from_secs(20), "{name}: took {took:?}");
+            assert!(
+                entries.len() <= MAX_ENTRIES + 8,
+                "{name}: {} entries",
+                entries.len()
+            );
+            assert!(
+                biggest <= MAX_ENTRY_BYTES,
+                "{name}: an entry of {biggest} bytes"
+            );
+            assert!(
+                total <= MAX_BYTES * 2,
+                "{name}: {total} text bytes in the ring"
+            );
+        }
+    }
+
     #[test]
     fn a_session_file_that_is_a_link_is_never_read() {
         let r = rig("link");

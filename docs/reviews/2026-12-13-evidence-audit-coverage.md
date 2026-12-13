@@ -13,7 +13,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 
 ## Result
 
-146 rows: **56 audited**, 6 tested only, 59 adjacent only, **25 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds, and by agent-227 after the dispatch, handoff-store, account-choice and session-reader round, read only).
+146 rows: **57 audited**, 6 tested only, 58 adjacent only, **25 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds, and by agent-227 after the dispatch, handoff-store, account-choice and session-reader round, read only).
 
 ## Threat-model rows
 
@@ -150,7 +150,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T129 | An agent's own updater run by the node (ADR-0166, `AgentSelfUpdatePlan`, `AgentSelfUpdate` | audited | 2026-12-13-evidence-audit-web-untrusted-text-round2 (the updater's output lines drawn raw, F1); read, no proof (agent-42, 2026-12-13): `UpdateSpec::valid` and `update_arg_ok`; the planted-manifest case rests on the owner-signed plan, not exercised |
 | T130 | Agents start agents with no card under a machine's start grant (ADR-0170, t-5861, schema s | audited | 2026-12-11-agents-start-a |
 | T131 | Automatic hub takeover's votes (ADR-0086 Amendment E, `AGORA-VOTE1`, t-3558 S5a, the voter | adjacent | 2026-12-03-t832, 2026-12-04-chain |
-| T132 | A terminal agent's session file read for its Chat view (ADR-0168, t-5520 S2b): someone out | adjacent | 2026-12-03-t832, 2026-12-04-adr0150 |
+| T132 | A terminal agent's session file read for its Chat view (ADR-0168, t-5520 S2b): someone out | audited | 2026-12-13-evidence-audit-dispatch-handoff-accounts |
 | T133 | A new folder or a clone made by the node from the Start an agent dialog (ADR-0171, `Folder | audited | 2026-12-13-evidence-audit-node-file-writes |
 | T134 | The hub's own check of the release host (ADR-0019 Amendment C, C1, t-5509): a hostile rele | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
 | T135 | A project's GitHub read through the machine's own `gh` login (ADR-0172, t-6009, schema ste | adjacent | 2026-12-04-t948, 2026-12-09-signed-updates |

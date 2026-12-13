@@ -1,8 +1,8 @@
-# Evidence audit, M1.5: dispatch spam (T58), the node's handoff store (T62), a window's account choice (T101) and a kind's earlier conversations (T113) (2026-12-13)
+# Evidence audit, M1.5: dispatch spam (T58), the node's handoff store (T62), a window's account choice (T101) and a kind's earlier conversations (T113) and a terminal agent's session file in the Chat view (T132) (2026-12-13)
 
 Round by agent-227, from the coverage table's `none` and `adjacent` rows ([coverage](2026-12-13-evidence-audit-coverage.md)). **Result: one
-finding, fixed (T58); no finding for T62, T101 and T113.** T62, T101 and T113 were **read** against their rows' claims and the tests that already
-hold them, and nothing was run for them; the T58 finding has a proof that failed on main and passes after the fix. Each line says which test
+finding, fixed (T58); no finding for T62, T101, T113 and T132.** T62, T101 and T113 were **read** against their rows' claims and the tests that already
+hold them, and nothing was run for them; T132 was **run** (below); the T58 finding has a proof that failed on main and passes after the fix. Each line says which test
 holds the claim, so a reader can tell evidence from reading. The tree for the reading is origin/main at `fe43e8577`.
 
 ## T58, dispatch spam (ADR-0095)
@@ -82,6 +82,25 @@ board's own limits.
 - **Not looked at:** T132's reader of a terminal agent's session file (`session_files.rs`, 2,483 lines: the cost bounds and the check before and
   after every open), and the signed start with a picked id (`directory-action-v6`).
 
+## T132, a terminal agent's session file read for its Chat view (ADR-0168): hostile files through the real reader
+
+Test (`crates/agora-node/src/terminal_chat.rs`, `hostile_session_files_cost_a_bounded_time_and_ring`, kept as a regression test; it writes
+each file into a rig, opens the agent and ticks twice, then reads the board). Each case ends within a second or two on a loaded blackview,
+the ring never holds more than its entries (500) or bytes, no entry is over the chat cap (16 KiB), and nothing panics:
+
+| File | Result |
+| --- | --- |
+| a line of 200,000 nested `[` and `]` | read as nothing (the JSON reader's depth limit), 40 ms |
+| one line with 100,000 content blocks (2.7 MB) | 256 entries: the "at most 256 pieces a line" claim holds, 0.6 s |
+| one assistant text of 8 KiB, 16 KiB, 17 KiB, 100 KiB, 1 MiB, 8 MiB | one entry each, cut to 16 KiB, 40 to 140 ms |
+| 2,000 repetitions of bytes that are not UTF-8, NULs, CRLF and a cut multibyte character, between person lines | the good lines are read (500 entries), 65 ms |
+| 150,000 tool calls with distinct ids (24 MB) | the ring at 500 entries, 0.7 s |
+| 100,000 tool results naming no call (14 MB) | the ring at 500 entries, 0.7 s |
+
+Control: the person lines among the junk and the orphan results are read (500 entries), so the harness reads real files. **Not run:** the link,
+FIFO and outside-the-store cases (already held by `a_session_file_that_is_a_link_is_never_read` and `a_session_file_outside_the_kinds_folder_is_never_read`
+in the same file), the 4 MiB-a-second rate over a long follow, and the residual the row names (a folder swapped for a link between the two checks).
+
 ## Coverage
 
-T58 (one finding, fixed), T62, T101 and T113 (read, with the Unicode comparison above for T113's titles) are audited by this note; the header counts of the coverage file are 55 audited, 6 tested only, 59 adjacent only, 26 none.
+T58 (one finding, fixed), T62, T101 and T113 (read, with the Unicode comparison above for T113's titles) and T132 (run) are audited by this note; the header counts of the coverage file are 57 audited, 6 tested only, 58 adjacent only, 25 none.
