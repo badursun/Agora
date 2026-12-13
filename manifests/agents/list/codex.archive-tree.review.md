@@ -48,4 +48,16 @@ throwaway `AGORA_HOME` and `HOME` under `env -i`, running only `codex --version`
   then the version folder, left Codex's `.codex/tmp/arg0-macos/…/.lock` there; the verify now runs with a throwaway home beside the
   stage that is removed when it ends (S5b, `a_verify_leaves_nothing_in_the_version_folder`), so the folder is exactly the list.
 
+- Linux x86_64, glibc host (gmktec, agent-42, 2026-12-13, `agora` from main e81fba085; the person's OK): exit 0 in 43 s with the download;
+  43 files, 5 programs (`bin/codex`, `bin/codex-code-mode-host`, `codex-path/rg`, `codex-resources/bwrap`,
+  `codex-resources/voice/bin/codex-voice-host`) `0700`, every other file `0600`, folders `0700`; the version folder holds exactly the
+  listed files and the two records (no `.codex/`, no `.tmp-*`); the launcher is a link into it; `.agora-origin` ends in the entrypoint's
+  SHA-256 above; `codex --version` prints `codex-cli 0.177.3`. The `linux-x86_64-musl` key (the same archive) was not run: no musl host.
+- Windows x86_64 (WHITE, agent-108, 2026-12-13, `agora` from main 765c82f58; the person's OK): exit 0 in 39.9 s with the download and the
+  verify, no Defender pause; 45 files, 6 programs; the version folder holds exactly the listed files and the two records (no `.codex`,
+  no `verify-home`, no `.tmp-*`); `.agora-entrypoint` reads `bin/codex.exe` and `.agora-origin` ends in its SHA-256 above; `agents\bin\codex.exe`
+  is a copy and prints `codex-cli 0.177.3`; the version folder's ACL is the owner and SYSTEM only.
+- macOS arm64 was run before the verify-home fix (the `.codex/` it left is why the fix exists); Linux and Windows ran after it. The
+  macOS row was not repeated: the unit test `a_verify_leaves_nothing_in_the_version_folder` covers the fix on every OS.
+
 **Publisher.** `agora`, whose key is the release key's, as for Claude Code: the release key signs the whole list.

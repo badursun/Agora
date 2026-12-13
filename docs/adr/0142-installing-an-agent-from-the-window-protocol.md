@@ -379,7 +379,7 @@ Built (t-6554), in this order:
 - **S5a**: `scripts/build-agent-list.sh` writes the second list beside the first from the same reviewed entries (the first without the
   `archive-tree` ones), and the release workflow signs it under `agora-agent-list-2` and publishes it as `agora-agent-list-2.json`.
 - **S5b**: the reviewed Codex entry (`manifests/agents/list/codex.archive-tree.entry.json`, its checks in the `.review.md` beside it),
-  installed and run once on macOS, Linux and Windows before it ships.
+  installed and run once on macOS, Linux and Windows before it ships: all three ran (2026-12-12 and 2026-12-13; the rows are in the review note).
 
 ## Consequences
 
