@@ -10,6 +10,7 @@
 //      the icon bar's order (Team chat, Changes, Usage, Machines, Office, Settings), each row a finger tall and none cut, with no
 //      Search; Team chat opens from it and its Back returns to More.
 //   4. Board's top bar is the other tabs' bar (t-4501): its title, Search and the theme button, no Back, as tall as Agents'.
+//      Agents' has one button more, the + that starts an agent.
 //   5. Agents' grouping tabs and Board's column tabs each take a finger, 44 px both ways (t-5395).
 //   6. Team chat's All messages lists a flow's message to the person and an accepted task's notice among the messages, newest first,
 //      none wider than the screen (t-6613, the demo's `?demo-flow-message`), at every size and in both languages.
@@ -121,7 +122,7 @@ try {
           const agentsTop = await topOf(agents);
           const board = await go('board');
           const b = await topOf(board);
-          check(b.buttons.join(',') === agentsTop.buttons.join(',') && b.buttons.includes('Search') && b.h === agentsTop.h,
+          check(agentsTop.buttons[0] === 'Start an agent' && b.buttons.join(',') === agentsTop.buttons.slice(1).join(',') && b.buttons.includes('Search') && b.h === agentsTop.h,
             `${tag}: Board's top bar is the other tabs' bar (${b.buttons.join(' | ')}, ${b.h} px; Agents ${agentsTop.buttons.join(' | ')}, ${agentsTop.h} px)`);
           const laneTabs = await tapsOf(board, '.board-lane-tabs [role="tab"]');
           check(laneTabs.length > 0 && laneTabs.every(([w, h]) => w >= 44 && h >= 44), `${tag}: Board's column tabs take a finger (${laneTabs.map(([w, h]) => `${w}×${h}`).join(' ')})`);

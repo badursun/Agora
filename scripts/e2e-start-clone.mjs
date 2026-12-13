@@ -118,20 +118,19 @@ try {
   await dialog.getByPlaceholder('Full path on the selected machine').fill(parent);
 
   // 1. A new folder from the folder browser.
-  await dialog.getByRole('button', { name: 'Browse folders' }).click();
+  await dialog.getByRole('tab', { name: 'Browse' }).click();
   await dialog.getByRole('button', { name: 'New folder…' }).click();
   await dialog.getByLabel('Folder name').fill('e2e-made');
   await dialog.getByRole('button', { name: 'Make folder' }).click();
   await until('the new folder', () => existsSync(join(parent, 'e2e-made')) && statSync(join(parent, 'e2e-made')).isDirectory());
-  await dialog.getByText(join(parent, 'e2e-made'), { exact: true }).waitFor();
-  await dialog.getByRole('button', { name: 'Close the folder list' }).click();
+  await dialog.locator('[data-folder-browser] [aria-current=location]', { hasText: 'e2e-made' }).waitFor();
   console.log('new folder: made and browsed into');
 
   const openClone = async () => {
-    await dialog.getByRole('button', { name: 'Clone a repository' }).click();
+    await dialog.getByRole('tab', { name: 'Clone a repository' }).click();
     await dialog.getByLabel('Into the folder').fill(parent);
   };
-  const closeClone = () => dialog.getByRole('button', { name: 'Close the clone form' }).click();
+  const closeClone = () => dialog.getByRole('tab', { name: 'Known' }).click();
   const clone = async (address) => {
     await dialog.getByLabel('Repository address').fill(address);
     await dialog.getByRole('button', { name: 'Clone', exact: true }).click();

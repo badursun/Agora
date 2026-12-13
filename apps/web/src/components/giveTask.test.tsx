@@ -469,7 +469,7 @@ describe('start a new agent for the task', () => {
     // The machine with the project's folder, and that folder, chosen by itself (real-machine run 2026-12-03: it had to be picked again).
     await flush();
     expect(button('Use this folder', startWindow()!)).toBeUndefined();
-    expect(startWindow()!.querySelector('.kit-card .font-mono')?.textContent).toBe('/w/shop');
+    expect(startWindow()!.querySelector('.start-folder .font-mono')?.textContent).toBe('/w/shop');
     expect(startWindow()!.textContent).not.toContain('/w/other');
     // An agent card is named by the kind's name alone (its letter and its Terminal or Chat tag are not part of the name).
     const radios = [...startWindow()!.querySelectorAll('[role=radiogroup] [role=radio]')].map((r) => r.getAttribute('aria-label') ?? r.textContent);
@@ -562,7 +562,7 @@ describe('start a new agent for the task', () => {
     click(dialog().querySelector('[data-give-start]'));
     await flush();
     await flush();
-    click(button(t('ide-folder-change'), startWindow()!)); // the project's folder was chosen by itself
+    click(startWindow()!.querySelector('[aria-label="Change folder"]')); // the project's folder was chosen by itself
     typeInto(startWindow()!.querySelector('input:not([type])') as HTMLInputElement, '/w/other');
     useFolder(startWindow()!);
     await flush();
@@ -619,7 +619,7 @@ describe('start a new agent for the task', () => {
     const machinesShown = [...startWindow()!.querySelectorAll('[role=radiogroup][aria-label="Machine"] [role=radio]')].map((r) => r.textContent);
     expect(machinesShown).toEqual(['server']);
     await flush();
-    expect(startWindow()!.querySelector('.kit-card .font-mono')?.textContent).toBe('/s/shop'); // its only folder there, chosen by itself
+    expect(startWindow()!.querySelector('.start-folder .font-mono')?.textContent).toBe('/s/shop'); // its only folder there, chosen by itself
   });
 
   it('says truthfully that a new agent\'s machine cannot take tasks', async () => {

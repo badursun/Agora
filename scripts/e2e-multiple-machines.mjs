@@ -20,7 +20,9 @@ try {
   const launch = async (node, folder) => {
     await page.goto(`${origin}/#/`);
     await openStart(page);
-    await page.getByRole('radio', { name: node }).click();
+    // Two names this long do not fit side by side, so the machines are a list.
+    await page.getByRole('combobox', { name: 'Machine', exact: true }).click();
+    await page.locator(`[role=option][data-value="${node}"]`).click();
     await page.getByLabel('Working folder', { exact: true }).fill(folder);
     await page.getByRole('button', { name: 'Use this folder', exact: true }).click();
     await page.getByRole('button', { name: 'Start', exact: true }).waitFor();

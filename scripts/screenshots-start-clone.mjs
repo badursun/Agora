@@ -20,7 +20,7 @@ for (const scheme of ['dark', 'light']) {
   const start = page.getByRole('dialog', { name: 'Start an agent' });
   await start.waitFor();
   // The folder browser with "New folder…", then the name being typed.
-  await start.getByRole('button', { name: 'Browse folders', exact: true }).click();
+  await start.getByRole('tab', { name: 'Browse' }).click();
   await start.getByRole('button', { name: 'New folder…', exact: true }).click();
   await start.getByRole('textbox', { name: 'Folder name' }).fill('payments-api');
   await page.waitForTimeout(300);
@@ -32,8 +32,7 @@ for (const scheme of ['dark', 'light']) {
   await page.screenshot({ path: join(out, `start-new-folder-exists-${scheme}.png`) });
   await start.getByRole('button', { name: "Don't make a folder", exact: true }).click();
   // The clone form, then a clone on its way.
-  await start.getByRole('button', { name: 'Close the folder list', exact: true }).click();
-  await start.getByRole('button', { name: 'Clone a repository', exact: true }).click();
+  await start.getByRole('tab', { name: 'Clone a repository' }).click();
   const form = start.locator('[data-clone-repo]');
   await form.getByRole('textbox').first().fill('acme/payments-api');
   await page.waitForTimeout(300);

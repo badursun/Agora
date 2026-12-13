@@ -56,8 +56,8 @@ Under **Agent** you see the agents this machine can start:
 - **Not installed**: built-in agents whose programs this machine cannot find. Install the program on that machine and the agent
   moves to **Installed**. Find more agents from the public list under **Settings** > **Agents**.
 
-Choose one. **How it acts** appears only for agents that offer those options; **Shell** has none. When **Ask before acting** and
-**Don't ask** are offered, **Ask before acting** is the default (the agent asks you before it changes things). Choose **Start**.
+Choose one, or **Shell** under **Start with** for a plain terminal. **Permissions** appears only for agents that offer a way to skip
+them. There **Asks for permission** is the default (the agent asks you before it changes things). Choose **Start**.
 
 The window opens the agent in a tab of its own: its name (such as `shell · amber`), its state (**Idle**, **Working**, **Needs you**),
 the machine, folder and branch, and the agent's terminal or chat. In **Agents** (on the bar on the left) it is listed under its

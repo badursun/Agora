@@ -58,7 +58,7 @@ As built (the development page's demo machines):
 - **+ on the project row** (shown on hover or focus, always on a touch screen) starts the project's usual agent at once: the kind the
   person last started there, on the machine they last used for it, in the project's folder. Its tooltip names all three ("Start
   claude-code in web-shop on laptop"). It is the ordinary signed start (ADR-0052), with every default of the start window:
-  - **How it acts** is always **Ask before acting**. "Don't ask" is never remembered or reused (ADR-0059).
+  - **Permissions** is always **Asks for permission**. Skipping them is never remembered or reused (ADR-0059).
   - The account is the machine's own choice.
   - No isolated working copy is made.
 - **The first time** in a project, and whenever something is unclear, + opens the start window filled in with that project's machine

@@ -136,8 +136,8 @@ try {
   if (opened) {
     await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] button')].some((x) => x.textContent === 'Start' || x.textContent === 'Use this folder'), null, { timeout: 60000 });
     if (await startWin.getByRole('button', { name: 'Use this folder', exact: true }).count()) await startWin.getByRole('button', { name: 'Use this folder', exact: true }).click();
-    await page.waitForFunction(() => !!document.querySelector('[role=dialog] [role=radiogroup][aria-label="Which agent"] [role=radio][aria-checked=true]'), null, { timeout: 60000 });
-    const kind = await startWin.getByRole('radiogroup', { name: 'Which agent' }).getByRole('radio', { checked: true }).getAttribute('aria-label');
+    await page.waitForFunction(() => !!document.querySelector('[role=dialog] [role=radio][data-kind][aria-checked=true]'), null, { timeout: 60000 });
+    const kind = await startWin.locator('[role=radio][data-kind][aria-checked=true]').getAttribute('aria-label');
     check(kind === 'Shell', `the window chose the agent's kind (${kind})`);
     const before = runningShells();
     await startWin.getByRole('button', { name: 'Start', exact: true }).click();

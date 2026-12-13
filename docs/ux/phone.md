@@ -9,6 +9,10 @@ A window narrower than 700 px, or one shorter than 500 px on a touch screen (a p
 and wider) and every desktop window keep the full window ([main-window.md](main-window.md), [layout.md](layout.md)) unchanged; its
 terminals get the key bar when the screen is a touch screen.
 
+The page itself never moves: only lists scroll, so a finger on the top or the bottom bar does not pull the whole screen and let it spring
+back. Text fields are 16 px or more on a touch screen, because iOS zooms the page in on a smaller one and leaves it there; the page's own
+pinch zoom stays on.
+
 ## The flow
 
 1. **The list screens** (t-4269, UI round 3, the frame in `docs/ux/mockups/2026-12-shell/notes-199.md`):
@@ -19,7 +23,8 @@ terminals get the key bar when the screen is a touch screen.
    - There are no stat tiles, and no second copy of the request in a bar at the bottom.
    - **Needs you** (`#/needs`) lists every request as its card.
    - **Agents** (`#/agents`) is the window's agent list (t-4361): its filter, the four groupings (Machine, Project, Agent, State) and its
-     short rows, without the rows' hover actions (an agent's own screen has them).
+     short rows, without the rows' hover actions (an agent's own screen has them). The **+** in its top bar opens Start an agent, for a
+     device that may start one ([main-window.md](main-window.md#start-an-agent-adr-0052) says what that window is on a phone).
    - **Search** is in the top bar of every list screen.
    - Screens: `screens/phone-frame-{home,needs,agents,more}-{dark,light}.png` (`scripts/e2e-phone-frame.mjs`). Agents are kit rows: the agent's avatar, its name and folder, its state as a pill;
    a working agent without a claimed task says first on its second line what it is doing now ("Editing …/src/main.rs", ADR-0161).
@@ -82,7 +87,7 @@ terminals get the key bar when the screen is a touch screen.
      bar in the icon bar's order, each with its live fact while there is one: **Team chat** (`#/messages`, how many unread, as the
      badge counts them), **Changes** (`#/changes`, the files changed in every folder, a shared folder once), **Usage** (`#/usage`, the
      fullest plan with its percentage, leaving out a plan whose machines are all offline), **Machines** (how many online), then
-     **3D Office** and **Settings**; **Start** and **Preview** follow where the window offers them, and **Lock** is last. Search is not
+     **3D Office** and **Settings**; **Start an agent** and **Preview** follow where the window offers them, and **Lock** is last. Search is not
      there a second time. Team chat, Changes, Usage and the 3D Office go **Back to More**.
 
    **Team chat** is the window's mailbox (t-5993) as a stack (t-6063): `#/messages` lists its folders (All messages, To me, From me,

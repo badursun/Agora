@@ -22,6 +22,7 @@ const machine = (capabilities: string[]): MachineModel[] => [{ id: 'n1', name: '
 const flush = () => act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
 const win = () => document.querySelector('[role=dialog][aria-label="Start an agent"]') as HTMLElement;
 const button = (text: string) => [...win().querySelectorAll('button')].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined;
+const plus = () => win().querySelector<HTMLButtonElement>('[data-folder-browser] button[aria-label="New folder…"]') ?? undefined;
 const click = (el: Element | null | undefined) => { if (!el) throw new Error('missing element'); act(() => { (el as HTMLElement).click(); }); };
 const type = (el: HTMLInputElement | null | undefined, value: string) => {
   if (!el) throw new Error('missing input');
@@ -47,9 +48,9 @@ describe('a new folder and a clone from the start window (ADR-0171)', () => {
   it('shows neither choice for a machine that does not offer them', async () => {
     await open([], { makeFolder: vi.fn(), clone: vi.fn(), board: new CloneBoard() });
     expect(button('Clone a repository')).toBeUndefined();
-    click(button('Browse folders'));
+    click(button('Browse'));
     await flush();
-    expect(button('New folder…')).toBeUndefined();
+    expect(plus()).toBeUndefined();
   });
 
   it('makes a folder in the folder being browsed and opens it, and says why one was refused', async () => {
@@ -59,9 +60,9 @@ describe('a new folder and a clone from the start window (ADR-0171)', () => {
     });
     const { list } = await open([FOLDER_CREATE_CAPABILITY], { makeFolder });
     expect(button('Clone a repository')).toBeUndefined();
-    click(button('Browse folders'));
+    click(button('Browse'));
     await flush();
-    click(button('New folder…'));
+    click(plus());
     type(win().querySelector('[data-new-folder] input'), 'shop');
     click(button('Make folder'));
     await flush();
@@ -79,7 +80,7 @@ describe('a new folder and a clone from the start window (ADR-0171)', () => {
     const clone = vi.fn(async (node: string) => { board.started(node, 'cl-1', '/home/a/repo'); return { cloneId: 'cl-1', path: '/home/a/repo' }; });
     const cancelClone = vi.fn(async () => {});
     const { inspect } = await open(both, { clone, cancelClone, board });
-    click(button('Browse folders'));
+    click(button('Browse'));
     await flush();
     click(button('Clone a repository'));
     expect(labelled('Into the folder')?.value).toBe('/home/a');

@@ -226,7 +226,7 @@ A pane has one strip, 36 px, that holds its tabs and its tools (it replaces toda
   view beside the pane is Split right or Split down, which open the same agent in a new pane.
 - **What today's agent row holds goes here** (it is the second toolbar the strip replaces):
   - the branch and the chips (model, runs inside, no-ask…) stay visible in one slim info row under the head card's names: 24 px, muted,
-    one line, cut from the end; the machine, the folder and the state are the head card's since t-4420 (before, the row started with
+    one line, cut from the end, each part a cell with a hairline to the next; the machine, the folder and the state are the head card's since t-4420 (before, the row started with
     the state and the machine › folder crumbs);
   - the state badge becomes the tab's state dot, with the state's word in the tab's tooltip, and the head card's pill; each fact is said
     once: no row for the agent's address (**Copy agent address** is in ⋯) and no second state row (t-4239, agent-85);

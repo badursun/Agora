@@ -94,10 +94,10 @@ function agentView(ctx: PanelContext, a: AgentTileModel, asChat = false): ReactN
           (a dot and a word), and says each fact once: no row for the address, no second row for the state, its files changed or its time.
           t-4420 (R5-3): the pane's head card above names the agent, its machine and project and its state, so this row keeps the rest:
           the branch, the chips and the files changed. */}
-      <div className="agent-info flex h-6 flex-none items-center gap-3 overflow-hidden border-b border-line bg-surface-1 px-3" data-agent-info="">
-        <AgentMenuArea agent={a} where="pane" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-xs text-muted" title={`${visible(a.machine)} · ${visible(a.workspace)}${a.branch ? ` · ${visible(a.branch)}` : ''}`}>
-          {a.branch && <span className="flex min-w-0 items-center gap-1.5" data-crumb="branch"><Icon name="branch" className="size-3.5 flex-none" /><span className="truncate font-mono">{visible(a.branch)}</span></span>}
-          {a.shared && <span role="img" className="ms-1 inline-flex flex-none text-muted" title={t('workspace-shared')} aria-label={t('workspace-shared')} data-shared-mark><Icon name="shared" className="size-3.5" /></span>}
+      <div className="agent-info info-cells flex h-6 flex-none items-stretch overflow-hidden border-b border-line bg-surface-1 text-xs text-muted" data-agent-info="">
+        <AgentMenuArea agent={a} where="pane" className="flex min-w-0 flex-1 items-stretch overflow-hidden" title={`${visible(a.machine)} · ${visible(a.workspace)}${a.branch ? ` · ${visible(a.branch)}` : ''}`}>
+          {a.branch && <span className="info-cell flex min-w-0 items-center gap-1.5" data-crumb="branch"><Icon name="branch" className="size-3.5 flex-none" /><span className="truncate font-mono">{visible(a.branch)}</span></span>}
+          {a.shared && <span role="img" className="info-cell inline-flex flex-none items-center" title={t('workspace-shared')} aria-label={t('workspace-shared')} data-shared-mark><Icon name="shared" className="size-3.5" /></span>}
           {/* t-2935: the chips take the room the row leaves; those that do not fit leave it, least needed first, into one "+N" menu, so
               they never run over the agent's state. What it may do without asking, and messages waiting for it, leave last. */}
           <ChipStrip cutFirst={HEADER_CHIPS_CUT_FIRST} slots={[
@@ -116,11 +116,11 @@ function agentView(ctx: PanelContext, a: AgentTileModel, asChat = false): ReactN
             { key: 'tokens', node: a.tokens ? <span className="ide-chip">{t('agent-tokens', { count: shortCount(a.tokens) })}</span> : null },
           ]} />
         </AgentMenuArea>
-        <AgentQuotaButton agent={a} className="flex h-full w-6 flex-none cursor-pointer items-center justify-center rounded-xs text-muted hover:text-ink" />
+        <AgentQuotaButton agent={a} className="info-cell info-cell--end flex flex-none cursor-pointer items-center justify-center hover:text-ink" />
         {(a.filesChanged ?? 0) > 0 && (loadDiff
-          ? <button type="button" className="ide-chip flex-none hover:text-ink" onClick={() => openTool('changes', a.id)} title={t('pane-open-changes')}>{t('changes-files', { count: a.filesChanged ?? 0 })}</button>
-          : <span className="ide-chip flex-none">{t('changes-files', { count: a.filesChanged ?? 0 })}</span>)}
-        <HeldTooLong agent={a} className="ide-chip flex-none" />
+          ? <button type="button" className="ide-chip info-cell--end flex-none hover:text-ink" onClick={() => openTool('changes', a.id)} title={t('pane-open-changes')}>{t('changes-files', { count: a.filesChanged ?? 0 })}</button>
+          : <span className="ide-chip info-cell--end flex-none">{t('changes-files', { count: a.filesChanged ?? 0 })}</span>)}
+        <HeldTooLong agent={a} className="ide-chip info-cell--end flex-none" />
       </div>
       <CloseConfirm agent={a} where="pane" />
       {!asksUnderHeader(a) ? null : <ApprovalBanners approvals={approvals.filter((x) => x.agentId === a.id)} agent={a} guard={banners} onResolve={onResolve} />}
