@@ -1,0 +1,1 @@
+- Keep update and restart requests blocked while a successful update hands over to the next process (F2758).

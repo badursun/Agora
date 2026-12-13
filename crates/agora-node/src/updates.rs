@@ -688,12 +688,20 @@ pub fn agent_list_offset(node_id: &str) -> Duration {
     Duration::from_secs(h % AGENT_LIST_SPREAD.as_secs())
 }
 
-/// Lets the slot go however the update's thread ends.
-struct Free(Arc<AtomicBool>);
+/// Releases the slot after a failed update and holds it through a successful restart handover.
+struct Free(Option<Arc<AtomicBool>>);
+
+impl Free {
+    fn keep(&mut self) {
+        self.0 = None;
+    }
+}
 
 impl Drop for Free {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        if let Some(busy) = &self.0 {
+            busy.store(false, Ordering::Release);
+        }
     }
 }
 
@@ -1136,7 +1144,7 @@ impl Updates {
     /// goes is said in `NodeUpdateProgress` events. `Ok` once it started.
     pub fn start(&self, u: &v1::NodeUpdate, now: u64) -> Result<(), Error> {
         self.grants.node_update_action(u, now)?;
-        self.begin(&Wanted::from(u), false)
+        self.begin(&Wanted::from(u), false).map(drop)
     }
 
     /// ADR-0019 Amendment D (t-6297): `NodeRestart`, from the hub or the local socket alike: a person's signed decision
@@ -1176,11 +1184,11 @@ impl Updates {
     /// manifest verified under its own pin), with the same checks and the same fetch, check and apply as a person's decision; only
     /// the authorization differs. Reached only from this node's own schedule ([`Updates::auto_round`]), never from a command.
     fn start_by_policy(&self, w: &Wanted) -> Result<(), Error> {
-        self.begin(w, true)
+        self.begin(w, true).map(drop)
     }
 
     /// What follows the authorization, for a person's decision and the policy alike.
-    fn begin(&self, u: &Wanted, by_policy: bool) -> Result<(), Error> {
+    fn begin(&self, u: &Wanted, by_policy: bool) -> Result<std::thread::JoinHandle<()>, Error> {
         let apply = self.apply.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let (Some(apply), true) = (apply, self.supervisor) else {
             return Err(Error::new(ErrorCode::UpdateSupervisorTooOld));
@@ -1211,7 +1219,7 @@ impl Updates {
         if self.busy.swap(true, Ordering::AcqRel) {
             return Err(Error::new(ErrorCode::UpdateBusy));
         }
-        let free = Free(Arc::clone(&self.busy));
+        let free = Free(Some(Arc::clone(&self.busy)));
         let wanted = u.clone();
         let key_file = self
             .key_file
@@ -1227,7 +1235,7 @@ impl Updates {
         let spawned = std::thread::Builder::new()
             .name("agora-node-update".into())
             .spawn(move || {
-                let _free = free;
+                let mut free = free;
                 let say = |stage: &str, code: &str| {
                     progress(
                         events.as_deref(),
@@ -1248,7 +1256,7 @@ impl Updates {
                     &say,
                     by_policy,
                 ) {
-                    Ok(()) => {}
+                    Ok(()) => free.keep(),
                     Err(e) => {
                         // The hub could not be reached or let the download end early: the policy may ask for it again later.
                         if matches!(
@@ -1266,9 +1274,7 @@ impl Updates {
                     }
                 }
             });
-        spawned
-            .map(|_| ())
-            .map_err(|_| Error::new(ErrorCode::Internal).with("incident_id", "update.thread"))
+        spawned.map_err(|_| Error::new(ErrorCode::Internal).with("incident_id", "update.thread"))
     }
 }
 
@@ -3159,5 +3165,51 @@ mod tests {
         assert_eq!(stopped.load(Ordering::SeqCst), 1);
         assert!(take_restart(&run, std::process::id()));
         let _ = std::fs::remove_dir_all(&run);
+    }
+
+    #[test]
+    fn successful_update_apply_keeps_busy_slot_taken_f2758() {
+        struct DoneApply(Arc<std::sync::atomic::AtomicUsize>);
+
+        impl Apply for DoneApply {
+            fn apply(&self, _: &Path, _: &release::Target, _: &str) -> Result<(), Error> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        let dir = staging("busy-kept-f2758");
+        let signer = Key::new();
+        let key_file = dir.join("release-key");
+        std::fs::write(&key_file, signer.public_text()).unwrap();
+        let hub = Arc::new(Hub::new(&signer, b"fake-binary"));
+        let wanted = wanted(&hub);
+        let applied = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let approvals = Arc::new(crate::approvals::NodeApprovals::new(
+            "node-a",
+            Box::new(crate::approvals::DenyAll),
+        ));
+        let grants = Arc::new(crate::grants::Grants::new(
+            "node-a",
+            approvals,
+            crate::grants::SignedCommands::default(),
+        ));
+        let updates =
+            Updates::new("node-a", grants, &dir, false, None).with_versions("0.3.1", TARGET, true);
+        updates.set_key_file(key_file);
+        updates.set_source(hub);
+        updates.set_apply(Arc::new(DoneApply(Arc::clone(&applied))));
+
+        updates.begin(&wanted, false).unwrap().join().unwrap();
+        assert_eq!(applied.load(Ordering::SeqCst), 1);
+        let second = match updates.begin(&wanted, false) {
+            Ok(worker) => {
+                worker.join().unwrap();
+                None
+            }
+            Err(error) => Some(error.code),
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(second, Some(ErrorCode::UpdateBusy));
     }
 }
