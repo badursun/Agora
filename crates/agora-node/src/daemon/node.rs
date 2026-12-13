@@ -222,6 +222,17 @@ impl Node {
         );
         crate::manifests::rule_updates::log_refused(&rules);
         let (found, manifest_problems) = load_manifests(&cfg.manifests_dir, rules.list());
+        // ADR-0093 decision 5: the structured kinds stand in for a `resume.kinds` line the owner did not write.
+        let structured_kinds: Vec<String> = found
+            .iter()
+            .filter(|l| {
+                l.manifest
+                    .structured
+                    .as_ref()
+                    .is_some_and(|s| s.acp.is_some())
+            })
+            .map(|l| l.manifest.kind.clone())
+            .collect();
         for l in found {
             sup.register_loaded(l);
         }
@@ -1100,7 +1111,7 @@ impl Node {
         let mut waiting: std::collections::VecDeque<String> = std::collections::VecDeque::new();
         for e in &interrupted {
             let wanted = if resume.set {
-                resume.covers(&e.kind, Path::new(&e.folder))
+                resume.covers_or_default(&e.kind, Path::new(&e.folder), &structured_kinds)
             } else {
                 cfg.resume_all
             };

@@ -161,6 +161,9 @@ pub struct ResumePolicy {
     pub set: bool,
     pub auto: bool,
     pub kinds: Vec<String>,
+    /// The policy file has a `resume.kinds` line (even an empty one): then `kinds` is exactly what the owner listed. Without one,
+    /// the structured kinds stand in for it (ADR-0093 decision 5, [`ResumePolicy::covers_or_default`]).
+    pub kinds_set: bool,
     pub folders: Vec<PathBuf>,
     /// ADR-0060 Amendment A: `resume.continue = off` (or any word but `on`) keeps the node from giving a working agent its one "carry
     /// on" message after an automatic resume. On by default, wherever automatic resume is on. Only the owner's policy file sets it.
@@ -168,12 +171,24 @@ pub struct ResumePolicy {
 }
 
 impl ResumePolicy {
-    /// Whether `auto` covers an agent of `kind` in `folder`.
+    /// Whether `auto` covers an agent of `kind` in `folder`, by the kinds the owner listed.
     pub fn covers(&self, kind: &str, folder: &Path) -> bool {
+        self.covers_or_default(kind, folder, &[])
+    }
+
+    /// ADR-0093 decision 5: as [`Self::covers`], but a policy with no `resume.kinds` line covers the `structured` kinds (the ones whose
+    /// manifest has `[structured.acp]`), so the owner's file needs no hand edit for them. A `resume.kinds` line, empty or not, is
+    /// exactly the list; the folders still decide where, and `resume = ask` still brings back nothing.
+    pub fn covers_or_default(&self, kind: &str, folder: &Path, structured: &[String]) -> bool {
+        let listed: &[String] = if self.kinds_set {
+            &self.kinds
+        } else {
+            structured
+        };
         let folder =
             agora_platform::canonicalize_plain(folder).unwrap_or_else(|_| folder.to_path_buf());
         self.auto
-            && self.kinds.iter().any(|k| k == kind)
+            && listed.iter().any(|k| k == kind)
             && self.folders.iter().any(|f| {
                 let listed = agora_platform::canonicalize_plain(f).unwrap_or_else(|_| f.clone());
                 folder.starts_with(&listed)
@@ -681,6 +696,7 @@ pub fn policy_of(text: &str) -> Policy {
                     p.resume.auto = v.trim() == "auto";
                 }
                 "resume.kinds" => {
+                    p.resume.kinds_set = true;
                     p.resume.kinds = v
                         .split(',')
                         .map(str::trim)
@@ -1111,5 +1127,45 @@ mod restart_policy_tests {
         let typo = policy_of("node.restart = yes\n");
         assert!(typo.restart_off);
         assert_eq!(typo.problems.len(), 1);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // unwrap is allowed in tests
+mod resume_default_tests {
+    use super::policy_of;
+    use std::path::Path;
+
+    fn structured() -> Vec<String> {
+        vec!["wrongstack-acp".into(), "opencode-acp".into()]
+    }
+
+    /// ADR-0093 decision 5: with no `resume.kinds` line the structured kinds are covered (where `resume = auto` and the folders say so);
+    /// a terminal kind never is, and any `resume.kinds` line, empty included, is exactly the list.
+    #[test]
+    fn the_structured_kinds_stand_in_for_a_resume_kinds_line_the_owner_did_not_write() {
+        let dir = Path::new("/");
+        let auto = policy_of("resume = auto\nresume.folders = /\n").resume;
+        assert!(!auto.kinds_set);
+        assert!(auto.covers_or_default("wrongstack-acp", dir, &structured()));
+        assert!(!auto.covers_or_default("claude-code", dir, &structured()));
+        // Without the default list the old rule holds: nothing is listed, nothing is covered.
+        assert!(!auto.covers("wrongstack-acp", dir));
+        // `resume = ask` brings back nothing, whatever the default.
+        let ask = policy_of("resume = ask\nresume.folders = /\n").resume;
+        assert!(!ask.covers_or_default("wrongstack-acp", dir, &structured()));
+        // No folders: still nothing ("both lists must name something").
+        let bare = policy_of("resume = auto\n").resume;
+        assert!(!bare.covers_or_default("wrongstack-acp", dir, &structured()));
+        // The owner's own list replaces the default, so a structured kind left out is left out.
+        let own =
+            policy_of("resume = auto\nresume.kinds = claude-code\nresume.folders = /\n").resume;
+        assert!(own.kinds_set);
+        assert!(own.covers_or_default("claude-code", dir, &structured()));
+        assert!(!own.covers_or_default("wrongstack-acp", dir, &structured()));
+        // An empty `resume.kinds` line means none, not the default.
+        let none = policy_of("resume = auto\nresume.kinds =\nresume.folders = /\n").resume;
+        assert!(none.kinds_set);
+        assert!(!none.covers_or_default("wrongstack-acp", dir, &structured()));
     }
 }

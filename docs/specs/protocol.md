@@ -1027,7 +1027,8 @@ All additions; nothing published changed.
   helpers and none of its parent's grants cover it until a new decision is signed.
 - **Automatic resume.** The node's own `<data>/policy` may say `resume = auto` with `resume.kinds = a, b` and `resume.folders = /x,
   /y`: after a start, interrupted agents of a listed kind in a listed folder (or below it) that can resume their own session are
-  resumed without anyone asking (a helper only after its parent was). The default is `resume = ask`; any other value is `ask`. The
+  resumed without anyone asking (a helper only after its parent was). Without a `resume.kinds` line the structured kinds (a manifest with
+  `[structured.acp]`) are the listed kinds (ADR-0093 decision 5); a `resume.kinds` line, even an empty one, is the whole list. The default is `resume = ask`; any other value is `ask`. The
   hub cannot change it. `agora node run --resume auto` (ADR-0062 item 4, what `agora` passes when the owner answered yes) resumes
   every such agent whatever its kind and folder, but only when the policy has no `resume` line: a `resume` line always wins (`ask`
   stops it, `auto` keeps it to the listed kinds and folders). Either way at most 16 at one start, 8 at a time (the next round 5 s

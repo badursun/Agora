@@ -51,12 +51,17 @@ section, append-only). Tests: node kill with a structured agent mid-turn, with a
   line and asked again, never answered. Link version 2 carries it, negotiated by `Hello` so that a holder or a node built before this ADR keeps working
   with the other. No schema change was needed.
 - Open question answered as proposed: 1 MiB per agent, oldest dropped (whole lines).
-- Not built: step 3 (Windows), step 4 (the window's "kept" and "continued" words and the doctor line; the snapshot has no field that says "survived a
-  node restart" without a schema change, so that step needs one), and decision 5 (the default of `resume.kinds`).
+- Built later: step 3 (Windows; the holder on pipes, 9c36948f8 and e996d5dc6) and decision 5 (t-6770): a policy with no `resume.kinds` line covers
+  the kinds whose manifest has `[structured.acp]` (`ResumePolicy::covers_or_default`), still only where `resume = auto` and `resume.folders`
+  say so; any `resume.kinds` line, empty included, is exactly the owner's list. The manifest has no flag that marks a structured kind
+  resumable (ACP `session/load` is known only at run time), so "resumable" is read as "has `[structured.acp]`"; an agent without a session
+  stays "no session" and a refused resume stays offered, as before.
+- Not built: step 4 (the window's "kept" and "continued" words and the doctor line; the snapshot has no field that says "survived a
+  node restart" without a schema change, so that step needs one).
 - Doctor line, node-local (no schema change): a holder that speaks only link version 1 (built before 0.3.27) cannot keep structured agents, so a node restart ends
   them and resume brings them back. The node records the version it agreed in `<home>/run/hold.link`; `agora doctor` (a warning, same exit status) and
   `agora status` read it and say so, and the node logs `holder.link_v1` once. See `docs/specs/holder-link.md`. Still not built: the window's "kept" and
-  "continued" words (needs a field in the agent snapshot, so a schema change and its own ADR step), Windows, and decision 5.
+  "continued" words (needs a field in the agent snapshot, so a schema change and its own ADR step).
 - Decision 3 amended by ADR-0104 decision 1 (#1080): on take-up the newest `session/options`, `session/config` and `session/commands` of the agent's
   session in the `seen` lines also replace the kept session file's copy, because they replace the last report and so reading one twice changes
   nothing. Chat, usage and state are still not taken from `seen`. See "How the node uses it" in `docs/specs/holder-link.md`.
