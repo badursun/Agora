@@ -30,10 +30,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   (`npm install -g @openai/codex`, 0.175.0 → 0.177.1, reverted at once). Captures now turn the update check off in their throwaway
   config and send a key only on a settled screen with no menu. The node waits 1.5 s of an empty box for Codex (`[waits]`); whether it
   should also start Codex with `-c check_for_update_on_startup=false`, leaving updates to ADR-0166's updater, is open.
-- **A shared flow signed with a project id in the older, unfolded form may have every check refused** (t-6181,
-  [the audit](../reviews/2026-12-12-evidence-audit-flow-checks.md), unproven). The hub keeps such a statement under its folded key and
-  sends `FlowCheckRun.project_id` folded (`flow_drive`), while the node's `FlowChecks::start` requires the statement's own spelling
-  (`flow.stale_version`). Check whether the window can sign an unfolded id for a shared project; if so, compare folded on the node.
 - **The review task a flow makes waits in Review after its reviewer reports it** (t-6003 Q7(a), 2026-12-11). On a board with Review it
   waits for the owner like any task, while the flow's `ask` waits on the reviewed task's own Review, so the owner has a second card to
   accept. Whether a flow's review task should go to Done when reported is a **decision**.
