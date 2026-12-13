@@ -7,6 +7,8 @@ confinement and the board's rules stay as they are. The window's **Team** view a
 These commands run on the hub's machine, as the hub's owner, like `agora pair open`. They need the hub. The project's board and the agents'
 own work keep going without it.
 
+The first trial of a project's flow is written step by step, in Turkish, in [flow-trial-tr.md](flow-trial-tr.md).
+
 ## Read the team
 
 ```
