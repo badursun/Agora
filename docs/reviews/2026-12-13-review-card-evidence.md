@@ -45,3 +45,9 @@ and `..._refuses_an_adapter_start_and_resume` (`unwrap_err()` on an Ok: the star
 - **Left:** the failing run's own environment. Running the binary directly without `CARGO` or the toolchain on `PATH` fails the other way (the test
   builds the fake agent with `cargo`, `NotFound`), which is not this failure. To decide it: run the failing test from a shell that is not an agent
   (or under strace for `landlock_*`), and compare; agent-46 (Codex) did not give its process environment.
+
+## WHITE, 0.3.71
+
+- **t-6975** — `flooding_terminal_does_not_delay_input_to_another` passed 20/20 isolated runs per tag. Minimum, median and maximum were 0.400, 0.446 and 0.509 s on 0.3.70 and 0.401, 0.445 and 0.503 s on 0.3.71.
+  The 0.3.71 workspace run took 2.14 s for this check and ended at 15:30:33 local time. The 8,318 ping processes started after 15:31 and were cleared before the isolated runs.
+  Neither tag showed a slowdown in isolation. Only the workspace run exceeded the 2 s limit. The cause remains open.
