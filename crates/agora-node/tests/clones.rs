@@ -428,6 +428,62 @@ fn the_node_makes_the_target_before_git_runs() {
     assert!(!b.work.join("early").exists());
 }
 
+/// Evidence audit, node file writes (T133, F1): a folder is never named for git's own directory. An address ending `/.git.git` has the
+/// default folder name `.git` (the last part without its `.git`), and a clone's content that holds `HEAD`, `config` and `hooks/` makes
+/// that folder a git directory the person's own git then reads in their parent folder (its `config` runs commands). A name git reads
+/// as its own (`.git` in any case, which a volume that ignores case opens, and `GIT~1`, its short name on NTFS) is refused whether it
+/// is typed or comes from the address, for a clone and for a new folder; a name that only looks like it is not.
+#[test]
+fn a_folder_named_for_gits_own_directory_is_refused_typed_or_from_the_address() {
+    let b = bed(Duration::from_secs(30));
+    b.mode("hang");
+    for (address, name) in [
+        ("https://host.example/x/.git.git", ""),
+        ("owner/repo", ".git"),
+        ("owner/repo", ".GIT"),
+        ("owner/repo", ".Git"),
+        ("owner/repo", "GIT~1"),
+        ("owner/repo", "git~1"),
+    ] {
+        let e = b.clone(address, name).unwrap_err();
+        assert_eq!(code(&e), ErrorCode::FilesFolderName, "{address} {name:?}");
+        assert!(!b.work.join(".git").exists(), "{address} {name:?}");
+        let made = b.clones.folder_create(&v1::FolderCreate {
+            parent: b.work.to_string_lossy().into_owned(),
+            name: if name.is_empty() {
+                ".git".into()
+            } else {
+                name.into()
+            },
+            ..Default::default()
+        });
+        assert_eq!(
+            code(&made.unwrap_err()),
+            ErrorCode::FilesFolderName,
+            "{name:?}"
+        );
+    }
+    // The control: names that only look like it stay what they were.
+    for name in [
+        ".github",
+        ".gitignore",
+        "git",
+        "my.git",
+        ".git-keep",
+        "git~2",
+    ] {
+        let started = b.clone("owner/repo", name).unwrap();
+        assert!(b.work.join(name).is_dir(), "{name}");
+        assert!(b
+            .clones
+            .cancel(&v1::RepoCloneCancel {
+                clone_id: started.clone_id,
+            })
+            .is_ok());
+        assert_eq!(b.outcome().detail, "cancelled");
+    }
+}
+
 #[test]
 fn a_clone_is_cancelled_or_stopped_at_its_limit_and_its_folder_removed() {
     let b = bed(Duration::from_secs(30));

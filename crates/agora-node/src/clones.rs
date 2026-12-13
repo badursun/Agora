@@ -270,6 +270,10 @@ pub fn folder_name_refusal(name: &str) -> Option<&'static str> {
         Some("separator")
     } else if name == "." || name == ".." {
         Some("dot")
+    } else if name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1") {
+        // Git's own directory (a volume that ignores case opens `.GIT`; `GIT~1` is its short name on NTFS): a clone's content that
+        // holds `HEAD` and `config` would make the folder a git directory its parent's git reads (evidence audit F1, T133).
+        Some("refused")
     } else if name.chars().any(char::is_control)
         || !agora_platform::valid_component(OsStr::new(name))
     {
