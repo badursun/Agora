@@ -8,12 +8,12 @@
 // Two sources:
 // - static: the built web app served as the hub serves it (scripts/hub-headers.mjs) with no hub behind it: the demo window (#/demo), the
 //   Settings page on demo data (#/gallery/settings), My machines, the gallery's machines-with-a-request and the sign-in page. The clock is
-//   pinned (CLOCK), and so are the zone and the language, so these shots are the same on every run on the same fonts.
+//   pinned (CLOCK), and so are the zone and the language (en-US unless `--locale` says another), so these shots are the same on every run on the same fonts.
 // - live: a throw-away hub and node (scripts/browser-harness.mjs) with only a shell and agora-fake-agent: the first run, a terminal, a
 //   chat agent's conversation, the shared board and Team chat. Their times and folder names come from the run, so they move a little.
 //
 //   cargo build -p agora -p agora-fake-agent && (cd apps/web && npm ci && npm run gen && npm run build)
-//   PW_DIR=<dir with node_modules/playwright-core> node scripts/screenshots-visual-pass.mjs [--out <dir>] [--only a,b] [--part static|live] [--audit]
+//   PW_DIR=<dir with node_modules/playwright-core> node scripts/screenshots-visual-pass.mjs [--out <dir>] [--only a,b] [--part static|live] [--audit] [--locale tr-TR]
 //
 // Needs git, sh and a Chromium (CHROME=<path>, default: Playwright's cache). The live part uses AGORA_TEST_PORT (default: a free port) and
 // a temporary AGORA_HOME; it changes nothing else.
@@ -35,6 +35,8 @@ const dist = join(web, 'dist');
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const out = arg('--out') ?? join(root, 'docs/screenshots/visual-pass-2026-11');
 const only = arg('--only')?.split(',');
+// The window's language: the browser's (`--locale tr-TR` reads the Turkish text for length, the audit's `truncated` and `small` lists still apply).
+const LOCALE = arg('--locale') ?? 'en-US';
 const part = arg('--part') ?? 'all';
 const wantAudit = process.argv.includes('--audit');
 const { chromium } = createRequire(join(process.env.PW_DIR ?? '.', 'x.js'))('playwright-core');
@@ -261,7 +263,7 @@ async function staticPart(browser) {
     for (const s of STATIC) {
       if (only && !only.includes(s.name)) continue;
       for (const width of s.widths ?? ['desktop', 'phone']) for (const scheme of SCHEMES) {
-        const ctx = await browser.newContext({ viewport: WIDTHS[width], colorScheme: scheme, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1, ...s.context });
+        const ctx = await browser.newContext({ viewport: WIDTHS[width], colorScheme: scheme, reducedMotion: 'reduce', locale: LOCALE, timezoneId: 'UTC', deviceScaleFactor: 1, ...s.context });
         await ctx.addInitScript(({ loud, kv }) => { try { if (!loud) localStorage.setItem('agora.attention.mode', 'off'); for (const [k, v] of Object.entries(kv)) localStorage.setItem(k, v); } catch { /* shot as it is */ } }, { loud: !!s.loud, kv: s.storage ?? {} });
         const page = await ctx.newPage();
         const errors = [];

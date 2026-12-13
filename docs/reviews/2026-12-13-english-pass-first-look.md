@@ -56,12 +56,23 @@ window, sign-in, the request card, the phone's Home and approval and changes and
   "workspaces" in a disk line, and "One old machine" for a collapsed section.
 - **Words:** nothing else to change. The Start window's "Create a shared project identity" and "Clone a repository" are product terms in use.
 
+## Turkish pass (`--locale tr-TR`, the places, Home, the request card, Start, Machines, Usage and Settings, both themes)
+
+42 shots, read for length and words. Found and fixed (commit c3ab8caeb): the icon bar's Needs you label was cut to "Sizi bekle…"
+(the bar used the panel's title; it now has a short name, "Bekleyen", under the icon and keeps the full one as hover and accessible name);
+"Yeniden Başlat" in the middle of a sentence is "Yeniden başlat"; the phone's back link "Diğer sayfasına dön" took the Machines page's
+title ("Makin…"), now "Diğer'e dön". Not changed, for a person:
+
+- **"Bekleyen" or "Sıra sizde"** for the bar (the maintainer is asked; one line in `shell-place-needs-short`).
+- **Durations read "15 min 0 s"** in Turkish, by design (`net/time.ts`: the unit marks are the same in every language).
+- Plain-English words left inside Turkish text are names the product shows as they are (agent, folder and machine names, "Build server",
+  "Codex"), and the demo data's own sentences ("Done. 3 files changed.").
+
 ## Steps that remain, in order
 
 1. **The three desktop gaps** above, once someone knows where the shell opens Theme and the plugin panel.
-2. **Turkish:** the same pictures with `locale: 'tr-TR'` (the script is fixed to en-US), read for length and words.
-3. **Fix `en` keys in batches of at most 20** if the second pass finds any, each with `i18n-lint`, `agora-i18n`, the full web vitest, the
+2. **Fix `en` keys in batches of at most 20** if the second pass finds any, each with `i18n-lint`, `agora-i18n`, the full web vitest, the
    Docker visual run and the e2e of every touched screen. The reading so far found none.
-4. **The terminal client's views** (`locales/en/tui.ftl`, 1,149 lines), read the same way; its screens come from `app_demo`.
-5. **By hand:** run the script's `--audit` before a release and after any change to the window's frame; the shot count in its last line
+3. **The terminal client's views** (`locales/en/tui.ftl`, 1,149 lines), read the same way; its screens come from `app_demo`.
+4. **By hand:** run the script's `--audit` before a release and after any change to the window's frame; the shot count in its last line
    (`N failed`) is the signal that it has gone stale again (docs/screenshots/README.md).
