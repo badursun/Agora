@@ -205,6 +205,19 @@ impl<'a> Devices<'a> {
                 Ok(())
             }
             None => {
+                let revoked_before: bool = tx
+                    .query_row(
+                        "SELECT 1 FROM device_revocations WHERE device_id = ?1 LIMIT 1",
+                        [&r.device_id],
+                        |_| Ok(()),
+                    )
+                    .optional()
+                    .map_err(|e| store_error(e.into()))?
+                    .is_some();
+                if revoked_before {
+                    return Err(Error::new(ErrorCode::DeviceUnknown)
+                        .with("device_id", r.device_id.as_str()));
+                }
                 let count: i64 = tx
                     .query_row(
                         "SELECT COUNT(*) FROM user_devices WHERE user_id = ?1 AND revoked_ms = 0",
@@ -1137,5 +1150,25 @@ pub(crate) mod tests {
         assert!(d.for_machines(10).unwrap().1.is_empty());
         let e = a.endorse("a", "b", &b.public(), 10 + ASK_SKEW_MS + 1, 86_400_000);
         assert!(d.record_endorsement("owner", &e, 10).is_err());
+    }
+
+    #[test]
+    fn revoked_and_forgotten_device_cannot_re_register_f2778() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let d = Devices::new(&store);
+        let (k1, k2) = (Key::new(), Key::new());
+        d.register("owner", &k1.register("dev-1", "Phone", 10), 10)
+            .unwrap();
+        d.register("owner", &k2.register("dev-2", "Laptop", 10), 10)
+            .unwrap();
+        d.record_revocation("owner", &k1.revoke("dev-1", "dev-2", 20), 20)
+            .unwrap();
+        assert!(d.forget("dev-2").unwrap());
+        assert_eq!(
+            d.register("owner", &k2.register("dev-2", "Laptop", 30), 30)
+                .unwrap_err()
+                .code,
+            ErrorCode::DeviceUnknown
+        );
     }
 }
