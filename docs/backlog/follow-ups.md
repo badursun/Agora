@@ -8,6 +8,12 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 
 ## Bugs and design gaps
 
+- **The Windows terminal-end fix is proven only on Windows 11 24H2+** (t-6965, 2026-12-13, **win**). `5081c7d6a` was run on WHITE
+  (Windows 11 build 26300): there `ClosePseudoConsole` returns at once. On Windows 10 and Windows 11 before 24H2 it can wait
+  indefinitely when the output is not drained; the waiter thread helps, but a reader stalled on a full queue can still keep the close
+  from returning before the 250 ms timer and the cancels. The 250 ms grace is a margin, not a proof (a slow final frame can still be
+  cut), and the node's own read of its duplicate (`into_file`) is a fourth reader the change does not cover. Run the platform tests
+  and a drain-stall test (a consumer that stops reading while the agent ends) on a Windows 10 / older Windows 11 machine.
 - **Returning work reopens its flow-created review card** (t-6675, 2026-12-13, **decision**). The person's Return also returns the
   pending linked review report. Its card becomes Open and unclaimed and keeps the original title and link. Another agent can take
   that stale review card. Decide whether to finish it as Done by the person or archive it, and keep the person's decision in its history.
