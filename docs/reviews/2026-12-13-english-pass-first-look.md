@@ -68,11 +68,19 @@ title ("Makin…"), now "Diğer'e dön". Not changed, for a person:
 - Plain-English words left inside Turkish text are names the product shows as they are (agent, folder and machine names, "Build server",
   "Codex"), and the demo data's own sentences ("Done. 3 files changed.").
 
+## The terminal client's text (`locales/en/tui.ftl`, 1,149 lines), read as text
+
+The same scan as the window's (visible text only, placeables and comments left out): no vocabulary slip. The hits are literal commands the
+person is told to type (`agora hub login`, `agora node trust ...`), "fingerprint" where a person compares one (the same word the window uses),
+"Task ID" for the board's id field, and "worktree" only as a selector's variable name. The screens themselves were not pictured: `app_demo` is an
+interactive example that needs a real terminal (`cargo run -p agora-tui --example app_demo`), so reading its layouts is a by-hand step on a machine with
+one, and Turkish length in a terminal (`AGORA_LANG=tr`) the same.
+
 ## Steps that remain, in order
 
 1. **The three desktop gaps** above, once someone knows where the shell opens Theme and the plugin panel.
-2. **Fix `en` keys in batches of at most 20** if the second pass finds any, each with `i18n-lint`, `agora-i18n`, the full web vitest, the
-   Docker visual run and the e2e of every touched screen. The reading so far found none.
-3. **The terminal client's views** (`locales/en/tui.ftl`, 1,149 lines), read the same way; its screens come from `app_demo`.
+2. **The terminal client's layouts**, by hand on a machine with a terminal (English, then `AGORA_LANG=tr`).
+3. **Any key a later read finds** goes in a batch of at most 20, each with `i18n-lint`, `agora-i18n`, the full web vitest, the Docker visual
+   run and the e2e of every touched screen (the English reading found none; the Turkish one three, fixed in c3ab8caeb).
 4. **By hand:** run the script's `--audit` before a release and after any change to the window's frame; the shot count in its last line
    (`N failed`) is the signal that it has gone stale again (docs/screenshots/README.md).
