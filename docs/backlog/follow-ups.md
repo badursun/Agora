@@ -148,6 +148,9 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 - **The spawn record's hook writes its file under the supervisor's lock on two paths** (t-6472, 2026-12-12). A terminal agent started
   in a folder (`first_launch`) and a sign-in's terminal (`control/sign_in.rs`) spawn with the supervisor locked, so `SpawnRecord::note`
   syncs a file while it is held, against `ProcessHook`'s "called without the supervisor's lock" (the folder case is the item below).
+  Measured (t-6714, 2026-12-13, `measure_a_note_in_a_file_backed_record`, debug build, NVMe): one `note` is a durable write of 12.6 ms
+  median (p90 12.8, max 35). Kept: it is once per person-driven first launch in a folder or sign-in terminal, and moving it after the
+  lock would weaken "recorded before the spawn returns" (agent-224's pick). Re-measure if either path becomes frequent.
   A sign-in's terminal is also recorded under the waiting agent's id, so after a crash it is ended as "the ledger holds no such agent".
 - **The spawn record's tick looks at a pid only** (t-6472, 2026-12-12). `SpawnRecord::settle` lets a row go when the ledger's map holds
   its agent with the same pid, without the start time; the ledger takes a process again only when its pid changes

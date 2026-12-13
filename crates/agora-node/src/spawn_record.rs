@@ -515,6 +515,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// t-6714 (1): what the spawn record's durable write costs, the part of a start made under the supervisor's lock by a terminal agent
+    /// started in a folder and by a sign-in's terminal, by hand (`--ignored measure_a_note --nocapture`): one `note` against a record
+    /// in a real folder, a few rows already in it.
+    #[test]
+    #[ignore = "a measurement, run by hand"]
+    fn measure_a_note_in_a_file_backed_record() {
+        let d = std::env::temp_dir().join(format!("agora-spawned-measure-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let r = SpawnRecord::open(&d);
+        for i in 0..5u32 {
+            r.note(
+                &AgentId::new(format!("agent-{i}")),
+                proc(100 + i, "fake"),
+                1,
+            );
+        }
+        let n = 200u32;
+        let mut each = Vec::new();
+        for i in 0..n {
+            let at = std::time::Instant::now();
+            r.note(
+                &AgentId::new("agent-9"),
+                proc(1000, "fake"),
+                2 + u64::from(i),
+            );
+            each.push(at.elapsed());
+        }
+        each.sort();
+        eprintln!(
+            "note: median {:?}, p90 {:?}, max {:?} over {n}",
+            each[each.len() / 2],
+            each[each.len() * 9 / 10],
+            each[each.len() - 1]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// t-6714: a process kept after a refused end stays when its agent starts again; the same pid noted again is one row; the tick lets
     /// the earlier one go once its process is gone.
     #[test]
