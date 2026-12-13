@@ -461,6 +461,39 @@ fn a_confined_agent_gets_the_secret_and_cannot_read_the_store() {
     assert!(s2.read("c2", "read.txt").contains("confined-value"));
 }
 
+/// A grant spelled through a link to the data folder, or one that is the link's own folder above it, reaches the secrets folder as
+/// surely as one spelled by its name: the refusal compares where the names lead, not only the names (Landlock resolves links).
+#[test]
+#[cfg(unix)]
+fn a_grant_spelled_through_a_link_to_the_secrets_folder_refuses_the_start() {
+    if !agora_platform::sandbox_supported() {
+        return;
+    }
+    let s = Setup::new("reach-link");
+    s.put("CRL_TOKEN", "x");
+    let link = s.root.join("data-link");
+    std::os::unix::fs::symlink(s.data(), &link).unwrap();
+    let up = s.root.join("up-link");
+    std::os::unix::fs::symlink(&s.root, &up).unwrap();
+    for (name, grant) in [("data link", link.clone()), ("root link", up.clone())] {
+        let policy = format!(
+            "sandbox = worktree\nsandbox.read = {}\ncredentials.crl = CRL_TOKEN\n",
+            grant.display()
+        );
+        let mut sup = s.supervisor(&policy, &[("crl", &["CRL_TOKEN"])]);
+        let e = sup
+            .start(&s.request("crl", "l1"), Instant::now())
+            .unwrap_err();
+        assert!(
+            matches!(
+                e,
+                SupervisorError::SandboxRefused(_, _, "secrets_reachable")
+            ),
+            "{name}: {e:?}"
+        );
+    }
+}
+
 #[test]
 fn a_grant_that_reaches_the_secrets_folder_refuses_the_start() {
     if !agora_platform::sandbox_supported() {
