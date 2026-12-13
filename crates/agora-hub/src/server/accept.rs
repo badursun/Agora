@@ -637,6 +637,13 @@ pub(super) async fn run_shared_flows(hub: Arc<Hub>) {
                     .ok()
                     .and_then(Result::ok);
                 let answer = crate::hub::checked_of(resp.as_ref(), &send.run_id);
+                // The machine's reason for a refusal, which the run's history line does not carry (t-6991).
+                if let Some(why) = crate::hub::refusal_text(resp.as_ref()) {
+                    crate::log_line!(
+                        "flow: {}: the check was refused there ({why})",
+                        send.project
+                    );
+                }
                 let _ = tokio::task::spawn_blocking(move || {
                     hub.flow_check_answered(&send.project, send.run_id, answer, now_ms());
                 })

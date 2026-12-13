@@ -118,6 +118,27 @@ pub(crate) fn checked_of(
     }
 }
 
+/// The machine's own words for a refusal of a flow's check or give, for the hub's log: its code and its parameters (`policy`, `step`,
+/// `field` ...), `None` when the answer was not a refusal. Only codes and parameter values are said (never text a person wrote).
+pub(crate) fn refusal_text(resp: Option<&v1::CommandResponse>) -> Option<String> {
+    use v1::command_response::Result as R;
+    let Some(R::Err(info)) = resp.and_then(|r| r.result.as_ref()) else {
+        return None;
+    };
+    let mut keys: Vec<_> = info.params.keys().collect();
+    keys.sort();
+    let mut text = info.code.clone();
+    for key in keys {
+        let value = match info.params[key].value.as_ref() {
+            Some(v1::param_value::Value::Str(s)) => s.chars().take(60).collect::<String>(),
+            Some(v1::param_value::Value::Int(i)) => i.to_string(),
+            None => continue,
+        };
+        text.push_str(&format!(" {key}={value}"));
+    }
+    Some(text)
+}
+
 /// What a machine's answer to a flow's give means for the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum GiveAnswer {

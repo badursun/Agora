@@ -3272,6 +3272,42 @@ mod hub_tests {
         );
     }
 
+    /// t-6991: the hub's log says why a machine refused a flow's check: the code and its parameters.
+    #[test]
+    fn a_refused_check_is_said_with_its_code_and_parameters() {
+        use agora_protocol::v1;
+        let err = |code: &str, params: Vec<(&str, v1::param_value::Value)>| v1::CommandResponse {
+            result: Some(v1::command_response::Result::Err(v1::ErrorInfo {
+                code: code.into(),
+                params: params
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), v1::ParamValue { value: Some(v) }))
+                    .collect(),
+            })),
+            ..Default::default()
+        };
+        let busy = err(
+            "flow.policy_off",
+            vec![("policy", v1::param_value::Value::Str("give".into()))],
+        );
+        assert_eq!(
+            crate::hub::refusal_text(Some(&busy)).as_deref(),
+            Some("flow.policy_off policy=give")
+        );
+        let many = err(
+            "flow.budget_spent",
+            vec![
+                ("limit", v1::param_value::Value::Int(20)),
+                ("checks", v1::param_value::Value::Str("per hour".into())),
+            ],
+        );
+        assert_eq!(
+            crate::hub::refusal_text(Some(&many)).as_deref(),
+            Some("flow.budget_spent checks=per hour limit=20")
+        );
+        assert_eq!(crate::hub::refusal_text(None), None);
+    }
+
     #[test]
     fn the_hub_relays_a_shared_flow_after_the_team_statement_to_the_machines_that_agreed() {
         use agora_protocol::handshake::{FLOW_SHARED_V1, TEAM_LEADER_GIVE_V1};
