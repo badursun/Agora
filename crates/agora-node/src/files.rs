@@ -455,6 +455,12 @@ impl Files {
             .unwrap_or_default();
         let parent = self.resolve(&parent_rel)?;
         let entry = parent.join(name);
+        if is_git_component(&name.to_string_lossy()) {
+            return Err(FilesError::OutsideRoot(rel.to_string()));
+        }
+        if !self.show_secret && self.is_secret(rel, &entry) {
+            return Err(FilesError::Secret(rel.to_string()));
+        }
         let is_link = fs::symlink_metadata(&entry)
             .map_err(|e| io_err(rel, &e))?
             .file_type()

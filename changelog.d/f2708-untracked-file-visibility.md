@@ -1,0 +1,1 @@
+- Apply file visibility rules when preparing a diff for an untracked symbolic link (F2708).
