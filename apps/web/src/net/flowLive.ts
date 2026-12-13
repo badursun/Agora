@@ -70,7 +70,7 @@ export function flowRefusal(error: unknown): string {
 
 export interface LiveFlowInputs<A extends TeamAgentLike & { name: string; machine: string }> {
   changes?: ReadonlyMap<string, FlowChangedV>;
-  boards: readonly { projectId: string; writer?: { id: string }; teamWriter?: string | null; folders: readonly { nodeId: string }[];
+  boards: readonly { projectId: string; project?: string; writer?: { id: string }; teamWriter?: string | null; folders: readonly { nodeId: string }[];
     reviewEnabled?: boolean; tasks: readonly { flowRun?: TaskFlowRun }[] }[];
   hubCapabilities: readonly string[];
   machines: readonly { id: string; name: string; online: boolean; capabilities?: readonly string[] }[];
@@ -128,6 +128,8 @@ export function liveFlowSource<A extends TeamAgentLike & { name: string; machine
       });
     },
     owner: () => o.owner,
+    project: (key) => boardOf(key)?.project,
+    ...(o.device ? { device: o.device.name } : {}),
     review: (key) => !!boardOf(key)?.reviewEnabled,
     // ADR-0125 Amendment C: only a shared board's Review is switched here; a machine's own is that machine's policy.
     reviewSwitch: (key) => {
@@ -163,6 +165,7 @@ export function liveFlowSource<A extends TeamAgentLike & { name: string; machine
           else throw 'flow-refused-agent';
         }
         const enable = await sign({ projectId: held?.projectId ?? projectId, name: r.name, flow: r.text, bindings, hours: r.hours,
+          ...(r.issuedAtMs !== undefined ? { issuedAtMs: r.issuedAtMs } : {}),
           includeSkipPermissions: r.includeSkipPermissions, heldVersion: held?.version ?? '0',
           budget: { tasks: r.limits.tasks, stepsPerTask: r.limits.stepsPerTask, checksPerHour: r.limits.checksPerHour } });
         if (!enable) throw 'flow-setup-failed';

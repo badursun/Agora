@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
+import { resetShortText } from '../net/quota';
 import { SetupFlowDialog } from './SetupFlow';
 import { DEMO_TEAM, fixedFlowSource } from './flowDemo';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
@@ -18,6 +19,9 @@ const q = <E extends Element = HTMLElement>(s: string) => document.querySelector
 const setText = (el: HTMLTextAreaElement, value: string) => {
   const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
   act(() => { set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
+};
+const openConfirm = async (btn = q<HTMLButtonElement>('[data-flow-start]')!) => {
+  await act(async () => { btn.click(); await new Promise((r) => setTimeout(r, 15)); });
 };
 afterEach(() => { setLanguage('en'); host?.remove(); document.body.innerHTML = ''; });
 
@@ -36,18 +40,104 @@ describe('Set up a flow (t-6005)', () => {
     expect(document.querySelectorAll('[data-flow-machine]')).toHaveLength(3);
   });
 
-  it('sends the exact text drawn, the parts, the limits and the time', async () => {
+  it('asks for a separate same-bytes confirmation with full signing summary before signing (t-6976)', async () => {
     const enable = vi.fn(async (_p: string, _r: FlowEnableRequest) => {});
-    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    const team = {
+      ...DEMO_TEAM,
+      roles: [
+        ...DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)),
+        { role: 'developer' as const, agent: { name: 'stopped-dev', machine: 'Build server', running: false } },
+      ],
+    };
     mount({ ...fixedFlowSource('p', AT), team: () => team, enable });
+    // Tick skip-permissions to verify it appears in the signing summary.
+    act(() => q<HTMLInputElement>('[data-flow-skip]')!.click());
     const start = q<HTMLButtonElement>('[data-flow-start]')!;
     expect(start.disabled).toBe(false);
-    await act(async () => start.click());
+    await openConfirm(start);
+    // First click opens the separate signing confirmation and does not sign yet.
+    expect(enable).not.toHaveBeenCalled();
+    // Setup inputs are locked while confirmation is open.
+    expect(q<HTMLButtonElement>('[data-flow-start]')!.disabled).toBe(true);
+    const confirm = q('[data-flow-sign-confirm]')!;
+    expect(confirm).not.toBeNull();
+    // Identity: device name, project, flow name, and exact first 8 hex of SHA-256 of the signed bytes.
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(LEAD_DEV_REVIEW_TOML)));
+    const sha8 = Array.from(digest, (x) => x.toString(16).padStart(2, '0')).join('').slice(0, 8);
+    const idLine = q('[data-flow-sign-identity]')!.textContent!;
+    expect(idLine).toContain('this Mac');
+    expect(idLine).toContain('project p');
+    expect(idLine).toContain(`lead-dev-review (${sha8})`);
+    // Replaces: name + state + existing warning.
+    expect(q('[data-flow-sign-replaces]')!.textContent).toContain('lead-dev-review (Running)');
+    expect(q('[data-flow-sign-replaces]')!.textContent).toContain('Tasks it already gave stay with their agents.');
+    // Checks: exact argv, dir, timeout_s, clean env, exit 0 rule, step, and true execution context.
+    expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('cargo test');
+    expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('folder .');
+    expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('600 s');
+    expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('clean environment (PATH, HOME)');
+    expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('passes at exit 0');
+    expect(q('[data-flow-sign-check-context]')!.textContent).toContain('with the agent’s confinement if it has one');
+    expect(q('[data-flow-sign-check-context]')!.textContent).toContain('without asking for your OK');
+    // Signed fixed messages and back-edge notes.
+    expect(q('[data-flow-sign-message="9"]')!.textContent).toContain('A task passed its review.');
+    expect(q('[data-flow-sign-note="5:2"]')!.textContent).toContain('The tests failed. Their output is below.');
+    expect(q('[data-flow-sign-note="5:2"]')!.textContent).toContain('check output');
+    // All machines listed with their choices (including off).
+    const machinesText = q('[data-flow-sign-machines]')!.textContent!;
+    expect(machinesText).toContain('Laptop');
+    expect(machinesText).toContain('Windows PC');
+    expect(machinesText).toContain('Build server');
+    expect(q('[data-flow-sign-machine="off"]')).not.toBeNull();
+    // Parts show both running and not-running holders + skip-permissions wording.
+    expect(q('[data-flow-sign-part="developer"]')!.textContent).toContain('codex-2 on Windows PC — running');
+    expect(q('[data-flow-sign-part="developer"]')!.textContent).toContain('stopped-dev on Build server — not running');
+    expect(q('[data-flow-sign-skip="on"]')!.textContent).toContain('Agents that act without asking may be given work.');
+    // Autonomous actions + reopen on board without Review + cannot accept Review.
+    expect(q('[data-flow-sign-actions]')!.textContent).toContain('reopen a card its own run gave');
+    expect(q('[data-flow-sign-actions]')!.textContent).toContain('cannot accept a Review');
+    // Limits as numbers + expiry clock time from the exact signed issuedAtMs/expiresAtMs.
+    expect(q('[data-flow-sign-limits]')!.textContent).toContain('10 tasks');
+    expect(q('[data-flow-sign-limits]')!.textContent).toContain('50 steps a task');
+    expect(q('[data-flow-sign-limits]')!.textContent).toContain('20 checks an hour');
+    expect(q('[data-flow-sign-limits]')!.textContent).toContain(resetShortText(AT + 4 * 3_600_000, AT));
+    // How to stop + work already given stays.
+    expect(q('[data-flow-sign-stop]')!.textContent).toContain('Work already given stays with its agents.');
+    // Cancelling closes the confirmation without signing.
+    act(() => q<HTMLButtonElement>('[data-flow-sign-cancel]')!.click());
+    expect(q('[data-flow-sign-confirm]')).toBeNull();
+    expect(enable).not.toHaveBeenCalled();
+    // Second click on Sign and start signs the exact frozen bytes and frozen issuedAtMs.
+    await openConfirm(start);
+    await act(async () => q<HTMLButtonElement>('[data-flow-sign-go]')!.click());
     const [projectId, request] = enable.mock.calls[0]!;
     expect(projectId).toBe('p');
     expect(new TextDecoder().decode(request.text)).toBe(LEAD_DEV_REVIEW_TOML);
     expect(request.bindings).toEqual([{ slot: 'developer', role: 'developer' }, { slot: 'reviewer', role: 'reviewer' }]);
-    expect(request).toMatchObject({ name: 'lead-dev-review', hours: 4, limits: { tasks: 10, stepsPerTask: 50, checksPerHour: 20 } });
+    expect(request).toMatchObject({ name: 'lead-dev-review', hours: 4, issuedAtMs: AT, includeSkipPermissions: true, limits: { tasks: 10, stepsPerTask: 50, checksPerHour: 20 } });
+  });
+
+  it('prevents double-signing on rapid double click and shows custom check env names and metric rule (t-6976)', async () => {
+    let resolveEnable!: () => void;
+    const enable = vi.fn(() => new Promise<void>((res) => { resolveEnable = res; }));
+    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    mount({ ...fixedFlowSource('p', AT), team: () => team, enable });
+    act(() => q<HTMLButtonElement>('[data-flow-edit-text]')!.click());
+    const withEnvMetric = LEAD_DEV_REVIEW_TOML.replace(
+      'argv = ["cargo", "test"]',
+      'argv = ["cargo", "test"]\nenv = { CI = "1", RUST_BACKTRACE = "1" }\nmetric = { after = "coverage", at_least = 80 }',
+    );
+    setText(q<HTMLTextAreaElement>('[data-flow-text]')!, withEnvMetric);
+    await openConfirm();
+    const checkText = q('[data-flow-sign-check="4"]')!.textContent!;
+    expect(checkText).toContain('env: CI=1, RUST_BACKTRACE=1');
+    expect(checkText).toContain('coverage');
+    expect(checkText).toContain('80');
+    const go = q<HTMLButtonElement>('[data-flow-sign-go]')!;
+    // Two rapid clicks in the same tick must call enable only once.
+    act(() => { go.click(); go.click(); });
+    expect(enable).toHaveBeenCalledTimes(1);
+    await act(async () => { resolveEnable(); });
   });
 
   it('keeps Start off, saying why, while a flow that waits for a Review decision is set up on a board without Review (t-6476)', () => {
@@ -163,5 +253,90 @@ describe('Set up a flow (t-6005)', () => {
     expect(q('[data-flow-part="reviewer"]')!.textContent).toContain('İnceleyen');
     expect(q('[data-flow-part="developer"]')!.textContent).not.toContain('Developer');
     expect(q('[data-flow-part="reviewer"]')!.textContent).not.toContain('Reviewer');
+  });
+
+  it('offers 1 and 3 in Limits → Tasks and passes the chosen trial cap through confirmation (t-6976)', async () => {
+    const enable = vi.fn(async (_p: string, _r: FlowEnableRequest) => {});
+    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    mount({ ...fixedFlowSource('p', AT), team: () => team, enable });
+    const tasksSelect = q<HTMLSelectElement>('[data-flow-limit="tasks"]')!;
+    expect([...tasksSelect.options].map((o) => o.value)).toEqual(['1', '3', '5', '10', '20', '50', '100']);
+    act(() => { tasksSelect.value = '1'; tasksSelect.dispatchEvent(new Event('change', { bubbles: true })); });
+    await openConfirm();
+    expect(q('[data-flow-sign-confirm]')!.textContent).toContain('1 task');
+    await act(async () => q<HTMLButtonElement>('[data-flow-sign-go]')!.click());
+    expect(enable.mock.calls[0]![1].limits.tasks).toBe(1);
+  });
+
+  it('warns before signing when all machines are off or none allows checks (t-6976)', async () => {
+    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    // With a give_and_check machine in DEMO_MACHINES, no warning appears.
+    mount({ ...fixedFlowSource('p', AT), team: () => team });
+    expect(q('[data-flow-machine-warn]')).toBeNull();
+    host.remove(); document.body.innerHTML = '';
+
+    // All machines off: warns in setup and repeats in signing confirmation, naming the off machine.
+    mount({ ...fixedFlowSource('p', AT), team: () => team, machines: () => [{ id: 'm1', name: 'Server', choice: 'off' }] });
+    const offWarn = q('[data-flow-machine-warn="off"]')!;
+    expect(offWarn.textContent).toContain('policy file');
+    expect(offWarn.textContent).toContain('flow = give');
+    await openConfirm();
+    expect(q('[data-flow-sign-warn="off"]')).not.toBeNull();
+    expect(q('[data-flow-sign-machine="off"]')!.textContent).toContain('Server');
+    host.remove(); document.body.innerHTML = '';
+
+    // Only `give` (no `give_and_check`) while step 4 is a check: warns about check steps.
+    mount({ ...fixedFlowSource('p', AT), team: () => team, machines: () => [{ id: 'm1', name: 'Server', choice: 'give' }] });
+    const checkWarn = q('[data-flow-machine-warn="no-checks"]')!;
+    expect(checkWarn.textContent).toContain('flow = give_and_check');
+    expect(checkWarn.textContent).toContain('step 4');
+    await openConfirm();
+    expect(q('[data-flow-sign-warn="no-checks"]')).not.toBeNull();
+  });
+
+  it('localizes the signing confirmation and machine warnings in Turkish (t-6976)', async () => {
+    setLanguage('tr');
+    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    mount({ ...fixedFlowSource('p', AT), team: () => team, machines: () => [{ id: 'm1', name: 'Sunucu', choice: 'off' }] });
+    expect(q('[data-flow-machine-warn="off"]')!.textContent).toContain('politika dosyasında');
+    await openConfirm();
+    const confirm = q('[data-flow-sign-confirm]')!;
+    expect(confirm.textContent).toContain('İmzala ve başlat');
+    expect(confirm.textContent).toContain('lead-dev-review');
+    expect(q('[data-flow-sign-check-context]')!.textContent).toContain('ek onay istemeden');
+    expect(q('[data-flow-sign-machine="off"]')!.textContent).toContain('Sunucu');
+  });
+
+  it('strips hidden/bidi characters from check argv, folder, env pairs and metric after in confirmation (t-6976)', async () => {
+    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    mount({ ...fixedFlowSource('p', AT), team: () => team });
+    act(() => q<HTMLButtonElement>('[data-flow-edit-text]')!.click());
+    const spoofed = LEAD_DEV_REVIEW_TOML.replace(
+      'argv = ["cargo", "test"]',
+      'argv = ["cargo", "te\\u202Est\\u200B"]\ndir = "src\\u202E/ok"\nenv = { LD_PRELOAD = "/tmp/\\u200Bx.so" }\nmetric = { after = "cov\\u202E:", at_least = 80 }',
+    );
+    setText(q<HTMLTextAreaElement>('[data-flow-text]')!, spoofed);
+    await openConfirm();
+    const text = q('[data-flow-sign-check="4"]')!.textContent!;
+    expect(text).toContain('cargo te\\u{202e}st\\u{200b}');
+    expect(text).toContain('folder src\\u{202e}/ok');
+    expect(text).toContain('env: LD_PRELOAD=/tmp/\\u{200b}x.so');
+    expect(text).toContain('cov\\u{202e}:');
+    expect(text).not.toMatch(/[\u200B\u202E]/);
+  });
+
+  it('refuses a stale confirmation left open past 10 minutes and asks to review again (t-6976)', async () => {
+    const enable = vi.fn(async () => {});
+    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    let clock = AT;
+    const src = fixedFlowSource('p', AT);
+    const dynamicSrc: FlowSource = { ...src, get now() { return clock; }, team: () => team, enable };
+    mount(dynamicSrc);
+    await openConfirm();
+    clock = AT + 11 * 60_000;
+    await act(async () => q<HTMLButtonElement>('[data-flow-sign-go]')!.click());
+    expect(enable).not.toHaveBeenCalled();
+    expect(q('[data-flow-sign-confirm]')).toBeNull();
+    expect(q('[data-flow-setup]')!.textContent).toContain('timed out');
   });
 });

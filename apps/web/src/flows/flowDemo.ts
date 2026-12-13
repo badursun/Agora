@@ -68,7 +68,7 @@ const DEMO_MACHINES: { id: string; name: string; choice: MachineFlowChoice }[] =
 /** A still source for the gallery: one project's flow at a fixed time, nothing to stop. */
 export function fixedFlowSource(projectId: string, now: number, over: Partial<ProjectFlow> = {}): FlowSource {
   const flow = { ...demoFlow(now, projectId), ...over };
-  return { version: 0, now, offered: () => true, flow: (p) => (p === projectId ? flow : undefined), machines: (p) => (p === projectId ? DEMO_MACHINES : []), owner: () => true, stop: async () => {}, team: () => DEMO_TEAM, enable: async () => {} };
+  return { version: 0, now, offered: () => true, flow: (p) => (p === projectId ? flow : undefined), machines: (p) => (p === projectId ? DEMO_MACHINES : []), owner: () => true, project: (p) => (p === projectId ? projectId : undefined), device: 'this Mac', stop: async () => {}, team: () => DEMO_TEAM, enable: async () => {} };
 }
 
 /** The demo board's runs, by task number. */
@@ -102,6 +102,8 @@ export function useDemoFlowSource(on: boolean): FlowSource | undefined {
       flow: (key) => (demoProject(key) && !dismissed && current ? { ...current, key } : undefined),
       machines: (key) => (demoProject(key) ? DEMO_MACHINES : []),
       owner: () => true,
+      project: () => 'login-fix',
+      device: 'this Mac',
       stop: async (key, _sha, taskId) => {
         if (!demoProject(key) || !current || taskId) return;
         current = { ...current, state: 'stopped', changedAtMs: Date.now() };

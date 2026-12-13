@@ -9,18 +9,21 @@ import { Icon } from '../components/Icon';
 import { Button, SegmentedControl } from '../components/kit';
 import { t } from '../i18n';
 import { TEAM_ROLES, type TeamRoleName } from '../net/team';
+import { hubNow } from '../net/hubClock';
+import { resetShortText } from '../net/quota';
 import { visible } from '../net/hidden';
-import { slotWord, type Flow, type FlowBinding } from './flow';
+import { commandLine, isBackEdge, slotWord, type Flow, type FlowBinding } from './flow';
+import { edgeAt, edgeKeysOf } from './flowEdit';
 import { readFlow, type FlowError } from './flowRead';
 import { FlowEditor } from './FlowEditor';
 import { PartRoleStart } from './PartRoleStart';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
-import { DEFAULT_LIMITS, type FlowLimits, type FlowSource, type FlowTeam, type MachineFlowChoice, type ProjectFlow } from './flowSource';
+import { DEFAULT_LIMITS, flowKeyParts, type FlowLimits, type FlowSource, type FlowState, type FlowTeam, type MachineFlowChoice, type ProjectFlow } from './flowSource';
 import './flows.css';
 
 export const FLOW_HOURS: readonly number[] = [1, 2, 4, 8, 12, 24];
 export const DEFAULT_FLOW_HOURS = 4;
-const TASKS: readonly number[] = [5, 10, 20, 50, 100];
+const TASKS: readonly number[] = [1, 3, 5, 10, 20, 50, 100];
 const STEPS: readonly number[] = [20, 50, 100, 200, 500];
 const CHECKS: readonly number[] = [5, 10, 20, 60, 120];
 const CHOICE_KEY: Record<MachineFlowChoice, string> = { give_and_check: 'flow-machine-give-and-check', give: 'flow-machine-give', off: 'flow-machine-off' };
@@ -91,6 +94,47 @@ function partRuns(binding: FlowBinding | undefined, team: FlowTeam | undefined):
   return { runs: !!agent?.running, who: t('flow-part-who', { agent: visible(binding.agent.name), machine: visible(agent?.machine ?? '') }) };
 }
 
+const HOUR_MS = 3_600_000;
+/** Node/hub refuse a FlowEnable whose issued_at_ms is off by > 15 min; ask to re-review after 10 min. */
+const CONFIRM_MAX_AGE_MS = 10 * 60_000;
+const hexOf = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  return hexOf(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource)));
+}
+
+/** All holders covered by a part's binding (running or not), for the signing confirmation summary. */
+function partHolders(binding: FlowBinding | undefined, team: FlowTeam | undefined): { who: string; running: boolean }[] {
+  if (!binding) return [];
+  if ('role' in binding) {
+    return (team?.roles ?? [])
+      .filter((r) => r.role === binding.role && r.agent)
+      .map((r) => ({ who: t('flow-part-who', { agent: visible(r.agent!.name), machine: visible(r.agent!.machine) }), running: r.agent!.running }));
+  }
+  const agent = team?.agents.find((a) => a.node === binding.agent.node && a.agent === binding.agent.agent);
+  return [{ who: t('flow-part-who', { agent: visible(binding.agent.name), machine: visible(agent?.machine ?? '') }), running: !!agent?.running }];
+}
+
+/** Frozen snapshot of the exact bytes and choices to be signed (t-6976): editing clears it so the person must review again. */
+interface PendingSign {
+  bytes: Uint8Array;
+  flow: Flow;
+  sha8?: string;
+  bindings: FlowBinding[];
+  parts: { slot: string; label: string; role?: string; holders: { who: string; running: boolean }[] }[];
+  checks: { n: number; command: string; dir: string; timeoutS: number; envPairs: string[]; metric?: { after: string; atLeast?: number; atMost?: number } }[];
+  messages: { n: number; to: string; text: string }[];
+  backNotes: { from: number; to: number; note: string; tail: boolean }[];
+  machines: { id: string; name: string; choice: MachineFlowChoice }[];
+  machineWarnKind?: 'off' | 'no-checks';
+  machineWarn?: string;
+  limits: FlowLimits;
+  hours: number;
+  issuedAtMs: number;
+  expiresAtMs: number;
+  includeSkipPermissions: boolean;
+  replacing?: { name: string; state: FlowState };
+}
+
 const bindingValue = (b: FlowBinding | undefined): string => (!b ? '' : 'role' in b ? `role:${b.role}` : `agent:${b.agent.node}/${b.agent.agent}`);
 
 export function SetupFlowDialog({ source, flowKey, current, onClose }: {
@@ -109,8 +153,13 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const [limits, setLimits] = useState<FlowLimits>(current?.limits ?? DEFAULT_LIMITS);
   const [hours, setHours] = useState(DEFAULT_FLOW_HOURS);
   const [skip, setSkip] = useState(current?.includeSkipPermissions ?? false);
+  const [pendingSign, setPendingSign] = useState<PendingSign>();
+  const signSeq = useRef(0);
+  const signingRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const locked = busy || !!pendingSign;
+  const clearPending = () => { signSeq.current++; setPendingSign(undefined); };
   const selects = useRef(new Map<string, HTMLSelectElement>());
   const textId = useId();
   const team = source.team?.(flowKey);
@@ -123,6 +172,12 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const parts = slots.map((slot) => ({ slot, binding: bindings.find((b) => b.slot === slot), ...partRuns(bindings.find((b) => b.slot === slot), team) }));
   const idle = parts.find((p) => !p.runs);
   const checks = flow ? flow.steps.flatMap((s, i) => (s.kind === 'check' ? [i + 1] : [])) : [];
+  const activeMachines = machines.filter((m) => m.choice !== 'off');
+  const checkMachines = machines.filter((m) => m.choice === 'give_and_check');
+  const machineWarnKind = activeMachines.length === 0 ? 'off' : checks.length > 0 && checkMachines.length === 0 ? 'no-checks' : undefined;
+  const machineWarn = machineWarnKind === 'off' ? t('flow-setup-warn-no-machines')
+    : machineWarnKind === 'no-checks' ? t('flow-setup-warn-no-checks', { steps: checks.join(', '), count: checks.length })
+    : undefined;
   // A flow that waits for the owner's review decision runs only on a board with Review (the writer refuses it otherwise).
   const asksReview = !!flow?.steps.some((s) => s.kind === 'ask' && s.on === 'review');
   // A setting of the project, not something waiting on the person: said in the neutral tone (amber only means "needs you", ADR-0102).
@@ -135,14 +190,78 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const reason = !reading.ok ? t('flow-setup-text-refused')
     : reviewOff ? (idleReason ? `${t('flow-setup-review-off')} · ${idleReason}` : t('flow-setup-review-off'))
     : idleReason;
-  const replacing = current && current.state === 'enabled' ? current : undefined;
-  const start = () => {
-    if (!flow || reason || !source.enable) return;
+  const replacing = current && (current.state === 'enabled' || current.state === 'budget_spent') ? current : undefined;
+  const openSignConfirm = () => {
+    if (!flow || reason || !source.enable || busy) return;
+    // Freeze the exact UTF-8 bytes and parse them fresh so the summary and the signed payload cannot diverge.
+    const bytes = enc.encode(text);
+    const parsed = readFlow(bytes);
+    if (!parsed.ok) return;
+    const seq = ++signSeq.current;
+    const snapFlow = parsed.flow;
+    const snapBindings = bindings.map((b) => ('role' in b ? { ...b } : { slot: b.slot, agent: { ...b.agent } }));
+    const snapChecks = snapFlow.steps.flatMap((s, i) => (s.kind === 'check'
+      ? [{ n: i + 1, command: commandLine(s.argv), dir: s.dir, timeoutS: s.timeoutS, envPairs: s.env.map(([k, v]) => `${k}=${v}`), ...(s.metric ? { metric: { ...s.metric } } : {}) }]
+      : []));
+    const snapMessages = snapFlow.steps.flatMap((s, i) => (s.kind === 'message'
+      ? [{ n: i + 1, to: 'leader' in s.to ? t('flow-to-leader') : 'person' in s.to ? t('flow-to-you') : slotWord(s.to.slot, snapBindings), text: s.text }]
+      : []));
+    const snapBackNotes: PendingSign['backNotes'] = [];
+    snapFlow.steps.forEach((s, i) => {
+      for (const k of edgeKeysOf(s)) {
+        const e = edgeAt(s, k);
+        if (e && isBackEdge(snapFlow, i, e) && e.note) {
+          snapBackNotes.push({ from: i + 1, to: e.to + 1, note: e.note, tail: !!e.tail });
+        }
+      }
+    });
+    const snapMachines = machines.map((m) => ({ ...m }));
+    const snapActive = snapMachines.filter((m) => m.choice !== 'off');
+    const snapCheckMachines = snapMachines.filter((m) => m.choice === 'give_and_check');
+    const snapWarnKind = snapActive.length === 0 ? 'off' as const : snapChecks.length > 0 && snapCheckMachines.length === 0 ? 'no-checks' as const : undefined;
+    const snapWarn = snapWarnKind === 'off' ? t('flow-setup-warn-no-machines')
+      : snapWarnKind === 'no-checks' ? t('flow-setup-warn-no-checks', { steps: snapChecks.map((c) => c.n).join(', '), count: snapChecks.length })
+      : undefined;
+    const issuedAtMs = source.now ?? hubNow();
+    const snapParts = snapFlow.slots.map((slot) => {
+      const b = snapBindings.find((x) => x.slot === slot);
+      return { slot, label: slotWord(slot), role: b && 'role' in b ? t(`team-role-${b.role}`) : undefined, holders: partHolders(b, team) };
+    });
+    const snapLimits = { ...limits };
+    const snapHours = hours;
+    const snapSkip = skip;
+    const snapReplacing = replacing ? { name: replacing.name, state: replacing.state } : undefined;
+    setError(undefined);
+    const snap: PendingSign = {
+      bytes, flow: snapFlow, bindings: snapBindings, parts: snapParts, checks: snapChecks, messages: snapMessages, backNotes: snapBackNotes,
+      machines: snapMachines, machineWarnKind: snapWarnKind, machineWarn: snapWarn, limits: snapLimits, hours: snapHours,
+      issuedAtMs, expiresAtMs: issuedAtMs + snapHours * HOUR_MS, includeSkipPermissions: snapSkip,
+      replacing: snapReplacing,
+    };
+    setPendingSign(snap);
+    sha256Hex(bytes).then((sha) => {
+      if (signSeq.current !== seq) return;
+      setPendingSign((cur) => (cur === snap ? { ...cur, sha8: sha.slice(0, 8) } : cur));
+    }, () => { if (signSeq.current === seq) { clearPending(); setError('flow-setup-failed'); } });
+  };
+  const signAndStart = () => {
+    if (!pendingSign || !pendingSign.sha8 || !source.enable || busy || signingRef.current) return;
+    const snap = pendingSign;
+    const nowMs = source.now ?? hubNow();
+    if (nowMs - snap.issuedAtMs > CONFIRM_MAX_AGE_MS) {
+      clearPending();
+      setError('flow-sign-stale');
+      return;
+    }
+    signingRef.current = true;
     setBusy(true); setError(undefined);
-    source.enable(flowKey, { text: enc.encode(text), name: flow.name, bindings, limits, hours, includeSkipPermissions: skip })
-      .then(onClose, (e: unknown) => { setBusy(false); setError(typeof e === 'string' ? e : 'flow-setup-failed'); });
+    source.enable(flowKey, {
+      text: snap.bytes, name: snap.flow.name, bindings: snap.bindings, limits: snap.limits, hours: snap.hours,
+      issuedAtMs: snap.issuedAtMs, includeSkipPermissions: snap.includeSkipPermissions,
+    }).then(onClose, (e: unknown) => { signingRef.current = false; setBusy(false); clearPending(); setError(typeof e === 'string' ? e : 'flow-setup-failed'); });
   };
   const choose = (slot: string, value: string) => {
+    clearPending();
     const next = new Map(chosen);
     if (value === '') next.set(slot, null);
     else if (value.startsWith('role:')) next.set(slot, { slot, role: value.slice(5) as TeamRoleName });
@@ -171,7 +290,8 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
           <div className="flow-setup__cols">
             <div className="grid min-w-0 content-start gap-2">
               <span className="text-xs font-medium text-muted">{t('flow-setup-from')}</span>
-              <SegmentedControl label={t('flow-setup-from')} value={from} disabled={busy} onChange={(next) => {
+              <SegmentedControl label={t('flow-setup-from')} value={from} disabled={locked} onChange={(next) => {
+                clearPending();
                 if (next === 'paste') {
                   setConfirmReset(false);
                   setFrom('paste');
@@ -191,27 +311,28 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
                 <div role="alert" className="flow-replace flex flex-wrap items-center gap-2" data-flow-reset-confirm="">
                   <Icon name="warn" className="size-4 flex-none text-danger" />
                   <span className="flex-1 text-sm">{t('flow-setup-reset-confirm')}</span>
-                  <Button size="sm" variant="danger-ghost" disabled={busy} data-flow-reset-go="" onClick={() => {
-                    setConfirmReset(false); setFrom('template'); setText(LEAD_DEV_REVIEW_TOML); setEditing(false);
+                  <Button size="sm" variant="danger-ghost" disabled={locked} data-flow-reset-go="" onClick={() => {
+                    clearPending(); setConfirmReset(false); setFrom('template'); setText(LEAD_DEV_REVIEW_TOML); setEditing(false);
                   }}>{t('flow-setup-reset-go')}</Button>
-                  <Button size="sm" variant="ghost" disabled={busy} data-flow-reset-keep="" onClick={() => setConfirmReset(false)}>
+                  <Button size="sm" variant="ghost" disabled={locked} data-flow-reset-keep="" onClick={() => setConfirmReset(false)}>
                     {t('flow-setup-reset-keep')}
                   </Button>
                 </div>
               )}
               <div className="mt-2 flex items-center gap-2">
                 <label htmlFor={editing || !flow ? textId : undefined} className="flex-1 text-xs font-medium text-muted">{t(editing || !flow ? 'flow-setup-text' : 'flow-steps-title')}</label>
-                <Button size="sm" variant="ghost" disabled={busy || ((editing || !flow) && !reading.ok)} data-flow-edit-text="" onClick={() => {
+                <Button size="sm" variant="ghost" disabled={locked || ((editing || !flow) && !reading.ok)} data-flow-edit-text="" onClick={() => {
                   if ((editing || !flow) && !reading.ok) return;
+                  clearPending();
                   setEditing((e) => !e);
                 }}>
                   <Icon name={editing || !flow ? 'step' : 'pencil'} className="size-3.5" />{t(editing || !flow ? 'flow-setup-show-steps' : 'flow-setup-edit-text')}
                 </Button>
               </div>
               {editing || !flow
-                ? <textarea id={textId} dir="ltr" spellCheck={false} rows={18} value={text} disabled={busy} data-flow-text=""
-                  className="flow-setup__text" onChange={(e) => { setConfirmReset(false); setText(e.target.value); }} />
-                : <div className="kit-card"><FlowEditor flow={flow} text={text} bindings={bindings} disabled={busy} onChange={(next) => { setConfirmReset(false); setText(next); }} /></div>}
+                ? <textarea id={textId} dir="ltr" spellCheck={false} rows={18} value={text} disabled={locked} data-flow-text=""
+                  className="flow-setup__text" onChange={(e) => { clearPending(); setConfirmReset(false); setText(e.target.value); }} />
+                : <div className="kit-card"><FlowEditor flow={flow} text={text} bindings={bindings} disabled={locked} onChange={(next) => { clearPending(); setConfirmReset(false); setText(next); }} /></div>}
               {!reading.ok && <p role="alert" className="flow-replace m-0" data-flow-refused={reading.error.code}><Icon name="warn" className="size-4 flex-none text-danger" />{refusalLine(reading.error)}</p>}
             </div>
             <div className="grid min-w-0 content-start gap-4">
@@ -221,7 +342,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
                   const word = slotWord(p.slot, p.binding && 'role' in p.binding ? [p.binding] : []);
                   return <div key={p.slot} className="flow-part" data-flow-part={p.slot}>
                     <span className="text-sm">{slotWord(p.slot)}</span>
-                    <select className="min-h-9 min-w-0 rounded-s border border-line bg-surface-1 px-2 text-sm pointer-coarse:min-h-11" value={bindingValue(p.binding)} disabled={busy || !flow}
+                    <select className="min-h-9 min-w-0 rounded-s border border-line bg-surface-1 px-2 text-sm pointer-coarse:min-h-11" value={bindingValue(p.binding)} disabled={locked || !flow}
                       aria-label={t('flow-part-choose', { part: slotWord(p.slot) })} ref={(el) => { if (el) selects.current.set(p.slot, el); }}
                       onChange={(e) => choose(p.slot, e.target.value)}>
                       <option value="">{t('flow-part-unbound')}</option>
@@ -247,18 +368,19 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
                   {m.choice !== 'off' && <Icon name="check" className="size-4 text-finished" />}
                 </li>)}</ul>
                 <span className="text-caption text-muted">{t('flow-machines-own')}{checks.length > 0 && <> {t('flow-setup-checks-where', { steps: checks.join(', '), count: checks.length })}</>}</span>
+                {machineWarn && <p role="alert" className="flow-replace m-0" data-flow-machine-warn={machineWarnKind}><Icon name="warn" className="size-4 flex-none text-danger" />{machineWarn}</p>}
               </div>
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted">{t('flow-setup-limits')}</span>
                 <div className="flow-limits">
-                  <Limit label={t('flow-setup-limit-tasks')} value={limits.tasks} values={TASKS} disabled={busy} onChange={(tasks) => setLimits({ ...limits, tasks })} data="tasks" />
-                  <Limit label={t('flow-setup-limit-steps')} value={limits.stepsPerTask} values={STEPS} disabled={busy} onChange={(stepsPerTask) => setLimits({ ...limits, stepsPerTask })} data="steps" />
-                  <Limit label={t('flow-setup-limit-checks')} value={limits.checksPerHour} values={CHECKS} disabled={busy} onChange={(checksPerHour) => setLimits({ ...limits, checksPerHour })} data="checks" />
-                  <Limit label={t('flow-setup-limit-for')} value={hours} values={FLOW_HOURS} disabled={busy} onChange={setHours} data="hours" word={(h) => t('team-permission-hours-value', { hours: h })} />
+                  <Limit label={t('flow-setup-limit-tasks')} value={limits.tasks} values={TASKS} disabled={locked} onChange={(tasks) => { clearPending(); setLimits({ ...limits, tasks }); }} data="tasks" />
+                  <Limit label={t('flow-setup-limit-steps')} value={limits.stepsPerTask} values={STEPS} disabled={locked} onChange={(stepsPerTask) => { clearPending(); setLimits({ ...limits, stepsPerTask }); }} data="steps" />
+                  <Limit label={t('flow-setup-limit-checks')} value={limits.checksPerHour} values={CHECKS} disabled={locked} onChange={(checksPerHour) => { clearPending(); setLimits({ ...limits, checksPerHour }); }} data="checks" />
+                  <Limit label={t('flow-setup-limit-for')} value={hours} values={FLOW_HOURS} disabled={locked} onChange={(h) => { clearPending(); setHours(h); }} data="hours" word={(h) => t('team-permission-hours-value', { hours: h })} />
                 </div>
               </div>
               <label className="flex min-h-9 items-start gap-2 text-sm pointer-coarse:min-h-11">
-                <input type="checkbox" className="mt-1" checked={skip} disabled={busy} data-flow-skip="" onChange={() => setSkip((s) => !s)} />
+                <input type="checkbox" className="mt-1" checked={skip} disabled={locked} data-flow-skip="" onChange={() => { clearPending(); setSkip((s) => !s); }} />
                 <span className="grid gap-0.5">{t('team-permission-skip')}<span className="text-xs text-muted">{t(skip ? 'flow-setup-skip-on' : 'flow-setup-skip-off')}</span></span>
               </label>
             </div>
@@ -275,13 +397,144 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
             <span className="flow-setup__actions">
               {turnOn && <Button data-flow-review-on="" onClick={() => setAskingReview(true)}>{t('board-review-turn-on')}</Button>}
               <Button disabled={busy} onClick={onClose}>{t('team-cancel')}</Button>
-              <Button variant="primary" disabled={busy || !!reason || !source.enable} data-flow-start="" onClick={start}>{t('flow-setup-start')}</Button>
+              <Button variant="primary" disabled={locked || !!reason || !source.enable} data-flow-start="" onClick={openSignConfirm}>{t('flow-setup-start')}</Button>
             </span>
           </div>
+          {pendingSign && (
+            <FlowSignConfirm
+              pending={pendingSign}
+              project={visible(source.project?.(flowKey) ?? flowKeyParts(flowKey).projectId)}
+              device={source.device ? visible(source.device) : undefined}
+              busy={busy}
+              onCancel={() => { if (!busy) clearPending(); }}
+              onConfirm={signAndStart}
+            />
+          )}
         </div>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
+}
+
+/** Separate signing confirmation step derived from the exact frozen bytes passed to FlowEnable (t-6976). */
+function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }: {
+  pending: PendingSign;
+  project: string;
+  device?: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { flow, sha8, parts, checks, messages, backNotes, machines, machineWarnKind, machineWarn, limits, issuedAtMs, expiresAtMs, includeSkipPermissions, replacing } = pending;
+  const endTime = resetShortText(expiresAtMs, issuedAtMs);
+  const stateKey = replacing ? `flow-state-${replacing.state.replace('_', '-')}` : undefined;
+  return (
+    <Dialog.Root open onOpenChange={(o) => { if (!o && !busy) onCancel(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="kit-overlay" />
+        <Dialog.Content className="kit-dialog w-[min(42rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-2rem)]" data-flow-sign-confirm="" aria-busy={busy || undefined}
+          onEscapeKeyDown={(e) => { if (busy) e.preventDefault(); }} onPointerDownOutside={(e) => { if (busy) e.preventDefault(); }}>
+          <span aria-hidden className="kit-chip kit-tone-accent"><Icon name="lock" /></span>
+          <Dialog.Title className="kit-dialog__title">{t('flow-sign-title', { name: visible(flow.name) })}</Dialog.Title>
+          <Dialog.Description className="kit-dialog__body" data-flow-sign-identity="">
+            {device
+              ? t('flow-sign-identity-device', { device, project, name: visible(flow.name), sha: sha8 ?? '…' })
+              : t('flow-sign-identity', { project, name: visible(flow.name), sha: sha8 ?? '…' })}
+          </Dialog.Description>
+          <div className="col-span-2 mt-2 grid gap-3">
+            {replacing && stateKey && (
+              <p className="flow-replace m-0" data-flow-sign-replaces="">
+                <Icon name="warn" className="size-4 flex-none text-danger" />
+                {t('flow-sign-replaces', { name: visible(replacing.name), state: t(stateKey) })} {t('flow-setup-replaces', { name: visible(replacing.name) })}
+              </p>
+            )}
+            <dl className="flow-kv">
+              <dt>{t('flow-sign-checks')}</dt>
+              <dd className="grid gap-1" data-flow-sign-checks="">
+                {checks.length === 0 ? <span>{t('flow-sign-checks-none')}</span> : <>
+                  {checks.map((c) => {
+                    const passRule = c.metric
+                      ? c.metric.atLeast !== undefined
+                        ? t('flow-step-check-at-least', { after: visible(c.metric.after), bound: c.metric.atLeast })
+                        : t('flow-step-check-at-most', { after: visible(c.metric.after), bound: c.metric.atMost ?? 0 })
+                      : t('flow-sign-check-exit0');
+                    const envText = c.envPairs.length > 0
+                      ? t('flow-sign-check-env', { names: c.envPairs.map(visible).join(', ') })
+                      : t('flow-sign-check-env-clean');
+                    return (
+                      <span key={c.n} data-flow-sign-check={c.n}>
+                        {t('flow-sign-check-step', { n: c.n })}{' '}
+                        <code className="flow-step__code">{visible(c.command)}</code>{' '}
+                        <span className="text-caption text-muted">
+                          · {t('flow-sign-check-meta', { dir: visible(c.dir), seconds: c.timeoutS })} · {envText} · {passRule}
+                        </span>
+                      </span>
+                    );
+                  })}
+                  <span className="text-caption text-muted" data-flow-sign-check-context="">{t('flow-sign-check-context')}</span>
+                </>}
+              </dd>
+              <dt>{t('flow-machines-title')}</dt>
+              <dd className="grid gap-1" data-flow-sign-machines="">
+                {machines.length === 0
+                  ? <span>{t('flow-sign-machines-none')}</span>
+                  : machines.map((m) => (
+                    <span key={m.id} data-flow-sign-machine={m.choice}>
+                      {t('flow-sign-machine', { machine: visible(m.name), choice: t(CHOICE_KEY[m.choice]) })}
+                    </span>
+                  ))}
+              </dd>
+              <dt>{t('flow-parts-title')}</dt>
+              <dd className="grid gap-1">
+                {parts.map((p) => {
+                  const holdersText = p.holders.map((h) => t(h.running ? 'flow-sign-holder-running' : 'flow-sign-holder-stopped', { who: h.who })).join(', ');
+                  return (
+                    <span key={p.slot} data-flow-sign-part={p.slot}>
+                      <b>{p.label}:</b>{' '}
+                      {p.role ? t('flow-sign-part-role', { role: p.role, agents: holdersText }) : holdersText}
+                    </span>
+                  );
+                })}
+                <span className="text-caption text-muted" data-flow-sign-skip={includeSkipPermissions ? 'on' : 'off'}>
+                  {t(includeSkipPermissions ? 'flow-sign-skip-on' : 'flow-sign-skip-off')}
+                </span>
+              </dd>
+              <dt>{t('flow-sign-says')}</dt>
+              <dd className="grid gap-1" data-flow-sign-says="">
+                {messages.length === 0 && backNotes.length === 0 ? <span>{t('flow-sign-says-none')}</span> : <>
+                  {messages.map((m) => (
+                    <span key={`m-${m.n}`} data-flow-sign-message={m.n}>
+                      {t('flow-sign-message', { n: m.n, to: m.to, text: visible(m.text) })}
+                    </span>
+                  ))}
+                  {backNotes.map((b) => (
+                    <span key={`b-${b.from}-${b.to}`} data-flow-sign-note={`${b.from}:${b.to}`}>
+                      {t(b.tail ? 'flow-sign-back-note-tail' : 'flow-sign-back-note', { from: b.from, to: b.to, note: visible(b.note) })}
+                    </span>
+                  ))}
+                </>}
+              </dd>
+              <dt>{t('flow-sign-actions')}</dt>
+              <dd data-flow-sign-actions="">
+                {t('flow-sign-actions-line', { tasks: limits.tasks })}
+              </dd>
+              <dt>{t('flow-setup-limits')}</dt>
+              <dd data-flow-sign-limits="">
+                {t('flow-sign-limits-line', { tasks: limits.tasks, steps: limits.stepsPerTask, checks: limits.checksPerHour })} · {t('flow-sign-until', { time: endTime })}
+              </dd>
+              <dt>{t('flow-sign-stop-label')}</dt>
+              <dd className="text-caption text-muted" data-flow-sign-stop="">{t('flow-sign-stop-line')}</dd>
+            </dl>
+            {machineWarn && <p role="alert" className="flow-replace m-0" data-flow-sign-warn={machineWarnKind}><Icon name="warn" className="size-4 flex-none text-danger" />{machineWarn}</p>}
+          </div>
+          <div className="kit-dialog__actions">
+            <Button disabled={busy} data-flow-sign-cancel="" onClick={onCancel}>{t('team-cancel')}</Button>
+            <Button variant="primary" disabled={busy || !sha8} data-flow-sign-go="" onClick={onConfirm}>{t('flow-sign-go')}</Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 }
 
 function Limit({ label, value, values, disabled, onChange, data, word }: {

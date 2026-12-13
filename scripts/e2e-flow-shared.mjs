@@ -174,6 +174,9 @@ try {
   check(!(await setup.locator('[data-flow-start]').isDisabled()), `Start flow is offered with every part running (${flat(reason) || 'no reason shown'})`);
   await shoot('setup', setup);
   await setup.locator('[data-flow-start]').click();
+  const signConfirm = page.locator('[data-flow-sign-confirm]');
+  await signConfirm.waitFor({ timeout: 15000 });
+  await signConfirm.locator('[data-flow-sign-go]').click();
   await setup.waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
   const startAlert = await setup.locator('[role=alert]').innerText().catch(() => '');
   check(!startAlert, `the owner's signed flow is taken by the hub (${flat(startAlert) || 'no refusal'})`);

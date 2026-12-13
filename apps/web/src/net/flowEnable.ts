@@ -91,6 +91,8 @@ export interface FlowEnableRequestFields {
   bindings: readonly FlowBindingFields[];
   budget: FlowBudgetFields;
   hours: number;
+  /** Optional frozen issue timestamp so signed `expires_at_ms` matches the confirmation display. */
+  issuedAtMs?: number;
   includeSkipPermissions: boolean;
   /** The team version held now: the statement makes the next one. */
   heldVersion: bigint | number | string;

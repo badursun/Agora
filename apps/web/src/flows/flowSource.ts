@@ -56,6 +56,8 @@ export interface FlowEnableRequest {
   bindings: FlowBinding[];
   limits: FlowLimits;
   hours: number;
+  /** The issue clock time shown in the confirmation step so signed `expires_at_ms` matches the displayed clock time. */
+  issuedAtMs?: number;
   includeSkipPermissions: boolean;
 }
 
@@ -82,6 +84,10 @@ export interface FlowSource {
   enable?: (key: string, request: FlowEnableRequest) => Promise<void>;
   /** Forgets a flow that ended, so the board's line goes. */
   dismiss?: (key: string) => void;
+  /** Human project name for a flow key, shown in the signing confirmation. */
+  project?: (key: string) => string | undefined;
+  /** This device's human name, shown in the signing confirmation. */
+  device?: string;
   /** Re-renders on a change. */
   version: number;
   /** A fixed clock (the gallery's); absent: the hub's. */

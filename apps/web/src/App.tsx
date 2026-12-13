@@ -1209,7 +1209,7 @@ export function App() {
       dismiss: (key: string, which: string) => setFlowsHidden((held) => new Map(held).set(key, which)),
       ...(device ? { device: { id: device.id, name: browserName() } } : {}),
       ...(api && owner ? { send: (r: { node: string; body: CommandBody }) => api.command(r.node, r.body) } : {}),
-      ...(device && owner ? { sign: (r: FlowEnableRequestFields) => signFlowEnable(device, r, hubNow()) } : {}),
+      ...(device && owner ? { sign: (r: FlowEnableRequestFields) => signFlowEnable(device, r, r.issuedAtMs ?? hubNow()) } : {}),
       ...(api && owner && hubCapabilities.includes(REVIEW_SET_CAPABILITY)
         ? { setReview: (projectId: string, enabled: boolean) => setReview(api.command, projectId, enabled) } : {}),
     });

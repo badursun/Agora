@@ -5509,6 +5509,49 @@ flow-setup-limit-for = For
 flow-setup-skip-off = Off: the flow skips them.
 flow-setup-skip-on = On: the flow may give them tasks too.
 flow-setup-only-these = Only these signed steps run. Changing the flow later requires setting it up again.
+flow-setup-warn-no-machines = No machine takes part yet. Enable flow work in a machine’s policy file (flow = give or flow = give_and_check) so tasks can run.
+flow-setup-warn-no-checks = { $count ->
+    [one] No machine allows checks yet. Set flow = give_and_check in a machine’s policy file so step { $steps } can run.
+   *[other] No machine allows checks yet. Set flow = give_and_check in a machine’s policy file so steps { $steps } can run.
+}
+flow-sign-title = Sign and start “{ $name }”?
+flow-sign-identity-device = Signed with this device ({ $device }) · project { $project } · { $name } ({ $sha })
+flow-sign-identity = Signed with this device · project { $project } · { $name } ({ $sha })
+flow-sign-replaces = Replaces { $name } ({ $state }).
+flow-sign-checks = Checks
+flow-sign-checks-none = None
+flow-sign-check-step = Step { $n }:
+flow-sign-check-meta = folder { $dir } · { $seconds } s
+flow-sign-check-env = env: { $names }
+flow-sign-check-env-clean = clean environment (PATH, HOME)
+flow-sign-check-exit0 = passes at exit 0
+flow-sign-check-context = Each check runs as that machine’s user in the agent’s working folder, with the agent’s confinement if it has one (and not at all where the machine cannot apply it), without asking for your OK, with a cleared environment (PATH, HOME, and any variables listed above).
+flow-sign-limits-line = { $tasks } { $tasks ->
+    [one] task
+   *[other] tasks
+} · { $steps } steps a task · { $checks } checks an hour
+flow-sign-until = until { $time }
+flow-sign-part-role = { $role } ({ $agents })
+flow-sign-holder-running = { $who } — running
+flow-sign-holder-stopped = { $who } — not running
+flow-sign-skip-on = Agents that act without asking may be given work.
+flow-sign-skip-off = Agents that act without asking are skipped.
+flow-sign-says = What it says
+flow-sign-says-none = None
+flow-sign-message = Step { $n } to { $to }: “{ $text }”
+flow-sign-back-note = Step { $from } → { $to }: “{ $note }”
+flow-sign-back-note-tail = Step { $from } → { $to }: “{ $note }” + check output
+flow-sign-actions = On its own
+flow-sign-actions-line = May take up to { $tasks } { $tasks ->
+    [one] new task
+   *[other] new tasks
+}, give work to the bound parts, move cards, and send messages. On a board without Review, a back edge can reopen a card its own run gave and give it again; a card in Review stays with a person, and the flow cannot accept a Review.
+flow-sign-machines-none = None
+flow-sign-machine = { $machine } ({ $choice })
+flow-sign-stop-label = Stopping
+flow-sign-stop-line = Stop any time from the board’s flow bar or the Flow page (Stop). Work already given stays with its agents.
+flow-sign-stale = This confirmation has timed out. Review it again before signing.
+flow-sign-go = Sign and start
 flow-setup-start = Start flow
 flow-setup-failed = The flow was not started. Try again.
 flow-setup-part-idle = { $part } has no running agent
