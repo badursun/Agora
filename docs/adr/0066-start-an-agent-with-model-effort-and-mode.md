@@ -63,3 +63,8 @@ Manifest format (`[[launch.setting]]`), schema (`AgentStart`/`AgentLaunch` setti
 Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
 
 - The TUI's own start picker and remembering the last choice per kind and machine are built (bdc0ff620, #1242; roadmap M2.2). `docs/specs/protocol.md` no longer lists them as not built.
+
+## Amendment (2026-12-13, t-6765)
+
+Decided 2026-12-13 (maintainer: 'hepsi önerdiğin gibi, 39 ve 47 hariç'), option B ([seventh round, item 23](../backlog/decisions.md#decided-waiting-on-the-build)).
+The per-machine `start.models` allow-list is dropped from the plan; ADR-0059 launch-option grants remain the bound on agent starts.

@@ -330,8 +330,9 @@ checkpoint and retention decision.
   - [x] the window's "Add an agent": the signed list, what is installed where, install with a person's signed approval (t-616)
   - [x] update and roll back from the window: update to the list's version (t-616), go back to the list's lower version (t-618) or to
     a version the machine keeps (t-624, ADR-0142 Amendment A)
-- [x] **M2.2 Pickers everywhere** (ADR-0066): the terminal client's start picker for model, effort and mode (#1242); remembering the
-  last choice per kind and machine (web window and terminal client; never how the agent acts)
+- [x] **M2.2 Pickers everywhere** (ADR-0066): the terminal client's start picker for model and effort (#1242; `mode` waits on a checked
+  manifest); remembering the last choice per kind and machine (web window and terminal client; never how the agent acts). The
+  per-machine allowed-model list is dropped from the plan in favor of ADR-0059 launch-option grants (t-6765, 2026-12-13).
 - [ ] **M2.3 Confinement** (ADR-0047, ADR-0050, ADR-0083)
   - [x] per-project and per-kind choice of the level (decision 1): lines that only raise the default (2026-11-30)
   - [ ] **win**: the open Windows lines are t-6630 (libuv and Bun blockers), t-6742 (PowerShell 5.1 and 7), t-6743 (the Store
