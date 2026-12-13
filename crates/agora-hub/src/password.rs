@@ -444,8 +444,10 @@ const FORGET_MS: u64 = 24 * 60 * 60 * 1000;
 const GLOBAL_FORGET_MS: u64 = 60 * 60 * 1000;
 /// Addresses remembered at most; the oldest is forgotten first.
 const MAX_TRACKED: usize = 4096;
+/// Recent hub-wide tries whose tally is kept so a success can give back exactly its own (older ones are recounted).
+const GLOBAL_SLOTS: usize = 64;
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 struct Tally {
     failures: u32,
     until_ms: u64,
@@ -491,6 +493,11 @@ impl Tally {
 struct GuardState {
     by_address: HashMap<IpAddr, Tally>,
     global: Tally,
+    /// The hub-wide tally before and after each recent global-counted try, with the address bucket that made it (the latest
+    /// [`GLOBAL_SLOTS`]): `succeeded` finds its own client's try here and restores the exact pre-try tally instead of re-arming a lockout
+    /// from `last_ms` (F2794). A try is found by its bucket, never by being the latest of the hub, so another address's try in
+    /// flight cannot be the one given back.
+    global_slots: std::collections::VecDeque<(IpAddr, Tally, Tally)>,
     /// Lock decisions never move backward with the wall clock, so a deadline already observed to end cannot return; the time also runs on
     /// the monotonic clock, so one reading far ahead cannot stop it (M1.5 audit, T18).
     clock: crate::ratchet::Ratchet,
@@ -512,6 +519,7 @@ pub struct Undo {
     prev: Option<Tally>,
     set: Tally,
     global_counted: bool,
+    global_prev: Option<(Tally, Tally)>,
 }
 
 /// How a try stands with the [`Guard`].
@@ -581,21 +589,33 @@ impl Guard {
         let tally = s.by_address.entry(key).or_default();
         tally.count(now_ms, ADDRESS_FREE_FAILURES, cap, FORGET_MS);
         let global_counted = !local && scope == Scope::All;
-        let undo = Undo {
-            key,
-            prev,
-            set: *tally,
-            global_counted,
-        };
+        let tally_set = *tally;
         // A passkey cannot be guessed: its tries never count toward the hub-wide cap (nor can its successes lower it).
-        if global_counted {
+        let global_prev = if global_counted {
+            let prev_global = s.global;
             s.global.count(
                 now_ms,
                 GLOBAL_FREE_FAILURES,
                 MAX_LOCKOUT_MS,
                 GLOBAL_FORGET_MS,
             );
-        }
+            let pair = (prev_global, s.global);
+            if s.global_slots.len() >= GLOBAL_SLOTS {
+                s.global_slots.pop_front();
+            }
+            let set_global = s.global;
+            s.global_slots.push_back((key, prev_global, set_global));
+            Some(pair)
+        } else {
+            None
+        };
+        let undo = Undo {
+            key,
+            prev,
+            set: tally_set,
+            global_counted,
+            global_prev,
+        };
         Ok(undo)
     }
 
@@ -604,13 +624,23 @@ impl Guard {
     /// direction changed by it. What other tries added meanwhile stays: only this try's own count is removed, and a lockout
     /// is put back only while it is still the one this try set, so a valid token cannot be interleaved with wrong guesses to
     /// wipe their count, nor lock the address by its own try. A try that also counted against the hub-wide limit (an
-    /// all-scope try) gives that one back as [`Self::succeeded`] does: one failure off and the lock recounted, not restored
-    /// exactly (today's only caller, the metrics token, is address-only, so this does not run).
+    /// all-scope try) restores the pre-attempt global tally when untouched.
     pub fn undo(&self, undo: Undo) {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if undo.global_counted {
-            s.global.failures = s.global.failures.saturating_sub(1);
-            s.global.recount_lock(GLOBAL_FREE_FAILURES, MAX_LOCKOUT_MS);
+            if let Some((prev_g, set_g)) = undo.global_prev {
+                if s.global == set_g {
+                    s.global = prev_g;
+                } else {
+                    s.global.failures = s.global.failures.saturating_sub(1);
+                    if s.global.until_ms == set_g.until_ms {
+                        s.global.until_ms = prev_g.until_ms;
+                    }
+                }
+            } else {
+                s.global.failures = s.global.failures.saturating_sub(1);
+                s.global.recount_lock(GLOBAL_FREE_FAILURES, MAX_LOCKOUT_MS);
+            }
         }
         let Some(t) = s.by_address.get_mut(&undo.key) else {
             return;
@@ -637,13 +667,29 @@ impl Guard {
     }
 
     /// The try that [`Self::attempt`] started (with the same `scope`) proved who is here: the address starts again from zero, and
-    /// a code or password try is given back to the hub-wide count.
+    /// a code or password try is given back to the hub-wide count without re-arming an expired global lockout.
     pub fn succeeded(&self, client: &Client, scope: Scope) {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
         s.by_address.remove(&client.bucket());
         if !client.is_local() && scope == Scope::All {
-            s.global.failures = s.global.failures.saturating_sub(1);
-            s.global.recount_lock(GLOBAL_FREE_FAILURES, MAX_LOCKOUT_MS);
+            let slot = s
+                .global_slots
+                .iter()
+                .rposition(|(k, _, _)| *k == client.bucket())
+                .and_then(|at| s.global_slots.remove(at));
+            if let Some((_, prev_g, set_g)) = slot {
+                if s.global == set_g {
+                    s.global = prev_g;
+                } else {
+                    s.global.failures = s.global.failures.saturating_sub(1);
+                    if s.global.until_ms == set_g.until_ms {
+                        s.global.until_ms = prev_g.until_ms;
+                    }
+                }
+            } else {
+                s.global.failures = s.global.failures.saturating_sub(1);
+                s.global.recount_lock(GLOBAL_FREE_FAILURES, MAX_LOCKOUT_MS);
+            }
         }
     }
 }
@@ -1332,5 +1378,84 @@ mod tests {
         assert_eq!(commit_change_if(&store, None, &hash2, keep).unwrap(), None);
         assert!(ScreenPassword::new(&store).verify("first password!"));
         assert!(!ScreenPassword::new(&store).verify("second password!"));
+    }
+
+    /// F2794 (review of the first change): a success gives back its OWN try of the hub-wide count, found by its address, whatever other
+    /// tries are in flight. Two tries in flight and both right, in either order, leave the hub-wide tally exactly as if neither had been
+    /// counted (the single slot of the first change gave the later one back for the earlier), also when one of them reached the lock.
+    #[test]
+    fn f2794_each_success_gives_back_its_own_try_in_either_order() {
+        let from = |last: u8| Client::new(Some(IpAddr::from([198, 51, 100, last])), "ua");
+        for (first, second) in [(1u8, 2u8), (2, 1)] {
+            // 48 failures from others, then two tries in flight: the 49th and the 50th (which reaches the hub-wide lock).
+            let g = Guard::new();
+            for i in 0..48u8 {
+                g.attempt(&from(100 + i), Scope::All, 1_000 + u64::from(i))
+                    .unwrap();
+            }
+            let before = g.state.lock().unwrap().global;
+            g.attempt(&from(1), Scope::All, 2_000).unwrap();
+            g.attempt(&from(2), Scope::All, 2_001).unwrap();
+            g.succeeded(&from(first), Scope::All);
+            g.succeeded(&from(second), Scope::All);
+            let after = g.state.lock().unwrap().global;
+            assert_eq!(after.failures, before.failures, "order {first},{second}");
+            assert_eq!(
+                after.until_ms, before.until_ms,
+                "no lock left by either, order {first},{second}"
+            );
+            // And the hub is open: a stranger is not refused by the hub-wide cap.
+            assert!(g.attempt(&from(200), Scope::All, 3_000).is_ok());
+        }
+    }
+
+    /// F2794: a success whose own try is not among the recent ones (or that never made one) does not take another address's try as its
+    /// own: it gives back one failure and recounts, as before the first change.
+    #[test]
+    fn f2794_a_success_never_takes_another_addresss_try() {
+        let from = |last: u8| Client::new(Some(IpAddr::from([198, 51, 100, last])), "ua");
+        let g = Guard::new();
+        for i in 0..49u8 {
+            g.attempt(&from(100 + i), Scope::All, 1_000 + u64::from(i))
+                .unwrap();
+        }
+        // The 50th try reaches the lock and fails (its address never succeeds).
+        g.attempt(&from(1), Scope::All, 2_000).unwrap();
+        let locked = g.state.lock().unwrap().global;
+        assert_eq!(locked.failures, 50);
+        assert!(locked.until_ms > 2_000);
+        // Another address calls `succeeded` with no try of its own: one failure off, the lock recounted for 49: no lock. It did not restore
+        // the failed try's snapshot (which would be the same here); the slot of the failed try stays for its own address.
+        g.succeeded(&from(77), Scope::All);
+        let after = g.state.lock().unwrap().global;
+        assert_eq!(after.failures, 49);
+        assert_eq!(after.until_ms, 0);
+        assert_eq!(
+            g.state.lock().unwrap().global_slots.len(),
+            50,
+            "no try's snapshot was taken by it"
+        );
+    }
+
+    #[test]
+    fn f2794_succeeded_after_expired_global_lockout_does_not_rearm_lock() {
+        use std::net::Ipv4Addr;
+        let guard = Guard::default();
+        let mut now = 10_000u64;
+        let mut wait = None;
+        for i in 1u8..=60 {
+            let c = Client::new(Some(IpAddr::V4(Ipv4Addr::new(198, 51, 100, i))), "ua");
+            if let Err(w) = guard.attempt(&c, Scope::All, now) {
+                wait = Some(w);
+                break;
+            }
+            now += 1;
+        }
+        let after = now + wait.unwrap() + 100;
+        let ok_client = Client::new(Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 1))), "ua");
+        let next_client = Client::new(Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 2))), "ua");
+        assert!(guard.attempt(&ok_client, Scope::All, after).is_ok());
+        guard.succeeded(&ok_client, Scope::All);
+        assert!(guard.attempt(&next_client, Scope::All, after).is_ok());
     }
 }
