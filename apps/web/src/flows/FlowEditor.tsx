@@ -145,7 +145,11 @@ export function FlowEditor({ flow, text, bindings, disabled, onChange }: {
     (y) => setDrag({ end: path, over: rowAt(rects(), y) ?? 0 }),
     () => {
       setDrag(undefined);
-      if (drag && 'end' in drag && chosen !== undefined && edgeAt(flow.steps[chosen]!, drag.end)?.to !== drag.over) apply(connect(flow, chosen, drag.end, drag.over));
+      if (drag && 'end' in drag && chosen !== undefined && edgeAt(flow.steps[chosen]!, drag.end)?.to !== drag.over) {
+        const step = flow.steps[chosen]!;
+        const base = drag.end === 'timeout' && step.kind === 'wait' ? withSeconds(flow, chosen, step.seconds ?? NEW_WAIT_SECONDS) : flow;
+        apply(connect(base, chosen, drag.end, drag.over));
+      }
     },
   );
   // Where a dragged row would land: a line before the row it goes before, or after the last.
