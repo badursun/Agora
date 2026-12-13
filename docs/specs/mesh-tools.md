@@ -522,7 +522,10 @@ older done cards when a card of that project next changes (t-6162; the maintaine
 that a card not yet done depends on, is a child of or reviews, nor a card the change itself touched, nor the task or review task the
 project's flow run names, nor (except at the store bound's last step) a card that answered a transfer and keeps its receipts; while a
 promotion of the project waits for its outcome it removes nothing. Cards that are not done are never removed. When the node's store (4,096 cards or 16 MiB across its projects) would refuse a change, that project's done cards are
-trimmed to 100, then to 0, before `board.full` is said; another project's done cards are not trimmed by it. The hub is told each
+trimmed to 100, then to 0, before `board.full` is said; if it would still refuse, each other project's done cards are trimmed to 100
+(never to 0: that is the maintainer's to decide, decisions.md item 42), by the same rules (t-6718; in a commit of its own for each
+project, none for a project whose promotion waits), and the change is checked again; if it would still refuse, `board.full` is said.
+A removed card's done children keep the parent id (both are done, so nothing waits on it). The hub is told each
 removal (`LocalTaskBoardChanged.remove_task_id`), so the window drops the card too. A removed card is gone with its history.
 
 

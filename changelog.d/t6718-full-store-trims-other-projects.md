@@ -1,0 +1,1 @@
+- A machine's own board whose store is full of another project's finished cards no longer refuses a new card at once: it trims those projects' finished cards down to 100 each, as a project keeps, before it says the board is full.

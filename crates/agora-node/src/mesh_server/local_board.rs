@@ -926,7 +926,10 @@ impl LocalBoards {
             if candidate.task_revision() == before {
                 return Ok(answer);
             }
-            self.trim_and_check(project, &mut candidate, anchor)?;
+            let (relocked, checked) =
+                self.trim_and_check_or_make_room(mesh, active, project, &mut candidate, anchor);
+            active = relocked;
+            checked?;
             active.reserve_staged_task_ids(&candidate);
             (candidate, answer)
         };
@@ -956,7 +959,10 @@ impl LocalBoards {
             if candidate.task_revision() == before {
                 return Ok(answer);
             }
-            self.trim_and_check(project, &mut candidate, anchor)?;
+            let (relocked, checked) =
+                self.trim_and_check_or_make_room(mesh, active, project, &mut candidate, anchor);
+            active = relocked;
+            checked?;
             active
                 .reserve_staged_handoff(&candidate, sender)
                 .map_err(|error| error.to_error(&active.limits()))?;
@@ -988,27 +994,9 @@ impl LocalBoards {
         }
         let (_, changed) = candidate.staged_task_rows();
         let mut touched: BTreeSet<TaskId> = changed.into_iter().map(|t| t.id).collect();
-        if let Some(flow) = self.flows.get(project) {
-            touched.extend(
-                flow.task
-                    .iter()
-                    .chain(flow.review_task.iter())
-                    .map(|id| TaskId::new(id.as_str())),
-            );
-        }
-        let mut protect = touched.clone();
-        protect.extend(
-            self.committed_rows
-                .values()
-                .filter(|row| row.project == project && row.transfer_receipts.is_some())
-                .map(|row| TaskId::new(row.id.as_str())),
-        );
-        let done_at = |id: &TaskId| {
-            self.committed_rows
-                .get(id.as_str())
-                .and_then(|row| row.assignment_revision)
-                .unwrap_or(u64::MAX)
-        };
+        touched.extend(self.flow_run_cards(project));
+        let protect = self.with_receipts(project, touched.clone());
+        let done_at = |id: &TaskId| self.done_at(id);
         candidate.trim_done(project, KEEP_DONE, &protect, done_at);
         let mut checked = self.check_capacity(project, candidate, anchor);
         for keep in KEEP_DONE_WHEN_FULL {
@@ -1020,6 +1008,96 @@ impl LocalBoards {
             checked = self.check_capacity(project, candidate, anchor);
         }
         checked
+    }
+
+    /// The cards the project's flow run names (its task and its review task): retention never removes them.
+    fn flow_run_cards(&self, project: &str) -> Vec<TaskId> {
+        self.flows
+            .get(project)
+            .into_iter()
+            .flat_map(|flow| flow.task.iter().chain(flow.review_task.iter()))
+            .map(|id| TaskId::new(id.as_str()))
+            .collect()
+    }
+
+    /// `kept` and the project's cards that answered a transfer: their receipts make a retried transfer replay its result.
+    fn with_receipts(&self, project: &str, mut kept: BTreeSet<TaskId>) -> BTreeSet<TaskId> {
+        kept.extend(
+            self.committed_rows
+                .values()
+                .filter(|row| row.project == project && row.transfer_receipts.is_some())
+                .map(|row| TaskId::new(row.id.as_str())),
+        );
+        kept
+    }
+
+    /// The node's board revision at which the card became done (retention removes the oldest first).
+    fn done_at(&self, id: &TaskId) -> u64 {
+        self.committed_rows
+            .get(id.as_str())
+            .and_then(|row| row.assignment_revision)
+            .unwrap_or(u64::MAX)
+    }
+
+    /// t-6718: `project`'s change would still refuse with `board.full` after its own done cards were trimmed, and the store is full of
+    /// other projects' done cards. Each other project of this board (writable, no promotion waiting) is trimmed to `keep` done cards by
+    /// the same rule (never a card its flow run names, one a card not done needs, or one with transfer receipts) in a commit of
+    /// its own, said to the hub as `remove_task_id` like any retention. Whether any card went.
+    fn trim_other_projects(&mut self, mesh: &Mutex<Mesh>, project: &str, keep: usize) -> bool {
+        let others: Vec<String> = self
+            .projects
+            .iter()
+            .filter(|other| {
+                other.as_str() != project
+                    && self.project_writable(other)
+                    && !self.transfer_pending(other)
+            })
+            .cloned()
+            .collect();
+        let mut any = false;
+        for other in others {
+            let mut candidate = mesh
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .stage_project_tasks(&other);
+            let protect =
+                self.with_receipts(&other, self.flow_run_cards(&other).into_iter().collect());
+            let gone = candidate.trim_done(&other, keep, &protect, |id| self.done_at(id));
+            if gone.is_empty() || self.commit_project(&other, &candidate, None).is_err() {
+                continue;
+            }
+            mesh.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .publish_project_tasks(&other, candidate);
+            any = true;
+        }
+        any
+    }
+
+    /// [`Self::trim_and_check`], and when the store is still full for `project`, the other projects' done cards are trimmed once, to
+    /// [`KEEP_DONE_WHEN_FULL`]`[0]` (what a project keeps), and the check is made again. Never to 0: wiping the done history of a
+    /// project nobody touched is the maintainer's to decide (decisions.md item 42). The guard is let go while they are.
+    fn trim_and_check_or_make_room<'a>(
+        &mut self,
+        mesh: &'a Mutex<Mesh>,
+        mut active: std::sync::MutexGuard<'a, Mesh>,
+        project: &str,
+        candidate: &mut Mesh,
+        anchor: Option<&AnchorEdit>,
+    ) -> (
+        std::sync::MutexGuard<'a, Mesh>,
+        Result<(), agora_protocol::Error>,
+    ) {
+        let mut checked = self.trim_and_check(project, candidate, anchor);
+        if matches!(&checked, Err(e) if e.code == agora_protocol::ErrorCode::BoardFull) {
+            drop(active);
+            let trimmed = self.trim_other_projects(mesh, project, KEEP_DONE_WHEN_FULL[0]);
+            active = mesh.lock().unwrap_or_else(|e| e.into_inner());
+            if trimmed {
+                checked = self.trim_and_check(project, candidate, anchor);
+            }
+        }
+        (active, checked)
     }
 
     /// Compute the encoded size from the existing rows and the few rows
@@ -3397,6 +3475,109 @@ mod tests {
         assert_eq!(
             board.committed_rows.len(),
             MAX_TASKS - (KEEP_DONE - KEEP_DONE_WHEN_FULL[0]) + 1
+        );
+    }
+
+    /// t-6718: a store full of another project's done cards no longer refuses this project's add: when its own trim is not enough, the
+    /// other project's done cards are trimmed by the same rule (to [`KEEP_DONE_WHEN_FULL`]`[0]`, never to 0), in a commit of its own, said to the hub as
+    /// removed; a card its flow run names stays, and a project whose promotion waits is not touched.
+    #[test]
+    fn a_store_full_of_another_projects_done_cards_makes_room_for_this_ones_add() {
+        let dir = fresh_dir("retention-others");
+        let limits = Limits {
+            tasks_per_window: 100_000,
+            ..Limits::default()
+        };
+        let mut active = Mesh::new(limits);
+        let mut board = LocalBoards::open_with(
+            &dir,
+            "n",
+            &["p".into(), "q".into()].into(),
+            &mut active,
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        let mesh = Mutex::new(active);
+        let (a, b) = (AgentId::new("a"), AgentId::new("b"));
+        mesh.lock().unwrap().register(agent_in("a", "p"));
+        mesh.lock().unwrap().register(agent_in("b", "q"));
+        // q: KEEP_DONE done cards (all it keeps); p: open cards up to the store's bound.
+        board
+            .mutate(&mesh, "q", |m| {
+                for i in 0..KEEP_DONE {
+                    let id = m
+                        .task_create(&b, &format!("q {i}"), "", &[])
+                        .map_err(|e| e.to_error(&m.limits()))?;
+                    m.task_claim(&b, id.as_str())
+                        .map_err(|e| e.to_error(&m.limits()))?;
+                    m.task_complete(&b, id.as_str(), "ok")
+                        .map_err(|e| e.to_error(&m.limits()))?;
+                    if m.review_enabled("q") {
+                        m.review_decide("q", id.as_str(), 1, "owner", true, 1)
+                            .map_err(|e| e.to_error(&m.limits()))?;
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+        board
+            .mutate(&mesh, "p", |m| {
+                for i in 0..MAX_TASKS - KEEP_DONE {
+                    m.task_create(&a, &format!("p {i}"), "", &[])
+                        .map_err(|e| e.to_error(&m.limits()))?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(board.committed_rows.len(), MAX_TASKS);
+        let done_of = |project: &str| {
+            mesh.lock()
+                .unwrap()
+                .export_tasks()
+                .1
+                .iter()
+                .filter(|t| t.project == project && t.status == TaskStatus::Done)
+                .count()
+        };
+        assert_eq!(done_of("q"), KEEP_DONE);
+        board
+            .mutate(&mesh, "p", |m| {
+                m.task_create(&a, "one more", "", &[])
+                    .map_err(|e| e.to_error(&m.limits()))
+            })
+            .unwrap(); // q's done cards were trimmed to make room for p's add
+        assert_eq!(done_of("q"), KEEP_DONE_WHEN_FULL[0]);
+        assert_eq!(
+            board.committed_rows.len(),
+            MAX_TASKS - (KEEP_DONE - KEEP_DONE_WHEN_FULL[0]) + 1
+        );
+        assert_eq!(
+            board.removed_rows.values().filter(|p| *p == "q").count(),
+            KEEP_DONE - KEEP_DONE_WHEN_FULL[0],
+            "the hub is told of each, as for any retention"
+        );
+        // q is down to what a project keeps: a still fuller store is refused, q's done history is never wiped to make room (item 42).
+        board
+            .mutate(&mesh, "p", |m| {
+                for i in 0..KEEP_DONE - KEEP_DONE_WHEN_FULL[0] - 1 {
+                    m.task_create(&a, &format!("p more {i}"), "", &[])
+                        .map_err(|e| e.to_error(&m.limits()))?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let refused = board
+            .mutate(&mesh, "p", |m| {
+                m.task_create(&a, "one too many", "", &[])
+                    .map_err(|e| e.to_error(&m.limits()))
+            })
+            .unwrap_err();
+        assert_eq!(refused.code, agora_protocol::ErrorCode::BoardFull);
+        assert_eq!(
+            done_of("q"),
+            KEEP_DONE_WHEN_FULL[0],
+            "q keeps what a project keeps"
         );
     }
 

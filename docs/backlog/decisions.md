@@ -193,6 +193,19 @@ ADRs whose unbuilt parts should be amended away:
     AgentVersion kinds }` = `CommandOk` 108, each `AgentVersion { kind, version, last_from, last_to, last_at_ms, last_code }`,
     capability `agent.versions.v1`; (a) would take `AgentKind` 16 (`version`) and 17 (`last_update`). Recommendation: (b): the probe
     cost stays off the start picker, and an older node needs no change to be read safely. No code before the answer. `schema`.
+42. **t-6718** A full machine board and another project's finished cards: may a change in one project wipe another project's done
+    history to write? Retention keeps a project's newest 500 done cards, and when the node's store (4,096 cards or 16 MiB across its
+    projects) would refuse a change, trims that project's own done cards to 100 and then 0 before it says `board.full` (t-6162, decided
+    2026-12-11). Built (t-6718, agent-224's review): when that is not enough, every OTHER project's done cards are trimmed to 100, what a
+    project keeps (never a card a not-done card needs, nor a flow run's card, nor one with transfer receipts; none for a project whose
+    promotion waits), in a commit of its own, and the hub is told each removal. If the store is still full, the change is refused with
+    `board.full` as before. The question is the step after: (a) **Never** (as built): the refusal stays, and the person sees the card
+    refused with "the board is full" (`board.full`) and the project named; they free room by removing cards, or by splitting the work
+    across a second machine's board. (b) **Only after the person confirms in the window**: the refusal names the other project and
+    offers "Remove its finished cards", signed on the owner's device; needs a confirmation flow (an Amendment and schema). (c)
+    **Automatically**: the other project's done cards go to 0. Loses a project's whole done history because a different project wrote,
+    with no warning. Recommendation: (a). A store at its bound with 100 finished cards of every project is a store that needs removing
+    work or a second board, not one that should silently lose history. Not schema in (a); (b) is. `data loss`.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
