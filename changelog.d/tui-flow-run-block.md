@@ -1,0 +1,1 @@
+- The terminal client shows a card's flow run in its details: the flow's name and state, the step, how many times it went back, and the last note. (ADR-0169)

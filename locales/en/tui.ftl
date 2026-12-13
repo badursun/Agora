@@ -1106,6 +1106,17 @@ tui-task-created-by = Created by { $name }
 tui-task-release-reason = Returned · { $reason }
 tui-task-dependencies = Depends on · { $ids }
 tui-task-archived-dependency = Waiting on an archived task
+tui-task-flow = Flow · { $name } · { $state }
+tui-task-flow-step = Step · { $step }
+tui-task-flow-went-back = Went back { $count } { $count ->
+        [one] time
+       *[other] times
+    }
+tui-task-flow-note = Last note
+tui-task-flow-state-running = Running
+tui-task-flow-state-waiting = Waiting
+tui-task-flow-state-paused = Paused
+tui-task-flow-state-ended = Ended
 tui-task-history = Task history
 tui-task-history-empty = No history recorded yet.
 tui-task-history-unknown = Task updated

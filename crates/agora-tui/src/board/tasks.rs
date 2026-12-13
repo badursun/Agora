@@ -4,8 +4,8 @@
 use agora_i18n::{key, Arg};
 use agora_protocol::v1::{
     board_edit::Edit, command_request::Command, BoardEdit, BoardTaskCreate, PersonRole,
-    ProjectTeam, TaskFields, TaskHistoryKind, TaskPriority, TaskRead, TaskReadResult, TaskTakeBack,
-    TeamRole,
+    ProjectTeam, TaskFields, TaskFlowRun, TaskFlowRunState, TaskHistoryKind, TaskPriority,
+    TaskRead, TaskReadResult, TaskTakeBack, TeamRole,
 };
 
 use super::{one_line, Card, NAME_MAX, TITLE_MAX};
@@ -248,6 +248,64 @@ fn is_former_leader(team: Option<&ProjectTeam>, key: &str) -> bool {
     }
 }
 
+/// The state word's key (ADR-0169 decision 7): what the run is doing, as the window's Flow section says it.
+fn flow_state_key(state: TaskFlowRunState) -> &'static str {
+    match state {
+        TaskFlowRunState::Running => key!("tui-task-flow-state-running"),
+        TaskFlowRunState::Waiting => key!("tui-task-flow-state-waiting"),
+        TaskFlowRunState::Paused => key!("tui-task-flow-state-paused"),
+        TaskFlowRunState::Ended => key!("tui-task-flow-state-ended"),
+        TaskFlowRunState::Unspecified => key!("tui-task-flow-state-running"),
+    }
+}
+
+/// The card's Flow block: the flow's name and state, the step, how many times it went back, and the last note. All of it is the
+/// flow's own text, so it is shown as plain text, bounded, never interpreted. A card in no flow has no block.
+pub(super) fn flow_lines(run: Option<&TaskFlowRun>, t: Text<'_>) -> Vec<String> {
+    let Some(run) = run else {
+        return Vec::new();
+    };
+    let mut out = vec![t(
+        key!("tui-task-flow"),
+        &[
+            ("name", Arg::Str(one_line(&run.name, NAME_MAX))),
+            ("state", Arg::Str(t(flow_state_key(run.state()), &[]))),
+        ],
+    )];
+    if !run.step_id.is_empty() {
+        out.push(format!(
+            "  {}",
+            t(
+                key!("tui-task-flow-step"),
+                &[("step", Arg::Str(one_line(&run.step_id, NAME_MAX)))],
+            )
+        ));
+    }
+    if run.loop_count > 0 {
+        out.push(format!(
+            "  {}",
+            t(
+                key!("tui-task-flow-went-back"),
+                &[("count", Arg::Num(i64::from(run.loop_count)))],
+            )
+        ));
+    }
+    let note = plain_keeping_emoji(&run.last_note);
+    if !note.trim().is_empty() {
+        out.push(format!("  {}", t(key!("tui-task-flow-note"), &[])));
+        out.extend(
+            note.lines()
+                .take(FLOW_NOTE_LINES)
+                .map(|line| format!("    {}", one_line(line, FLOW_NOTE_COLS))),
+        );
+    }
+    out
+}
+
+/// A run's last note is at most 1 KiB on the wire; the screen shows no more than this much of it.
+const FLOW_NOTE_LINES: usize = 6;
+const FLOW_NOTE_COLS: usize = 200;
+
 pub fn detail_lines(
     card: Option<&Card>,
     result: &TaskReadResult,
@@ -272,6 +330,7 @@ pub fn detail_lines(
             out.push(t(key!("tui-task-archived-dependency"), &[]));
         }
     }
+    out.extend(flow_lines(card.and_then(|card| card.flow_run.as_ref()), t));
     if !result.detail.is_empty() {
         out.extend(
             plain_keeping_emoji(&result.detail)
@@ -432,6 +491,52 @@ mod tests {
             Some(Command::TaskTakeBack(request))
                 if request.project_id == "p" && request.task_id == "t-2" && request.claim_revision == 73
         ));
+    }
+
+    /// t-6684: a card in a flow shows the flow, its state, the step, how many times it went back and the last note, as plain bounded
+    /// text; a card in none shows no block.
+    #[test]
+    fn a_card_in_a_flow_shows_its_run_as_plain_bounded_text() {
+        let catalog = agora_i18n::Catalog::english();
+        let text = |id: &str, args: &[(&str, Arg)]| catalog.render(id, args).unwrap_or_default();
+        assert!(flow_lines(None, &text).is_empty());
+        let note = (0..20)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let run = TaskFlowRun {
+            name: "lead-dev-review".into(),
+            step_id: "review".into(),
+            loop_count: 2,
+            last_note: format!("\x1b[2Jsent back\u{202e}\n{note}"),
+            state: TaskFlowRunState::Waiting.into(),
+            ..Default::default()
+        };
+        let lines = flow_lines(Some(&run), &text);
+        assert_eq!(lines[0], "Flow · lead-dev-review · Waiting");
+        assert_eq!(lines[1], "  Step · review");
+        assert_eq!(lines[2], "  Went back 2 times");
+        assert_eq!(lines[3], "  Last note");
+        assert!(lines[4].starts_with("    ") && lines[4].contains("sent back"));
+        assert_eq!(lines.len(), 4 + FLOW_NOTE_LINES);
+        assert!(!lines
+            .iter()
+            .any(|l| l.contains('\x1b') || l.contains('\u{202e}')));
+        let once = TaskFlowRun {
+            loop_count: 1,
+            state: TaskFlowRunState::Ended.into(),
+            last_note: String::new(),
+            ..run
+        };
+        let lines = flow_lines(Some(&once), &text);
+        assert_eq!(
+            lines,
+            [
+                "Flow · lead-dev-review · Ended",
+                "  Step · review",
+                "  Went back 1 time"
+            ]
+        );
     }
 
     #[test]

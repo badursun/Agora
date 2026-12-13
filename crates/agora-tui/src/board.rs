@@ -70,6 +70,8 @@ pub struct Card {
     pub pickup: bool,
     pub anchor: Option<Anchor>,
     pub fields: Option<agora_protocol::v1::TaskFields>,
+    /// ADR-0169 decision 7: where the card is in its flow; `None` when it is in none.
+    pub flow_run: Option<agora_protocol::v1::TaskFlowRun>,
 }
 
 /// The recorded assignment and the workspace it can still open on this window.
@@ -714,6 +716,7 @@ pub fn board_for_writer(
             handoffs,
             handoff_history,
             fields: task.fields.clone(),
+            flow_run: task.flow_run.clone(),
             task_id: task.task_id.clone(),
             title: one_line(&task.title, TITLE_MAX),
             owner: owner.to_owned(),

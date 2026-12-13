@@ -99,6 +99,10 @@ card can show the agent's current state and **Does not ask**. The folder chip sh
 full path on hover. A subtask links to its parent, and the held-files count expands to show paths. The terminal
 client uses one-line cards and previews up to three held paths under the selected card, with a count for the rest.
 
+A card that is in a project's flow shows a **Flow** block in its details, in the terminal client as in the web window: the flow's name
+and whether the run is running, waiting, paused or ended, the step, how many times it went back, and the last note. The note is the
+flow's own text, shown as plain text and cut short. The terminal client shows it read-only for now.
+
 Where a shared task has a recorded assignment, the card uses the machine, workspace and branch captured when it
 was assigned. **Conversation** opens the saved conversation read-only, **Files** opens the recorded workspace, and
 **History** opens Git history starting at the recorded commit, where those facts are available and the machine can
