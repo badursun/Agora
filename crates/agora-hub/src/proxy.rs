@@ -23,6 +23,8 @@ pub const FILE: &str = "remote-proxy";
 /// Most public names, and most extra proxy addresses.
 pub const MAX_HOSTS: usize = 4;
 pub const MAX_PROXIES: usize = 4;
+/// The most names [`ProxyTrust::with_extra_hosts`] adds (the certificate's saved names are at most four, and `public-url` one).
+pub const MAX_EXTRA_HOSTS: usize = 8;
 const MAX_FILE: u64 = 4096;
 /// How often a running hub looks at the file again.
 const RELOAD: Duration = Duration::from_secs(2);
@@ -113,7 +115,7 @@ pub fn canon(ip: IpAddr) -> IpAddr {
     }
 }
 
-fn is_loopback(ip: IpAddr) -> bool {
+pub(crate) fn is_loopback(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.is_loopback(),
         IpAddr::V6(v6) => {
@@ -205,6 +207,60 @@ impl ProxyTrust {
 
     pub fn hosts(&self) -> &[String] {
         &self.hosts
+    }
+
+    /// ADR-0067 Amendment A, A1 (t-6755): this configuration with more names the hub answers to, from its other lists (the names the
+    /// certificate carries for `tailscale serve`, the host of `public-url`): each one is checked again as a public name or a plain
+    /// address (no loopback, unspecified or multicast address), no name twice, at most [`MAX_EXTRA_HOSTS`]. They come after the
+    /// owner's own `host=` lines, so the first name (the public address the sessions answer names) is unchanged, and a name that does
+    /// not pass is skipped, never half used.
+    #[must_use]
+    pub fn with_extra_hosts(&self, extra: &[String]) -> Self {
+        let mut t = self.clone();
+        let mut added = 0;
+        for e in extra {
+            if added >= MAX_EXTRA_HOSTS {
+                break;
+            }
+            if t.push_checked(e) {
+                added += 1;
+            }
+        }
+        t
+    }
+
+    /// Adds `name` to the names when it is a public name or a plain address (never loopback, unspecified or multicast) not there yet.
+    fn push_checked(&mut self, name: &str) -> bool {
+        let name = checked_host(name).or_else(|| {
+            name.trim()
+                .parse::<IpAddr>()
+                .ok()
+                .map(canon)
+                .filter(|ip| !is_loopback(*ip) && !ip.is_unspecified() && !ip.is_multicast())
+                .map(|ip| ip.to_string())
+        });
+        match name {
+            Some(n) if !self.hosts.contains(&n) => {
+                self.hosts.push(n);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// ADR-0067 Amendment A, A1 (t-6755): the Host and Origin rules of a way in that has no `remote-proxy` (`tailscale serve` alone):
+    /// the hub's own names (loopback names always pass), no header and no proxy address. `None` while there is no name. Only
+    /// [`ProxyTrust::judge`]'s refusal is used from it, for a loopback request that carries a proxy's headers.
+    pub fn for_ways_in(names: &[String]) -> Option<Self> {
+        let mut t = Self {
+            header: String::new(),
+            hosts: Vec::new(),
+            proxies: Vec::new(),
+        };
+        for n in names.iter().take(MAX_EXTRA_HOSTS) {
+            t.push_checked(n);
+        }
+        (!t.hosts.is_empty()).then_some(t)
     }
 
     pub fn proxies(&self) -> &[IpAddr] {
@@ -403,16 +459,23 @@ pub fn read_from(path: &Path, open: Opener) -> Stored {
 /// `agora remote off` take effect without a restart.
 pub struct ProxyHandle {
     file: Option<(PathBuf, Opener)>,
+    /// ADR-0067 Amendment A, A1: the hub's other names (read with the file, on the same blocking job), added to a trust that is on.
+    extra: Option<Extra>,
     cache: Mutex<ProxyCache>,
     reload: Duration,
 }
+
+/// The hub's other lists of names (see [`ProxyTrust::with_extra_hosts`]), read again at each refresh of the file.
+pub type Extra = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 #[derive(Default)]
 struct ProxyCache {
     checked: Option<Instant>,
     trust: Option<Arc<ProxyTrust>>,
+    /// The hub's other names as last read (A1), whether or not a proxy is on.
+    names: Arc<Vec<String>>,
     // Keep the job here when the request waiting for it is dropped. The next request can finish the same refresh.
-    loading: Option<JoinHandle<Stored>>,
+    loading: Option<JoinHandle<(Stored, Vec<String>)>>,
 }
 
 impl ProxyHandle {
@@ -420,9 +483,21 @@ impl ProxyHandle {
     pub fn watch(file: PathBuf, open: Opener) -> Self {
         Self {
             file: Some((file, open)),
+            extra: None,
             cache: Mutex::new(ProxyCache::default()),
             reload: RELOAD,
         }
+    }
+
+    /// Adds the hub's other names to the proxy's own while the proxy is on (A1): serve and proxy together then answer to the
+    /// tailnet name without a `host=` line for it. They never turn the proxy on by themselves.
+    #[must_use]
+    pub fn with_extra_hosts(
+        mut self,
+        extra: impl Fn() -> Vec<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.extra = Some(Arc::new(extra));
+        self
     }
 
     /// Looks at the file at every call (tests).
@@ -432,10 +507,20 @@ impl ProxyHandle {
         self
     }
 
+    /// A fixed answer with the hub's other names as well (tests): `tailscale serve` on, no proxy.
+    #[must_use]
+    pub fn fixed_names(self, names: &[&str]) -> Self {
+        if let Ok(mut c) = self.cache.try_lock() {
+            c.names = Arc::new(names.iter().map(|n| (*n).to_string()).collect());
+        }
+        self
+    }
+
     /// A fixed answer (tests).
     pub fn fixed(trust: Option<ProxyTrust>) -> Self {
         Self {
             file: None,
+            extra: None,
             cache: Mutex::new(ProxyCache {
                 trust: trust.map(Arc::new),
                 ..ProxyCache::default()
@@ -453,25 +538,39 @@ impl ProxyHandle {
     /// Requests await a due refresh so they use its trust rules. A damaged file keeps the last good settings, and a
     /// hub starting with a damaged file trusts no proxy. Removing the file turns trust off.
     pub async fn current(&self) -> std::io::Result<Option<Arc<ProxyTrust>>> {
+        Ok(self.ways().await?.0)
+    }
+
+    /// [`ProxyHandle::current`] and, with it, the hub's other names (A1), whether or not a proxy is on: what a request needs to be
+    /// judged on a way in with no `remote-proxy` (`tailscale serve` alone).
+    pub async fn ways(&self) -> std::io::Result<(Option<Arc<ProxyTrust>>, Arc<Vec<String>>)> {
         let mut c = self.cache.lock().await;
         if let Some((file, open)) = &self.file {
             if c.checked.is_none_or(|t| t.elapsed() >= self.reload) {
+                let extra = self.extra.clone();
                 let loading = c.loading.get_or_insert_with(|| {
                     let file = file.clone();
                     let open = *open;
-                    tokio::task::spawn_blocking(move || read_from(&file, open))
+                    tokio::task::spawn_blocking(move || {
+                        let stored = read_from(&file, open);
+                        // A few small files, read with the proxy's own (never on the request's task).
+                        let names = extra.as_ref().map_or_else(Vec::new, |f| f());
+                        (stored, names)
+                    })
                 });
                 let result = loading.await;
                 c.loading = None;
-                match result.map_err(std::io::Error::other)? {
-                    Stored::On(t) => c.trust = Some(Arc::new(t)),
+                let (stored, names) = result.map_err(std::io::Error::other)?;
+                c.names = Arc::new(names.clone());
+                match stored {
+                    Stored::On(t) => c.trust = Some(Arc::new(t.with_extra_hosts(&names))),
                     Stored::Off => c.trust = None,
                     Stored::Damaged => {}
                 }
                 c.checked = Some(Instant::now());
             }
         }
-        Ok(c.trust.clone())
+        Ok((c.trust.clone(), Arc::clone(&c.names)))
     }
 }
 
@@ -487,6 +586,109 @@ mod tests {
             &["10.1.2.3".parse().unwrap()],
         )
         .unwrap()
+    }
+
+    /// ADR-0067 Amendment A, A1 (t-6755): the hub's other names are added to a proxy that is on, each checked again; the owner's own
+    /// names stay first, a name that is not a public name or a plain address is skipped, and the number is bounded.
+    #[test]
+    fn the_hubs_other_names_are_added_after_the_owners_each_checked_again() {
+        let t = trust().with_extra_hosts(&[
+            "Laptop.Tail1234.ts.net".to_string(),
+            "100.64.1.2".to_string(),
+            "agora.example.com".to_string(),
+            "fd7a:115c:a1e0::1".to_string(),
+            // Not names or addresses the hub may answer to: each is skipped.
+            "127.0.0.1".to_string(),
+            "::1".to_string(),
+            "0.0.0.0".to_string(),
+            "224.0.0.1".to_string(),
+            "localhost".to_string(),
+            "a.localhost".to_string(),
+            "user@evil.example".to_string(),
+            "evil.example:443".to_string(),
+            "bad_name.example".to_string(),
+            "10.0.0.1.example.123".to_string(),
+            String::new(),
+        ]);
+        assert_eq!(
+            t.hosts(),
+            [
+                "agora.example.com",
+                "laptop.tail1234.ts.net",
+                "100.64.1.2",
+                "fd7a:115c:a1e0::1"
+            ]
+        );
+        // Only the first eight that pass are added.
+        let many: Vec<String> = (0..40).map(|i| format!("n{i}.ts.net")).collect();
+        assert_eq!(
+            trust().with_extra_hosts(&many).hosts().len(),
+            1 + MAX_EXTRA_HOSTS
+        );
+        // The header and the proxies are the owner's alone.
+        assert_eq!(t.header(), trust().header());
+        assert_eq!(t.proxies(), trust().proxies());
+    }
+
+    /// A1: with serve and a proxy both on, the tailnet name passes the Host and Origin check without a `host=` line for it (421 before),
+    /// the look-alikes of it do not, and the names follow the other lists at the next look.
+    #[tokio::test]
+    async fn serve_and_proxy_together_answer_to_the_tailnet_name_and_only_that() {
+        let d = std::env::temp_dir().join(format!("agora-a1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join(FILE);
+        std::fs::write(&file, trust().render()).unwrap();
+        let names = Arc::new(std::sync::Mutex::new(vec![
+            "laptop.tail1234.ts.net".to_string()
+        ]));
+        let shared = Arc::clone(&names);
+        let handle = ProxyHandle::watch(file.clone(), |p| std::fs::File::open(p))
+            .with_extra_hosts(move || shared.lock().unwrap().clone())
+            .always_fresh();
+        let on = handle.current().await.unwrap().unwrap();
+        let passes = |t: &ProxyTrust, host: &str, origin: Option<&str>| {
+            let mut lines = vec![format!("Host: {host}")];
+            if let Some(o) = origin {
+                lines.push(format!("Origin: {o}"));
+            }
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            !matches!(t.judge(&head(&lines)), Verdict::Refuse { .. })
+        };
+        assert!(passes(
+            &on,
+            "laptop.tail1234.ts.net:8443",
+            Some("https://laptop.tail1234.ts.net:8443")
+        ));
+        assert!(
+            passes(&on, "agora.example.com", None),
+            "the owner's own name still passes"
+        );
+        for (host, origin) in [
+            ("laptop.tail1234.ts.net.evil.example", None),
+            ("evil.laptop.tail1234.ts.net", None),
+            ("laptop.tail1234.ts.net", Some("https://evil.example")),
+            (
+                "laptop.tail1234.ts.net",
+                Some("https://laptop.tail1234.ts.net.evil.example"),
+            ),
+            ("laptop.tail1234.ts.net", Some("null")),
+            ("evil.example", None),
+        ] {
+            assert!(
+                !passes(&on, host, origin),
+                "{host} {origin:?} must be refused"
+            );
+        }
+        // The other list changes: the next look follows it.
+        *names.lock().unwrap() = vec!["desk.tail1234.ts.net".to_string()];
+        let later = handle.current().await.unwrap().unwrap();
+        assert!(passes(&later, "desk.tail1234.ts.net", None));
+        assert!(!passes(&later, "laptop.tail1234.ts.net", None));
+        // The other names never turn the proxy on: with no file there is no trust at all.
+        std::fs::remove_file(&file).unwrap();
+        assert!(handle.current().await.unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn head(lines: &[&str]) -> String {

@@ -157,6 +157,74 @@ pub(crate) fn saved_names(dir: &Path) -> Vec<String> {
     out
 }
 
+/// ADR-0067 Amendment A, A1 (t-6755): the host of `<hub dir>/public-url` (the address notices link to), as a public name: a regular file
+/// only, read up to [`MAX_NAMES_FILE`] bytes, an `http(s)://` address whose authority has no user, port-only or path trick, and a host that
+/// passes [`agora_hub::proxy::checked_host`]. `None` for anything else, so a hand-edited file adds no name.
+pub(crate) fn public_url_host(dir: &Path) -> Option<String> {
+    use std::io::Read;
+    let path = dir.join("public-url");
+    let regular = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file());
+    if !regular {
+        return None;
+    }
+    let mut text = Vec::new();
+    std::fs::File::open(&path)
+        .and_then(|f| f.take(MAX_NAMES_FILE).read_to_end(&mut text))
+        .ok()?;
+    let text = String::from_utf8(text).ok()?;
+    let rest = text
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| text.trim().strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.contains(['@', '[', ' ', '\\']) {
+        return None;
+    }
+    let host = match authority.split_once(':') {
+        Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => h,
+        Some(_) => return None,
+        None => authority,
+    };
+    agora_hub::proxy::checked_host(host)
+}
+
+/// The hub's other lists of names, for the proxy's Host and Origin check (A1): the names the certificate carries for `tailscale serve`
+/// and the host of `public-url`. One set instead of three, read again with the proxy's file.
+pub(crate) fn names_for_the_proxy(dir: &Path) -> Vec<String> {
+    let mut names = saved_names(dir);
+    if let Some(h) = public_url_host(dir) {
+        if !names.contains(&h) {
+            names.push(h);
+        }
+    }
+    names
+}
+
+/// ADR-0067 Amendment A, A1 (t-6755): the address a notice links to. What the owner wrote in `<hub dir>/public-url` as before; without it
+/// the way in that is on: the proxy's first public name (`https://name/`), else the `tailscale serve` rule's name with its port (`443`
+/// left out). `None` when no way in is on, as before: a notice then carries no link.
+pub(crate) fn notice_link(dir: &Path) -> Option<String> {
+    let written = std::fs::read_to_string(dir.join("public-url"))
+        .ok()
+        .map(|u| u.trim().to_string())
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"));
+    if written.is_some() {
+        return written;
+    }
+    if let Stored::On(t) = read_proxy(dir) {
+        if let Some(h) = t.hosts().first() {
+            return Some(format!("https://{h}/"));
+        }
+    }
+    let rule = read_serve(dir)?;
+    let name = agora_hub::proxy::checked_host(&rule.name)?;
+    Some(if rule.port == 443 {
+        format!("https://{name}/")
+    } else {
+        format!("https://{name}:{}/", rule.port)
+    })
+}
+
 /// The `tailscale serve` rule Agora added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ServeRecord {
@@ -1002,6 +1070,135 @@ mod tests {
             std::os::unix::fs::symlink(d.join("real"), d.join(NAMES_FILE)).unwrap();
             assert!(saved_names(&d).is_empty());
         }
+    }
+
+    /// ADR-0067 Amendment A, A1 (t-6755): `public-url` gives its host and nothing else, and the proxy's Host and Origin check gets one
+    /// list from it and the certificate's names; a hand-edited file adds nothing it should not.
+    #[test]
+    fn the_public_url_gives_only_its_plain_host_and_the_proxy_gets_one_list() {
+        let d = Tmp::new(format!("agora-public-url-{}", std::process::id()));
+        let url = |text: &str| {
+            std::fs::write(d.join("public-url"), text).unwrap();
+            public_url_host(&d)
+        };
+        assert_eq!(
+            url("https://Hub.Example.com/\n").as_deref(),
+            Some("hub.example.com")
+        );
+        assert_eq!(
+            url("http://hub.example.com:8443/app?x=1#y").as_deref(),
+            Some("hub.example.com")
+        );
+        assert_eq!(
+            url("https://box.tail1.ts.net:8443").as_deref(),
+            Some("box.tail1.ts.net")
+        );
+        for bad in [
+            "",
+            "hub.example.com",
+            "ftp://hub.example.com",
+            "https://user@hub.example.com/",
+            "https://hub.example.com@evil.example/",
+            "https://hub.example.com:/",
+            "https://hub.example.com:12x/",
+            "https://[::1]/",
+            "https://127.0.0.1/",
+            "https://localhost/",
+            "https://203.0.113.9/",
+            "https://bad_name.example/",
+            "https:///path",
+            "https://hub.example.com\\@evil.example/",
+        ] {
+            assert_eq!(url(bad), None, "{bad:?}");
+        }
+        std::fs::write(d.join("public-url"), [0xff, 0xfe, 0x00]).unwrap();
+        assert_eq!(public_url_host(&d), None);
+        std::fs::write(
+            d.join("public-url"),
+            format!("https://{}.example.com/", "a".repeat(5000)),
+        )
+        .unwrap();
+        assert_eq!(
+            public_url_host(&d),
+            None,
+            "only the first 4 KiB is read, and no host is that long"
+        );
+        #[cfg(unix)]
+        {
+            let _ = std::fs::remove_file(d.join("public-url"));
+            std::fs::write(d.join("real"), "https://hub.example.com/\n").unwrap();
+            std::os::unix::fs::symlink(d.join("real"), d.join("public-url")).unwrap();
+            assert_eq!(public_url_host(&d), None, "a link is not the file");
+        }
+        let _ = std::fs::remove_file(d.join("public-url"));
+        // One list: the certificate's names first, then the public URL's host, no name twice.
+        std::fs::write(d.join(NAMES_FILE), "Box.tail1.ts.net\n100.64.0.7\n").unwrap();
+        std::fs::write(d.join("public-url"), "https://hub.example.com/\n").unwrap();
+        assert_eq!(
+            names_for_the_proxy(&d),
+            ["box.tail1.ts.net", "100.64.0.7", "hub.example.com"]
+        );
+        std::fs::write(d.join("public-url"), "https://box.tail1.ts.net:8443/\n").unwrap();
+        assert_eq!(names_for_the_proxy(&d), ["box.tail1.ts.net", "100.64.0.7"]);
+    }
+
+    /// A1: a notice links to what `public-url` says; without it, to the way in that is on (the proxy's first name, else the serve rule's
+    /// name and port); with none, to nothing.
+    #[test]
+    fn a_notice_links_to_the_way_in_that_is_on() {
+        let d = Tmp::new(format!("agora-notice-link-{}", std::process::id()));
+        assert_eq!(notice_link(&d), None);
+        std::fs::write(
+            d.join(SERVE_FILE),
+            "port=8443\ntarget=https+insecure://127.0.0.1:7444\nname=laptop.tail1234.ts.net\n",
+        )
+        .unwrap();
+        assert_eq!(
+            notice_link(&d).as_deref(),
+            Some("https://laptop.tail1234.ts.net:8443/")
+        );
+        std::fs::write(
+            d.join(SERVE_FILE),
+            "port=443\ntarget=x\nname=laptop.tail1234.ts.net\n",
+        )
+        .unwrap();
+        assert_eq!(
+            notice_link(&d).as_deref(),
+            Some("https://laptop.tail1234.ts.net/")
+        );
+        std::fs::write(d.join(SERVE_FILE), "port=8443\ntarget=x\nname=bad_name\n").unwrap();
+        assert_eq!(
+            notice_link(&d),
+            None,
+            "a name that is not a public name makes no link"
+        );
+        std::fs::write(
+            d.join(SERVE_FILE),
+            "port=8443\ntarget=x\nname=laptop.tail1234.ts.net\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join(proxy::FILE),
+            "header=CF-Connecting-IP\nhost=hub.example.com\nhost=other.example.com\n",
+        )
+        .unwrap();
+        assert_eq!(
+            notice_link(&d).as_deref(),
+            Some("https://hub.example.com/"),
+            "the proxy's first name beats the serve rule"
+        );
+        std::fs::write(d.join("public-url"), "https://written.example.org/app\n").unwrap();
+        assert_eq!(
+            notice_link(&d).as_deref(),
+            Some("https://written.example.org/app"),
+            "what is written wins"
+        );
+        std::fs::write(d.join("public-url"), "ftp://nope\n").unwrap();
+        assert_eq!(
+            notice_link(&d).as_deref(),
+            Some("https://hub.example.com/"),
+            "an unusable public-url is no word"
+        );
     }
 
     #[test]

@@ -574,10 +574,8 @@ pub fn hub_run(say: &Say, o: &Opts) -> ExitCode {
                 Arc::clone(&hub),
                 targets,
                 agora_i18n::Catalog::for_locale(&agora_i18n::catalog::locale_from_env()),
-                std::fs::read_to_string(dir.join("public-url"))
-                    .ok()
-                    .map(|u| u.trim().to_string())
-                    .filter(|u| u.starts_with("https://") || u.starts_with("http://")),
+                // ADR-0067 Amendment A, A1: the link follows the way in that is on when `public-url` says nothing.
+                crate::remotecmd::notice_link(&dir),
             );
         }
         let prices = crate::pricefeed::load(&dir);
@@ -599,12 +597,19 @@ pub fn hub_run(say: &Say, o: &Opts) -> ExitCode {
             agora_platform::write_private(path, bytes)
         });
         // ADR-0067 rung 4: a reverse proxy is trusted only while `<hub dir>/remote-proxy` says so (read again every few seconds).
-        let sessions = Arc::new(HubSessions::new(Arc::clone(&hub)).with_proxy(Arc::new(
-            agora_hub::proxy::ProxyHandle::watch(
-                dir.join(agora_hub::proxy::FILE),
-                agora_platform::open_read_no_follow,
-            ),
-        )));
+        let sessions = Arc::new(
+            HubSessions::new(Arc::clone(&hub)).with_proxy(Arc::new(
+                agora_hub::proxy::ProxyHandle::watch(
+                    dir.join(agora_hub::proxy::FILE),
+                    agora_platform::open_read_no_follow,
+                )
+                // ADR-0067 Amendment A, A1: the certificate's names (`tailscale serve`) and `public-url` answer too, one list for all three.
+                .with_extra_hosts({
+                    let dir = dir.clone();
+                    move || crate::remotecmd::names_for_the_proxy(&dir)
+                }),
+            )),
+        );
         if let agora_hub::proxy::Stored::On(t) = crate::remotecmd::read_proxy(&dir) {
             say.out(
                 key!("cli-hub-proxy-on"),

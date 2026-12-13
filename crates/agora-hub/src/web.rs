@@ -663,11 +663,11 @@ where
     // WebSocket upgrade included: its Host and Origin must be ours, and its client address is the one the owner's header carries
     // (or unknown). A peer that is not the proxy is an ordinary client: no header it sends counts.
     let mut peer = peer;
-    let trust = match sessions.and_then(SessionApi::proxy) {
-        Some(proxy) => proxy.current().await?,
-        None => None,
+    let (trust, ways_in) = match sessions.and_then(SessionApi::proxy) {
+        Some(proxy) => proxy.ways().await?,
+        None => (None, Default::default()),
     };
-    if let (Some(ip), Some(trust)) = (peer, trust) {
+    if let (Some(ip), Some(trust)) = (peer, trust.clone()) {
         if trust.trusts_peer(ip) {
             match trust.judge(&text) {
                 crate::proxy::Verdict::Refuse { status, code } => {
@@ -684,6 +684,27 @@ where
                 }
                 crate::proxy::Verdict::Proxied(real) => peer = real,
                 crate::proxy::Verdict::Direct => {}
+            }
+        }
+    } else if let (Some(ip), None) = (peer, &trust) {
+        // ADR-0067 Amendment A, A1: while a way in is on (the names the certificate carries for `tailscale serve`, or `public-url`)
+        // but no `remote-proxy` is, a request from this machine that carries a proxy's headers has come through it, and its Host and
+        // Origin must be one of the hub's names as well. A request with none of those headers (the window on this machine, the CLI, the
+        // node's own connection, curl) is untouched, and nothing it says is believed.
+        if crate::proxy::is_loopback(ip) && forwarded(&text) {
+            if let Some(guard) = crate::proxy::ProxyTrust::for_ways_in(&ways_in) {
+                if let crate::proxy::Verdict::Refuse { status, code } = guard.judge(&text) {
+                    let body = format!(r#"{{"error":"{code}"}}"#);
+                    respond(
+                        &mut stream,
+                        status,
+                        "application/json",
+                        body.as_bytes(),
+                        false,
+                    )
+                    .await?;
+                    return Ok(First::Answered);
+                }
             }
         }
     }
@@ -2801,6 +2822,132 @@ mod tests {
         )
         .await;
         assert!(required(&out), "{out}");
+    }
+
+    /// A hub with a screen password, `tailscale serve` on (the names its certificate carries) and no `remote-proxy`.
+    fn served(names: &[&str]) -> (Arc<crate::hub::Hub>, crate::signin::HubSessions) {
+        let hub = Arc::new(
+            crate::hub::Hub::open(crate::store::SqliteStore::open_in_memory().unwrap()).unwrap(),
+        );
+        crate::password::ScreenPassword::with_iterations(hub.store(), 1_000)
+            .set("long enough")
+            .unwrap();
+        let api = crate::signin::HubSessions::new(Arc::clone(&hub))
+            .with_password_rounds(1_000)
+            .with_proxy(Arc::new(
+                crate::proxy::ProxyHandle::fixed(None).fixed_names(names),
+            ));
+        (hub, api)
+    }
+
+    /// ADR-0067 Amendment A, A1 (t-6755): with `tailscale serve` on and no `remote-proxy`, a request from this machine that carries a
+    /// proxy's headers has come through the way in: its Host and Origin must be the hub's names (421 and 403, the proxy path's codes),
+    /// for each family of header; the look-alikes of the name are refused.
+    #[tokio::test]
+    async fn serve_alone_judges_a_forwarded_loopback_request_by_the_hubs_names() {
+        let (_hub, api) = served(&["laptop.tail1234.ts.net", "100.64.0.7"]);
+        for header in [
+            "Tailscale-User-Login: someone@example.com",
+            "X-Forwarded-For: 203.0.113.9",
+            "X-Forwarded-Host: laptop.tail1234.ts.net",
+            "Via: 1.1 tailscale",
+        ] {
+            for host in [
+                "laptop.tail1234.ts.net:8443",
+                "laptop.tail1234.ts.net",
+                "100.64.0.7:8443",
+            ] {
+                let (out, _) =
+                    ask(&api, "127.0.0.1", info(&[&format!("Host: {host}"), header])).await;
+                assert!(required(&out), "{host} {header}: {out}");
+            }
+            let (out, _) = ask(
+                &api,
+                "127.0.0.1",
+                info(&[
+                    "Host: laptop.tail1234.ts.net:8443",
+                    header,
+                    "Origin: https://laptop.tail1234.ts.net:8443",
+                ]),
+            )
+            .await;
+            assert!(required(&out), "{header}: {out}");
+            for host in [
+                "evil.example",
+                "laptop.tail1234.ts.net.evil.example",
+                "evil.laptop.tail1234.ts.net",
+                "100.64.0.8",
+                "attacker@laptop.tail1234.ts.net",
+            ] {
+                let (out, _) =
+                    ask(&api, "127.0.0.1", info(&[&format!("Host: {host}"), header])).await;
+                assert!(out.starts_with("HTTP/1.1 421"), "{host} {header}: {out}");
+                assert!(out.contains("proxy.host_not_allowed"), "{out}");
+            }
+            for origin in [
+                "https://evil.example",
+                "null",
+                "https://laptop.tail1234.ts.net.evil.example",
+            ] {
+                let (out, _) = ask(
+                    &api,
+                    "127.0.0.1",
+                    info(&[
+                        "Host: laptop.tail1234.ts.net:8443",
+                        header,
+                        &format!("Origin: {origin}"),
+                    ]),
+                )
+                .await;
+                assert!(out.starts_with("HTTP/1.1 403"), "{origin} {header}: {out}");
+                assert!(out.contains("proxy.origin_not_allowed"), "{out}");
+            }
+        }
+    }
+
+    /// A1: what does not come through a way in is untouched. A request with none of a proxy's headers (the window on this machine, the
+    /// CLI, the node's own connection, curl) passes whatever its Host and Origin say, and is still the owner at the machine; a peer that
+    /// is not this machine is an ordinary client as before; with no names there is no way in, so nothing is judged.
+    #[tokio::test]
+    async fn serve_alone_leaves_everything_else_as_it_was() {
+        let (_hub, api) = served(&["laptop.tail1234.ts.net"]);
+        let (out, _) = ask(
+            &api,
+            "127.0.0.1",
+            info(&["Host: evil.example.org", "Origin: https://evil.example.org"]),
+        )
+        .await;
+        assert!(
+            !required(&out),
+            "a plain loopback request stays the owner's: {out}"
+        );
+        let (out, _) = ask(
+            &api,
+            "127.0.0.1",
+            info(&["Host: localhost:7444", "Accept: */*"]),
+        )
+        .await;
+        assert!(!required(&out), "{out}");
+        for peer in ["192.0.2.8", "10.1.2.3"] {
+            let (out, _) = ask(
+                &api,
+                peer,
+                info(&["Host: evil.example.org", "X-Forwarded-For: 203.0.113.9"]),
+            )
+            .await;
+            assert!(required(&out), "{peer} is an ordinary client: {out}");
+        }
+        let (_hub, none) = served(&[]);
+        let (out, _) = ask(
+            &none,
+            "127.0.0.1",
+            info(&["Host: evil.example.org", "X-Forwarded-For: 203.0.113.9"]),
+        )
+        .await;
+        assert!(
+            required(&out),
+            "no names, nothing judged, but a proxied visitor is never the owner: {out}"
+        );
     }
 
     #[tokio::test]
