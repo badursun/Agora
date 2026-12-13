@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { toHex } from './approval';
-import { contentBytes, itemHash, parseValues, publishErrorKey, refusalWords, sharedItemsOf, sharedSourceFor, shareSignedMessage, signShareWord, type ShareItemDef } from './share';
+import { contentBytes, itemHash, parseValues, publishErrorKey, refusalWords, sharedItemsOf, sharedSourceFor, shareSignedMessage, signShareWord, skillFileFrom, validSkillPath, type ShareItemDef } from './share';
 
 type Vector = {
   name: string; action: 'publish' | 'remove'; item_name: string; project_id: string; kinds: string[]; issued_ms: number;
@@ -114,5 +114,39 @@ describe('the shared items source', () => {
     expect(parseValues('Authorization: Bearer x:y', ':')).toEqual([{ name: 'Authorization', value: 'Bearer x:y' }]);
     expect(parseValues('=1', '=')).toBeUndefined();
     expect(parseValues('A=1\nA=2', '=')).toBeUndefined();
+  });
+});
+
+// t-6780: the same rules for a file beside SKILL.md as `agora_protocol::share` (valid_skill_path, portable_part, check_item_shown).
+describe('a skill file from the person\'s disk', () => {
+  const bytes = (t: string) => new TextEncoder().encode(t);
+  it('keeps a path of letters, digits and . _ -, one part or several, and refuses the rest as the hub does', () => {
+    for (const ok of ['notes.md', 'a/b/c.txt', 'v1.2_final-draft.md', '.hidden']) expect(validSkillPath(ok), ok).toBe(true);
+    for (const bad of ['', '/abs', 'a//b', 'a/./b', '../up', 'a/..', 'sp ace.md', 'ü.md', 'tab\t.md', 'x'.repeat(256), 'end.', 'dir./f', 'CON', 'con.txt', 'Nul.md', 'COM3.log', 'lpt0', 'a/aux/b']) expect(validSkillPath(bad), bad).toBe(false);
+    expect(validSkillPath('x'.repeat(255))).toBe(true);
+    expect(validSkillPath('console.md')).toBe(true);
+    expect(validSkillPath('com10.md')).toBe(true);
+  });
+  it('is UTF-8 text with line ends as \\n and nothing that does not show', () => {
+    expect(skillFileFrom('a.md', bytes('one\r\ntwo\rthree\n\ttab'))).toEqual({ ok: true, file: { path: 'a.md', content: 'one\ntwo\nthree\n\ttab' } });
+    expect(skillFileFrom('a.md', new Uint8Array([0xc3, 0x28]))).toEqual({ ok: false, why: 'text' });
+    expect(skillFileFrom('a.md', bytes('x\u0000y'))).toEqual({ ok: false, why: 'hidden' });
+    expect(skillFileFrom('a.md', bytes('x\u202ey'))).toEqual({ ok: false, why: 'hidden' });
+    expect(skillFileFrom('a.md', bytes('x\u200by'))).toEqual({ ok: false, why: 'hidden' });
+  });
+  it('is never SKILL.md, in any case, which the form writes itself, and never a name that does not pass', () => {
+    expect(skillFileFrom('SKILL.md', bytes('x'))).toEqual({ ok: false, why: 'main' });
+    expect(skillFileFrom('skill.MD', bytes('x'))).toEqual({ ok: false, why: 'main' });
+    expect(skillFileFrom('nul.txt', bytes('x'))).toEqual({ ok: false, why: 'name' });
+    expect(skillFileFrom('a\u202eb.md', bytes('x'))).toEqual({ ok: false, why: 'name' });
+  });
+});
+
+describe('the scope a word signs', () => {
+  it('holds the kinds: the same item for other kinds is another word, and the order of the kinds is part of it', () => {
+    const at = (kinds: string[]) => toHex(shareSignedMessage('publish', 'db', 'ab'.repeat(32), { projectId: '', kinds }, 5));
+    expect(at([])).not.toBe(at(['codex']));
+    expect(at(['codex'])).not.toBe(at(['claude-code']));
+    expect(at(['codex'])).toBe(at(['codex']));
   });
 });

@@ -1,22 +1,38 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
+import { kindLabels, plainText, readKnown } from '../net/agentKinds';
 import { hasHidden } from '../net/hidden';
 import { guideItem, guideState } from '../net/guide';
-import { namesSecret, parseValues, publishErrorKey, refusalWords, validShareName, deviceName, type ShareItemDef, type SharedItem, type SharedSource, type SkillFileDef } from '../net/share';
+import { namesSecret, parseValues, publishErrorKey, refusalWords, skillFileFrom, validShareName, deviceName, type ShareItemDef, type SharedItem, type SharedSource, type SkillFileDef } from '../net/share';
 import { Icon } from './Icon';
 import { Button, Callout, ConfirmDialog, Pill, SegmentedControl } from './kit';
 import { SettingsBlock, SettingsCard } from './SettingsCard';
 
 /** A project a shared server can be limited to: its id (the same on every machine that has it) and how the window names it. */
 export interface SharedProject { projectId: string; label: string }
+/** A kind of agent an item can be limited to: its id (what a scope signs) and how the window names it. */
+export interface SharedKind { kind: string; label: string }
+
+const storage = (): Storage | undefined => { try { return window.localStorage; } catch { return undefined; } };
+/** Every kind any machine has listed (what this browser heard from them, Settings → Agents), named as the chips elsewhere name them, in name
+ *  order; never a plain terminal, which takes no shared item. */
+export function knownKindChoices(known: ReturnType<typeof readKnown>): SharedKind[] {
+  const all = new Map<string, { kind: string; name: string; level: number }>();
+  for (const m of known.values()) for (const k of m.kinds) if (k.kind !== 'shell' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(k.kind) && !all.has(k.kind)) all.set(k.kind, { kind: k.kind, name: plainText(k.name || k.kind, 48), level: k.level });
+  const labels = kindLabels([...all.values()], (how) => t(`agents-runs-short-${how}`), (name, what) => t('agents-kind-named', { name, what }));
+  return [...all.keys()].map((kind) => ({ kind, label: labels.get(kind) ?? kind })).sort((a, b) => a.label.localeCompare(b.label) || (a.kind < b.kind ? -1 : 1));
+}
 
 type Runs = 'program' | 'address' | 'skill';
 interface Draft {
   name: string; runs: Runs; command: string; args: string; env: string; url: string; headers: string; projectId: string;
   // A skill: when an agent should use it, its instructions (the body of its SKILL.md), and the files beside it kept as they were.
   description: string; instructions: string; otherFiles: SkillFileDef[];
+  // The kinds of agent it is limited to (none: every kind that can use it).
+  kinds: string[];
 }
-const EMPTY: Draft = { name: '', runs: 'program', command: '', args: '', env: '', url: '', headers: '', projectId: '', description: '', instructions: '', otherFiles: [] };
+const EMPTY: Draft = { name: '', runs: 'program', command: '', args: '', env: '', url: '', headers: '', projectId: '', description: '', instructions: '', otherFiles: [], kinds: [] };
+const MAX_KINDS = 16;
 const MAX_DESCRIPTION = 512;
 const MAX_SKILL_BYTES = 1024 * 1024;
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -45,7 +61,7 @@ export function draftItem(d: Draft): ShareItemDef | string {
     // A file's text may hold line breaks and tabs, nothing else that does not show (the hub and every machine refuse it too).
     if (hasHidden(description) || hasHidden(instructions) || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(instructions)) return 'shared-check-hidden';
     const files = [{ path: 'SKILL.md', content: skillFile(d.name, description, instructions) }, ...d.otherFiles.filter((f) => f.path.toLowerCase() !== 'skill.md')];
-    if (files.length > 64) return 'shared-check-files';
+    if (files.length > 64 || new Set(files.map((f) => f.path.toLowerCase())).size !== files.length) return 'shared-check-files';
     if (files.reduce((n, f) => n + bytes(f.content), 0) > MAX_SKILL_BYTES) return 'shared-check-size';
     return { name: d.name, kind: 'skill', skill: { description, files } };
   }
@@ -79,8 +95,10 @@ const usesSecret = (d: Draft) => (d.runs === 'program' ? namesSecret(d.env) : d.
 // its own policy, and what a machine refused is shown on the item in words. A server whose environment names a secret gets it through
 // the machine's launcher, where that machine's policy lets it go (Amendment A); one at an address whose headers name a secret goes through
 // the node's bridge (ADR-0133), which fills the secret in when it starts the server, where `share.secret_urls` lets that address have it. A skill reaches the kinds that say how they load one (Claude Code).
-export function SharedSettings({ source, machineName, projects, canSign }: {
+export function SharedSettings({ source, machineName, projects, canSign, kinds }: {
   source: SharedSource; machineName: (id: string) => string; projects: readonly SharedProject[];
+  // The kinds an item can be limited to; by default every kind the machines listed (this browser's memory of them).
+  kinds?: readonly SharedKind[];
   // Whether this browser has a device key to sign with; without one the list is shown and nothing can be published.
   canSign: boolean;
 }) {
@@ -89,6 +107,8 @@ export function SharedSettings({ source, machineName, projects, canSign }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [removing, setRemoving] = useState<SharedItem | undefined>();
+  const [fileNote, setFileNote] = useState<{ key: string; name: string } | undefined>();
+  const choices = useMemo(() => kinds ?? knownKindChoices(readKnown(storage())), [kinds]);
   const id = useId();
   const loadGen = useRef(0);
   const busyRef = useRef(false);
@@ -107,17 +127,18 @@ export function SharedSettings({ source, machineName, projects, canSign }: {
   }, [load]);
   const list = Array.isArray(items) ? items : [];
   const projectLabel = (p: string) => (p ? projects.find((x) => x.projectId === p)?.label ?? p : t('shared-scope-all'));
+  const kindLabel = (k: string) => choices.find((c) => c.kind === k)?.label ?? plainText(k, 48);
 
   const publish = async () => {
     if (!draft || busyRef.current) return;
     const item = draftItem(draft);
     if (typeof item === 'string') { setError(item); return; }
-    await send(item, draft.projectId);
+    await send(item, draft.projectId, draft.kinds);
   };
   // ADR-0155 point 11 (t-2126): the Agora guide as this release ships it, for every project (or, shared already, for the projects it was).
   const guide = guideState(list);
-  const shareGuide = () => send(guideItem(), guide.item?.scope.projectId ?? '');
-  const send = async (item: ShareItemDef, projectId: string) => {
+  const shareGuide = () => send(guideItem(), guide.item?.scope.projectId ?? '', []);
+  const send = async (item: ShareItemDef, projectId: string, limit: readonly string[]) => {
     if (busyRef.current) return;
     busyRef.current = true;
     const gen = loadGen.current;
@@ -125,7 +146,7 @@ export function SharedSettings({ source, machineName, projects, canSign }: {
     let settled = false;
     try {
       const before = list.find((x) => x.name === item.name);
-      const r = await source.publish(item, { projectId, kinds: [] }, before?.issuedMs);
+      const r = await source.publish(item, { projectId, kinds: [...limit] }, before?.issuedMs);
       if (loadGen.current !== gen) return;
       settled = true;
       busyRef.current = false;
@@ -169,7 +190,7 @@ export function SharedSettings({ source, machineName, projects, canSign }: {
     if (x.kind === 'skill') {
       const files = x.skill?.files ?? [];
       const main = files.find((f) => f.path.toLowerCase() === 'skill.md');
-      setDraft({ ...EMPTY, name: x.name, runs: 'skill', projectId: x.scope.projectId, description: x.skill?.description ?? '',
+      setDraft({ ...EMPTY, name: x.name, runs: 'skill', projectId: x.scope.projectId, kinds: [...x.scope.kinds], description: x.skill?.description ?? '',
         instructions: main ? skillInstructions(main.content) : '', otherFiles: files.filter((f) => f !== main) });
       return;
     }
@@ -177,10 +198,23 @@ export function SharedSettings({ source, machineName, projects, canSign }: {
       ...EMPTY,
       name: x.name, runs: m?.url ? 'address' : 'program', command: m?.command ?? '', args: (m?.args ?? []).join('\n'),
       env: (m?.env ?? []).map((v) => `${v.name}=${v.value}`).join('\n'), url: m?.url ?? '',
-      headers: (m?.headers ?? []).map((v) => `${v.name}: ${v.value}`).join('\n'), projectId: x.scope.projectId,
+      headers: (m?.headers ?? []).map((v) => `${v.name}: ${v.value}`).join('\n'), projectId: x.scope.projectId, kinds: [...x.scope.kinds],
     });
   };
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+  const fileInput = useRef<HTMLInputElement>(null);
+  // Files the person picked to go beside SKILL.md: each read as text, kept under its own name, and refused in words when it cannot be shared.
+  const addFiles = async (picked: File[]) => {
+    let note: { key: string; name: string } | undefined;
+    const added: SkillFileDef[] = [];
+    for (const f of picked) {
+      const r = skillFileFrom(f.name, new Uint8Array(await f.arrayBuffer()));
+      if (!r.ok) { note = { key: `shared-skill-file-${r.why}`, name: f.name }; continue; }
+      added.push(r.file);
+    }
+    setFileNote(note);
+    if (added.length > 0) setDraft((d) => (d ? { ...d, otherFiles: [...d.otherFiles.filter((o) => !added.some((a) => a.path.toLowerCase() === o.path.toLowerCase())), ...added] } : d));
+  };
   const field = (name: string) => `${id}-${name}`;
 
   return (
@@ -212,6 +246,7 @@ export function SharedSettings({ source, machineName, projects, canSign }: {
                     {x.mcp ? <span className="font-mono">{x.mcp.url || [x.mcp.command, ...x.mcp.args].join(' ')}</span>
                       : <span>{t('shared-kind-skill')}{x.skill?.description ? ` · ${x.skill.description}` : ''}</span>}
                     <span>{projectLabel(x.scope.projectId)}</span>
+                    {x.scope.kinds.length > 0 && <span dir="auto">{t('shared-only-kinds', { kinds: x.scope.kinds.map(kindLabel).join(', ') })}</span>}
                   </span>
                 </span>
                 <span className="set-item__end">
@@ -249,7 +284,27 @@ export function SharedSettings({ source, machineName, projects, canSign }: {
               <label htmlFor={field('instructions')} className="set-form__label">{t('shared-instructions')}</label>
               <textarea id={field('instructions')} rows={8} value={draft.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder={t('shared-instructions-hint')} spellCheck={false} />
             </div>
-            {draft.otherFiles.length > 0 && <p className="set-item__note">{t('shared-skill-files-kept', { count: draft.otherFiles.length })}</p>}
+            <div className="set-form__row" data-skill-files="">
+              <span className="set-form__label" id={field('files')}>{t('shared-skill-files')}</span>
+              <div className="grid min-w-0 gap-2" role="group" aria-labelledby={field('files')}>
+                {draft.otherFiles.length > 0 && <ul className="m-0 grid list-none gap-1 p-0">
+                  {draft.otherFiles.map((f) => (
+                    <li key={f.path} className="flex min-w-0 items-center gap-2 text-body">
+                      <span className="min-w-0 flex-1 truncate font-mono" dir="ltr" title={f.path}>{f.path}</span>
+                      <span className="text-caption text-muted tabular-nums">{t('shared-skill-file-size', { count: bytes(f.content) })}</span>
+                      <Button size="sm" variant="ghost" onClick={() => { setFileNote(undefined); set({ otherFiles: draft.otherFiles.filter((x) => x !== f) }); }}
+                        aria-label={t('shared-skill-file-remove', { name: f.path })}><Icon name="trash" className="size-3.5" /></Button>
+                    </li>
+                  ))}
+                </ul>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" onClick={() => fileInput.current?.click()} disabled={busy}><Icon name="plus" className="size-3.5" />{t('shared-skill-files-add')}</Button>
+                  <input ref={fileInput} type="file" multiple hidden data-skill-file-input="" aria-label={t('shared-skill-files-add')}
+                    onChange={(e) => { const picked = [...(e.target.files ?? [])]; e.target.value = ''; void addFiles(picked); }} />
+                </div>
+                {fileNote && <p role="status" className="set-item__note m-0" dir="auto">{t(fileNote.key, { name: fileNote.name })}</p>}
+              </div>
+            </div>
           </> : draft.runs === 'program' ? <>
             <div className="set-form__row">
               <label htmlFor={field('command')} className="set-form__label">{t('shared-command')}</label>
@@ -280,6 +335,23 @@ export function SharedSettings({ source, machineName, projects, canSign }: {
               {projects.map((p) => <option key={p.projectId} value={p.projectId}>{p.label}</option>)}
             </select>
           </div>
+          {(choices.length > 0 || draft.kinds.length > 0) && (
+            <div className="set-form__row" data-shared-kinds="">
+              <span className="set-form__label" id={field('kinds')}>{t('shared-kinds')}</span>
+              <div className="grid min-w-0 gap-1.5">
+                <div className="flex min-w-0 flex-wrap gap-1.5" role="group" aria-labelledby={field('kinds')}>
+                  {[...new Set([...choices.map((c) => c.kind), ...draft.kinds])].map((k) => {
+                    const on = draft.kinds.includes(k);
+                    return <button key={k} type="button" aria-pressed={on} data-kind={k} title={k} className={`kit-btn min-h-11 ${on ? 'kit-btn--primary' : ''}`}
+                      onClick={() => set({ kinds: on ? draft.kinds.filter((x) => x !== k) : draft.kinds.length < MAX_KINDS ? [...draft.kinds, k] : draft.kinds })}>
+                      <span dir="auto">{kindLabel(k)}</span>
+                    </button>;
+                  })}
+                </div>
+                <span className="text-caption text-muted">{t(draft.kinds.length === 0 ? 'shared-kinds-all' : 'shared-kinds-some')}</span>
+              </div>
+            </div>
+          )}
           {(draft.runs === 'address' || draft.runs === 'skill' || usesSecret(draft)) && (
             <SettingsBlock>
               {draft.runs === 'skill' && <Callout icon="think" title={t('shared-skill-title')}>{t('shared-skill-note')}</Callout>}

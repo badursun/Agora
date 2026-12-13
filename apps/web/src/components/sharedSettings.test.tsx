@@ -6,7 +6,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
 import type { ShareItemDef, ShareScopeDef, SharedItem, SharedSource } from '../net/share';
-import { draftItem, SharedSettings, skillFile, skillInstructions } from './SharedSettings';
+import { draftItem, knownKindChoices, SharedSettings, skillFile, skillInstructions, type SharedKind } from './SharedSettings';
+import { readKnown } from '../net/agentKinds';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,9 +33,10 @@ let host: HTMLDivElement;
 beforeEach(() => { setLanguage('en'); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
-async function render(source: SharedSource, canSign = true) {
+const KINDS: SharedKind[] = [{ kind: 'claude-code', label: 'Claude Code' }, { kind: 'codex', label: 'Codex' }, { kind: 'opencode-acp', label: 'opencode' }];
+async function render(source: SharedSource, canSign = true, kinds: readonly SharedKind[] = KINDS) {
   await act(async () => {
-    root.render(<SharedSettings source={source} canSign={canSign} machineName={(id) => id.replace('n-', '')} projects={[{ projectId: 'p1', label: 'login-fix' }]} />);
+    root.render(<SharedSettings source={source} canSign={canSign} machineName={(id) => id.replace('n-', '')} projects={[{ projectId: 'p1', label: 'login-fix' }]} kinds={kinds} />);
   });
 }
 const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text || b.getAttribute('aria-label') === text);
@@ -124,7 +126,7 @@ describe('Settings → Shared', () => {
 });
 
 describe('draftItem', () => {
-  const base = { name: 'x', runs: 'program' as const, command: 'npx', args: '', env: '', url: '', headers: '', projectId: '', description: '', instructions: '', otherFiles: [] };
+  const base = { name: 'x', runs: 'program' as const, command: 'npx', args: '', env: '', url: '', headers: '', projectId: '', description: '', instructions: '', otherFiles: [], kinds: [] as string[] };
   it('keeps a secret off the command line and an address to https', () => {
     expect(draftItem({ ...base, args: '--token={secret:t}' })).toBe('shared-check-args-secret');
     expect(draftItem({ ...base, command: 'rm\u202e -rf' })).toBe('shared-check-hidden');
@@ -171,3 +173,163 @@ describe('draftItem', () => {
   });
 });
 
+
+// t-6780 (ADR-0122 decision 3): an item limited to some kinds of agent, and files beside SKILL.md.
+const kindButton = (kind: string) => host.querySelector(`[data-shared-kinds] button[data-kind="${kind}"]`) as HTMLButtonElement | null;
+async function pickFiles(files: File[]) {
+  const input = host.querySelector('[data-skill-file-input]') as HTMLInputElement;
+  expect(input).toBeTruthy();
+  await act(async () => {
+    Object.defineProperty(input, 'files', { value: files, configurable: true });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => { await Promise.resolve(); });
+}
+const file = (name: string, text: string | Uint8Array) => new File([text as BlobPart], name);
+async function startSkill(f: ReturnType<typeof fake>) {
+  await render(f.source);
+  await click(button('Add'));
+  await type('Name', 'review-notes');
+  await click(button('A skill'));
+  await type('When to use it', 'when reviewing a change');
+  await type('Instructions', 'Read the diff first.');
+}
+
+describe('Settings → Shared: the kinds an item is limited to', () => {
+  it('shares with every kind when none is chosen, and says so', async () => {
+    const f = fake([]);
+    await render(f.source);
+    await click(button('Add'));
+    await type('Name', 'pg');
+    await type('Program', 'uvx');
+    expect(host.textContent).toContain('Every kind of agent that can use it');
+    await click(button('Sign and share'));
+    expect(f.published[0]?.scope).toEqual({ projectId: '', kinds: [] });
+  });
+
+  it('signs the chosen kinds into the scope, in the order chosen, and a second press takes one out', async () => {
+    const f = fake([]);
+    await render(f.source);
+    await click(button('Add'));
+    await type('Name', 'pg');
+    await type('Program', 'uvx');
+    await click(kindButton('codex') as Element);
+    await click(kindButton('claude-code') as Element);
+    expect(kindButton('codex')?.getAttribute('aria-pressed')).toBe('true');
+    expect(host.textContent).toContain('Only the kinds chosen get it');
+    await click(kindButton('codex') as Element);
+    await click(button('Sign and share'));
+    expect(f.published[0]?.scope).toEqual({ projectId: '', kinds: ['claude-code'] });
+  });
+
+  it('an item already limited shows its kinds on the list, loads them into the form, and keeps them when changed', async () => {
+    const limited: SharedItem = { ...docs, name: 'only-codex', hash: 'c1', scope: { projectId: '', kinds: ['codex', 'gone-agent'] }, refused: [] };
+    const f = fake([limited]);
+    await render(f.source);
+    expect(host.textContent).toContain('Only Codex, gone-agent');
+    await click(button('Change'));
+    expect(kindButton('codex')?.getAttribute('aria-pressed')).toBe('true');
+    // A kind no machine lists any more stays in the form (so a change does not drop it unseen) and can be taken out.
+    expect(kindButton('gone-agent')?.getAttribute('aria-pressed')).toBe('true');
+    await click(kindButton('gone-agent') as Element);
+    await click(button('Sign and share the change'));
+    expect(f.published[0]?.scope).toEqual({ projectId: '', kinds: ['codex'] });
+    expect(f.published[0]?.after).toBe(1000);
+  });
+
+  it('lists the kinds machines reported (never a plain terminal), named once, in name order', () => {
+    const known = readKnown({ getItem: () => JSON.stringify({
+      a: { atMs: 1, kinds: [{ kind: 'shell', name: 'Terminal', installed: true, level: 1 }, { kind: 'codex', name: 'Codex', installed: true, level: 2 }, { kind: 'claude-code', name: 'Claude Code', installed: false, level: 2 }] },
+      b: { atMs: 2, kinds: [{ kind: 'codex', name: 'Codex', installed: false, level: 2 }, { kind: 'wrongstack-acp', name: 'WrongStack', installed: true, level: 3 }] },
+    }) });
+    expect(knownKindChoices(known).map((k) => k.kind)).toEqual(['claude-code', 'codex', 'wrongstack-acp']);
+  });
+});
+
+describe('Settings → Shared: files beside SKILL.md', () => {
+  it('adds a file from the person\'s disk, shows it with its size, signs it with the skill, and can take it out', async () => {
+    const f = fake([]);
+    await startSkill(f);
+    await pickFiles([file('checklist.md', 'one\r\ntwo\r\n'), file('run.sh', '#!/bin/sh\n')]);
+    expect(host.textContent).toContain('checklist.md');
+    expect(host.textContent).toContain('10 bytes');
+    await click(button('Add files'));
+    await pickFiles([file('notes.txt', 'n')]);
+    await click(button('Remove checklist.md'));
+    expect(host.textContent).not.toContain('checklist.md');
+    await click(button('Sign and share'));
+    const sent = f.published[0]?.item.skill?.files ?? [];
+    expect(sent.map((x) => x.path)).toEqual(['SKILL.md', 'run.sh', 'notes.txt']);
+    expect(sent[2]?.content).toBe('n');
+  });
+
+  it('writes line ends as \\n and replaces a file added twice under the same name, whatever its case', async () => {
+    const f = fake([]);
+    await startSkill(f);
+    await pickFiles([file('Guide.md', 'a\r\nb')]);
+    await pickFiles([file('guide.md', 'new')]);
+    await click(button('Sign and share'));
+    const sent = f.published[0]?.item.skill?.files ?? [];
+    expect(sent.map((x) => [x.path, x.content])).toEqual([['SKILL.md', expect.any(String)], ['guide.md', 'new']]);
+  });
+
+  it('refuses in words a name every machine cannot write, SKILL.md again, text that is not UTF-8 and one with a hidden character, and sends none of them', async () => {
+    const f = fake([]);
+    await startSkill(f);
+    await pickFiles([file('con.txt', 'x')]);
+    expect(host.querySelector('[data-skill-files]')?.textContent).toContain('con.txt cannot be shared');
+    await pickFiles([file('skill.md', 'x')]);
+    expect(host.textContent).toContain('SKILL.md is written from the form above');
+    await pickFiles([file('bin.dat', new Uint8Array([0xff, 0xfe, 0x00]))]);
+    expect(host.textContent).toContain('bin.dat is not plain text');
+    await pickFiles([file('hid.md', 'a\u202eb')]);
+    expect(host.textContent).toContain('hid.md holds a character that does not show');
+    await pickFiles([file('bad name.md', 'x')]);
+    expect(host.textContent).toContain('bad name.md cannot be shared');
+    await click(button('Sign and share'));
+    expect((f.published[0]?.item.skill?.files ?? []).map((x) => x.path)).toEqual(['SKILL.md']);
+  });
+
+  it('keeps the files an existing skill has when it is changed, and lists them', async () => {
+    const skill: SharedItem = { name: 'review', kind: 'skill', hash: 's1', issuedMs: 5, signer: 'web-1', scope: { projectId: '', kinds: [] }, refused: [],
+      skill: { description: 'when reviewing', files: [{ path: 'SKILL.md', content: skillFile('review', 'when reviewing', 'Do it.') }, { path: 'extra/notes.md', content: 'keep me' }] } };
+    const f = fake([skill]);
+    await render(f.source);
+    await click(button('Change'));
+    expect(host.textContent).toContain('extra/notes.md');
+    await click(button('Sign and share the change'));
+    expect((f.published[0]?.item.skill?.files ?? []).map((x) => x.path)).toEqual(['SKILL.md', 'extra/notes.md']);
+  });
+});
+
+describe('Settings → Shared: a skill limited to some kinds', () => {
+  it('loads its kinds into the form when it is changed, and signs them again', async () => {
+    const skill: SharedItem = { name: 'review', kind: 'skill', hash: 's2', issuedMs: 9, signer: 'web-1', scope: { projectId: 'p1', kinds: ['claude-code', 'opencode-acp'] }, refused: [],
+      skill: { description: 'when reviewing', files: [{ path: 'SKILL.md', content: skillFile('review', 'when reviewing', 'Do it.') }] } };
+    const f = fake([skill]);
+    await render(f.source);
+    expect(host.textContent).toContain('Only Claude Code, opencode');
+    await click(button('Change'));
+    expect(kindButton('claude-code')?.getAttribute('aria-pressed')).toBe('true');
+    expect(kindButton('codex')?.getAttribute('aria-pressed')).toBe('false');
+    await click(button('Sign and share the change'));
+    expect(f.published[0]?.scope).toEqual({ projectId: 'p1', kinds: ['claude-code', 'opencode-acp'] });
+  });
+});
+
+describe('the words about skills', () => {
+  it('name every kind that loads skills, in English and Turkish', async () => {
+    const f = fake([]);
+    await render(f.source);
+    await click(button('Add'));
+    await click(button('A skill'));
+    expect(host.textContent).toContain('Claude Code, Codex, opencode and WrongStack agents load skills');
+    act(() => root.unmount());
+    setLanguage('tr');
+    root = createRoot(host);
+    await render(f.source);
+    await click(button('Ekle'));
+    await click(button('Bir beceri'));
+    expect(host.textContent).toContain('Claude Code, Codex, opencode ve WrongStack ajanları becerileri yükler');
+  });
+});

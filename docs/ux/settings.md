@@ -59,9 +59,12 @@ the same entries when you search from elsewhere in the window.
   the device that published them. In the web window today: Settings → Shared with agents (`#/device/shared`) lists each item (a
   server's program or address, or a skill; every project or one) with what each machine refused, in words; **Add** and **Change** open
   a form that this device signs: a program with its arguments and environment, an address with its headers, or a skill (its name, when
-  to use it, and its instructions, written as its `SKILL.md`; other files of a skill are kept as they are). Removing one is asked first.
-  An address warns that agents may send what they read there; a server that names a secret is kept but not given to agents yet. A
-  skill reaches the kinds whose manifest has `[skills]` (Claude Code, Codex and opencode today), and the form says so. Agora's own onboarding
+  to use it, and its instructions, written as its `SKILL.md`, and files the person adds beside it, listed with a remove button). An
+  **Agents** row limits an item to chosen kinds of agent (none chosen: every kind that can use it), and the list says "Only Claude Code,
+  Codex" on a limited item. Removing one is asked first.
+  An address warns that agents may send what they read there; a server that names a secret has it filled in on each machine when the
+  server starts, where that machine's policy allows it (ADR-0122 Amendment A, ADR-0133). A
+  skill reaches the kinds whose manifest has `[skills]` (Claude Code, Codex, opencode and WrongStack today), and the form says so. Agora's own onboarding
   skill is `docs/skills/agora-mesh/SKILL.md` ([guide](../guides/share-the-agora-skill.md)): while it is not shared, or shared with
   another release's text, the card offers **Share the Agora guide** (**Update the Agora guide**), which signs and shares this
   release's text for every project (an update keeps the projects it was shared for); a project's Team tab offers the same (ADR-0155

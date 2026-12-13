@@ -3611,11 +3611,22 @@ shared-description = When to use it
 shared-description-hint = For example: when reviewing a change in this team's code
 shared-instructions = Instructions
 shared-instructions-hint = What an agent should do when it uses this skill
-shared-skill-files-kept = { $count ->
-    [one] 1 more file of this skill is kept as it is.
-   *[other] { $count } more files of this skill are kept as they are.
+shared-skill-files = Files beside it
+shared-skill-files-add = Add files
+shared-skill-file-size = { $count ->
+    [one] 1 byte
+   *[other] { $count } bytes
 }
-shared-skill-title = Claude Code, Codex and opencode agents load skills
+shared-skill-file-remove = Remove { $name }
+shared-skill-file-name = { $name } cannot be shared: a file name may use letters, digits, dots, dashes and underscores, and not a name a Windows machine keeps (such as con or nul).
+shared-skill-file-main = SKILL.md is written from the form above; give the file another name.
+shared-skill-file-text = { $name } is not plain text (UTF-8), so it cannot be shared.
+shared-skill-file-hidden = { $name } holds a character that does not show, so it cannot be shared.
+shared-kinds = Agents
+shared-kinds-all = Every kind of agent that can use it. Choose kinds to limit it to those.
+shared-kinds-some = Only the kinds chosen get it. A machine without one of them skips it.
+shared-only-kinds = Only { $kinds }
+shared-skill-title = Claude Code, Codex, opencode and WrongStack agents load skills
 shared-skill-note = An agent of another kind does not take shared skills yet. A skill steers every agent that loads it: share only what you would tell each of them.
 shared-check-description = Say in one line, up to 512 bytes, when an agent should use it.
 shared-check-instructions = Write what an agent should do when it uses this skill.

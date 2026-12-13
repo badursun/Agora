@@ -3470,13 +3470,21 @@ shared-description = Ne zaman kullanılır
 shared-description-hint = Örneğin: bu ekibin kodunda bir değişikliği incelerken
 shared-instructions = Talimatlar
 shared-instructions-hint = Bir ajan bu beceriyi kullanırken ne yapmalı
-shared-skill-files-kept = { $count ->
-    [one] Bu becerinin 1 dosyası daha olduğu gibi kalır.
-   *[other] Bu becerinin { $count } dosyası daha olduğu gibi kalır.
-}
+shared-skill-files = Yanındaki dosyalar
+shared-skill-files-add = Dosya ekle
+shared-skill-file-size = { $count } bayt
+shared-skill-file-remove = { $name } dosyasını çıkar
+shared-skill-file-name = { $name } paylaşılamaz: dosya adında harf, rakam, nokta, tire ve alt çizgi olabilir; bir Windows makinesinin ayırdığı ad (con veya nul gibi) olamaz.
+shared-skill-file-main = SKILL.md yukarıdaki formdan yazılır; dosyaya başka bir ad verin.
+shared-skill-file-text = { $name } düz metin (UTF-8) değil, bu yüzden paylaşılamaz.
+shared-skill-file-hidden = { $name } görünmeyen bir karakter içeriyor, bu yüzden paylaşılamaz.
+shared-kinds = Ajanlar
+shared-kinds-all = Onu kullanabilen her tür ajan. Yalnızca seçtiklerinize vermek için tür seçin.
+shared-kinds-some = Yalnızca seçilen türler alır. Bunlardan biri olmayan makine onu atlar.
+shared-only-kinds = Yalnızca { $kinds }
 # M8.4: changed with the English text; needs a native read.
 # t-2316: changed with the English text; needs a native read.
-shared-skill-title = Claude Code, Codex ve opencode ajanları becerileri yükler
+shared-skill-title = Claude Code, Codex, opencode ve WrongStack ajanları becerileri yükler
 shared-skill-note = Başka türden bir ajan henüz paylaşılan becerileri almıyor. Bir beceri, onu yükleyen her ajanı yönlendirir: yalnızca her birine söyleyeceğiniz şeyi paylaşın.
 shared-check-description = Bir ajanın onu ne zaman kullanacağını tek satırda, en fazla 512 baytla yazın.
 shared-check-instructions = Bir ajanın bu beceriyi kullanırken ne yapacağını yazın.

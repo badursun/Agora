@@ -2,7 +2,7 @@
 // (`agora_protocol::share`, vectors in schema/fixtures/signing/share-item-v1.json): an item's content hash, and the signed word
 // `agora-share-item-v1` on a name (a publish, or a removal with an empty hash). The node verifies every word with its own trust.
 import { signedList, signedPairs, toHex, type Device } from './approval';
-import { visible } from './hidden';
+import { hasHidden, visible } from './hidden';
 
 export type ShareKind = 'mcp_server' | 'skill';
 export interface ShareValue { name: string; value: string }
@@ -175,6 +175,27 @@ export function publishErrorKey(r: { code: string; reason?: string }): string {
 export const validShareName = (s: string) => /^[a-z0-9-]{1,64}$/.test(s);
 /** A skill's name is its folder on every machine, so never one Windows keeps for a device (`agora_protocol::share` refuses it too). */
 export const deviceName = (s: string) => /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(s);
+/** A skill file's path as every machine writes it (`agora_protocol::share::valid_skill_path` and `portable_part`): relative, parts of
+ *  letters, digits and `. _ -`, no `.` or `..`, none that Windows keeps for a device or ends in a dot, at most 255 bytes. */
+export function validSkillPath(path: string): boolean {
+  if (path.length === 0 || path.length > 255) return false;
+  return path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && /^[A-Za-z0-9._-]+$/.test(part) && !part.endsWith('.')
+    && !deviceName(part.split('.')[0]?.toLowerCase() ?? ''));
+}
+export type SkillFileProblem = 'name' | 'main' | 'text' | 'hidden';
+/** A file of the person's, to go beside SKILL.md: its name is its path, its bytes must be UTF-8 text with nothing that does not show (line
+ *  ends are written as `\n`). The hub and every machine refuse the rest, so it never reaches the signature. */
+export function skillFileFrom(name: string, bytes: Uint8Array): { ok: true; file: SkillFileDef } | { ok: false; why: SkillFileProblem } {
+  if (name.toLowerCase() === 'skill.md') return { ok: false, why: 'main' };
+  if (!validSkillPath(name) || hasHidden(name)) return { ok: false, why: 'name' };
+  let text: string;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return { ok: false, why: 'text' }; }
+  text = text.replace(/\r\n?/g, '\n');
+  // A file's text may hold line breaks and tabs, nothing else that does not show.
+  if (hasHidden(text)) return { ok: false, why: 'hidden' };
+  return { ok: true, file: { path: name, content: text } };
+}
+
 /** `NAME=value` lines (environment) or `Name: value` lines (headers) as values; `undefined` when a line has no separator or a name
  *  breaks the rules (`[A-Za-z0-9_-]`) or repeats. */
 export function parseValues(text: string, sep: '=' | ':'): ShareValue[] | undefined {
