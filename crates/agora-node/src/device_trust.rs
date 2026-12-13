@@ -428,7 +428,7 @@ pub(crate) fn trust_files(file: &Path) -> [std::path::PathBuf; 3] {
     ]
 }
 
-fn owners_path(file: &Path) -> std::path::PathBuf {
+pub fn owners_path(file: &Path) -> std::path::PathBuf {
     let name = file
         .file_name()
         .map(|n| format!("{}.owners", n.to_string_lossy()))

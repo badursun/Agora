@@ -1212,6 +1212,10 @@ fn look_key(look: &crate::takeovercmd::AutoLook<'_>) -> String {
     let files = [
         dir.join(standby_copy::COPY_FILE),
         look.data.join(agora_node::approvals::TRUSTED_DEVICES_FILE),
+        // The owner's mark is kept beside that file, not in it: confirming a device as the owner's changes this one alone.
+        agora_node::device_trust::owners_path(
+            &look.data.join(agora_node::approvals::TRUSTED_DEVICES_FILE),
+        ),
         look.data.join(agora_node::hub_record::FILE),
         look.device_key.to_path_buf(),
         look.link_dir.join("node-id"),
@@ -2640,6 +2644,32 @@ mod tests {
             could_take_over(&look, &mut cache),
             Ok(()),
             "an empty hub folder still read as full"
+        );
+    }
+
+    /// The owner's mark is kept beside the trusted devices, so confirming a device as the owner's within one tick of the file system's
+    /// clock (the devices file rewritten with the same size and time) must still change what the candidate's kept look says.
+    #[test]
+    fn the_owners_mark_alone_changes_a_kept_look_even_within_one_clock_tick() {
+        let s = Standby::new("owner-mark-in-a-tick");
+        s.trust(false);
+        let look = s.look();
+        let mut cache: CopyLook = None;
+        assert_eq!(could_take_over(&look, &mut cache), Err("owner_key"));
+        let devices = s.data.join(agora_node::approvals::TRUSTED_DEVICES_FILE);
+        let before = std::fs::metadata(&devices).unwrap().modified().unwrap();
+        s.trust(true);
+        // As a write in the same tick leaves it: the file's own time put back.
+        std::fs::File::options()
+            .write(true)
+            .open(&devices)
+            .unwrap()
+            .set_modified(before)
+            .unwrap();
+        assert_eq!(
+            could_take_over(&look, &mut cache),
+            Ok(()),
+            "the owner's mark was not seen: the look kept the refusal"
         );
     }
 
