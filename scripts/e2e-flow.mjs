@@ -19,12 +19,11 @@
 // AGORA_SCREENSHOTS=<dir> also saves screenshots of the Flow page in both themes.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { connect } from 'node:net';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { startStack } from './browser-harness.mjs';
+import { meshRelay } from './mesh-relay.mjs';
 import { goPlace, shellShown } from './e2e-frame.mjs';
 
 let failed = 0;
@@ -34,38 +33,7 @@ const flat = (s) => (s ?? '').replace(/\s+/g, ' ').trim();
 
 // ADR-0158: only an agent's own processes speak on its mesh socket; the fake adapter's `--relay-session` carries the test's
 // connections from inside its tree (as e2e-team.mjs).
-async function mesh(home, agent) {
-  const relay = join(home, 'r', `${agent}.sock`);
-  for (let i = 0; i < 150 && !existsSync(relay); i++) await sleep(100);
-  const sock = connect(relay);
-  await new Promise((resolve, reject) => { sock.once('connect', resolve); sock.once('error', reject); });
-  const pending = new Map();
-  let next = 0;
-  createInterface({ input: sock }).on('line', (line) => {
-    const reply = JSON.parse(line);
-    const done = pending.get(reply.id);
-    if (done) { pending.delete(reply.id); done(reply); }
-  });
-  sock.on('error', () => {});
-  const call = (method, params) => new Promise((resolve) => {
-    const id = ++next;
-    pending.set(id, resolve);
-    sock.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-    setTimeout(() => { if (pending.delete(id)) resolve({ error: { message: 'timeout' } }); }, 15000);
-  });
-  await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-flow', version: '1' } });
-  sock.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-  return {
-    tool: async (name, args = {}) => {
-      const r = await call('tools/call', { name, arguments: args });
-      if (r.error) return { rpcError: r.error };
-      const text = r.result.content.find((i) => i.type === 'text')?.text;
-      let v; try { v = JSON.parse(text); } catch { v = text; }
-      return r.result.isError ? { error: v } : v;
-    },
-    close: () => sock.destroy(),
-  };
-}
+const mesh = (home, agent) => meshRelay(stack.bin, home, agent, 'e2e-flow');
 
 // The project, made before the stack so its id (and the policy that puts it on its machine's board) is known when the node starts.
 const own = mkdtempSync(join(tmpdir(), 'agt-flow-'));
