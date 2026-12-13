@@ -1,0 +1,1 @@
+- A card's Flow section counts a review that sends the task back ("2 of 5 times") as it does a failed check, and dragging a wait's time-limit way onto a step in the flow editor gives it its time limit, so the flow still reads.

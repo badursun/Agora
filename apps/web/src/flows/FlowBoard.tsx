@@ -9,7 +9,7 @@ import { resetShortText } from '../net/quota';
 import { visible } from '../net/hidden';
 import { visibleText } from '../net/untrustedText';
 import { hubNow } from '../net/hubClock';
-import { blockedByFlow, loopMax, runPhrase, stepSentence, type FlowEdge, type TaskFlowRun } from './flow';
+import { blockedByFlow, isBackEdge, loopMax, runPhrase, stepSentence, type FlowEdge, type TaskFlowRun } from './flow';
 import { SetupFlowButton } from './SetupFlow';
 import { STEP_ICON } from './FlowSteps';
 import { useProjectFlow, type FlowSource, type FlowState, type ProjectFlow } from './flowSource';
@@ -145,11 +145,16 @@ export function FlowRunLine({ flowKey, run }: { flowKey: string | undefined; run
 
 /** The back edge a run took last: the branch arm or wait edge that leads to its step, to say "n of max". */
 function backEdgeInto(flow: ProjectFlow, stepId: string): FlowEdge | undefined {
-  const steps = flow.flow?.steps ?? [];
-  const to = steps.findIndex((s) => s.id === stepId);
-  for (const [from, s] of steps.entries()) {
-    const edges: (FlowEdge | undefined)[] = s.kind === 'branch' ? [s.ifTrue, s.ifFalse] : s.kind === 'wait' ? [s.next, s.givenBack, s.timeout] : 'next' in s ? [s.next] : [];
-    for (const e of edges) if (e && e.to === to && to <= from) return e;
+  const f = flow.flow;
+  if (!f) return undefined;
+  const to = f.steps.findIndex((s) => s.id === stepId);
+  if (to < 0) return undefined;
+  for (const [from, s] of f.steps.entries()) {
+    const edges: (FlowEdge | undefined)[] = s.kind === 'branch' ? [s.ifTrue, s.ifFalse]
+      : s.kind === 'wait' ? [s.next, s.givenBack, s.timeout]
+      : s.kind === 'ask' ? [s.next, s.returned]
+      : 'next' in s ? [s.next] : [];
+    for (const e of edges) if (e && e.to === to && isBackEdge(f, from, e)) return e;
   }
   return undefined;
 }
