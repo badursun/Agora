@@ -13,7 +13,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 
 ## Result
 
-146 rows: **45 audited**, 6 tested only, 59 adjacent only, **36 none**.
+146 rows: **46 audited**, 6 tested only, 61 adjacent only, **33 none** (updated by agent-42 after round 1 of the node file writes).
 
 ## Threat-model rows
 
@@ -90,7 +90,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T69 | The desktop app's notification command (ADR-0048 Amendment A, Accepted), one of the two sh | audited | 2026-12-08-desktop-trust-path |
 | T70 | A plain terminal's foreground program read as an agent kind (ADR-0094) | **none** |  |
 | T71 | A preview forward (ADR-0088, `crates/agora-node/src/preview.rs`): the hub, or whoever cont | adjacent | 2026-12-03-t832 |
-| T72 | The node's workspace clean-up (ADR-0064) deletes files: an agent (or someone who can write | **none** |  |
+| T72 | The node's workspace clean-up (ADR-0064) deletes files: an agent (or someone who can write | adjacent | 2026-12-13-evidence-audit-node-file-writes |
 | T73 | Helpers started on another machine (ADR-0119): a compromised or misled machine (or an agen | adjacent | 2026-12-03-t832, 2026-12-04-k16-k18-k17-k11 |
 | T74 | Task handoff delivery on the shared board (ADR-0121). A node forges a receipt status or a  | **none** |  |
 | T75 | Shared skills and MCP servers (ADR-0122): a compromised hub (or a member) pushes a program | audited | 2026-12-04-opencode-shared-skills., 2026-12-09-shared-items.m |
@@ -146,12 +146,12 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T125 | The keys of an agent's unread items (ADR-0147 Amendment B, `MeshPost.post_id`, `AgentUnrea | adjacent | 2026-12-04-codex-framed-composer, 2026-12-04-t943 |
 | T126 | The desktop app's window frame on Windows (ADR-0048 Amendment E, t-4082): the hub's page c | audited | 2026-12-08-desktop-trust-path |
 | T127 | The desktop app's installers as the install scripts fetch them (ADR-0048 Amendment G, `ins | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
-| T128 | The node's own git writes a file an agent chose through a link in the shared Git folder (t | **none** |  |
+| T128 | The node's own git writes a file an agent chose through a link in the shared Git folder (t | adjacent | 2026-12-13-evidence-audit-node-file-writes |
 | T129 | An agent's own updater run by the node (ADR-0166, `AgentSelfUpdatePlan`, `AgentSelfUpdate` | **none** |  |
 | T130 | Agents start agents with no card under a machine's start grant (ADR-0170, t-5861, schema s | audited | 2026-12-11-agents-start-a |
 | T131 | Automatic hub takeover's votes (ADR-0086 Amendment E, `AGORA-VOTE1`, t-3558 S5a, the voter | adjacent | 2026-12-03-t832, 2026-12-04-chain |
 | T132 | A terminal agent's session file read for its Chat view (ADR-0168, t-5520 S2b): someone out | adjacent | 2026-12-03-t832, 2026-12-04-adr0150 |
-| T133 | A new folder or a clone made by the node from the Start an agent dialog (ADR-0171, `Folder | **none** |  |
+| T133 | A new folder or a clone made by the node from the Start an agent dialog (ADR-0171, `Folder | audited | 2026-12-13-evidence-audit-node-file-writes |
 | T134 | The hub's own check of the release host (ADR-0019 Amendment C, C1, t-5509): a hostile rele | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
 | T135 | A project's GitHub read through the machine's own `gh` login (ADR-0172, t-6009, schema ste | adjacent | 2026-12-04-t948, 2026-12-09-signed-updates |
 | T136 | A flow's check run on the task holder's machine (ADR-0169 decision 4, `FlowCheckRun`, t-60 | audited | 2026-12-12-flow-checks |

@@ -248,10 +248,11 @@ fn plain_host(h: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
 }
 
-/// A repository path: not empty, not starting with `-`, no `\` and no control character (checked before).
+/// A repository path: not empty, not starting with `-`, no `\`, `?` or `#` and no control character (checked before).
 fn plain_path(p: &str) -> bool {
     let p = p.trim_start_matches('/');
-    !p.is_empty() && !p.starts_with('-') && !p.contains('\\')
+    // No query and no fragment: nothing a repository path needs, and where a token typed into an address would hide (F2, T133).
+    !p.is_empty() && !p.starts_with('-') && !p.contains(['\\', '?', '#'])
 }
 
 /// The last path part without a trailing `/` or `.git`.
@@ -1269,6 +1270,12 @@ mod tests {
             ("https://host", Scheme),
             ("https://host/", Scheme),
             ("owner/re po", Scheme),
+            // A query or a fragment has no place in a clone address: a token there is a credential the audit would keep (F2, T133).
+            ("https://host.example/r?token=x", Scheme),
+            ("https://host.example/r#frag", Scheme),
+            ("ssh://host.example/r?x=1", Scheme),
+            ("git@host.example:o/r?x", Scheme),
+            ("git@host.example:o/r#x", Scheme),
             ("owner/-repo", Scheme),
             ("a/b/c", Scheme),
             ("justaword", Scheme),

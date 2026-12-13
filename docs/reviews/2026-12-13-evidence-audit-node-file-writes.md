@@ -18,14 +18,21 @@ test that fails on current code.
   `.gitignore`, `git`, `my.git`, `.git-keep`, `git~2` still clone).
   Gate: fmt, clippy `-D warnings` agora-node, `--test clones` 15/0, `--lib clones` 8/0.
 
+- **F2 (T133, input-handling, low): a query or fragment in a clone address was taken.** `parse_address("https://host.example/r?token=x")`
+  was `Ok` with the url given to git unchanged and the default folder name `r?token=x`, so a token typed into the address reached the
+  audit (`RepoCloneFinished` holds the normalized address; the contract says without credentials, and userinfo was the only form
+  refused) and the folder name. Fix: `plain_path` refuses `?` and `#` (reason `scheme`, as the other malformed addresses). Proof, red then
+  green: `clones::tests::local_option_credential_and_other_addresses_are_refused_with_their_reason` (five new rows: https, ssh and scp-like
+  with `?` and `#`; red: `Ok(Address { repo: "r?token=x" })`). Gate: fmt, clippy `-D warnings` agora-node, `--lib clones` 8/0,
+  `--test clones` 15/0.
+
 ## Read and not reproduced (no proof, so no finding)
 
 - **T133 address parser** (`parse_address`, `url_form`, `scp_form`, `github_form`): read for userinfo hidden behind `?`, `#`, `\`, a second
   `@`, an IPv6 without brackets, a zone id, uppercase schemes, `::` helpers, a leading `-` in the user, host or path (also after
   `//`), and the default name. Every case is refused or reaches git as a plain host and path; the authority is split at the first `/`
   and any `@`, `?`, `#` or `\` in it fails `plain_user` or `plain_host`. A token in a query string (`https://h/r?token=x`) passes
-  `plain_path`; the audit then holds it. The contract says "without credentials" for userinfo; a query token is not userinfo, so it is
-  left as a candidate, not a finding.
+  `plain_path`; the audit then holds it. Proven afterwards as F2 below.
 - **T72 `disposable` and `needed_ignored`**: a folder is judged by its last name only, so a `.env` inside an ignored `dist/` goes with
   it. That is the decided rule (the maintainer, 2026-11-27: the listed folders are regenerable), not a defect.
 - **T72 `remove_build_output`, `remove_claimed`, `claim`**: the owner's names are `[A-Za-z0-9._-]`, never starting with `-` or ending
