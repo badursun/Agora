@@ -5245,6 +5245,7 @@ flow-start-intro = { $name }, bu rol için başlatılan ajanlarınızdan biri. K
 flow-setup-title = Akış kur
 flow-setup-signed = Bu cihazın anahtarıyla imzalanır
 flow-setup-replaces = Bu, { $name } akışının yerini alır. Verdiği görevler ajanlarında kalır.
+flow-setup-replaces-keep = Verdiği görevler ajanlarında kalır.
 flow-setup-from = Başlangıç
 flow-setup-from-template = Lider, geliştir, incele
 flow-setup-from-paste = Yapıştır
@@ -5267,9 +5268,14 @@ flow-setup-skip-off = Kapalı: akış onları atlar.
 flow-setup-skip-on = Açık: akış onlara da görev verebilir.
 flow-setup-only-these = Yalnızca bu imzalı adımlar çalışır. Akışı sonradan değiştirmek için yeniden kurulması gerekir.
 flow-setup-warn-no-machines = Henüz hiçbir makine katılmıyor. Görevlerin çalışması için bir makinenin politika dosyasında akışı açın (flow = give veya flow = give_and_check).
+flow-setup-warn-part-off = { $part }, akışın kapalı olduğu { $machines } üzerinde çalışıyor. O makinenin politika dosyasında akışı açın (flow = give veya flow = give_and_check).
 flow-setup-warn-no-checks = { $count ->
     [one] Henüz hiçbir makine denetime izin vermiyor. { $steps }. adımın çalışması için bir makinenin politika dosyasında flow = give_and_check ayarlayın.
    *[other] Henüz hiçbir makine denetime izin vermiyor. { $steps }. adımların çalışması için bir makinenin politika dosyasında flow = give_and_check ayarlayın.
+}
+flow-setup-warn-part-no-checks = { $count ->
+    [one] { $part }, denetime izin vermeyen { $machines } üzerinde çalışıyor. { $steps }. adımın çalışması için o makinenin politika dosyasında flow = give_and_check ayarlayın.
+   *[other] { $part }, denetime izin vermeyen { $machines } üzerinde çalışıyor. { $steps }. adımların çalışması için o makinenin politika dosyasında flow = give_and_check ayarlayın.
 }
 flow-sign-title = “{ $name }” akışı imzalanıp başlatılsın mı?
 flow-sign-identity-device = Bu cihazla imzalanır ({ $device }) · proje: { $project } · { $name } ({ $sha })
@@ -5279,6 +5285,9 @@ flow-sign-replaces-left = { $name } ({ $state }, { $left }) akışının yerini 
 flow-sign-left-hours = { $hours } saat kaldı, { $time } saatine kadar
 flow-sign-left-hm = { $hours } sa { $minutes } dk kaldı, { $time } saatine kadar
 flow-sign-left-min = { $minutes } dk kaldı, { $time } saatine kadar
+flow-sign-take = Görev alımı
+flow-sign-take-label = { $n }. adım: { $column }, “{ $label }” etiketli
+flow-sign-take-any = { $n }. adım: { $column }, tüm etiketler
 flow-sign-checks = Denetimler
 flow-sign-checks-none = Yok
 flow-sign-check-step = { $n }. adım:
@@ -5314,8 +5323,8 @@ flow-setup-part-none = { $part } işini kimin yapacağını seçin
 flow-part-who = { $agent }, { $machine }
 flow-part-who-more = { $agent }, { $machine } (+{ $count } çalışan daha)
 flow-take-matches = { $count ->
-    [0] şu anda eşleşen görev yok
-   *[other] şu anda { $count } eşleşen görev
+    [0] şu anda eşleşen açık görev yok
+   *[other] şu anda { $count } eşleşen açık görev
 }
 flow-setup-more-steps = Aşağıda başka adımlar var
 flow-part-choose = { $part } işini kim yapar

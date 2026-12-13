@@ -68,9 +68,13 @@ describe('Set up a flow (t-6005)', () => {
     expect(idLine).toContain('this Mac');
     expect(idLine).toContain('project p');
     expect(idLine).toContain(`lead-dev-review (${sha8})`);
-    // Replaces: name + state + remaining time + existing warning.
-    expect(q('[data-flow-sign-replaces]')!.textContent).toContain('lead-dev-review (Running, 3 h left');
-    expect(q('[data-flow-sign-replaces]')!.textContent).toContain('Tasks it already gave stay with their agents.');
+    // Replaces: name + state + remaining time + stay note without repeating "This replaces".
+    const replacesText = q('[data-flow-sign-replaces]')!.textContent!;
+    expect(replacesText).toContain('lead-dev-review (Running, 3 h left');
+    expect(replacesText).toContain('Tasks it already gave stay with their agents.');
+    expect(replacesText).not.toContain('This replaces lead-dev-review');
+    // Take filter shown in confirmation (t-6979).
+    expect(q('[data-flow-sign-take="1"]')!.textContent).toContain('Step 1: To do, any label');
     // Checks: exact argv, dir, timeout_s, clean env, exit 0 rule, step, and true execution context.
     expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('cargo test');
     expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('folder .');
@@ -89,9 +93,11 @@ describe('Set up a flow (t-6005)', () => {
     expect(machinesText).toContain('Windows PC');
     expect(machinesText).toContain('Build server');
     expect(q('[data-flow-sign-machine="off"]')).not.toBeNull();
-    // Parts show both running and not-running holders + skip-permissions wording.
-    expect(q('[data-flow-sign-part="developer"]')!.textContent).toContain('codex-2 on Windows PC — running');
-    expect(q('[data-flow-sign-part="developer"]')!.textContent).toContain('stopped-dev on Build server — not running');
+    // Parts show both running and not-running holders without repeating "Developer: Developer (" + skip-permissions wording.
+    const devConfirm = q('[data-flow-sign-part="developer"]')!.textContent!;
+    expect(devConfirm).toContain('codex-2 on Windows PC — running');
+    expect(devConfirm).toContain('stopped-dev on Build server — not running');
+    expect(devConfirm).not.toContain('Developer: Developer');
     expect(q('[data-flow-sign-skip="on"]')!.textContent).toContain('Agents that act without asking may be given work.');
     // Autonomous actions + reopen on board without Review + cannot accept Review.
     expect(q('[data-flow-sign-actions]')!.textContent).toContain('reopen a card its own run gave');
@@ -268,15 +274,44 @@ describe('Set up a flow (t-6005)', () => {
     expect(enable.mock.calls[0]![1].limits.tasks).toBe(1);
   });
 
-  it('warns before signing when all machines are off or none allows checks (t-6976)', async () => {
-    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
-    // With a give_and_check machine in DEMO_MACHINES, no warning appears.
-    mount({ ...fixedFlowSource('p', AT), team: () => team });
+  it('warns before signing based on the bound agents’ machines, not just any machine (t-6976, t-6979)', async () => {
+    const teamOnLaptop = {
+      ...DEMO_TEAM,
+      roles: [
+        { role: 'developer' as const, agent: { node: 'laptop', name: 'dev-lap', machine: 'Laptop', running: true } },
+        { role: 'reviewer' as const, agent: { node: 'winpc', name: 'rev-win', machine: 'Windows PC', running: true } },
+      ],
+    };
+    // Developer runs on Laptop (give_and_check) and Reviewer on Windows PC (give): no warning.
+    mount({ ...fixedFlowSource('p', AT), team: () => teamOnLaptop });
     expect(q('[data-flow-machine-warn]')).toBeNull();
     host.remove(); document.body.innerHTML = '';
 
+    // DEMO_TEAM has Developer on Windows PC (give) even though Laptop has give_and_check: warns specifically about Developer on Windows PC!
+    const demoRunning = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    mount({ ...fixedFlowSource('p', AT), team: () => demoRunning });
+    const devWarn = q('[data-flow-machine-warn="no-checks"]')!;
+    expect(devWarn.textContent).toContain('Developer');
+    expect(devWarn.textContent).toContain('Windows PC');
+    expect(devWarn.textContent).toContain('flow = give_and_check');
+    host.remove(); document.body.innerHTML = '';
+
+    // Bound Reviewer on an off machine while Laptop has give_and_check: warns about Reviewer on Build server!
+    const revOnOff = {
+      ...DEMO_TEAM,
+      roles: [
+        { role: 'developer' as const, agent: { node: 'laptop', name: 'dev-lap', machine: 'Laptop', running: true } },
+        { role: 'reviewer' as const, agent: { node: 'build', name: 'rev-off', machine: 'Build server', running: true } },
+      ],
+    };
+    mount({ ...fixedFlowSource('p', AT), team: () => revOnOff });
+    const revWarn = q('[data-flow-machine-warn="off"]')!;
+    expect(revWarn.textContent).toContain('Reviewer');
+    expect(revWarn.textContent).toContain('Build server');
+    host.remove(); document.body.innerHTML = '';
+
     // All machines off: warns in setup and repeats in signing confirmation, naming the off machine.
-    mount({ ...fixedFlowSource('p', AT), team: () => team, machines: () => [{ id: 'm1', name: 'Server', choice: 'off' }] });
+    mount({ ...fixedFlowSource('p', AT), team: () => demoRunning, machines: () => [{ id: 'm1', name: 'Server', choice: 'off' }] });
     const offWarn = q('[data-flow-machine-warn="off"]')!;
     expect(offWarn.textContent).toContain('policy file');
     expect(offWarn.textContent).toContain('flow = give');
@@ -286,7 +321,7 @@ describe('Set up a flow (t-6005)', () => {
     host.remove(); document.body.innerHTML = '';
 
     // Only `give` (no `give_and_check`) while step 4 is a check: warns about check steps.
-    mount({ ...fixedFlowSource('p', AT), team: () => team, machines: () => [{ id: 'm1', name: 'Server', choice: 'give' }] });
+    mount({ ...fixedFlowSource('p', AT), team: () => demoRunning, machines: () => [{ id: 'm1', name: 'Server', choice: 'give' }] });
     const checkWarn = q('[data-flow-machine-warn="no-checks"]')!;
     expect(checkWarn.textContent).toContain('flow = give_and_check');
     expect(checkWarn.textContent).toContain('step 4');
@@ -359,18 +394,38 @@ describe('Set up a flow (t-6005)', () => {
     const devPart = q('[data-flow-part="developer"] [data-flow-part-running]')!;
     expect(devPart.getAttribute('data-flow-part-running')).toBe('3');
     expect(devPart.textContent).toContain('dev-1 on Server (+2 more running)');
-    // Live count of matching tasks shown on Step 1.
-    expect(q('[data-flow-take-matches]')?.textContent).toBe('4 matching tasks now');
+    // Live count of matching open tasks shown on Step 1.
+    expect(q('[data-flow-take-matches]')?.textContent).toBe('4 matching open tasks now');
     // Filtering Step 1 by label "flow" updates the live count to 1.
     act(() => q<HTMLButtonElement>('[data-flow-edit-step="0"]')!.click());
     const labelInput = q<HTMLInputElement>('[data-flow-edit-field="label"]')!;
     const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     act(() => { setVal.call(labelInput, 'flow'); labelInput.dispatchEvent(new Event('input', { bubbles: true })); });
     act(() => { labelInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
-    expect(q('[data-flow-take-matches]')?.textContent).toBe('1 matching task now');
+    expect(q('[data-flow-take-matches]')?.textContent).toBe('1 matching open task now');
   });
 
-  it('shows a scroll cue when setup steps extend below the dialog fold and hides it at the bottom (t-6976)', () => {
+  it('includes forward edge notes and Take label + live match count in signing confirmation (t-6979)', async () => {
+    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    const matchingTasks = vi.fn((_k: string, col: 'todo' | 'blocked', label?: string) => (col === 'todo' && label === 'flow' ? 1 : 0));
+    mount({ ...fixedFlowSource('p', AT), team: () => team, matchingTasks });
+    act(() => q<HTMLButtonElement>('[data-flow-edit-text]')!.click());
+    const withForwardNote = LEAD_DEV_REVIEW_TOML
+      .replace('column = "todo"', 'column = "todo"\nlabel = "flow"')
+      .replace(
+        'id = "wait-developer"\nkind = "wait"\nfor = "reported"\nnext = "tests"',
+        'id = "wait-developer"\nkind = "wait"\nfor = "reported"\nseconds = 7200\nnext = "tests"\ntimeout = { to = "tell-leader", note = "Developer timed out." }',
+      );
+    setText(q<HTMLTextAreaElement>('[data-flow-text]')!, withForwardNote);
+    await openConfirm();
+    const takeText = q('[data-flow-sign-take="1"]')!.textContent!;
+    expect(takeText).toContain('To do');
+    expect(takeText).toContain('labelled “flow”');
+    expect(takeText).toContain('1 matching open task now');
+    expect(q('[data-flow-sign-note="3:9"]')!.textContent).toContain('Developer timed out.');
+  });
+
+  it('shows a scroll cue inside the sticky footer when setup steps extend below the fold and hides it at the bottom (t-6976, t-6979)', () => {
     mount(fixedFlowSource('p', AT));
     const dialog = q<HTMLDivElement>('[data-flow-setup]')!;
     let scrollTop = 0;
@@ -378,7 +433,7 @@ describe('Set up a flow (t-6005)', () => {
     Object.defineProperty(dialog, 'clientHeight', { configurable: true, get: () => 500 });
     Object.defineProperty(dialog, 'scrollTop', { configurable: true, get: () => scrollTop, set: (v: number) => { scrollTop = v; } });
     act(() => { dialog.dispatchEvent(new Event('scroll')); });
-    expect(q('[data-flow-scroll-cue]')?.textContent).toContain('More steps below');
+    expect(q('.flow-setup__foot [data-flow-scroll-cue]')?.textContent).toContain('More steps below');
     scrollTop = 400;
     act(() => { dialog.dispatchEvent(new Event('scroll')); });
     expect(q('[data-flow-scroll-cue]')).toBeNull();

@@ -5488,6 +5488,7 @@ flow-start-intro = { $name } is one of your agents, started for this role. It si
 flow-setup-title = Set up a flow
 flow-setup-signed = Signed with this device’s key
 flow-setup-replaces = This replaces { $name }. Tasks it already gave stay with their agents.
+flow-setup-replaces-keep = Tasks it already gave stay with their agents.
 flow-setup-from = Start from
 flow-setup-from-template = Lead, develop, review
 flow-setup-from-paste = Paste
@@ -5510,9 +5511,14 @@ flow-setup-skip-off = Off: the flow skips them.
 flow-setup-skip-on = On: the flow may give them tasks too.
 flow-setup-only-these = Only these signed steps run. Changing the flow later requires setting it up again.
 flow-setup-warn-no-machines = No machine takes part yet. Enable flow work in a machine’s policy file (flow = give or flow = give_and_check) so tasks can run.
+flow-setup-warn-part-off = { $part } runs on { $machines }, where flow work is off. Enable it in that machine’s policy file (flow = give or flow = give_and_check).
 flow-setup-warn-no-checks = { $count ->
     [one] No machine allows checks yet. Set flow = give_and_check in a machine’s policy file so step { $steps } can run.
    *[other] No machine allows checks yet. Set flow = give_and_check in a machine’s policy file so steps { $steps } can run.
+}
+flow-setup-warn-part-no-checks = { $count ->
+    [one] { $part } runs on { $machines }, which does not allow checks. Set flow = give_and_check in that machine’s policy file so step { $steps } can run.
+   *[other] { $part } runs on { $machines }, which does not allow checks. Set flow = give_and_check in that machine’s policy file so steps { $steps } can run.
 }
 flow-sign-title = Sign and start “{ $name }”?
 flow-sign-identity-device = Signed with this device ({ $device }) · project { $project } · { $name } ({ $sha })
@@ -5522,6 +5528,9 @@ flow-sign-replaces-left = Replaces { $name } ({ $state }, { $left }).
 flow-sign-left-hours = { $hours } h left, until { $time }
 flow-sign-left-hm = { $hours } h { $minutes } min left, until { $time }
 flow-sign-left-min = { $minutes } min left, until { $time }
+flow-sign-take = Takes
+flow-sign-take-label = Step { $n }: { $column }, labelled “{ $label }”
+flow-sign-take-any = Step { $n }: { $column }, any label
 flow-sign-checks = Checks
 flow-sign-checks-none = None
 flow-sign-check-step = Step { $n }:
@@ -5563,9 +5572,9 @@ flow-setup-part-none = Choose who does { $part }
 flow-part-who = { $agent } on { $machine }
 flow-part-who-more = { $agent } on { $machine } (+{ $count } more running)
 flow-take-matches = { $count ->
-    [0] no matching tasks now
-    [one] 1 matching task now
-   *[other] { $count } matching tasks now
+    [0] no matching open tasks now
+    [one] 1 matching open task now
+   *[other] { $count } matching open tasks now
 }
 flow-setup-more-steps = More steps below
 flow-part-choose = Who does { $part }

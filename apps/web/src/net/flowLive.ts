@@ -159,7 +159,7 @@ export function liveFlowSource<A extends TeamAgentLike & { name: string; machine
       const rows = teamRows(team(key), o.agents, online);
       return {
         roles: rows.map((r) => ({ role: r.member.role,
-          ...(r.agent ? { agent: { name: r.agent.name, machine: r.agent.machine, running: r.state === 'live' } } : {}) })),
+          ...(r.agent ? { agent: { node: r.member.identity.node, name: r.agent.name, machine: r.agent.machine, running: r.state === 'live' } } : {}) })),
         agents: rows.map((r) => ({ node: r.member.identity.node, agent: r.member.identity.agent, ...(r.member.identity.firstRun ? { firstRun: r.member.identity.firstRun } : {}),
           name: r.agent?.name ?? r.member.identity.agent, machine: r.agent?.machine ?? r.member.identity.node, running: r.state === 'live' })),
       };

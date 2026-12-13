@@ -1,0 +1,1 @@
+- The flow start confirmation says "Replaces" once, shows each part's role without repeating it, lists every signed note and message (forward ones too), shows the Take step's column, label and live match count, checks the machine of the bound agents for the policy warning, and counts only To do cards.

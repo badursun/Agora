@@ -50,9 +50,9 @@ function demoFlow(now: number, projectId = DEMO_FLOW_PROJECT): ProjectFlow {
 /** The demo team: a developer running, a reviewer stopped, so Set up a flow shows both a part that runs and one with a way on. */
 export const DEMO_TEAM: FlowTeam = {
   roles: [
-    { role: 'leader', agent: { name: 'claude-lead', machine: 'Laptop', running: true } },
-    { role: 'developer', agent: { name: 'codex-2', machine: 'Windows PC', running: true } },
-    { role: 'reviewer', agent: { name: 'claude-review', machine: 'Laptop', running: false } },
+    { role: 'leader', agent: { node: 'laptop', name: 'claude-lead', machine: 'Laptop', running: true } },
+    { role: 'developer', agent: { node: 'winpc', name: 'codex-2', machine: 'Windows PC', running: true } },
+    { role: 'reviewer', agent: { node: 'laptop', name: 'claude-review', machine: 'Laptop', running: false } },
   ],
   agents: [
     { node: 'laptop', agent: 'agent-1', name: 'claude-lead', machine: 'Laptop', running: true },

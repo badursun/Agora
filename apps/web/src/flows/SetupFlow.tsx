@@ -12,8 +12,8 @@ import { TEAM_ROLES, type TeamRoleName } from '../net/team';
 import { hubNow } from '../net/hubClock';
 import { resetShortText } from '../net/quota';
 import { visible } from '../net/hidden';
-import { commandLine, isBackEdge, slotWord, type Flow, type FlowBinding } from './flow';
-import { edgeAt, edgeKeysOf } from './flowEdit';
+import { commandLine, slotWord, type Flow, type FlowBinding } from './flow';
+import { edgeAt, edgeKeysOf, type EdgePath } from './flowEdit';
 import { readFlow, type FlowError } from './flowRead';
 import { FlowEditor } from './FlowEditor';
 import { PartRoleStart } from './PartRoleStart';
@@ -123,16 +123,90 @@ function partHolders(binding: FlowBinding | undefined, team: FlowTeam | undefine
   return [{ who: t('flow-part-who', { agent: visible(binding.agent.name), machine: visible(agent?.machine ?? '') }), running: !!agent?.running }];
 }
 
+/** Machines hosting the running agent(s) of a bound part, matched by node id or display name. */
+function boundRunningMachines(
+  binding: FlowBinding | undefined,
+  team: FlowTeam | undefined,
+  machines: readonly { id: string; name: string; choice: MachineFlowChoice }[],
+): { id: string; name: string; choice: MachineFlowChoice }[] {
+  if (!binding) return [];
+  const refs: { node?: string; machine: string }[] = 'role' in binding
+    ? (team?.roles ?? [])
+        .filter((r) => r.role === binding.role && r.agent?.running)
+        .map((r) => ({ node: r.agent!.node, machine: r.agent!.machine }))
+    : (() => {
+        const a = team?.agents.find((x) => x.node === binding.agent.node && x.agent === binding.agent.agent);
+        return a?.running ? [{ node: a.node, machine: a.machine }] : [];
+      })();
+  const seen = new Set<string>();
+  const out: { id: string; name: string; choice: MachineFlowChoice }[] = [];
+  for (const ref of refs) {
+    const m = machines.find((x) => (ref.node && x.id === ref.node) || x.name === ref.machine);
+    if (m && !seen.has(m.id)) { seen.add(m.id); out.push(m); }
+  }
+  return out;
+}
+
+/** Policy warning for the machines of the bound parts (and all machines if none take part), t-6979. */
+function computeMachineWarning(
+  flow: Flow | undefined,
+  bindings: readonly FlowBinding[],
+  team: FlowTeam | undefined,
+  machines: readonly { id: string; name: string; choice: MachineFlowChoice }[],
+): { kind: 'off' | 'no-checks'; text: string } | undefined {
+  const checks = flow ? flow.steps.flatMap((s, i) => (s.kind === 'check' ? [i + 1] : [])) : [];
+  if (machines.every((m) => m.choice === 'off')) {
+    return { kind: 'off', text: t('flow-setup-warn-no-machines') };
+  }
+  const slots = flow?.slots ?? [];
+  for (const slot of slots) {
+    const b = bindings.find((x) => x.slot === slot);
+    const ms = boundRunningMachines(b, team, machines);
+    if (ms.length > 0 && ms.every((m) => m.choice === 'off')) {
+      return {
+        kind: 'off',
+        text: t('flow-setup-warn-part-off', { part: slotWord(slot), machines: ms.map((m) => visible(m.name)).join(', ') }),
+      };
+    }
+  }
+  if (checks.length > 0) {
+    if (machines.every((m) => m.choice !== 'give_and_check')) {
+      return { kind: 'no-checks', text: t('flow-setup-warn-no-checks', { steps: checks.join(', '), count: checks.length }) };
+    }
+    const lastCheck = checks[checks.length - 1]! - 1;
+    const checkSlots = new Set<string>();
+    flow?.steps.forEach((s, i) => { if (s.kind === 'give' && i < lastCheck) checkSlots.add(s.slot); });
+    const slotsToCheck = checkSlots.size > 0 ? [...checkSlots] : slots;
+    for (const slot of slotsToCheck) {
+      const b = bindings.find((x) => x.slot === slot);
+      const ms = boundRunningMachines(b, team, machines);
+      if (ms.length > 0 && ms.every((m) => m.choice !== 'give_and_check')) {
+        return {
+          kind: 'no-checks',
+          text: t('flow-setup-warn-part-no-checks', {
+            part: slotWord(slot),
+            machines: ms.map((m) => visible(m.name)).join(', '),
+            steps: checks.join(', '),
+            count: checks.length,
+          }),
+        };
+      }
+    }
+  }
+  return undefined;
+}
+
 /** Frozen snapshot of the exact bytes and choices to be signed (t-6976): editing clears it so the person must review again. */
 interface PendingSign {
   bytes: Uint8Array;
   flow: Flow;
   sha8?: string;
   bindings: FlowBinding[];
+  takes: { n: number; column: 'todo' | 'blocked'; label?: string; matched?: number }[];
   parts: { slot: string; label: string; role?: string; holders: { who: string; running: boolean }[] }[];
   checks: { n: number; command: string; dir: string; timeoutS: number; envPairs: string[]; metric?: { after: string; atLeast?: number; atMost?: number } }[];
   messages: { n: number; to: string; text: string }[];
-  backNotes: { from: number; to: number; note: string; tail: boolean }[];
+  edgeNotes: { from: number; to: number; note: string; tail: boolean }[];
   machines: { id: string; name: string; choice: MachineFlowChoice }[];
   machineWarnKind?: 'off' | 'no-checks';
   machineWarn?: string;
@@ -192,12 +266,9 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const parts = slots.map((slot) => ({ slot, binding: bindings.find((b) => b.slot === slot), ...partRuns(bindings.find((b) => b.slot === slot), team) }));
   const idle = parts.find((p) => !p.runs);
   const checks = flow ? flow.steps.flatMap((s, i) => (s.kind === 'check' ? [i + 1] : [])) : [];
-  const activeMachines = machines.filter((m) => m.choice !== 'off');
-  const checkMachines = machines.filter((m) => m.choice === 'give_and_check');
-  const machineWarnKind = activeMachines.length === 0 ? 'off' : checks.length > 0 && checkMachines.length === 0 ? 'no-checks' : undefined;
-  const machineWarn = machineWarnKind === 'off' ? t('flow-setup-warn-no-machines')
-    : machineWarnKind === 'no-checks' ? t('flow-setup-warn-no-checks', { steps: checks.join(', '), count: checks.length })
-    : undefined;
+  const machineWarning = computeMachineWarning(flow, bindings, team, machines);
+  const machineWarnKind = machineWarning?.kind;
+  const machineWarn = machineWarning?.text;
   // A flow that waits for the owner's review decision runs only on a board with Review (the writer refuses it otherwise).
   const asksReview = !!flow?.steps.some((s) => s.kind === 'ask' && s.on === 'review');
   // A setting of the project, not something waiting on the person: said in the neutral tone (amber only means "needs you", ADR-0102).
@@ -220,28 +291,26 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
     const seq = ++signSeq.current;
     const snapFlow = parsed.flow;
     const snapBindings = bindings.map((b) => ('role' in b ? { ...b } : { slot: b.slot, agent: { ...b.agent } }));
+    const snapTakes = snapFlow.steps.flatMap((s, i) => (s.kind === 'take'
+      ? [{ n: i + 1, column: s.column, ...(s.label ? { label: s.label } : {}), ...(source.matchingTasks ? { matched: source.matchingTasks(flowKey, s.column, s.label) } : {}) }]
+      : []));
     const snapChecks = snapFlow.steps.flatMap((s, i) => (s.kind === 'check'
       ? [{ n: i + 1, command: commandLine(s.argv), dir: s.dir, timeoutS: s.timeoutS, envPairs: s.env.map(([k, v]) => `${k}=${v}`), ...(s.metric ? { metric: { ...s.metric } } : {}) }]
       : []));
     const snapMessages = snapFlow.steps.flatMap((s, i) => (s.kind === 'message'
       ? [{ n: i + 1, to: 'leader' in s.to ? t('flow-to-leader') : 'person' in s.to ? t('flow-to-you') : slotWord(s.to.slot, snapBindings), text: s.text }]
       : []));
-    const snapBackNotes: PendingSign['backNotes'] = [];
+    const snapEdgeNotes: PendingSign['edgeNotes'] = [];
     snapFlow.steps.forEach((s, i) => {
       for (const k of edgeKeysOf(s)) {
-        const e = edgeAt(s, k);
-        if (e && isBackEdge(snapFlow, i, e) && e.note) {
-          snapBackNotes.push({ from: i + 1, to: e.to + 1, note: e.note, tail: !!e.tail });
+        for (const path of [k, `${k}.exhausted`] as EdgePath[]) {
+          const e = edgeAt(s, path);
+          if (e?.note) snapEdgeNotes.push({ from: i + 1, to: e.to + 1, note: e.note, tail: !!e.tail });
         }
       }
     });
     const snapMachines = machines.map((m) => ({ ...m }));
-    const snapActive = snapMachines.filter((m) => m.choice !== 'off');
-    const snapCheckMachines = snapMachines.filter((m) => m.choice === 'give_and_check');
-    const snapWarnKind = snapActive.length === 0 ? 'off' as const : snapChecks.length > 0 && snapCheckMachines.length === 0 ? 'no-checks' as const : undefined;
-    const snapWarn = snapWarnKind === 'off' ? t('flow-setup-warn-no-machines')
-      : snapWarnKind === 'no-checks' ? t('flow-setup-warn-no-checks', { steps: snapChecks.map((c) => c.n).join(', '), count: snapChecks.length })
-      : undefined;
+    const snapWarn = computeMachineWarning(snapFlow, snapBindings, team, snapMachines);
     const issuedAtMs = source.now ?? hubNow();
     const snapParts = snapFlow.slots.map((slot) => {
       const b = snapBindings.find((x) => x.slot === slot);
@@ -255,8 +324,8 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
       : undefined;
     setError(undefined);
     const snap: PendingSign = {
-      bytes, flow: snapFlow, bindings: snapBindings, parts: snapParts, checks: snapChecks, messages: snapMessages, backNotes: snapBackNotes,
-      machines: snapMachines, machineWarnKind: snapWarnKind, machineWarn: snapWarn, limits: snapLimits, hours: snapHours,
+      bytes, flow: snapFlow, bindings: snapBindings, takes: snapTakes, parts: snapParts, checks: snapChecks, messages: snapMessages, edgeNotes: snapEdgeNotes,
+      machines: snapMachines, machineWarnKind: snapWarn?.kind, machineWarn: snapWarn?.text, limits: snapLimits, hours: snapHours,
       issuedAtMs, expiresAtMs: issuedAtMs + snapHours * HOUR_MS, includeSkipPermissions: snapSkip,
       replacing: snapReplacing,
     };
@@ -411,13 +480,13 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
             </div>
           </div>
           {error && <p role="alert" className="m-0 text-sm text-danger">{t(error)}</p>}
-          {moreBelow && (
-            <button type="button" className="flow-setup__scroll-cue" data-flow-scroll-cue=""
-              onClick={() => dialogEl?.scrollBy?.({ top: 240, behavior: 'smooth' })}>
-              <Icon name="chevronDown" className="size-3.5" />{t('flow-setup-more-steps')}
-            </button>
-          )}
           <div className="flow-setup__foot">
+            {moreBelow && (
+              <button type="button" className="flow-setup__scroll-cue" data-flow-scroll-cue=""
+                onClick={() => dialogEl?.scrollBy?.({ top: 240, behavior: 'smooth' })}>
+                <Icon name="chevronDown" className="size-3.5" />{t('flow-setup-more-steps')}
+              </button>
+            )}
             <span className="flow-setup__note"><Icon name="lock" className="size-3.5 flex-none" />{t('flow-setup-only-these')}</span>
             {reason && <span className={`flow-setup__reason ${reviewOff ? 'text-muted' : 'text-needs-you'}`} data-flow-setup-reason="">{reason}</span>}
             {reviewError && <span role="alert" className="text-caption text-danger">{reviewError}</span>}
@@ -456,7 +525,7 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const { flow, sha8, parts, checks, messages, backNotes, machines, machineWarnKind, machineWarn, limits, issuedAtMs, expiresAtMs, includeSkipPermissions, replacing } = pending;
+  const { flow, sha8, takes, parts, checks, messages, edgeNotes, machines, machineWarnKind, machineWarn, limits, issuedAtMs, expiresAtMs, includeSkipPermissions, replacing } = pending;
   const endTime = resetShortText(expiresAtMs, issuedAtMs);
   const stateKey = replacing ? `flow-state-${replacing.state.replace('_', '-')}` : undefined;
   const replacingLeft = replacing?.expiresAtMs && replacing.expiresAtMs > issuedAtMs ? (() => {
@@ -486,10 +555,27 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
                 {replacingLeft
                   ? t('flow-sign-replaces-left', { name: visible(replacing.name), state: t(stateKey), left: replacingLeft })
                   : t('flow-sign-replaces', { name: visible(replacing.name), state: t(stateKey) })}{' '}
-                {t('flow-setup-replaces', { name: visible(replacing.name) })}
+                {t('flow-setup-replaces-keep')}
               </p>
             )}
             <dl className="flow-kv">
+              {takes.length > 0 && <>
+                <dt>{t('flow-sign-take')}</dt>
+                <dd className="grid gap-1" data-flow-sign-takes="">
+                  {takes.map((tk) => {
+                    const col = t(`board-col-${tk.column}`);
+                    const base = tk.label
+                      ? t('flow-sign-take-label', { n: tk.n, column: col, label: visible(tk.label) })
+                      : t('flow-sign-take-any', { n: tk.n, column: col });
+                    return (
+                      <span key={tk.n} data-flow-sign-take={tk.n}>
+                        {base}
+                        {tk.matched !== undefined && <> · <span className="text-caption text-muted">{t('flow-take-matches', { count: tk.matched })}</span></>}
+                      </span>
+                    );
+                  })}
+                </dd>
+              </>}
               <dt>{t('flow-sign-checks')}</dt>
               <dd className="grid gap-1" data-flow-sign-checks="">
                 {checks.length === 0 ? <span>{t('flow-sign-checks-none')}</span> : <>
@@ -532,7 +618,7 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
                   return (
                     <span key={p.slot} data-flow-sign-part={p.slot}>
                       <b>{p.label}:</b>{' '}
-                      {p.role ? t('flow-sign-part-role', { role: p.role, agents: holdersText }) : holdersText}
+                      {p.role && p.role !== p.label ? t('flow-sign-part-role', { role: p.role, agents: holdersText }) : holdersText}
                     </span>
                   );
                 })}
@@ -542,14 +628,14 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
               </dd>
               <dt>{t('flow-sign-says')}</dt>
               <dd className="grid gap-1" data-flow-sign-says="">
-                {messages.length === 0 && backNotes.length === 0 ? <span>{t('flow-sign-says-none')}</span> : <>
+                {messages.length === 0 && edgeNotes.length === 0 ? <span>{t('flow-sign-says-none')}</span> : <>
                   {messages.map((m) => (
                     <span key={`m-${m.n}`} data-flow-sign-message={m.n}>
                       {t('flow-sign-message', { n: m.n, to: m.to, text: visible(m.text) })}
                     </span>
                   ))}
-                  {backNotes.map((b) => (
-                    <span key={`b-${b.from}-${b.to}`} data-flow-sign-note={`${b.from}:${b.to}`}>
+                  {edgeNotes.map((b, idx) => (
+                    <span key={`e-${b.from}-${b.to}-${idx}`} data-flow-sign-note={`${b.from}:${b.to}`}>
                       {t(b.tail ? 'flow-sign-back-note-tail' : 'flow-sign-back-note', { from: b.from, to: b.to, note: visible(b.note) })}
                     </span>
                   ))}
