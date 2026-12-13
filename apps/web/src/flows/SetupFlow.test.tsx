@@ -68,8 +68,8 @@ describe('Set up a flow (t-6005)', () => {
     expect(idLine).toContain('this Mac');
     expect(idLine).toContain('project p');
     expect(idLine).toContain(`lead-dev-review (${sha8})`);
-    // Replaces: name + state + existing warning.
-    expect(q('[data-flow-sign-replaces]')!.textContent).toContain('lead-dev-review (Running)');
+    // Replaces: name + state + remaining time + existing warning.
+    expect(q('[data-flow-sign-replaces]')!.textContent).toContain('lead-dev-review (Running, 3 h left');
     expect(q('[data-flow-sign-replaces]')!.textContent).toContain('Tasks it already gave stay with their agents.');
     // Checks: exact argv, dir, timeout_s, clean env, exit 0 rule, step, and true execution context.
     expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('cargo test');
@@ -338,5 +338,49 @@ describe('Set up a flow (t-6005)', () => {
     expect(enable).not.toHaveBeenCalled();
     expect(q('[data-flow-sign-confirm]')).toBeNull();
     expect(q('[data-flow-setup]')!.textContent).toContain('timed out');
+  });
+
+  it('shows the flow name in the visual view, running agent count per role, and live matching task count (t-6976)', () => {
+    const team = {
+      ...DEMO_TEAM,
+      roles: [
+        { role: 'developer' as const, agent: { name: 'dev-1', machine: 'Server', running: true } },
+        { role: 'developer' as const, agent: { name: 'dev-2', machine: 'Laptop', running: true } },
+        { role: 'developer' as const, agent: { name: 'dev-3', machine: 'Mac', running: true } },
+        { role: 'developer' as const, agent: { name: 'dev-old', machine: 'Old', running: false } },
+        { role: 'reviewer' as const, agent: { name: 'rev-1', machine: 'Laptop', running: true } },
+      ],
+    };
+    const matchingTasks = vi.fn((_k: string, col: 'todo' | 'blocked', label?: string) => (col === 'todo' && label === 'flow' ? 1 : col === 'todo' && !label ? 4 : 0));
+    mount({ ...fixedFlowSource('p', AT), team: () => team, matchingTasks });
+    // Flow name shown in the visual view.
+    expect(q('[data-flow-setup-name]')?.textContent).toBe('lead-dev-review');
+    // Role with 3 running holders shows count (+2 more running).
+    const devPart = q('[data-flow-part="developer"] [data-flow-part-running]')!;
+    expect(devPart.getAttribute('data-flow-part-running')).toBe('3');
+    expect(devPart.textContent).toContain('dev-1 on Server (+2 more running)');
+    // Live count of matching tasks shown on Step 1.
+    expect(q('[data-flow-take-matches]')?.textContent).toBe('4 matching tasks now');
+    // Filtering Step 1 by label "flow" updates the live count to 1.
+    act(() => q<HTMLButtonElement>('[data-flow-edit-step="0"]')!.click());
+    const labelInput = q<HTMLInputElement>('[data-flow-edit-field="label"]')!;
+    const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => { setVal.call(labelInput, 'flow'); labelInput.dispatchEvent(new Event('input', { bubbles: true })); });
+    act(() => { labelInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    expect(q('[data-flow-take-matches]')?.textContent).toBe('1 matching task now');
+  });
+
+  it('shows a scroll cue when setup steps extend below the dialog fold and hides it at the bottom (t-6976)', () => {
+    mount(fixedFlowSource('p', AT));
+    const dialog = q<HTMLDivElement>('[data-flow-setup]')!;
+    let scrollTop = 0;
+    Object.defineProperty(dialog, 'scrollHeight', { configurable: true, get: () => 900 });
+    Object.defineProperty(dialog, 'clientHeight', { configurable: true, get: () => 500 });
+    Object.defineProperty(dialog, 'scrollTop', { configurable: true, get: () => scrollTop, set: (v: number) => { scrollTop = v; } });
+    act(() => { dialog.dispatchEvent(new Event('scroll')); });
+    expect(q('[data-flow-scroll-cue]')?.textContent).toContain('More steps below');
+    scrollTop = 400;
+    act(() => { dialog.dispatchEvent(new Event('scroll')); });
+    expect(q('[data-flow-scroll-cue]')).toBeNull();
   });
 });

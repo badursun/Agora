@@ -184,6 +184,26 @@ describe('the live flow source (t-6005 S5b)', () => {
     applyFlowChanged(flows, 'alpha', changed(S.FLOW_STATE_EXPIRED, 3), 900);
     expect(src.flow(alpha)?.state).toBe('expired');
   });
+
+  it('counts open board tasks matching a take step column and optional label (t-6976)', () => {
+    const src = liveFlowSource(inputs({
+      boards: [{
+        projectId: 'p2', folders: [{ nodeId: 'alpha' }],
+        tasks: [
+          { status: 'open', fields: { labels: ['Flow', 'docs'] } },
+          { status: 'open', fields: { labels: ['other'] } },
+          { status: 'claimed', fields: { labels: ['flow'] } },
+          { status: 'open', fields: { labels: ['flow'], waits: true } },
+          { status: 'open', fields: { labels: ['flow'], archived: true } },
+          { status: 'open', fields: { labels: ['flow'], releaseReason: 'blocked' } },
+        ],
+      }],
+    }));
+    expect(src.matchingTasks?.('p2', 'todo', 'flow')).toBe(1);
+    expect(src.matchingTasks?.('p2', 'todo')).toBe(2);
+    expect(src.matchingTasks?.('p2', 'blocked', 'flow')).toBe(1);
+    expect(src.matchingTasks?.('p2', 'todo', 'missing')).toBe(0);
+  });
 });
 
 describe('the flow in force from the snapshot (t-6005, Snapshot.flows)', () => {

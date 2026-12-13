@@ -10,16 +10,18 @@ import { t } from '../i18n';
 import { Menu } from '../layout/Menu';
 import { commandLine, isBackEdge, loopMax, slotWord, stepSentence, type Flow, type FlowBinding, type FlowEdge, type FlowStep, type FlowStepKind } from './flow';
 import { connect, edgeAt, edgeKeysOf, insert, moveStep, remove, setEdge, setStep, type EdgeKey, type EdgePath, type Edited, type NewStep } from './flowEdit';
-import { arcPath, arcsOf, arrowPath, LANES, rowAt, slotAt } from './flowGutter';
+import { arcPath, arcsOf, arrowPath, capYPositions, LANES, rowAt, slotAt } from './flowGutter';
 import { MAX_LOOP, type FlowError } from './flowRead';
 import { STEP_ICON } from './FlowSteps';
 import { refusalLine } from './SetupFlow';
 import './flows.css';
 
-/** Pixels between two lanes of a gutter. */
+/** Pixels between two lanes of a gutter; widened when multiple lanes carry cap labels (`×3`) so labels never overlap adjacent arcs. */
 const LANE = 7;
+const CAP_LANE = 16;
+const laneStep = (lanes: number, hasCap: boolean) => (hasCap && lanes > 1 ? CAP_LANE : LANE);
 /** A gutter's width: as many lanes as its arcs use and one more, or none (the steps keep the room, which a phone needs). */
-const gutterOf = (lanes: number) => (lanes === 0 ? 0 : LANE * (Math.min(lanes, LANES) + 1));
+const gutterOf = (lanes: number, hasCap: boolean) => (lanes === 0 ? 0 : laneStep(lanes, hasCap) * (Math.min(lanes, LANES) + 1));
 
 const FIELD_CLASS = 'min-h-9 min-w-0 rounded-s border border-line bg-surface-1 px-2 text-sm pointer-coarse:min-h-11';
 
@@ -83,11 +85,13 @@ function wayLabel(step: FlowStep, path: EdgePath): string {
   return t(`flow-edit-way-${key.replace('_', '-')}`);
 }
 
-export function FlowEditor({ flow, text, bindings, disabled, onChange }: {
+export function FlowEditor({ flow, text, bindings, takeMatches, disabled, onChange }: {
   flow: Flow;
   /** The text `flow` was read from: a change replaces it. */
   text: string;
   bindings?: readonly FlowBinding[];
+  /** Live count of open board tasks matching a take step's column and label (t-6976). */
+  takeMatches?: (column: 'todo' | 'blocked', label?: string) => number;
   disabled?: boolean;
   /** A change the reading takes: the new text. */
   onChange: (text: string) => void;
@@ -177,7 +181,12 @@ export function FlowEditor({ flow, text, bindings, disabled, onChange }: {
   const arcs = useMemo(() => arcsOf(flow), [flow]);
   // The gutters are physical sides: a loop is drawn on the left in a right-to-left page too.
   const lanes = (side: 'left' | 'right') => arcs.reduce((m, a) => (a.side === side ? Math.max(m, a.lane + 1) : m), 0);
-  const gl = gutterOf(lanes('left')), gr = gutterOf(lanes('right'));
+  const leftLanes = lanes('left'), rightLanes = lanes('right');
+  const leftHasCap = arcs.some((a) => a.side === 'left' && a.cap !== undefined);
+  const rightHasCap = arcs.some((a) => a.side === 'right' && a.cap !== undefined);
+  const leftStep = laneStep(leftLanes, leftHasCap), rightStep = laneStep(rightLanes, rightHasCap);
+  const gl = gutterOf(leftLanes, leftHasCap), gr = gutterOf(rightLanes, rightHasCap);
+  const capYs = useMemo(() => capYPositions(arcs, ys), [arcs, ys]);
   const width = list.current?.getBoundingClientRect().width ?? 0;
 
   return (
@@ -191,19 +200,21 @@ export function FlowEditor({ flow, text, bindings, disabled, onChange }: {
       )}
       <div className="relative">
         <svg aria-hidden className="flow-edit__gutters" width={width + gl + gr} height={height} style={{ left: -gl }}>
-          {arcs.map((a) => {
+          {arcs.map((a, idx) => {
             const y1 = ys[a.from], y2 = ys[a.to];
             if (y1 === undefined || y2 === undefined) return null;
             const left = a.side === 'left';
+            const stepPx = left ? leftStep : rightStep;
             const x0 = left ? gl : gl + width;
-            const x = left ? gl - LANE * (a.lane + 1) : gl + width + LANE * (a.lane + 1);
+            const x = left ? gl - stepPx * (a.lane + 1) : gl + width + stepPx * (a.lane + 1);
+            const capY = capYs[idx] ?? (y1 + y2) / 2;
             const active = chosen === a.from || chosen === a.to;
             return (
               <g key={`${a.from}-${a.path}`} className={`flow-edit__arc${a.way ? ` flow-edit__arc--${a.way}` : ''}${a.path.includes('.') ? ' flow-edit__arc--out' : ''}${active ? ' is-active' : ''}`}
                 data-flow-arc={`${a.from}:${a.path}:${a.to}`}>
                 <path d={arcPath(x0, x, y1, y2)} />
                 <path className="flow-edit__head-mark" d={arrowPath(x0, y1 === y2 ? y2 + 5 : y2, left)} />
-                {a.cap !== undefined && <text x={x} y={(y1 + y2) / 2} textAnchor="middle" dominantBaseline="middle" className="flow-edit__cap">{`×${a.cap}`}</text>}
+                {a.cap !== undefined && <text x={x} y={capY} textAnchor="middle" dominantBaseline="middle" className="flow-edit__cap" data-flow-arc-cap={`${a.from}:${a.path}`}>{`×${a.cap}`}</text>}
               </g>
             );
           })}
@@ -212,6 +223,7 @@ export function FlowEditor({ flow, text, bindings, disabled, onChange }: {
           {flow.steps.map((step, i) => {
             const s = stepSentence(flow, i, bindings);
             const open = chosen === i;
+            const matched = step.kind === 'take' && takeMatches ? takeMatches(step.column, step.label) : undefined;
             return (
               <li key={step.id} data-flow-step={step.id} ref={(el) => { if (el) rows.current.set(i, el); else rows.current.delete(i); }}
                 className={`flow-step flow-edit__row${open ? ' is-chosen' : ''}${drag && 'row' in drag && drag.row === i ? ' is-dragged' : ''}${dropBefore === i ? ' is-drop-before' : ''}${dropAfter === i ? ' is-drop-after' : ''}${drag && 'end' in drag && drag.over === i ? ' is-drop-target' : ''}`}>
@@ -225,7 +237,15 @@ export function FlowEditor({ flow, text, bindings, disabled, onChange }: {
                   <span className={`flow-step__kind flow-step__kind--${step.kind}`}><Icon name={STEP_ICON[step.kind]} className="size-3.5" /></span>
                   <span className="flow-step__text" dir="auto">
                     {s.text}{s.code !== undefined && <> <code className="flow-step__code">{s.code}</code></>}
-                    {s.sub && <span className="flow-step__sub">{s.sub}</span>}
+                    {(s.sub || matched !== undefined) && (
+                      <span className="flow-step__sub">
+                        {s.sub}
+                        {matched !== undefined && <>
+                          {s.sub ? ' · ' : ''}
+                          <span data-flow-take-matches={matched}>{t('flow-take-matches', { count: matched })}</span>
+                        </>}
+                      </span>
+                    )}
                     {s.arms && (
                       <span className="flow-step__arms">
                         <span className="flow-step__arm"><b className="flow-step__arm-word flow-step__arm-word--passed">{t('flow-arm-passed')}</b><span>{s.arms.passed}</span></span>

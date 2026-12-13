@@ -82,6 +82,32 @@ export function slotAt(mids: readonly number[], from: number, y: number): number
   return to;
 }
 
+/** Non-overlapping vertical positions for loop cap labels (`×3`) on each gutter side (t-6976). */
+export function capYPositions(arcs: readonly Arc[], ys: readonly number[], minGap = 16): (number | undefined)[] {
+  const out: (number | undefined)[] = new Array<number | undefined>(arcs.length).fill(undefined);
+  for (const side of ['left', 'right'] as const) {
+    const items = arcs
+      .map((a, idx) => {
+        if (a.side !== side || a.cap === undefined) return undefined;
+        const y1 = ys[a.from], y2 = ys[a.to];
+        if (y1 === undefined || y2 === undefined) return undefined;
+        const lo = Math.min(y1, y2), hi = Math.max(y1, y2);
+        return { idx, y: (y1 + y2) / 2, lo: lo + Math.min(10, (hi - lo) / 4), hi: hi - Math.min(10, (hi - lo) / 4) };
+      })
+      .filter((x): x is { idx: number; y: number; lo: number; hi: number } => x !== undefined)
+      .sort((a, b) => a.y - b.y || a.lo - b.lo);
+    let prev = -Infinity;
+    for (const item of items) {
+      let y = item.y;
+      if (y < prev + minGap) y = Math.min(item.hi, prev + minGap);
+      if (y < item.lo) y = item.lo;
+      out[item.idx] = Math.round(y);
+      prev = y;
+    }
+  }
+  return out;
+}
+
 /** The row under `y` (each row's `[top, bottom)`), or the nearest one. */
 export function rowAt(rows: readonly (readonly [number, number])[], y: number): number | undefined {
   if (rows.length === 0) return undefined;

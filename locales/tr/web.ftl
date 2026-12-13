@@ -5275,6 +5275,10 @@ flow-sign-title = “{ $name }” akışı imzalanıp başlatılsın mı?
 flow-sign-identity-device = Bu cihazla imzalanır ({ $device }) · proje: { $project } · { $name } ({ $sha })
 flow-sign-identity = Bu cihazla imzalanır · proje: { $project } · { $name } ({ $sha })
 flow-sign-replaces = { $name } ({ $state }) akışının yerini alır.
+flow-sign-replaces-left = { $name } ({ $state }, { $left }) akışının yerini alır.
+flow-sign-left-hours = { $hours } saat kaldı, { $time } saatine kadar
+flow-sign-left-hm = { $hours } sa { $minutes } dk kaldı, { $time } saatine kadar
+flow-sign-left-min = { $minutes } dk kaldı, { $time } saatine kadar
 flow-sign-checks = Denetimler
 flow-sign-checks-none = Yok
 flow-sign-check-step = { $n }. adım:
@@ -5308,6 +5312,12 @@ flow-setup-failed = Akış başlatılamadı. Yeniden deneyin.
 flow-setup-part-idle = { $part } için çalışan ajan yok
 flow-setup-part-none = { $part } işini kimin yapacağını seçin
 flow-part-who = { $agent }, { $machine }
+flow-part-who-more = { $agent }, { $machine } (+{ $count } çalışan daha)
+flow-take-matches = { $count ->
+    [0] şu anda eşleşen görev yok
+   *[other] şu anda { $count } eşleşen görev
+}
+flow-setup-more-steps = Aşağıda başka adımlar var
 flow-part-choose = { $part } işini kim yapar
 flow-part-roles = Roller
 flow-part-agents = Tek bir ajan

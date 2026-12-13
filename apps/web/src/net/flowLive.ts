@@ -71,7 +71,13 @@ export function flowRefusal(error: unknown): string {
 export interface LiveFlowInputs<A extends TeamAgentLike & { name: string; machine: string }> {
   changes?: ReadonlyMap<string, FlowChangedV>;
   boards: readonly { projectId: string; project?: string; writer?: { id: string }; teamWriter?: string | null; folders: readonly { nodeId: string }[];
-    reviewEnabled?: boolean; tasks: readonly { flowRun?: TaskFlowRun }[] }[];
+    reviewEnabled?: boolean;
+    tasks: readonly {
+      flowRun?: TaskFlowRun;
+      status?: 'open' | 'claimed' | 'review' | 'done';
+      waitsOnArchived?: boolean;
+      fields?: { archived?: boolean | null; waits?: boolean | null; waitsOnArchived?: boolean | null; releaseReason?: string | null; labels?: readonly string[] | null } | null;
+    }[] }[];
   hubCapabilities: readonly string[];
   machines: readonly { id: string; name: string; online: boolean; capabilities?: readonly string[] }[];
   teams?: ReadonlyMap<string, TeamV>;
@@ -130,6 +136,18 @@ export function liveFlowSource<A extends TeamAgentLike & { name: string; machine
     owner: () => o.owner,
     project: (key) => boardOf(key)?.project,
     ...(o.device ? { device: o.device.name } : {}),
+    matchingTasks: (key, column, label) => {
+      const tasks = boardOf(key)?.tasks ?? [];
+      const want = label?.trim().toLowerCase();
+      const wantBlocked = column === 'blocked';
+      return tasks.filter((task) => {
+        if (task.status !== 'open') return false;
+        if (task.fields?.archived || task.fields?.waits || task.fields?.waitsOnArchived || task.waitsOnArchived) return false;
+        if (!!task.fields?.releaseReason !== wantBlocked) return false;
+        if (!want) return true;
+        return !!task.fields?.labels?.some((l) => l.trim().toLowerCase() === want);
+      }).length;
+    },
     review: (key) => !!boardOf(key)?.reviewEnabled,
     // ADR-0125 Amendment C: only a shared board's Review is switched here; a machine's own is that machine's policy.
     reviewSwitch: (key) => {

@@ -88,6 +88,8 @@ export interface FlowSource {
   project?: (key: string) => string | undefined;
   /** This device's human name, shown in the signing confirmation. */
   device?: string;
+  /** Live count of open board tasks matching a take step's column and optional label (t-6976). */
+  matchingTasks?: (key: string, column: 'todo' | 'blocked', label?: string) => number;
   /** Re-renders on a change. */
   version: number;
   /** A fixed clock (the gallery's); absent: the hub's. */

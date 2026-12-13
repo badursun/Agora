@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Flow } from './flow';
 import { connect, setEdge, type Edited } from './flowEdit';
-import { arcPath, arcsOf, arrowPath, rowAt, slotAt } from './flowGutter';
+import { arcPath, arcsOf, arrowPath, capYPositions, rowAt, slotAt } from './flowGutter';
 import { readFlow } from './flowRead';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
 
@@ -57,5 +57,19 @@ describe('flowGutter (t-6175)', () => {
     expect(rowAt(rows, -5)).toBe(0);
     expect(rowAt(rows, 999)).toBe(2);
     expect(rowAt([], 10)).toBeUndefined();
+  });
+
+  it('separates overlapping loop cap labels on the same gutter side (t-6976)', () => {
+    // Two overlapping back-edges to step 1 (as in the 12-step draft where two branches loop back to Give developer).
+    const arcs = [
+      { from: 4, to: 1, path: 'if_false' as const, side: 'left' as const, lane: 0, cap: 3, way: 'failed' as const },
+      { from: 6, to: 1, path: 'if_false' as const, side: 'left' as const, lane: 1, cap: 3, way: 'failed' as const },
+    ];
+    // Close midpoints (both near y=85..93) must be pushed apart by at least 16 px.
+    const ys = [20, 60, 80, 100, 110, 118, 126];
+    const capYs = capYPositions(arcs, ys, 16);
+    expect(capYs[0]).toBeDefined();
+    expect(capYs[1]).toBeDefined();
+    expect(Math.abs(capYs[1]! - capYs[0]!)).toBeGreaterThanOrEqual(16);
   });
 });

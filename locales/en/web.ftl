@@ -5518,6 +5518,10 @@ flow-sign-title = Sign and start “{ $name }”?
 flow-sign-identity-device = Signed with this device ({ $device }) · project { $project } · { $name } ({ $sha })
 flow-sign-identity = Signed with this device · project { $project } · { $name } ({ $sha })
 flow-sign-replaces = Replaces { $name } ({ $state }).
+flow-sign-replaces-left = Replaces { $name } ({ $state }, { $left }).
+flow-sign-left-hours = { $hours } h left, until { $time }
+flow-sign-left-hm = { $hours } h { $minutes } min left, until { $time }
+flow-sign-left-min = { $minutes } min left, until { $time }
 flow-sign-checks = Checks
 flow-sign-checks-none = None
 flow-sign-check-step = Step { $n }:
@@ -5557,6 +5561,13 @@ flow-setup-failed = The flow was not started. Try again.
 flow-setup-part-idle = { $part } has no running agent
 flow-setup-part-none = Choose who does { $part }
 flow-part-who = { $agent } on { $machine }
+flow-part-who-more = { $agent } on { $machine } (+{ $count } more running)
+flow-take-matches = { $count ->
+    [0] no matching tasks now
+    [one] 1 matching task now
+   *[other] { $count } matching tasks now
+}
+flow-setup-more-steps = More steps below
 flow-part-choose = Who does { $part }
 flow-part-roles = Roles
 flow-part-agents = One agent

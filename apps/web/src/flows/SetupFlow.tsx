@@ -3,7 +3,7 @@
 // way on when nobody runs it; each machine's own choice is shown, never changed here; the limits and the time are the owner's. Start flow
 // stays off, with its reason beside it, while the text is refused or a part has no running agent (agent-224's review).
 import * as Dialog from '@radix-ui/react-dialog';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ReviewConfirm, reviewRefusal } from '../components/BoardReviewSwitch';
 import { Icon } from '../components/Icon';
 import { Button, SegmentedControl } from '../components/kit';
@@ -82,16 +82,25 @@ function firstBinding(slot: string, current?: ProjectFlow): FlowBinding | undefi
   return role ? { slot, role } : undefined;
 }
 
-/** Whether a part has a running agent: its role's holder, or the one agent it is given to. */
-function partRuns(binding: FlowBinding | undefined, team: FlowTeam | undefined): { runs: boolean; who?: string; role?: TeamRoleName } {
-  if (!binding) return { runs: false };
+/** Whether a part has a running agent: its role's running holders (with count when more than one), or the one agent it is given to. */
+function partRuns(binding: FlowBinding | undefined, team: FlowTeam | undefined): { runs: boolean; who?: string; whoTitle?: string; runningCount: number; role?: TeamRoleName } {
+  if (!binding) return { runs: false, runningCount: 0 };
   if ('role' in binding) {
     const holders = team?.roles.filter((r) => r.role === binding.role) ?? [];
-    const holder = holders.find((r) => r.agent?.running)?.agent ?? holders[0]?.agent;
-    return { runs: !!holder?.running, who: holder ? t('flow-part-who', { agent: visible(holder.name), machine: visible(holder.machine) }) : undefined, role: binding.role };
+    const running = holders.filter((r) => r.agent?.running);
+    const holder = running[0]?.agent ?? holders[0]?.agent;
+    const who = !holder ? undefined
+      : running.length > 1
+        ? t('flow-part-who-more', { agent: visible(holder.name), machine: visible(holder.machine), count: running.length - 1 })
+        : t('flow-part-who', { agent: visible(holder.name), machine: visible(holder.machine) });
+    const whoTitle = running.length > 1
+      ? running.map((r) => t('flow-part-who', { agent: visible(r.agent!.name), machine: visible(r.agent!.machine) })).join(', ')
+      : who;
+    return { runs: running.length > 0, who, whoTitle, runningCount: running.length, role: binding.role };
   }
   const agent = team?.agents.find((a) => a.node === binding.agent.node && a.agent === binding.agent.agent);
-  return { runs: !!agent?.running, who: t('flow-part-who', { agent: visible(binding.agent.name), machine: visible(agent?.machine ?? '') }) };
+  const who = t('flow-part-who', { agent: visible(binding.agent.name), machine: visible(agent?.machine ?? '') });
+  return { runs: !!agent?.running, who, whoTitle: who, runningCount: agent?.running ? 1 : 0 };
 }
 
 const HOUR_MS = 3_600_000;
@@ -132,7 +141,7 @@ interface PendingSign {
   issuedAtMs: number;
   expiresAtMs: number;
   includeSkipPermissions: boolean;
-  replacing?: { name: string; state: FlowState };
+  replacing?: { name: string; state: FlowState; expiresAtMs?: number };
 }
 
 const bindingValue = (b: FlowBinding | undefined): string => (!b ? '' : 'role' in b ? `role:${b.role}` : `agent:${b.agent.node}/${b.agent.agent}`);
@@ -161,7 +170,18 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const locked = busy || !!pendingSign;
   const clearPending = () => { signSeq.current++; setPendingSign(undefined); };
   const selects = useRef(new Map<string, HTMLSelectElement>());
+  const [dialogEl, setDialogEl] = useState<HTMLDivElement | null>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
   const textId = useId();
+  useEffect(() => {
+    if (!dialogEl) return;
+    const update = () => setMoreBelow(dialogEl.scrollHeight - dialogEl.clientHeight - dialogEl.scrollTop > 8);
+    update();
+    dialogEl.addEventListener('scroll', update, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(dialogEl);
+    return () => { dialogEl.removeEventListener('scroll', update); observer?.disconnect(); };
+  }, [dialogEl, flow?.steps.length, editing, confirmReset]);
   const team = source.team?.(flowKey);
   const machines = source.machines(flowKey);
   const slots = partsFlow?.slots ?? [];
@@ -230,7 +250,9 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
     const snapLimits = { ...limits };
     const snapHours = hours;
     const snapSkip = skip;
-    const snapReplacing = replacing ? { name: replacing.name, state: replacing.state } : undefined;
+    const snapReplacing = replacing
+      ? { name: replacing.name, state: replacing.state, ...(!replacing.known && replacing.expiresAtMs > issuedAtMs ? { expiresAtMs: replacing.expiresAtMs } : {}) }
+      : undefined;
     setError(undefined);
     const snap: PendingSign = {
       bytes, flow: snapFlow, bindings: snapBindings, parts: snapParts, checks: snapChecks, messages: snapMessages, backNotes: snapBackNotes,
@@ -275,7 +297,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
     <Dialog.Portal>
       {/* The start window's levels (StartAgent): a role's start opened from a part, later in the page, comes over it. */}
       <Dialog.Overlay className="fixed inset-0 z-40 bg-surface-0/70 backdrop-blur-sm" />
-      <Dialog.Content aria-describedby={undefined} data-flow-setup="" aria-busy={busy || undefined}
+      <Dialog.Content ref={setDialogEl} aria-describedby={undefined} data-flow-setup="" aria-busy={busy || undefined}
         onEscapeKeyDown={(e) => { if (busy) e.preventDefault(); }} onPointerDownOutside={(e) => { if (busy) e.preventDefault(); }}
         className="kit-dialog flow-setup z-50 w-[min(66rem,calc(100vw-1rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <div className="col-span-2 grid min-w-0 gap-4">
@@ -319,9 +341,10 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
                   </Button>
                 </div>
               )}
-              <div className="mt-2 flex items-center gap-2">
-                <label htmlFor={editing || !flow ? textId : undefined} className="flex-1 text-xs font-medium text-muted">{t(editing || !flow ? 'flow-setup-text' : 'flow-steps-title')}</label>
-                <Button size="sm" variant="ghost" disabled={locked || ((editing || !flow) && !reading.ok)} data-flow-edit-text="" onClick={() => {
+              <div className="mt-2 flex min-w-0 items-center gap-2">
+                <label htmlFor={editing || !flow ? textId : undefined} className="text-xs font-medium text-muted">{t(editing || !flow ? 'flow-setup-text' : 'flow-steps-title')}</label>
+                {!editing && flow && <code className="flow-step__code truncate" data-flow-setup-name="">{visible(flow.name)}</code>}
+                <Button size="sm" variant="ghost" className="ms-auto" disabled={locked || ((editing || !flow) && !reading.ok)} data-flow-edit-text="" onClick={() => {
                   if ((editing || !flow) && !reading.ok) return;
                   clearPending();
                   setEditing((e) => !e);
@@ -332,7 +355,9 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
               {editing || !flow
                 ? <textarea id={textId} dir="ltr" spellCheck={false} rows={18} value={text} disabled={locked} data-flow-text=""
                   className="flow-setup__text" onChange={(e) => { clearPending(); setConfirmReset(false); setText(e.target.value); }} />
-                : <div className="kit-card"><FlowEditor flow={flow} text={text} bindings={bindings} disabled={locked} onChange={(next) => { clearPending(); setConfirmReset(false); setText(next); }} /></div>}
+                : <div className="kit-card"><FlowEditor flow={flow} text={text} bindings={bindings}
+                  takeMatches={source.matchingTasks ? (col, label) => source.matchingTasks!(flowKey, col, label) : undefined}
+                  disabled={locked} onChange={(next) => { clearPending(); setConfirmReset(false); setText(next); }} /></div>}
               {!reading.ok && <p role="alert" className="flow-replace m-0" data-flow-refused={reading.error.code}><Icon name="warn" className="size-4 flex-none text-danger" />{refusalLine(reading.error)}</p>}
             </div>
             <div className="grid min-w-0 content-start gap-4">
@@ -349,8 +374,8 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
                       <optgroup label={t('flow-part-roles')}>{TEAM_ROLES.map((r) => <option key={r} value={`role:${r}`}>{t(`team-role-${r}`)}</option>)}</optgroup>
                       {!!team?.agents.length && <optgroup label={t('flow-part-agents')}>{team.agents.map((a) => <option key={`${a.node}/${a.agent}`} value={`agent:${a.node}/${a.agent}`}>{visible(a.name)}</option>)}</optgroup>}
                     </select>
-                    <span className="flow-part__who">
-                      {p.who && <span className="truncate">{p.who}</span>}
+                    <span className="flow-part__who" data-flow-part-running={p.runningCount}>
+                      {p.who && <span className="truncate" title={p.whoTitle}>{p.who}</span>}
                       {!p.runs && <span className="flow-part__idle">
                         <span className="font-medium text-needs-you">{t(p.binding ? (p.who ? 'flow-part-not-running' : 'flow-part-nobody') : 'flow-part-choose-one', { part: word })}</span>
                         {p.role && <PartRoleStart flowKey={flowKey} role={p.role} demo={source.startRole ? () => source.startRole?.(flowKey, p.role as TeamRoleName) : undefined} />}
@@ -386,6 +411,12 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
             </div>
           </div>
           {error && <p role="alert" className="m-0 text-sm text-danger">{t(error)}</p>}
+          {moreBelow && (
+            <button type="button" className="flow-setup__scroll-cue" data-flow-scroll-cue=""
+              onClick={() => dialogEl?.scrollBy?.({ top: 240, behavior: 'smooth' })}>
+              <Icon name="chevronDown" className="size-3.5" />{t('flow-setup-more-steps')}
+            </button>
+          )}
           <div className="flow-setup__foot">
             <span className="flow-setup__note"><Icon name="lock" className="size-3.5 flex-none" />{t('flow-setup-only-these')}</span>
             {reason && <span className={`flow-setup__reason ${reviewOff ? 'text-muted' : 'text-needs-you'}`} data-flow-setup-reason="">{reason}</span>}
@@ -428,6 +459,13 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
   const { flow, sha8, parts, checks, messages, backNotes, machines, machineWarnKind, machineWarn, limits, issuedAtMs, expiresAtMs, includeSkipPermissions, replacing } = pending;
   const endTime = resetShortText(expiresAtMs, issuedAtMs);
   const stateKey = replacing ? `flow-state-${replacing.state.replace('_', '-')}` : undefined;
+  const replacingLeft = replacing?.expiresAtMs && replacing.expiresAtMs > issuedAtMs ? (() => {
+    const mins = Math.max(1, Math.round((replacing.expiresAtMs - issuedAtMs) / 60_000));
+    const until = resetShortText(replacing.expiresAtMs, issuedAtMs);
+    if (mins < 60) return t('flow-sign-left-min', { minutes: mins, time: until });
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return m === 0 ? t('flow-sign-left-hours', { hours: h, time: until }) : t('flow-sign-left-hm', { hours: h, minutes: m, time: until });
+  })() : undefined;
   return (
     <Dialog.Root open onOpenChange={(o) => { if (!o && !busy) onCancel(); }}>
       <Dialog.Portal>
@@ -445,7 +483,10 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
             {replacing && stateKey && (
               <p className="flow-replace m-0" data-flow-sign-replaces="">
                 <Icon name="warn" className="size-4 flex-none text-danger" />
-                {t('flow-sign-replaces', { name: visible(replacing.name), state: t(stateKey) })} {t('flow-setup-replaces', { name: visible(replacing.name) })}
+                {replacingLeft
+                  ? t('flow-sign-replaces-left', { name: visible(replacing.name), state: t(stateKey), left: replacingLeft })
+                  : t('flow-sign-replaces', { name: visible(replacing.name), state: t(stateKey) })}{' '}
+                {t('flow-setup-replaces', { name: visible(replacing.name) })}
               </p>
             )}
             <dl className="flow-kv">
