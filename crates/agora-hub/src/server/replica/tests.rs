@@ -2219,8 +2219,10 @@ async fn f2802_non_advancing_replica_ack_does_not_reset_stall_timer() {
     };
     let mut s = connect(&hub, timing).await;
     let _welcome = s.ask(cold()).await;
-    tokio::time::sleep(Duration::from_millis(60)).await;
-    for _ in 0..6 {
+    // A non-advancing ack every 80 ms is quicker than the 250 ms stall: if each one reset the timer the serve would never end. Keep sending
+    // them for up to 10 s (a loaded machine runs the stall check late, not never) and ask only that it ends; no millisecond margin.
+    let start = tokio::time::Instant::now();
+    while !s.serving.is_finished() && start.elapsed() < Duration::from_secs(10) {
         let _ = s
             .conn
             .send(&frame(
