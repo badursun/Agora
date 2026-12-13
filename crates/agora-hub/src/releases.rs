@@ -435,6 +435,7 @@ pub async fn send_binary(
     let mut granted = false;
     let mut sent: u64 = 0;
     let mut why = Why::Closed;
+    let mut wait_until: Option<tokio::time::Instant> = None;
     let mut ended_by_node = false;
     let mut file = match file {
         Ok(f) if f.metadata().is_ok_and(|m| m.is_file()) => Some(f),
@@ -461,8 +462,10 @@ pub async fn send_binary(
                 Ok(None) => break,
                 Ok(Some(f)) if f.kind == RELEASE_CREDIT => {
                     if let Ok(c) = v1::PreviewCredit::decode(f.payload.as_slice()) {
-                        credit = credit.saturating_add(u64::from(c.bytes));
-                        granted = true;
+                        if c.bytes > 0 {
+                            credit = credit.saturating_add(u64::from(c.bytes));
+                            granted = true;
+                        }
                     }
                 }
                 Ok(Some(f)) if f.kind == RELEASE_END => {
@@ -482,6 +485,7 @@ pub async fn send_binary(
             break;
         }
         if credit > 0 {
+            wait_until = None;
             let want = credit.min(size - sent).min(READ_AHEAD);
             let Some((f, buf)) = read_some(open, usize::try_from(want).unwrap_or(CHUNK)).await
             else {
@@ -504,9 +508,12 @@ pub async fn send_binary(
             continue;
         }
         file = Some(open);
-        let wait = if granted { idle } else { first_credit }
-            .min(MAX_STREAM.saturating_sub(started.elapsed()));
-        match tokio::time::timeout(wait, link.recv()).await {
+        let deadline = *wait_until.get_or_insert_with(|| {
+            let wait = if granted { idle } else { first_credit }
+                .min(MAX_STREAM.saturating_sub(started.elapsed()));
+            tokio::time::Instant::now() + wait
+        });
+        match tokio::time::timeout_at(deadline, link.recv()).await {
             Err(_) => {
                 why = Why::Expired;
                 break;
@@ -517,8 +524,10 @@ pub async fn send_binary(
             }
             Ok(Some(f)) if f.kind == RELEASE_CREDIT => {
                 if let Ok(c) = v1::PreviewCredit::decode(f.payload.as_slice()) {
-                    credit = credit.saturating_add(u64::from(c.bytes));
-                    granted = true;
+                    if c.bytes > 0 {
+                        credit = credit.saturating_add(u64::from(c.bytes));
+                        granted = true;
+                    }
                 }
             }
             Ok(Some(f)) if f.kind == RELEASE_END => {
@@ -1583,5 +1592,45 @@ mod tests {
         check.checked(5 * REFRESH_AFTER_MS);
         assert!(!check.ask(5 * REFRESH_AFTER_MS + 1));
         assert!(check.ask(6 * REFRESH_AFTER_MS));
+    }
+
+    #[tokio::test]
+    async fn zero_byte_release_credit_cannot_reset_first_credit_timeout_f2776() {
+        let dir = temp("releases-zero-credit-f2776");
+        let bin_path = dir.join("release.bin");
+        std::fs::write(&bin_path, vec![0xABu8; 4096]).unwrap();
+        let router = crate::router::Router::new();
+        let (conn, _rx) = router.register("node-b");
+        let mut out_rx = conn.preview_queue().unwrap();
+        let hub_link = router.open_release_stream("node-b").unwrap();
+        let stream_id = hub_link.stream();
+        let fetching = Arc::new(Fetching::default());
+        let slot = fetching.begin("node-b").unwrap();
+        let f = std::fs::File::open(&bin_path).unwrap();
+        let handle = tokio::spawn(send_binary(
+            hub_link,
+            Ok(f),
+            4096,
+            slot,
+            Duration::from_millis(80),
+            Duration::from_millis(80),
+        ));
+        let zero_credit = v1::PreviewCredit { bytes: 0 }.encode_to_vec();
+        let mut expired = false;
+        for _ in 0..12 {
+            router.relay_frame("node-b", stream_id, RELEASE_CREDIT, zero_credit.clone());
+            if let Ok(Some(frame)) =
+                tokio::time::timeout(Duration::from_millis(30), out_rx.recv()).await
+            {
+                if frame.kind == RELEASE_END {
+                    expired = true;
+                    break;
+                }
+            }
+        }
+        drop(conn);
+        let _ = handle.await;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(expired, "zero-byte credit must not extend timeout");
     }
 }
