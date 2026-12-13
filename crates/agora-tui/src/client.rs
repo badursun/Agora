@@ -352,6 +352,8 @@ pub struct Seen {
     /// takes them into the snapshot it holds ([`Session::take_activity`]); at most [`MAX_CONFIG_AGENTS`]. A snapshot empties it: it is
     /// newer than every line before it.
     activity: std::collections::HashMap<String, agora_protocol::v1::AgentActivity>,
+    /// ADR-0106: a `Welcome` frame that arrived while another call was waiting (via `set_aside`).
+    welcome: Option<(PersonRole, Vec<String>)>,
 }
 
 /// At most this many plan-limit readings are kept (a hub cannot make the client's memory grow).
@@ -400,6 +402,14 @@ impl Seen {
         self.overflow_bytes = 0;
         self.board_overflow_truncated = false;
         self.activity.clear();
+        self.states.clear();
+        self.configs.modes.clear();
+    }
+
+    fn note_welcome(&mut self, f: &Frame) {
+        if let Some(welcome) = decode_welcome(f) {
+            self.welcome = Some((welcome.person_role(), welcome.capabilities));
+        }
     }
 
     /// ADR-0161: keeps an `AGENT_ACTIVITY` frame's line, the newest per agent. One that does not decode, or names no agent, is dropped
@@ -992,12 +1002,20 @@ impl Session {
     /// ADR-0106: the role of the person this connection signed in as, as the hub said when it opened (the hub ends a connection whose
     /// role or grants changed). `Unspecified` from a hub that predates it: the caller learns the role as it did before.
     pub fn person_role(&self) -> PersonRole {
-        self.person_role
+        self.seen
+            .welcome
+            .as_ref()
+            .map_or(self.person_role, |(role, _)| *role)
     }
 
     /// Whether this window's hub advertised the named capability.
     pub fn supports(&self, capability: &str) -> bool {
-        self.capabilities.iter().any(|name| name == capability)
+        let caps = self
+            .seen
+            .welcome
+            .as_ref()
+            .map_or(self.capabilities.as_slice(), |(_, caps)| caps.as_slice());
+        caps.iter().any(|name| name == capability)
     }
 
     /// t-6444: the certificate ends the latest snapshot held back, by machine id, for [`crate::cert_lapse::LapseAsked::due`].
@@ -1040,15 +1058,16 @@ impl Session {
                 Ok(Ok(Some(f))) if (f.stream_id, f.kind) == (STREAM_CONTROL, kinds::WELCOME) => {
                     if let Some(welcome) = decode_welcome(&f) {
                         *person_role = welcome.person_role();
-                        *capabilities = welcome.capabilities;
+                        *capabilities = welcome.capabilities.clone();
+                        seen.welcome = Some((welcome.person_role(), welcome.capabilities));
                     }
                     Update::Quiet
                 }
                 // The answer to something typed without waiting: only a missing grant matters.
                 Ok(Ok(Some(f))) if typing.answer(&f) => Update::Quiet,
-                // A terminal being watched alongside: kept for `terminal_next`, never dropped here.
+                // A terminal being watched alongside: kept for `terminal_next`, bounded by `MAX_QUEUED_STREAM_BYTES`.
                 Ok(Ok(Some(f))) if f.stream_id >= agora_protocol::frame::FIRST_DYNAMIC_STREAM => {
-                    queue.push_back(f);
+                    queue_stream_frame(queue, f);
                     Update::Quiet
                 }
                 Ok(Ok(Some(f))) if f.stream_id == STREAM_EVENTS && f.kind == kinds::SNAPSHOT => {
@@ -1799,7 +1818,7 @@ impl Session {
 
     /// ADR-0106: `auth.forbidden` for a viewer's session, whose window only watches; nothing is sent.
     fn viewer_refused(&self) -> Result<(), String> {
-        if self.person_role == PersonRole::Viewer {
+        if self.person_role() == PersonRole::Viewer {
             return Err(agora_protocol::ErrorCode::AuthForbidden
                 .as_str()
                 .to_string());
@@ -1811,7 +1830,7 @@ impl Session {
     /// answers it to the owner only, so a member's or viewer's session (ADR-0106) does not ask: `auth.forbidden` without a request,
     /// where the hub would refuse it and write the refusal down. An older hub's session asks as before.
     pub fn usage_total(&mut self) -> Result<u64, String> {
-        if matches!(self.person_role, PersonRole::Member | PersonRole::Viewer) {
+        if matches!(self.person_role(), PersonRole::Member | PersonRole::Viewer) {
             return Err(agora_protocol::ErrorCode::AuthForbidden
                 .as_str()
                 .to_string());
@@ -2303,7 +2322,7 @@ impl Session {
     /// Keys typed into the terminal (an ordinary routed command; the machine runs them in the order sent). Fire and forget. Never sent
     /// for a viewer (ADR-0106): their window watches, and the hub would refuse and write down every key.
     pub fn terminal_input(&mut self, node: &str, terminal_id: &str, data: &[u8]) {
-        if self.person_role == PersonRole::Viewer {
+        if self.person_role() == PersonRole::Viewer {
             return;
         }
         let request = self.send_nowait(
@@ -2319,7 +2338,7 @@ impl Session {
     /// What the console sends to a terminal by itself, not typed by the user (a focus report, pointer motion): sent like typing, but
     /// a machine's refusal of it asks for no grant. Never sent for a viewer, as typing is not.
     pub fn terminal_report(&mut self, node: &str, terminal_id: &str, data: &[u8]) {
-        if self.person_role == PersonRole::Viewer {
+        if self.person_role() == PersonRole::Viewer {
             return;
         }
         let request = self.send_nowait(
@@ -2356,7 +2375,7 @@ impl Session {
     /// Asks for the terminal's size (the hub keeps the smallest its watchers asked for). Never sent for a viewer (ADR-0106): the hub
     /// refuses it, writes the refusal down, and a viewer's window does not size the agent's terminal.
     pub fn terminal_resize(&mut self, node: &str, terminal_id: &str, cols: u16, rows: u16) {
-        if self.person_role == PersonRole::Viewer {
+        if self.person_role() == PersonRole::Viewer {
             return;
         }
         self.send_nowait(
@@ -2858,6 +2877,8 @@ fn set_aside(
         }
     } else if f.stream_id == STREAM_EVENTS && is_pair_frame(&f) {
         keep_pair_frame(f, queue);
+    } else if (f.stream_id, f.kind) == (STREAM_CONTROL, kinds::WELCOME) {
+        seen.note_welcome(&f);
     } else if (f.stream_id, f.kind) == (STREAM_EVENTS, kinds::AGENT_ACTIVITY) {
         seen.note_activity(&f);
     } else if f.stream_id >= agora_protocol::frame::FIRST_DYNAMIC_STREAM {
@@ -2867,7 +2888,7 @@ fn set_aside(
 
 /// Most bytes of one stream's frames kept for a reader that is busy elsewhere (ADR-0022: a slow reader never makes memory grow).
 const MAX_QUEUED_STREAM_BYTES: usize = 2 * 1024 * 1024;
-/// The queue is only measured once it is this long, so the usual push stays cheap.
+#[cfg(test)]
 const MEASURE_QUEUE_AT: usize = 128;
 /// A frame the client makes itself: frames of this stream were dropped, the reader must watch it again (a fresh repaint).
 const KIND_BEHIND: u8 = 200;
@@ -2877,30 +2898,28 @@ const KIND_HISTORY: u8 = 4;
 /// Queues a terminal or chat frame for its reader. Past [`MAX_QUEUED_STREAM_BYTES`] for its stream, that stream's queued frames are
 /// dropped and a [`KIND_BEHIND`] marker stands in for them (and for what comes after, until the reader takes it).
 fn queue_stream_frame(queue: &mut std::collections::VecDeque<Frame>, f: Frame) {
-    if queue.len() >= MEASURE_QUEUE_AT {
-        let id = f.stream_id;
-        if queue
-            .iter()
-            .any(|q| q.stream_id == id && q.kind == KIND_BEHIND)
-        {
-            return;
-        }
-        let bytes: usize = queue
-            .iter()
-            .filter(|q| q.stream_id == id)
-            .map(|q| q.payload.len())
-            .sum::<usize>()
-            + f.payload.len();
-        if bytes > MAX_QUEUED_STREAM_BYTES {
-            queue.retain(|q| q.stream_id != id);
-            queue.push_back(Frame {
-                stream_id: id,
-                kind: KIND_BEHIND,
-                seq: None,
-                payload: Vec::new(),
-            });
-            return;
-        }
+    let id = f.stream_id;
+    if queue
+        .iter()
+        .any(|q| q.stream_id == id && q.kind == KIND_BEHIND)
+    {
+        return;
+    }
+    let bytes: usize = queue
+        .iter()
+        .filter(|q| q.stream_id == id)
+        .map(|q| q.payload.len())
+        .sum::<usize>()
+        + f.payload.len();
+    if bytes > MAX_QUEUED_STREAM_BYTES {
+        queue.retain(|q| q.stream_id != id);
+        queue.push_back(Frame {
+            stream_id: id,
+            kind: KIND_BEHIND,
+            seq: None,
+            payload: Vec::new(),
+        });
+        return;
     }
     queue.push_back(f);
 }
@@ -4616,5 +4635,36 @@ mod sign_in_tests {
             retry_after("HTTP/1.1 429 x\r\nRetry-After: Wed, 21 Oct 2026"),
             None
         );
+    }
+
+    #[test]
+    fn snapshot_at_clears_post_snapshot_states_and_modes() {
+        let mut seen = Seen::default();
+        seen.states.insert("n1/a1".into(), 2);
+        seen.configs
+            .modes
+            .insert("n1/a1".into(), (Vec::new(), "code".into()));
+        seen.snapshot_at(10);
+        assert!(seen.states.is_empty());
+        assert!(seen.configs.modes.is_empty());
+    }
+
+    #[test]
+    fn queue_stream_frame_caps_large_frames_below_128_count() {
+        let mut queue = std::collections::VecDeque::new();
+        let stream = agora_protocol::frame::FIRST_DYNAMIC_STREAM;
+        for _ in 0..6 {
+            queue_stream_frame(
+                &mut queue,
+                Frame {
+                    stream_id: stream,
+                    kind: 0,
+                    seq: None,
+                    payload: vec![b'x'; 512 * 1024],
+                },
+            );
+        }
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].kind, KIND_BEHIND);
     }
 }
