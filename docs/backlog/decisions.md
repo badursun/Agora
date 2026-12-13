@@ -177,6 +177,19 @@ ADRs whose unbuilt parts should be amended away:
     Without it `antigravity-acp` shows no plan limits (the manifest check refuses the command, and the node would not run it).
     Recommendation: accept: it keeps the invariant (the command is the kind's own program, from the manifest only) and only names
     the field per kind. The tests and code are written in agent-225's export; the build is one step after the answer.
+41. **t-6651** (and t-6694's part 2) ADR-0166 item 6: the machine page's agent list shows each agent's installed version and its last
+    `from → to`. Step 1's finding: no message carries an installed version for a kind. `AgentKind` has none (its last field is 15,
+    `update_check`); `AgentPackage.installed_version` is only for programs Agora itself installed (ADR-0142), not a Claude Code or Codex
+    the owner installed; the version is read today only in `AgentSelfUpdatePlan` (`from_version`, a bounded `<program> --version` probe
+    with the manifest's `[update] version_regex`), and the last result is only the live event `AgentSelfUpdateFinished`, which a window
+    that opened later never sees. So the list needs a schema step. (a) Two fields on `AgentKind` (`version`, `last_update`): every
+    `AgentKinds` answer, which the start picker asks all the time, would run the probes on first use (bounded 2 s each, cached by
+    program path, size and modification time), so a slow program slows the picker. (b) A new command and answer, `AgentVersions`,
+    asked only by the machine page when it opens (the page's existing "never in the background" rule), answering for each updatable
+    kind its probed version (cached the same way) and its last result (`from`, `to`, `at_ms`, the code), kept by the node in its data
+    folder across a restart; its own capability word, so an older machine shows no versions and the window says nothing. Numbers when
+    accepted (schema reservations). Recommendation: (b): the probe cost stays off the start picker, and an older node needs no change
+    to be read safely. No code before the answer. `schema`.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
