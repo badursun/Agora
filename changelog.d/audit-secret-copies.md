@@ -1,1 +1,0 @@
-- The Clipboard tab masks and never sends on its own more copies that are secrets: Stripe and Hugging Face keys, a PGP private key block, an `Authorization: Basic` header, and an address with a password in it.

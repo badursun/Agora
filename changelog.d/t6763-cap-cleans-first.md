@@ -1,1 +1,0 @@
-- Starting an agent when a machine's workspaces folder has reached its size limit now runs a clean-up first (up to 20 seconds) instead of failing at once (ADR-0064).

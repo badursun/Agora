@@ -1,1 +1,0 @@
-- A new update download is no longer interrupted when an earlier download finishes closing.

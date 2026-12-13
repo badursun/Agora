@@ -1,1 +1,0 @@
-- A clone address with a `?` query or a `#` fragment is refused, so a token typed into it is never kept in the audit or taken as the folder name.

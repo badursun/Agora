@@ -1,1 +1,0 @@
-- Hidden or direction-changing characters in the Update agents log now show as visible escapes.

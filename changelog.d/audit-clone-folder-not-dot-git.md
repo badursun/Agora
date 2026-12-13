@@ -1,1 +1,0 @@
-- A new folder or a clone's folder can no longer be named `.git` (or `GIT~1`), whether typed or taken from an address that ends in `/.git.git`.

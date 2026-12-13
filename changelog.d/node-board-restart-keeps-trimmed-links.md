@@ -1,1 +1,0 @@
-- A node's own task board keeps a finished card whose dependency or parent was removed by the finished-card trim when the node restarts; before, the restart set it aside.

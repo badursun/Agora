@@ -1,1 +1,0 @@
-- Starting a WrongStack agent in a folder now offers its earlier conversations there, as Claude Code and Codex do; picking one resumes it (ADR-0154).

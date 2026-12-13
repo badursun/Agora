@@ -1,1 +1,0 @@
-- You can now rename a machine from the terminal client's command palette (**Name this machine**), and the Machines list shows its chosen name first beside its host name (ADR-0073).

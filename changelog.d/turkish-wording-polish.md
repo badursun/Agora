@@ -1,1 +1,0 @@
-- Clearer Turkish wording for machine health, sharing, board limits, and terminal chat.

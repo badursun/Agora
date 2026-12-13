@@ -1,1 +1,0 @@
-- You can no longer forget an agent while it is still stopping or resuming.

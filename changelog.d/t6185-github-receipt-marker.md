@@ -1,1 +1,0 @@
-- Comments and reviews Agora posts to GitHub now carry a hidden marker, so a retry after a dropped connection finds the original comment instead of posting a duplicate (ADR-0146).

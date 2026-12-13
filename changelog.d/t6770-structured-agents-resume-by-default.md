@@ -1,1 +1,0 @@
-- With automatic resume on, chat agents (WrongStack, opencode, Antigravity) now resume after a restart without listing their kinds; a custom `resume.kinds` list still applies (ADR-0093).

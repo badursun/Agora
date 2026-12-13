@@ -1,1 +1,0 @@
-- A failed or refused agent update no longer shows an internal status tag under its message; only the updater's exit code is shown (ADR-0166).

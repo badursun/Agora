@@ -1,1 +1,0 @@
-- Cost totals in `agora usage` now price models correctly right after Agora starts, without waiting for a window to open first (ADR-0033).

@@ -1,1 +1,0 @@
-- A machine's card now says, before its certificate ends, when it has not renewed it about a month ahead: "Its certificate ends on <date>", with the two commands that join it again before then (ADR-0085, t-6766).

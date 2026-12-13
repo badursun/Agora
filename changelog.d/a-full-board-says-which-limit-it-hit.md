@@ -1,1 +1,0 @@
-- A refusal because a board is full now says which limit it hit and what makes room, instead of one sentence for every case: too many unfinished tasks on a shared board, an archive that other tasks still refer to, cards that older machines are still handing over, or a machine's own boards being out of room. The window and the terminal both say it, in English and Turkish.

@@ -1,2 +1,0 @@
-- Reaching your Agora through `tailscale serve` and a reverse proxy together now works without naming your Tailscale address twice, and notices link to the address that is on when `public-url` says nothing.
-- With `tailscale serve` alone, a request that came through it for an address that is not your Agora's own is now refused (ADR-0067).

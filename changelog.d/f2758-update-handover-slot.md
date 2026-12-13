@@ -1,1 +1,0 @@
-- Starting another update or restart is blocked while a finished update is still completing its restart.

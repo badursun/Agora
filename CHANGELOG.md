@@ -6,6 +6,97 @@ Each release lists what a person using Agora can now do. The reasons are in `doc
 
 _Nothing yet._
 
+## 0.3.71
+
+- Update the hub first, then the machines: the hub serves the window, and a machine left on 0.3.70 keeps working with it.
+- The hub's store stays at version 28: going back to 0.3.70 needs no backup.
+- The desktop app still updates separately from `agora update`: from the installer beside this release, or with
+  `install.sh --desktop` / `install.ps1 -Desktop`.
+- Codex can be added and updated from Settings → Agents on every system. Its download holds several programs (the code-mode host,
+  the voice host and its own search tool), so the card says how many files it writes and which one runs, and lists every file before
+  you approve (ADR-0142 Amendment C).
+- A shared board that is full of finished cards no longer stops an agent from adding a card: as for a person, the oldest finished cards are archived to make room, and the board says it is full only when too few finished cards are there to archive.
+- A refusal because a board is full now says which limit it hit and what makes room, instead of one sentence for every case: too many unfinished tasks on a shared board, an archive that other tasks still refer to, cards that older machines are still handing over, or a machine's own boards being out of room. The window and the terminal both say it, in English and Turkish.
+- The terminal client's Commands list shows the full one-hour typing permission command and its shortcut in English and Turkish.
+  The Turkish home screen uses the same form of address in its shortcuts and welcome message.
+- A node's own task board keeps a finished card whose dependency or parent was removed by the finished-card trim when the node restarts; before, the restart set it aside.
+- A clone that a machine starts a moment after you closed the window that asked for it is now still followed in your other windows, so they show its progress and can stop it. The same goes for an agent you started, a task you gave and a plan limit group you set for a machine from a window that closed before the machine answered.
+- Clearer Turkish wording for machine health, sharing, board limits, and terminal chat.
+- Stopping a Windows terminal that runs PowerShell from the Microsoft Store now also ends a program it left running in the background (for example one started with `Start-Process -WindowStyle Hidden`); it used to keep running after the stop.
+- A new update download is no longer interrupted when an earlier download finishes closing.
+- Starting another update or restart is blocked while a finished update is still completing its restart.
+- A plan limit is marked as used up only when the reported usage reaches 100%; 99.6% no longer shows as used up.
+- Untracked links now follow the same file visibility rules as other files in Diffs and Changes.
+- You can no longer forget an agent while it is still stopping or resuming.
+- Saved chat history still loads the rest of a conversation when an interrupted write left one message damaged.
+- The terminal client's board finds a project's folder and agents when its id is spelled another way (different case, or with `.git`), as the window does.
+- A card's Flow section counts a review that sends the task back ("2 of 5 times") the way it counts a failed check.
+- Dragging a wait step's time-limit link onto a step in the flow editor now keeps its time limit, so the flow still reads.
+- A machine you named keeps its name in the window when it reconnects, instead of falling back to its host name until the next full refresh.
+- Setting up a flow finds a role's running agent even when a stopped one of the same role comes first in the team, instead of saying the role is not running.
+- A machine whose clock jumped far ahead and was then set right no longer keeps a sign-in lockout, or the limit on opening live connections, forever: both now end after their own length of real time instead of staying until Agora restarts.
+- Reaching your Agora through `tailscale serve` and a reverse proxy together now works without naming your Tailscale address twice, and notices link to the address that is on when `public-url` says nothing.
+- With `tailscale serve` alone, a request that came through it for an address that is not your Agora's own is now refused (ADR-0067).
+- A hidden or direction-changing character in a Clipboard row (a copy of yours or another device's) or in a Team chat channel name an agent chose shows as its escape (`\u{202e}`) instead of being drawn; pasting and copying still use the text as it is.
+- Transferring a task on a shared board now counts against the same limit of 8 a minute as assigning tasks, so a script cannot flood a machine with repeated transfers; a retry counts too.
+- Hidden or direction-changing characters in the Update agents log now show as visible escapes.
+- In Turkish, the icon bar's "Sizi bekleyenler" place is named "Bekleyen" under its icon, so it is no longer cut to "Sizi bekle…" (its hover and screen-reader name stay "Sizi bekleyenler"); "Yeniden başlat" is in sentence case like the actions beside it, and the phone's back link "Diğer'e dön" is short enough for "Makineler" to show whole beside it.
+- A held-work notice shows a file name's hidden characters (a right-to-left override, a zero-width mark) as `\u{…}` escapes, as it already did control characters, so the name read is the name held.
+- In the Light theme the amber used for "Needs you" text, such as the plan-limit chip, is a little darker (4.25:1 to 4.82:1 against its tint), and
+  the selected row in the Agents list is a little lighter (text on it 4.38:1 to over 4.5:1), so both read at 4.5:1 or better.
+- The request in the side panel keeps its space before the time and the machine ("8 min ago · Laptop" instead of "8 min ago· Laptop").
+- On Linux, a plain terminal now recognises an agent whose program name is longer than 15 characters (the Corust agent), which the system shows cut. (ADR-0094)
+- Workspace clean-up keeps a workspace that holds an edit git hides (a tracked file marked `assume-unchanged`, or `skip-worktree` and present on disk) instead of removing it.
+- A clone address with a `?` query or a `#` fragment is refused, so a token typed into it is never kept in the audit or taken as the folder name.
+- The Clipboard tab masks and never sends on its own more copies that are secrets: Stripe and Hugging Face keys, a PGP private key block, an `Authorization: Basic` header, and an address with a password in it.
+- A new folder or a clone's folder can no longer be named `.git` (or `GIT~1`), whether typed or taken from an address that ends in `/.git.git`.
+- A machine's own board whose store is full of another project's finished cards no longer refuses a new card at once: it trims those projects' finished cards down to 100 each, as a project keeps, before it says the board is full.
+- A failed or refused agent update no longer shows an internal status tag under its message; only the updater's exit code is shown (ADR-0166).
+- The window and the terminal client's task history show "By *name* (former leader), with your permission" on a card given by the
+  project's former leader. The window also marks the former leader on the card's hand-on line. (ADR-0155, t-6710)
+- The warning for work held too long in a shared folder now also works on shared projects with 20 or more locked files.
+- A download install and an agent install work on a system with no `cp` (NixOS): the copy that makes the new program runs through Agora's own copy step instead of failing with "not found".
+- In the terminal client's chat, a prompt you sent while the agent was still answering now reads after that turn's answers, as in the
+  window; a prompt that still waits is shown last. (ADR-0090, t-6838)
+- A card on a machine's own board now shows the steps its flow took on it in the card's history ("Flow step" lines: the step, why, and how many times it went back), as a shared project's card already did (ADR-0169).
+- In the terminal client's chat tab, a tool call shows what it printed under its line: the first six rows and how many more there are.
+  `/output` shows every row and folds them again. (ADR-0090, t-6843)
+- In the terminal client's chat tab, Tab on a line that starts with `/` completes the first command the agent offers that matches
+  (`/name `) and sends nothing; with no match it does nothing, as before. (ADR-0090, t-6842)
+- Settings → Shared with agents: an item can be limited to some kinds of agent (an "Agents" row of chips beside the project; none chosen still means every kind that can use it), and the list says which kinds a limited item is for.
+- A skill in Settings → Shared with agents can now get extra files beside its `SKILL.md` from your disk, and the skill note names WrongStack among the agents that load skills.
+- The terminal client's agent list ends each row with the model and effort the agent runs with ("opus · high"), and an agent's details give its provider, its model or "Model not known", and its launch settings (ADR-0123).
+- The Helper presets you make in Settings follow you to your other signed-in devices: a preset made, changed or removed, and the one chosen as the default, show up in the next window. An older Agora that does not keep them yet leaves them in the browser, as before.
+- A click on the agent's name at the top of a pane shows its project's name large instead, in
+  every pane, with the agent, its machine and its state under it and the state as a ring around the agent's mark. The card keeps its size,
+  another click turns it back, and the choice is remembered on this device.
+- Agora now limits new live connections per address (30 at once, then one every 2 seconds) and overall (300 at once, then ten a second): past a limit a connection is turned away and told to retry later, and Agora's own machine is never limited (ADR-0067).
+- In the terminal client, typing `/` in an agent's chat now lists the agent's own commands that match what you typed (name, hint and description) in place of the usual hint, as the window's `/` menu does (ADR-0090).
+- Settings → Shared no longer says a shared server at an address that needs a secret "is not given yet": the note now says each machine fills the secret in when it starts the server, and that its policy must allow the address. A machine on an older version still shows that it needs an update.
+- Starting a WrongStack agent in a folder now offers its earlier conversations there, as Claude Code and Codex do; picking one resumes it (ADR-0154).
+- Your Agora can now download new releases by itself: with `hub.releases.fetch = auto` in `hub-policy.toml`, the release its check finds is downloaded and kept as "Get it" would, checked the same way, and nothing is updated until you press Update everything; the default stays `manual` (ADR-0019).
+- With automatic resume on, chat agents (WrongStack, opencode, Antigravity) now resume after a restart without listing their kinds; a custom `resume.kinds` list still applies (ADR-0093).
+- A machine's card now says, before its certificate ends, when it has not renewed it about a month ahead: "Its certificate ends on <date>", with the two commands that join it again before then (ADR-0085, t-6766).
+- You can now rename a machine from the terminal client's command palette (**Name this machine**), and the Machines list shows its chosen name first beside its host name (ADR-0073).
+- Local agent connections now check that the local Agora service belongs to your own user account before sending anything, and refuse another user's socket (ADR-0075).
+- Fixed: a card's "Stop for this task" always said "The flow was not stopped". It now stops the flow for that task only: the flow goes
+  on with its other tasks and does not take that card again, a card already given stays with its agent, and on a machine's own board a
+  check running for it is ended.
+- Starting an agent when a machine's workspaces folder has reached its size limit now runs a clean-up first (up to 20 seconds) instead of failing at once (ADR-0064).
+- Cost totals in `agora usage` now price models correctly right after Agora starts, without waiting for a window to open first (ADR-0033).
+- Team chat's All messages and a project's room, in the window and on the phone, now list an accepted task's notice and a flow's
+  message to you among the messages, as the right sidebar does; To me lists the flow's messages too.
+- A Health ring in the icon bar, above Settings, that turns amber when a machine's disk runs low and red when a disk or the memory
+  is almost full, marks high memory or a busy CPU in a neutral tone, and says which in words. A click lists every machine in the side area (needs a look, fine, offline) without leaving what you are
+  working on; a machine opens in Machines (ADR-0136, #1280).
+- A machine's board whose saved store is older than the finished-by-person cards no longer sets the whole board aside for one damaged card: that card is kept aside and the rest of the board opens.
+- A member whose project grant is taken away while a card's details are loading from a machine no longer gets that card's details; the request is refused.
+- Your own Team chat messages stay yours after a reload and in your other windows: they say "You", sit under "From me" and are not
+  marked as new to you (ADR-0106 Amendment A).
+- Comments and reviews Agora posts to GitHub now carry a hidden marker, so a retry after a dropped connection finds the original comment instead of posting a duplicate (ADR-0146).
+- The Agents list keeps the projects and groups you folded: they stay folded when you go to another place and back, fold the side area or
+  reload the window, on this device. A search still shows what it finds in a folded one.
+
 ## 0.3.70
 
 - Update the hub first, then the machines: the hub serves the window, and a machine left on 0.3.69 keeps working with it.

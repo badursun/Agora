@@ -1,1 +1,0 @@
-- A machine you named keeps its name in the window when it reconnects, instead of falling back to its host name until the next full refresh.

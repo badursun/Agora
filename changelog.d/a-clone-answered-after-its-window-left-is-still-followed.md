@@ -1,1 +1,0 @@
-- A clone that a machine starts a moment after you closed the window that asked for it is now still followed in your other windows, so they show its progress and can stop it. The same goes for an agent you started, a task you gave and a plan limit group you set for a machine from a window that closed before the machine answered.

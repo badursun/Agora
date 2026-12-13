@@ -1,1 +1,0 @@
-- A machine whose clock jumped far ahead and was then set right no longer keeps a sign-in lockout, or the limit on opening live connections, forever: both now end after their own length of real time instead of staying until Agora restarts.

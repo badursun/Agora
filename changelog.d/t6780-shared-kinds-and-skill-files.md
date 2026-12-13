@@ -1,2 +1,0 @@
-- Settings → Shared with agents: an item can be limited to some kinds of agent (an "Agents" row of chips beside the project; none chosen still means every kind that can use it), and the list says which kinds a limited item is for.
-- A skill in Settings → Shared with agents can now get extra files beside its `SKILL.md` from your disk, and the skill note names WrongStack among the agents that load skills.

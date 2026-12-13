@@ -1,1 +1,0 @@
-- The terminal client's board finds a project's folder and agents when its id is spelled another way (different case, or with `.git`), as the window does.

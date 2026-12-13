@@ -1,1 +1,0 @@
-- Transferring a task on a shared board now counts against the same limit of 8 a minute as assigning tasks, so a script cannot flood a machine with repeated transfers; a retry counts too.

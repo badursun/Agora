@@ -1,1 +1,0 @@
-- The warning for work held too long in a shared folder now also works on shared projects with 20 or more locked files.

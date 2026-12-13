@@ -1,1 +1,0 @@
-- Agora now limits new live connections per address (30 at once, then one every 2 seconds) and overall (300 at once, then ten a second): past a limit a connection is turned away and told to retry later, and Agora's own machine is never limited (ADR-0067).

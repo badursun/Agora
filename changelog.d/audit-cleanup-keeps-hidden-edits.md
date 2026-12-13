@@ -1,1 +1,0 @@
-- Workspace clean-up keeps a workspace that holds an edit git hides (a tracked file marked `assume-unchanged`, or `skip-worktree` and present on disk) instead of removing it.

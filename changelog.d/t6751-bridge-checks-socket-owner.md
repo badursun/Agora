@@ -1,1 +1,0 @@
-- Local agent connections now check that the local Agora service belongs to your own user account before sending anything, and refuse another user's socket (ADR-0075).

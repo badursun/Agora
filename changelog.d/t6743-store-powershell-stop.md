@@ -1,1 +1,0 @@
-- Stopping a Windows terminal that runs PowerShell from the Microsoft Store now also ends a program it left running in the background (for example one started with `Start-Process -WindowStyle Hidden`); it used to keep running after the stop.

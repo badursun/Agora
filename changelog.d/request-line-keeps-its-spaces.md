@@ -1,1 +1,0 @@
-- The request in the side panel keeps its space before the time and the machine ("8 min ago · Laptop" instead of "8 min ago· Laptop").
