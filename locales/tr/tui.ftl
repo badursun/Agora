@@ -731,7 +731,7 @@ tui-chat-thought-shown = düşünme:
 ## ADR-0090 TUI dilimi 4: bir araç çağrısının yazdığı, satırının altında katlanmış.
 tui-chat-output-more = { $count } satır daha (/output hepsini gösterir)
 tui-chat-output-rest = { $count } satır daha gösterilmiyor
-tui-chat-output-fold = (/output katlar)
+tui-chat-output-fold = (/output daraltır)
 tui-chat-output-cut = (çıktının kalanını makine kesti)
 tui-chat-queued = (bu tur bitince gönderilir)
 tui-chat-permission = izninizi istedi
@@ -1075,6 +1075,6 @@ tui-rename-keys = Enter kaydeder · Esc adı olduğu gibi bırakır · boş bır
 tui-rename-role = Makineyi yalnızca sahip adlandırabilir. Hiçbir şey gönderilmedi.
 tui-rename-nowhere = Önce bir ajan ya da makine seçin, sonra makinesini adlandırın.
 tui-rename-done = Makinenin adı artık { $name }.
-tui-rename-cleared = { $machine } artık kendi adına sahip değil.
+tui-rename-cleared = { $machine } makinesinin özel adı kaldırıldı.
 tui-rename-failed = Makine adlandırılamadı ({ $code }).
 tui-rename-old-hub = Agora’nız henüz makineleri adlandıramıyor. Önce onu güncelleyin.

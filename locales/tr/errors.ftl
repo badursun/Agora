@@ -172,7 +172,7 @@ board-full = { $limit ->
         [legacy_join] { $project_id } panosunda, eski makinelerin hâlâ aktardığı kartlar dahil { $count } kart var; alabileceği en çok { $max }. O makineleri güncelleyin ya da bazı kartları bitirin.
         [store_cards] Bu makinenin kendi panoları saklayabileceği { $max } karttan { $count } tanesini tutuyor. Yer açmak için panolarındaki bazı kartları bitirin.
         [store_bytes] Bu makinenin kendi panoları saklayabileceği { $max } bayttan { $count } baytı kullanıyor. Panolarındaki büyük kartları kısaltın ya da bitirin.
-        [team_storage] Bu makine { $project_id } için bir ekip ya da akış daha tutamıyor: deposu dolu.
+        [team_storage] Bu makine { $project_id } için başka bir ekip ya da akış saklayamıyor. Deposu dolu.
         [id] { $project_id } panosunda verilecek kart numarası kalmadı.
        *[other] { $project_id } panosu dolu.
     }
