@@ -8,6 +8,10 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 
 ## Bugs and design gaps
 
+- **WebKit phone frame logs an intermittent DataCloneError** (2026-12-13). On Linux with Playwright WebKit 2388,
+  `scripts/e2e-phone-frame.mjs` passed all 138 checks but Vite reported six errors reading `req.result` in
+  `apps/web/src/net/approval.ts` between viewport runs while Vitest ran alongside. An earlier run was clean.
+  Check whether closing a context while IndexedDB is reading causes the error and whether it occurs in a window left open.
 - **The Windows terminal-end fix is proven only on Windows 11 24H2+** (t-6965, 2026-12-13, **win**). `5081c7d6a` was run on WHITE
   (Windows 11 build 26300): there `ClosePseudoConsole` returns at once. On Windows 10 and Windows 11 before 24H2 it can wait
   indefinitely when the output is not drained; the waiter thread helps, but a reader stalled on a full queue can still keep the close

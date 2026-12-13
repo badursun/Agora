@@ -82,6 +82,32 @@ describe("a pane's head card, project first", () => {
     expect(who('a').dataset.headView).toBe('agent');
   });
 
+  it("takes its project's colour only in the project-first view, the same one in every pane of the project", () => {
+    draw([agent('a'), agent('b'), agent('c', { projectId: 'id:a' })]);
+    const head = (id: string) => host.querySelector<HTMLElement>(`[data-pane="p-${id}"] [data-pane-head]`)!;
+    const tints = () => ['a', 'b', 'c'].map((id) => head(id).dataset.projectTint);
+    expect(tints()).toEqual([undefined, undefined, undefined]);
+    act(() => who('a').click());
+    const first = tints();
+    expect(first[0]).toBeTruthy();
+    expect(first[1]).not.toBe(first[0]);
+    expect(head('a').style.getPropertyValue('--project-strength')).toBe(`var(--project-${first[0]}-tint, var(--tint))`);
+    expect(first[2]).toBe(first[0]);
+    expect(head('a').style.getPropertyValue('--project')).toBe(`var(--agent-${first[0]})`);
+    expect(who('a').querySelector('[data-project-colour]')?.getAttribute('data-project-colour')).toBe(first[0]);
+    act(() => who('a').click());
+    expect(tints()).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('stays plain with one project alone, and for an agent outside any', () => {
+    const tint = (id: string) => host.querySelector<HTMLElement>(`[data-pane="p-${id}"] [data-pane-head]`)!.dataset.projectTint;
+    draw([agent('a')]);
+    act(() => who('a').click());
+    expect(tint('a')).toBeUndefined();
+    draw([agent('a'), agent('b'), agent('c', { project: undefined, projectId: undefined })]);
+    expect([!!tint('a'), tint('c')]).toEqual([true, undefined]);
+  });
+
   it("names the folder of an agent outside any project, not its whole path", () => {
     setHeadView('project');
     draw([agent('a', { project: undefined, projectId: undefined, workspace: '/home/me/scratch' })]);

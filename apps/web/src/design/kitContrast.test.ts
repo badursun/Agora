@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { MACHINE_COLOURS } from '../net/machineColour';
 import {
   AVATAR_STRENGTH, CHIP_STRENGTH, DANGER, INDICATORS as EDITOR_INDICATORS, KIND, ON_DANGER as EDITOR_ON_DANGER, RAISED_STRENGTH, ROLE_KIT_COLOUR, STEP_KINDS, TINT_ROLES, TINT_STRENGTH,
   type KitColour, kitPalette, mix, roleColours, roleMix,
 } from '../themes/tints';
 import {
-  AGENT_COLOUR_NAMES, BUILT_IN, TOKEN_NAMES, agentColours, contrast, parseTheme, requiredContrast, themeWarnings, tintIssues, type Scheme, type Theme, type Tokens,
+  AGENT_COLOUR_NAMES, BUILT_IN, TOKEN_NAMES, agentColours, applyTheme, baseTokens, contrast, parseTheme, requiredContrast, themeWarnings, tintIssues, type Scheme, type Theme, type Tokens,
 } from '../themes/tokens';
 
 // The widget kit's derived colours (app.css, ADR-0102) computed the way the browser mixes them (`color-mix(in oklab, …)`, themes/tints.ts,
@@ -207,6 +208,36 @@ describe('tool step kind colours (ADR-0138)', () => {
         const fg = KIND[theme.scheme][k];
         expect(contrast(fg, mix(fg, TINT[theme.scheme], t['surface-1'])), `${theme.id}: ${k} icon on its tint`).toBeGreaterThanOrEqual(3);
         for (const s of SURFACES) expect(contrast(fg, t[s]), `${theme.id}: ${k} on ${s}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+});
+
+describe("an agent's head card on its project's tint", () => {
+  it('keeps the plain surface when a custom tint makes text unreadable, and clears the override on theme change', () => {
+    const tokens = { ...baseTokens('dark'), 'surface-1': '#083651', text: '#17ba77' };
+    const surface = tokens['surface-1'];
+    expect(contrast(tokens.text, surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(tokens.text, mix(agentColours(tokens).teal, TINT.dark, surface))).toBeLessThan(4.5);
+    const vars = new Map<string, string>();
+    const root = { dataset: {}, style: { setProperty: vars.set.bind(vars), removeProperty: vars.delete.bind(vars) } };
+    applyTheme(root, { tokens, scheme: 'dark' });
+    expect(vars.get('--project-teal-tint')).toBe('0%');
+    applyTheme(root, BUILT_IN[0]!);
+    expect(vars.has('--project-teal-tint')).toBe(false);
+  });
+  it('is mixed at the strength of every other soft tint', () => {
+    expect(appCss).toMatch(/\.pane-head\[data-project-tint\] \{ background: color-mix\(in oklab, var\(--project\) var\(--project-strength\), var\(--surface-1\)\);/);
+  });
+  for (const theme of BUILT_IN) {
+    it(`${theme.id}: its words, Stop in red and the state's colours read on every project's colour`, () => {
+      const t = theme.tokens;
+      const roles = roleColours(t, theme.scheme);
+      for (const c of MACHINE_COLOURS) {
+        const own = agentColours(t)[c];
+        const bg = mix(own, TINT[theme.scheme], t['surface-1']);
+        for (const [name, fg] of Object.entries({ text: t.text, 'text-muted': t['text-muted'], danger: RED[theme.scheme] })) expect(contrast(fg, bg), `${theme.id}: ${name} on ${c}`).toBeGreaterThanOrEqual(4.5);
+        for (const [name, fg] of Object.entries({ needs: roles.needs, working: roles.working, finished: roles.finished, folder: own })) expect(contrast(fg, bg), `${theme.id}: ${name} on ${c}`).toBeGreaterThanOrEqual(3);
       }
     });
   }

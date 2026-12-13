@@ -3,7 +3,7 @@ import {
   type RegionName, type SyntaxKey, type TextStyle, chromeData, noExtras, regionVar, syntaxVar, terminalVar,
 } from './look';
 import { replaceHidden } from '../net/hidden';
-import { type Control, INDICATORS, type KitColour, ROLE_TOKEN, TINT_ROLES, type TintRole, kitPalette, roleColours, tints } from './tints';
+import { type Control, INDICATORS, type KitColour, ROLE_TOKEN, TINT_ROLES, type TintRole, TINT_STRENGTH, kitPalette, mix, roleColours, tints } from './tints';
 
 // Themes are data (ADR-0068 rung 2, docs/ux/themes.md): a theme file names design tokens from design/tokens.css and their values.
 // This module is the one door from untrusted text (an imported file, this browser's storage) into a theme: it never throws, refuses
@@ -422,6 +422,19 @@ export function applyTheme(root: StyleTarget, theme: Pick<Theme, 'tokens' | 'sch
   for (const [k, v] of Object.entries(cssVariables(look))) {
     if (plain) root.style.removeProperty(k);
     else root.style.setProperty(k, v);
+  }
+  // Check each project colour once per theme change. Keep the plain surface under words and icons that lose contrast.
+  const tokens = look.tokens;
+  const roles = roleColours(tokens, s);
+  const colours = agentColours(tokens);
+  for (const name of AGENT_COLOUR_NAMES) {
+    const key = `--project-${name}-tint`;
+    const colour = colours[name];
+    const bg = mix(colour, TINT_STRENGTH[s], tokens['surface-1']);
+    const readable = [tokens.text, tokens['text-muted'], roles.danger].every((fg) => contrast(fg, bg) >= 4.5)
+      && [colour, roles.needs, roles.working, roles.finished].every((fg) => contrast(fg, bg) >= 3);
+    if (readable) root.style.removeProperty(key);
+    else root.style.setProperty(key, '0%');
   }
   const extra = plain ? {} : extraVariables(theme, look);
   for (const k of EXTRA_VARS) {

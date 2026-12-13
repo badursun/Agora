@@ -289,11 +289,13 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
     const failed = endedWithError(a);
     const byProject = headShows === 'project';
     const project = visibleText(folderNameOf(a) || a.name);
+    const colour = byProject ? projectColour(a.projectId) : undefined;
     const stateWord = shown.short ?? t(failed ? 'fleet-failed' : `state-${shown.state}`);
     const headTitle = [project, visibleText(a.name), visibleText(a.machine), shown.word ?? stateWord].filter(Boolean).join(' · ');
     const agentName = <><bdi className="truncate" data-pane-who-name="">{visibleText(a.name)}</bdi><AgentNumber label={numbers.get(a.id)} fit /><RoleBadge {...roles.get(a.id)} compact={folded} />{folded && <NoAskBadge agent={a} bare />}{folded && <FinishedMark agentId={a.id} compact />}</>;
     return (
-      <div className={`pane-head${folded ? ` pane-head--bar ${barRing(p)}` : ''}`} data-pane-head="" data-view={p.panel} data-bar-folded={folded ? '' : undefined}>
+      <div className={`pane-head${folded ? ` pane-head--bar ${barRing(p)}` : ''}`} data-pane-head="" data-view={p.panel} data-bar-folded={folded ? '' : undefined}
+        data-project-tint={colour} style={colour && ({ '--project': machineColourVar(colour), '--project-strength': `var(--project-${colour}-tint, var(--tint))` } as CSSProperties)}>
         {folded && machineIds.length > 1 && a.machineId && frameColours.get(a.machineId) &&
           <span className="pane-bar__machine" data-machine-colour={frameColours.get(a.machineId)} title={t('pane-machine-colour', { machine: a.machine })}
             style={{ background: machineColourVar(frameColours.get(a.machineId) as MachineColour) }} />}
@@ -308,7 +310,7 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
           </button>
           {byProject ? <>
             <span className="pane-head__names">
-              <span className="pane-head__project"><ProjectFolder colour={projectColour(a.projectId)} className="size-5" /><bdi className="truncate" data-pane-who-folder="">{project}</bdi></span>
+              <span className="pane-head__project"><ProjectFolder colour={colour} className="size-5" /><bdi className="truncate" data-pane-who-folder="">{project}</bdi></span>
               <span className="pane-head__where" data-pane-who-where=""><span className="pane-head__agent">{agentName}</span>
                 {a.machine && <span className="pane-head__machine" data-pane-who-machine="">{visibleText(a.machine)}</span>}
                 {!conversationShowsState && <span className="pane-head__word-state" data-pane-who-state="">{stateWord}</span>}</span>

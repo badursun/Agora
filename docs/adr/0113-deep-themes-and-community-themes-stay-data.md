@@ -195,6 +195,10 @@ with agent-113):
 - **The terminal client** draws a project heading's name in its project's default colour (the same vectors; it keeps no choice).
 - **A known limit.** The four colours are also the agent avatars' (an agent named "claude · teal"), and a machine and a project
   can share one; each mark says which it is by its shape (a line, a folder, an avatar), never by the colour alone.
+- **Proposed, 2026-12-13: project colour on the project-first head card.** Only the project-first view adds a soft background
+  (`--tint`) and a hairline in the project's colour. Keep the plain background if the tint would take text below 4.5:1 contrast
+  or an indicator below 3:1. This helps people distinguish projects in narrow panes where the name may be cut short.
+  The machine keeps its line. The four colours repeat, so the name still identifies the project.
 
 2026-12-01 (the maintainer's "evet hepsine evet" of 2026-12-01, to agent-113's recommendation list): a frame colour chosen on one device is synced to the person's other devices as a third UserSettings key,
 later (schema and a short ADR when it is built).

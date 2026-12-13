@@ -354,7 +354,8 @@ agents keep running, sends `HubRestartPlain`, and follows the hub link back.
 
 **Project colour** (ADR-0113 amendment, t-571): with two projects or more, each project has a colour too, from the same four, on its
 **folder icon** wherever the project is named: the Agents list's folder rows, its Project headings and an agent's header. The line on
-the pane bar stays the machine's, so each mark means one thing. A project is one colour on every machine and in every worktree. Its
+the pane bar stays the machine's, so each mark means one thing. In the project-first view, an agent’s head card is softly tinted in its project's
+colour ([shell-chrome.md](shell-chrome.md)). A project is one colour on every machine and in every worktree. Its
 colour is changed in one place, the palette menu on its heading when the list is grouped by **Project**, and kept in this browser;
 a folder outside any project has none. A known limit: the agent avatars use the same four colours, and a machine and a project can
 share one; the shape (line, folder, avatar) says which is which.
