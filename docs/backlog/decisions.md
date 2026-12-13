@@ -134,6 +134,14 @@ ADRs whose unbuilt parts should be amended away:
     `ChatExport` (CommandRequest 225) and `ChatExportResult` (CommandOk 106), capability `chat.export.v1`, fixtures, labels carried in the
     request so the node makes no user-facing text, and an answer capped under one frame (1 MiB), so a long conversation arrives
     truncated. Recommendation: (a), which needs the maintainer's word only on "made by the node" becoming "made from what the node sent".
+38. **t-6699** ADR-0113 Amendment (Proposed): a second built-in icon set, `rounded` (Tabler, MIT; one glyph per name on the same grid and
+    stroke; its own lazy chunk of about 2.9 kB gzip, so the window's budget does not move), a new value of the closed `chrome.icons`
+    list. The decision: it is the first value added to a closed list after format 2 shipped. The format number stays 2, and a window or
+    terminal client older than the change refuses the whole theme that names `rounded` (not applied, kept as it was on the synced
+    devices, named in the older window's *Your packs and devices*; nothing is lost or guessed; no fallback to `lines`, since that code is
+    shipped). No shipped theme names it, so only a person who picks it, on a device that is behind, meets that. The editor's Icons hint
+    says so. A fallback for future words in this one field is a separate, later decision. Recommendation: accept. The code is built and
+    gated in agent-226's export `~/.cache/agt-tests-226/x-6699` and is pushed after the decision.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against

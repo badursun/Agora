@@ -198,3 +198,50 @@ with agent-113):
 
 2026-12-01 (the maintainer's "evet hepsine evet" of 2026-12-01, to agent-113's recommendation list): a frame colour chosen on one device is synced to the person's other devices as a third UserSettings key,
 later (schema and a short ADR when it is built).
+
+## Amendment: a second icon set, and a closed list gains a value (Proposed 2026-12-13, t-6699)
+
+**Status: Proposed.** The maintainer decides (`docs/backlog/decisions.md`, item 38); nothing below is built on main. The code is drafted
+and gated in agent-226's export `~/.cache/agt-tests-226/x-6699` and waits for this decision.
+
+Roadmap M5.8 ("more than one icon set") and decision 2 above ("chrome includes one of the built-in icon sets"): today `chrome.icons` has
+one word, `lines`. This amendment adds a second, **`rounded`**.
+
+- **What it is.** Tabler's outline icons (MIT, Copyright (c) 2020-2026 Paweł Kuna, `@tabler/icons` 3.58.0), one glyph for each of the 68
+  names the window draws, on the same 24-unit grid with the same 2-unit round stroke as Lucide's, so `Icon` draws both the same way. The
+  systems a machine runs (Windows, macOS, Linux) keep their own marks in both sets. Vendored as plain path data by
+  `scripts/vendor-icons.mjs` (the source version is named in the script and in the generated file's first line, so a re-run gives the same
+  file), with the notice in `THIRD_PARTY.md`.
+- **Its own chunk.** The set is a chunk of its own (about 2.9 kB gzip), fetched the first time a theme names it. The first set stays in the
+  window's own chunk, so the window's gzip budget does not move (the build's size check passes: the window 96.2 %). While the chunk loads,
+  and for a name the set has no glyph for, the window draws `lines`: never a blank.
+- **`lines` stays the default** for the format, the built-in themes, every starter theme and an absent key. No shipped theme names
+  `rounded`: a person has it only by choosing it in the editor's Icons row (or by importing a theme that names it).
+- **The terminal client** draws no icons. Its theme reader accepts the word (so it does not refuse such a theme) and ignores it.
+- **The hub** holds a person's themes as opaque values (`agora.themes.sync.v1`) and checks none of it, so nothing changes there.
+
+**The consequence this amendment asks the maintainer to accept.** This is the first value added to a closed list after format 2
+shipped, and the format number stays 2 (the file's shape does not change; a list's values are the reader's). A reader older than this
+change (a window, or a terminal client, from before it) does not know the word, and reads a theme that names it as it reads any bad
+value (`docs/ux/themes.md`, "A theme with any problem ... is refused as a whole"): the theme is not applied, **nothing is guessed, and
+nothing is lost**. For the themes synced between a person's devices the existing rule already covers it: "something the window cannot
+read is not applied ... until then it is written back as it was, so a theme from a newer window survives an older one", and the editor of
+the older window names it under *Your packs and devices* with its problem. So an older window does **not** fall back to `lines`: that
+code is already shipped and cannot be changed. Who meets this: only a person who picked `rounded`, on a device that is behind.
+
+**A warning in the editor, if cheap.** The editor cannot know what another device runs, so the warning is a fixed line in the Icons
+row's hint: "Rounded is newer: a window or terminal client older than this one does not read a theme that uses it." (en and tr words in
+`web.ftl`). One locale key per language; no new logic. It is in the drafted code.
+
+**Separate, later: a fallback for future words.** A reader could treat an unknown word in this one field as `lines` plus a warning, so a
+theme that names a future set would still apply on an older window. That changes the format-2 rule that a bad list value refuses the whole
+theme, for one field, and it only helps readers written after it ships. It is **not** part of this amendment and not decided here: it
+would need its own decision (and a note in `docs/ux/themes.md` on which fields may do so), and the same rule for the terminal client.
+
+**What the build is** (drafted, gated in the export, not pushed): `look.ts`'s list gains `rounded`; `iconSetRounded.ts` (generated) and
+`iconSets.ts` (the chosen set, loaded on demand, a word no set has keeps `lines`); `Icon.tsx` draws from the chosen set; `applyTheme`
+tells it the word; the editor's Icons row shows "Rounded" (en and tr); the terminal client's list takes the word; `docs/ux/themes.md`
+(the chrome table, "Not yet" list), `THIRD_PARTY.md`, a changelog fragment. Tests: every name has a glyph in the new set, the word is
+after `lines` in the list, the set is drawn after it loads and `lines` again after a change back (also when the person changes theme
+before the chunk arrives, and for a word no set has), and the format-2 round trip. Screenshots of Lines and Rounded in both themes were
+read; the Docker visual run for `lines` is the gate for "pixel-identical".
