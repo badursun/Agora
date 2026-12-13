@@ -4410,8 +4410,8 @@ time the older of its clocks crosses another threshold (so a hub can drop what w
 no longer shared says once that it holds nothing. For a project on this machine only the node delivers the notice into its own broker
 as the hub's would arrive (origin `hub`, from `workspace`, kind `message`), to the project's bound leader when it runs on this node,
 else to every agent running in that folder; its body is JSON data, `{"workspace": "held", folder, held_paths, first_paths,
-oldest_held_ms, ahead_commits, ahead_since_ms, threshold_ms, agents_working_here}`, each listed path's control characters escaped
-(`\u{1b}`).
+oldest_held_ms, ahead_commits, ahead_since_ms, threshold_ms, agents_working_here}`, each listed path's control characters and hidden
+characters (bidi overrides, zero-width marks) escaped (`\u{1b}`).
 
 **The hub step (2b, `crates/agora-hub/src/hub/held_notices.rs`).** The hub agrees on `workspace.held_notice.v1`, so it keeps Event 133's
 body from a link that agreed. Its view keeps the latest event of each folder that holds (`View::workspace_held`, keyed as the folder's

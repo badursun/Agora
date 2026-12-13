@@ -1,0 +1,1 @@
+- A held-work notice shows a file name's hidden characters (a right-to-left override, a zero-width mark) as `\u{…}` escapes, as it already did control characters, so the name read is the name held.

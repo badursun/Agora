@@ -254,12 +254,14 @@ fn age_steps(now_ms: u64, held: &Held, threshold_ms: u64) -> u64 {
     }
 }
 
-/// A path as an event and a notice list it: control characters escaped (`\u{1b}`), then cut to [`PATH_BYTES`].
+/// A path as an event and a notice list it: control characters and hidden ones (bidi overrides, zero-width marks: [`crate::text::is_hidden`])
+/// escaped (`\u{1b}`), then cut to [`PATH_BYTES`].
 fn listed(path: &str) -> String {
-    let escaped: String = if path.chars().any(char::is_control) {
+    let unseen = |c: char| c.is_control() || crate::text::is_hidden(c);
+    let escaped: String = if path.chars().any(unseen) {
         path.chars()
             .map(|c| {
-                if c.is_control() {
+                if unseen(c) {
                     c.escape_unicode().to_string()
                 } else {
                     c.to_string()
@@ -513,6 +515,27 @@ mod tests {
         let mut c = FolderClocks::new();
         c.look(0, ["a\x1b[2Jb"], none, 0);
         assert_eq!(c.held(T, T).first_paths, ["a\\u{1b}[2Jb"]);
+    }
+
+    /// Evidence audit, T137: a name with a hidden character (a right-to-left override reorders what follows it, a zero-width space is
+    /// not drawn) is escaped as a control character is, so a notice shows the name that was held, as `text::visible` does for titles.
+    #[test]
+    fn a_listed_path_has_its_hidden_characters_escaped_too() {
+        let mut c = FolderClocks::new();
+        c.look(
+            0,
+            ["src/a\u{202e}gpj.rs", "b\u{200b}c", "ok/\u{e9}\u{1f600}.rs"],
+            none,
+            0,
+        );
+        assert_eq!(
+            c.held(T, T).first_paths,
+            [
+                "b\\u{200b}c",
+                "ok/\u{e9}\u{1f600}.rs",
+                "src/a\\u{202e}gpj.rs"
+            ]
+        );
     }
 
     #[test]
