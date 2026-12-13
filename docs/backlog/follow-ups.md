@@ -749,3 +749,4 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   (`theme-editor`, `theme-import`, `plugin-panel`), and remove this line; the phone's Theme shots already work.
 - The terminal client's layouts have not been read against the UI vocabulary or in Turkish (t-6672; its text has): run
   `cargo run -p agora-tui --example app_demo` on mac or WHITE, in English and with `AGORA_LANG=tr`, read every screen, remove this line.
+- **Hub fencing group (F2779, F2799, F2800), prepared, not pushed.** Proofs are graded in [the plan](../reviews/2026-12-13-fencing-takeover-drill-plan.md): 14a (a record's sole CA block, the superseded cache) is red/green proven; 14b (a fenced hub refuses enrollment, pairing, node queries; previous-CA expiry on an open connection) has one red-proven part and five parts that need red tests first. It waits for the takeover drill (t-6638) and goes in the next release with it; the diffs are in the pile hand-over.
