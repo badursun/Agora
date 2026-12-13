@@ -1039,6 +1039,7 @@ audit-action-settings-set = Tüm cihazları için bir ayarı kaydetti
 audit-setting-themes = Temalar
 audit-setting-agent-names = Ajan adları
 audit-setting-projects = Proje listesi
+audit-setting-ready-presets = Yardımcı ayarları
 audit-action-pair-open = Yeni makinelerin katılmak istemesine izin verdi
 audit-action-pair-close = Yeni makinelerin katılmak istemesini kapattı
 audit-action-pair-status = Yeni makinelerin katılmak isteyip isteyemeyeceğine baktı
