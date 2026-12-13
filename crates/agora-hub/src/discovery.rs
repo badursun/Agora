@@ -550,9 +550,11 @@ impl Responder {
         let local = socket.local_addr()?;
         let stop = Arc::new(AtomicBool::new(false));
         let mut threads = Vec::new();
-        let me = Arc::clone(self);
+        let me = Arc::downgrade(self);
         let flag = Arc::clone(&stop);
-        threads.push(std::thread::spawn(move || me.serve(&socket, &flag)));
+        threads.push(std::thread::spawn(move || {
+            Self::serve_weak(me, &socket, &flag)
+        }));
         // IPv6: the same port, its own socket, the group joined on each interface that will have it; none joined, no socket.
         let mut joined6 = Vec::new();
         if let Some(v6) = &self.cfg.ipv6 {
@@ -569,9 +571,11 @@ impl Responder {
                 {
                     // Before the thread that answers starts: it answers only on these interfaces.
                     self.set_scopes6(joined6.clone());
-                    let me = Arc::clone(self);
+                    let me = Arc::downgrade(self);
                     let flag = Arc::clone(&stop);
-                    threads.push(std::thread::spawn(move || me.serve(&socket6, &flag)));
+                    threads.push(std::thread::spawn(move || {
+                        Self::serve_weak(me, &socket6, &flag)
+                    }));
                 } else {
                     joined6.clear();
                 }
@@ -610,12 +614,15 @@ impl Responder {
             .unwrap_or_default()
     }
 
-    fn serve(&self, socket: &UdpSocket, stop: &AtomicBool) {
+    fn serve_weak(me: std::sync::Weak<Self>, socket: &UdpSocket, stop: &AtomicBool) {
         let mut buf = [0u8; 2048];
-        while !stop.load(Ordering::SeqCst) {
+        while !stop.load(Ordering::SeqCst) && me.strong_count() > 0 {
             match socket.recv_from(&mut buf) {
                 Ok((n, src)) => {
-                    if let Some(reply) = self.answer(&buf[..n], src) {
+                    let Some(this) = me.upgrade() else {
+                        break;
+                    };
+                    if let Some(reply) = this.answer(&buf[..n], src) {
                         let _ = socket.send_to(&reply, src);
                     }
                 }
@@ -996,8 +1003,11 @@ impl Drop for Responder {
             .take()
         {
             r.stop.store(true, Ordering::SeqCst);
+            let cur = std::thread::current().id();
             for t in r.threads {
-                let _ = t.join();
+                if t.thread().id() != cur {
+                    let _ = t.join();
+                }
             }
         }
     }
@@ -2206,5 +2216,24 @@ mod tests {
             )
             .refused
         );
+    }
+
+    #[test]
+    fn f2798_dropping_responder_stops_serve_thread_without_arc_cycle() {
+        let r = Responder::new(Config {
+            bind: Ipv4Addr::LOCALHOST,
+            port: 0,
+            hub_port: 8443,
+            name: Box::new(|| "test".into()),
+            ca_fingerprint: [0u8; 32],
+            version: "0.1.0",
+            addresses: Box::new(Vec::new),
+            ipv6: None,
+            find: None,
+        });
+        r.sync(true).unwrap();
+        let weak = Arc::downgrade(&r);
+        drop(r);
+        assert!(weak.upgrade().is_none());
     }
 }
