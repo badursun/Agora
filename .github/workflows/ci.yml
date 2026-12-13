@@ -294,6 +294,9 @@ jobs:
       - name: The owner hands a task on at its holder's checkpoint on the shared board, across two machines (ADR-0156 slice 3, t-3205 S8b)
         run: node scripts/e2e-task-handon-shared.mjs
         timeout-minutes: 5
+      - name: A project's team on one machine and on two, its roles, leader, give and review, and the window's Team tab (ADR-0155, t-6839)
+        run: node scripts/e2e-team.mjs
+        timeout-minutes: 10
       - name: Panes move by pointer events, so the desktop app's native file drop can stay on (t-3078)
         run: node scripts/e2e-pane-move.mjs
         timeout-minutes: 5

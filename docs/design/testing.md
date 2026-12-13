@@ -43,6 +43,7 @@ in WebKit (`E2E_ENGINE=webkit`, the desktop app's engine on macOS) under both fr
 | The grid, a divider, maximize, a pane as a tab, a saved layout | `e2e-layout` | default | no |
 | Typing into a terminal under signed input (the terminal's own replies never ask) | `e2e-terminal-typing-grant` | default | yes |
 | Handing a task on at its holder's checkpoint, on a machine's board and on the shared board | `e2e-task-handon`, `e2e-task-handon-shared` | default | yes |
+| A project's team (ADR-0155): roles, leader, give and review on one machine's board and on the hub's board of two machines, the window's Team tab and its changes reaching the machine; a machine board that holds the team alone is the project's one board (t-6238) | `e2e-team` | default | yes |
 | Writing in Team chat (each agent gets it as a person's message) | `e2e-team-chat-post` | shell and old | WebKit only |
 | Team chat's composer in a room: a typed draft keeps its room when another is chosen, and only that room's agents get it | `e2e-live-controls` | shell | yes, and WebKit |
 | Team chat after a reload | `e2e-team-chat-reload` | default | yes |

@@ -431,22 +431,20 @@ try {
     await page.reload();
     await sleep(1500);
     if (!(await plainButton.isVisible())) await showProjects();
-    // The team is on laptop's board: that board has the Team tab, and the hub's copy of the project has none (t-2981).
-    const writerBoard = page.locator(`button[data-project-id="${plainPid}"]`).filter({ hasText: 'laptop' });
-    if (!(await writerBoard.count())) return false;
-    await writerBoard.first().click();
+    // The team is on laptop's board, and that board holds the project's team alone: it is the project's one board (t-6238 step A), so the
+    // project has one button, and its board has the Team tab.
+    const boardButtons = page.locator(`button[data-project-id="${plainPid}"]:visible`);
+    const buttons = await boardButtons.count();
+    if (!buttons) return false;
+    await boardButtons.first().click();
     await page.locator('[data-project-tab="team"]').click();
     const r = await rows(page.locator('[data-project-team]'));
     if (!r.length) return false;
     await page.keyboard.press('Escape');
-    await plainButton.click();
-    await page.locator('[data-project-tab="tasks"]').waitFor();
-    const hubCopyTabs = await page.locator('[data-project-tab="team"]').count();
-    await page.keyboard.press('Escape');
-    return { r, hubCopyTabs };
+    return { r, buttons };
   }, 10000);
   check(!!plainSeen, `the window shows the leader of a project whose board has Review off (${plainSeen?.r || 'No leader yet'}) [t-2981]`);
-  check(plainSeen?.hubCopyTabs === 0, `the hub's copy of that project offers no Team tab beside its machine's board [t-2981]`);
+  check(plainSeen?.buttons === 1, `that project has one board in the window, its machine's, not a second copy of it from the hub (${plainSeen?.buttons} boards) [t-2981, t-6238]`);
   // A change made there goes to laptop at the version the window shows: Remove as leader.
   const plainShow = () => {
     const lines = team('show', plainPid).out.trim().split('\n').filter((l) => l.includes('\t'));
@@ -454,7 +452,7 @@ try {
   };
   let plainSaid = 'no Team tab';
   if (plainSeen) {
-    await page.locator(`button[data-project-id="${plainPid}"]`).filter({ hasText: 'laptop' }).first().click();
+    await page.locator(`button[data-project-id="${plainPid}"]:visible`).first().click();
     await page.locator('[data-project-tab="team"]').click();
     const plainBox = page.locator('[data-project-team]');
     await plainBox.waitFor();
