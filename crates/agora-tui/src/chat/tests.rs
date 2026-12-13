@@ -665,3 +665,54 @@ fn loaded_pages_stay_while_live_entries_come_and_a_snapshot_resets_them() {
     assert_eq!(ids(&entries), (2001..=2010).collect::<Vec<_>>());
     assert_eq!(older_ask(&entries, &older), Some(2001));
 }
+
+mod slash {
+    use super::super::slash_matches;
+    use agora_protocol::v1::AgentCommand;
+
+    fn cmd(name: &str, description: &str) -> AgentCommand {
+        AgentCommand {
+            name: name.into(),
+            description: description.into(),
+            input_hint: String::new(),
+        }
+    }
+
+    fn names(list: &[&AgentCommand]) -> Vec<String> {
+        list.iter().map(|c| c.name.clone()).collect()
+    }
+
+    /// The window's `/` menu order: names that start with the word, then those that contain it or whose description does, the agent's
+    /// order in each, a repeated name once, at most eight, and nothing when the line is not asking for a command.
+    #[test]
+    fn the_typed_word_picks_the_agents_commands_as_the_windows_menu_does() {
+        let list = vec![
+            cmd("compact", "shrink the conversation"),
+            cmd("/review", "review the code"),
+            cmd("init", "write a CLAUDE.md"),
+            cmd("Compact", "a repeat of the first"),
+            cmd("recompact", "contains the word"),
+            cmd("clear", "compact the screen"),
+        ];
+        assert_eq!(
+            names(&slash_matches(&list, "/comp")),
+            ["compact", "recompact", "clear"]
+        );
+        // `/` alone: everything, once each, in the agent's order.
+        assert_eq!(
+            names(&slash_matches(&list, "/")),
+            ["compact", "/review", "init", "recompact", "clear"]
+        );
+        // The match ignores case and the leading slash an agent may put on a name.
+        assert_eq!(names(&slash_matches(&list, "/REV")), ["/review"]);
+        // A space ends the word: the line is a request with arguments, no longer a menu.
+        assert!(slash_matches(&list, "/compact now").is_empty());
+        assert!(slash_matches(&list, "compact").is_empty());
+        assert!(slash_matches(&list, "").is_empty());
+        assert!(slash_matches(&list, "/a/b").is_empty());
+        assert!(slash_matches(&[], "/x").is_empty());
+        // At most eight.
+        let many: Vec<AgentCommand> = (0..20).map(|i| cmd(&format!("c{i}"), "")).collect();
+        assert_eq!(slash_matches(&many, "/c").len(), 8);
+    }
+}

@@ -1,0 +1,1 @@
+- In the terminal client, typing `/` in an agent's chat now lists the agent's own commands that match what you typed (name, hint and description) in place of the usual hint, as the window's `/` menu does (ADR-0090).

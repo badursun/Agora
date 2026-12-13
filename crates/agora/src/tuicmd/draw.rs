@@ -9,7 +9,7 @@ pub(super) fn conversation_lines(say: &Say, c: &Console, p: &ChatPane, pane: Are
     let f = conversation_frame(say, c, p, pane);
     let watching = f.watching;
     // M3.3: scrolled back as far as the wheel took the tab (`App.scroll`, clamped on a copy).
-    let mut lines = render_chat_view_back(
+    let mut lines = agora_tui::render::render_chat_view_back_with(
         &p.entries,
         &f.speaker,
         &String::from_utf8_lossy(&p.typed),
@@ -19,6 +19,7 @@ pub(super) fn conversation_lines(say: &Say, c: &Console, p: &ChatPane, pane: Are
         watching,
         f.view,
         c.app.scroll,
+        &p.commands,
     );
     let (head, waiting) = (f.head, f.waiting);
     // What goes above the line being typed; a viewer's chat has none (ADR-0106).
@@ -375,7 +376,7 @@ fn conversation_frame(say: &Say, c: &Console, p: &ChatPane, pane: Area) -> Conve
 pub(super) fn conversation_max_back(say: &Say, c: &Console, p: &ChatPane, pane: Area) -> usize {
     let text = |id: &str, args: &[(&str, Arg)]| say.text(id, args);
     let f = conversation_frame(say, c, p, pane);
-    agora_tui::render::chat_max_back(
+    agora_tui::render::chat_max_back_with(
         &p.entries,
         &f.speaker,
         &String::from_utf8_lossy(&p.typed),
@@ -383,6 +384,7 @@ pub(super) fn conversation_max_back(say: &Say, c: &Console, p: &ChatPane, pane: 
         &text,
         f.watching,
         f.view,
+        &p.commands,
     )
 }
 
@@ -399,6 +401,8 @@ pub(super) struct ChatPane {
     pub(super) snapshot: Option<agora_protocol::v1::AgentSnapshot>,
     /// ADR-0090: the settings the agent reported last (and switched here since), and whether its thinking is shown.
     pub(super) options: Vec<agora_protocol::v1::SessionConfigOption>,
+    /// ADR-0090: the commands the agent offers (`AgentCommands`), for the `/` rows under the line being typed.
+    pub(super) commands: Vec<agora_protocol::v1::AgentCommand>,
     pub(super) thoughts: bool,
     /// M3.3: the pages read from the machine before what the live conversation holds.
     pub(super) older: agora_tui::chat::Older,
@@ -448,6 +452,12 @@ pub(super) fn follow_chat(
                 options: session
                     .configs()
                     .options
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_default(),
+                commands: session
+                    .configs()
+                    .commands
                     .get(id)
                     .cloned()
                     .unwrap_or_default(),
@@ -516,6 +526,11 @@ pub(super) fn chat_input(
 pub(super) fn take_report(pane: &mut ChatPane, configs: &agora_tui::client::Configs) {
     pane.options = configs
         .options
+        .get(&pane.agent)
+        .cloned()
+        .unwrap_or_default();
+    pane.commands = configs
+        .commands
         .get(&pane.agent)
         .cloned()
         .unwrap_or_default();

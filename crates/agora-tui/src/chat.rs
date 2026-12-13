@@ -9,7 +9,7 @@
 
 use agora_i18n::{key, Arg};
 use agora_protocol::v1::{
-    AgentSnapshot, AgentState, ChatEntry, ChatKind, ChatRole, PermissionOutcome,
+    AgentCommand, AgentSnapshot, AgentState, ChatEntry, ChatKind, ChatRole, PermissionOutcome,
     SessionConfigCategory, SessionConfigOption, SessionConfigType, ToolStatus,
 };
 
@@ -213,6 +213,38 @@ pub fn waiting(entries: &[ChatEntry]) -> usize {
         .iter()
         .filter(|e| e.queued && e.role == ChatRole::User as i32)
         .count()
+}
+
+/// The most agent commands the hint rows show at once.
+pub const MAX_SLASH_SHOWN: usize = 8;
+
+/// ADR-0090: the commands the agent offers that match a line being typed, as the window's `/` menu filters them (`slash.ts`): `typed`
+/// is `/` and the first word (no space yet); the ones whose name starts with the word come first, then those that contain it or whose
+/// description does (case-insensitive), each group in the agent's order, a name that repeats counted once. Nothing when the line is not
+/// asking for a command. The words are the agent's: untrusted, so the caller shows them through [`plain`].
+pub fn slash_matches<'a>(commands: &'a [AgentCommand], typed: &str) -> Vec<&'a AgentCommand> {
+    let Some(query) = typed.strip_prefix('/') else {
+        return Vec::new();
+    };
+    if query.contains(char::is_whitespace) || query.contains('/') {
+        return Vec::new();
+    }
+    let query = query.to_lowercase();
+    let bare = |c: &AgentCommand| c.name.trim_start_matches('/').to_lowercase();
+    let mut seen = std::collections::HashSet::new();
+    let unique: Vec<&AgentCommand> = commands
+        .iter()
+        .filter(|c| {
+            let n = bare(c);
+            !n.is_empty() && seen.insert(n)
+        })
+        .collect();
+    let starts = unique.iter().filter(|c| bare(c).starts_with(&query));
+    let rest = unique.iter().filter(|c| {
+        !bare(c).starts_with(&query)
+            && (bare(c).contains(&query) || c.description.to_lowercase().contains(&query))
+    });
+    starts.chain(rest).copied().take(MAX_SLASH_SHOWN).collect()
 }
 
 /// How the conversation is shown.

@@ -996,7 +996,7 @@ pub fn render_chat_view(
     } else {
         Foot::Input
     };
-    render_chat_foot(entries, agent, typed, size, color, t, foot, view, 0)
+    render_chat_foot(entries, agent, typed, size, color, t, foot, view, (0, &[]))
 }
 
 /// M3.3: [`render_chat_view`] scrolled `back` rows from the live bottom (the wheel): only the conversation moves, the hint and the line
@@ -1018,7 +1018,50 @@ pub fn render_chat_view_back(
     } else {
         Foot::Input
     };
-    render_chat_foot(entries, agent, typed, size, color, t, foot, view, back)
+    render_chat_foot(
+        entries,
+        agent,
+        typed,
+        size,
+        color,
+        t,
+        foot,
+        view,
+        (back, &[]),
+    )
+}
+
+/// [`render_chat_view_back`] with the agent's own commands (ADR-0090): a line that is `/` and a first word shows the ones that match in
+/// the hint's place ([`crate::chat::slash_matches`]).
+#[allow(clippy::too_many_arguments)]
+pub fn render_chat_view_back_with(
+    entries: &[ChatEntry],
+    agent: &str,
+    typed: &str,
+    size: (usize, usize),
+    color: bool,
+    t: Text<'_>,
+    watching: bool,
+    view: crate::chat::View,
+    back: usize,
+    commands: &[agora_protocol::v1::AgentCommand],
+) -> Vec<String> {
+    let foot = if watching {
+        Foot::Watching
+    } else {
+        Foot::Input
+    };
+    render_chat_foot(
+        entries,
+        agent,
+        typed,
+        size,
+        color,
+        t,
+        foot,
+        view,
+        (back, commands),
+    )
 }
 
 /// The same conversation rows for a separate, read-only archive view.
@@ -1041,6 +1084,7 @@ pub fn chat_archive_rows(
             thoughts: false,
             turn_over: true,
         },
+        &[],
     )
     .0
 }
@@ -1057,13 +1101,28 @@ pub fn chat_max_back(
     watching: bool,
     view: crate::chat::View,
 ) -> usize {
+    chat_max_back_with(entries, agent, typed, size, t, watching, view, &[])
+}
+
+/// [`chat_max_back`] with the agent's own commands: the rows that match a typed `/word` take the hint's place and count as it does.
+#[allow(clippy::too_many_arguments)]
+pub fn chat_max_back_with(
+    entries: &[ChatEntry],
+    agent: &str,
+    typed: &str,
+    size: (usize, usize),
+    t: Text<'_>,
+    watching: bool,
+    view: crate::chat::View,
+    commands: &[agora_protocol::v1::AgentCommand],
+) -> usize {
     let foot = if watching {
         Foot::Watching
     } else {
         Foot::Input
     };
     let (conversation, hint, typed_line) =
-        chat_parts(entries, agent, typed, size, false, t, foot, view);
+        chat_parts(entries, agent, typed, size, false, t, foot, view, commands);
     let fixed = usize::from(typed_line.is_some());
     let (room, _) = chat_room(conversation.len(), hint.len(), fixed, size.1);
     conversation.len().saturating_sub(room)
@@ -1097,7 +1156,17 @@ pub fn render_chat_elsewhere(
     t: Text<'_>,
     view: crate::chat::View,
 ) -> Vec<String> {
-    render_chat_foot(entries, agent, "", size, false, t, Foot::Elsewhere, view, 0)
+    render_chat_foot(
+        entries,
+        agent,
+        "",
+        size,
+        false,
+        t,
+        Foot::Elsewhere,
+        view,
+        (0, &[]),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1110,10 +1179,19 @@ fn render_chat_foot(
     t: Text<'_>,
     foot: Foot,
     view: crate::chat::View,
-    back: usize,
+    (back, commands): (usize, &[agora_protocol::v1::AgentCommand]),
 ) -> Vec<String> {
-    let (lines, hint, typed_line) =
-        chat_parts(entries, agent, typed, (cols, rows), color, t, foot, view);
+    let (lines, hint, typed_line) = chat_parts(
+        entries,
+        agent,
+        typed,
+        (cols, rows),
+        color,
+        t,
+        foot,
+        view,
+        commands,
+    );
     let (dim, reset) = if color { (DIM, RESET) } else { ("", "") };
     let fixed = usize::from(typed_line.is_some());
     // t-584: never more lines than `rows` (a short, narrow pane).
@@ -1132,6 +1210,24 @@ fn render_chat_foot(
     out
 }
 
+/// One of the agent's commands as a row of the hint: `/name  input hint · description`, plain and cut to `width` characters.
+fn slash_row(c: &agora_protocol::v1::AgentCommand, width: usize) -> String {
+    let name = plain(c.name.trim_start_matches('/')).replace('\n', " ");
+    let mut row = format!("/{}", name.trim());
+    let hint = plain(&c.input_hint).replace('\n', " ");
+    if !hint.trim().is_empty() {
+        row.push_str(&format!("  {}", hint.trim()));
+    }
+    let what = plain(&c.description).replace('\n', " ");
+    if !what.trim().is_empty() {
+        row.push_str(&format!(" · {}", what.trim()));
+    }
+    wrap_row(&row, width, width)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
+}
+
 /// The parts of a conversation as [`render_chat_foot`] fits them: every row of it (oldest first), the hint's rows, and the line being
 /// typed (none in a pane without input).
 #[allow(clippy::too_many_arguments)]
@@ -1144,6 +1240,7 @@ fn chat_parts(
     t: Text<'_>,
     foot: Foot,
     view: crate::chat::View,
+    commands: &[agora_protocol::v1::AgentCommand],
 ) -> (Vec<String>, Vec<String>, Option<String>) {
     let (bold, reset) = if color { (BOLD, RESET) } else { ("", "") };
     let mut lines: Vec<String> = Vec::new();
@@ -1199,7 +1296,18 @@ fn chat_parts(
         Foot::Elsewhere => key!("tui-layout-chat-focus"),
         Foot::Input => crate::chat::hint_key(view.rich),
     };
-    let hint = wrap_row(&t(hint_id, &[]), hint_width, hint_width);
+    let mut hint = wrap_row(&t(hint_id, &[]), hint_width, hint_width);
+    // ADR-0090: a line that is `/` and a first word asks for one of the agent's own commands: the ones that match, one row each, take
+    // the hint's place while it is typed. The agent's words are plain text, cut to the width.
+    if foot == Foot::Input {
+        let matches = crate::chat::slash_matches(commands, typed);
+        if !matches.is_empty() {
+            hint = matches
+                .into_iter()
+                .map(|c| slash_row(c, hint_width))
+                .collect();
+        }
+    }
     let typed_line = (foot == Foot::Input)
         .then(|| format!("{} {}", t(key!("tui-chat-input"), &[]), plain(typed)));
     (lines, hint, typed_line)
@@ -1544,6 +1652,95 @@ mod tests {
             line.contains("mode=Plan") && line.contains("model=Two"),
             "{line}"
         );
+    }
+
+    /// ADR-0090: a line that is `/` and a first word shows the agent's matching commands in the hint's place (one row each, plain text,
+    /// cut to the width); a line with a space, a watcher's chat and an agent with no commands keep the usual hint; the scroll bound counts
+    /// the rows that are there.
+    #[test]
+    fn a_slash_line_shows_the_agents_matching_commands_in_the_hints_place() {
+        let command = |name: &str, hint: &str, what: &str| agora_protocol::v1::AgentCommand {
+            name: name.into(),
+            description: what.into(),
+            input_hint: hint.into(),
+        };
+        let commands = vec![
+            command("compact", "", "shrink the conversation"),
+            command("/review", "<pr>", "review a change"),
+            command("init", "", "write a \u{1b}[31mCLAUDE.md"),
+        ];
+        let view = crate::chat::View::default();
+        let size = (60, 10);
+        let draw = |typed: &str, watching: bool, with: &[agora_protocol::v1::AgentCommand]| {
+            render_chat_view_back_with(&[], "a", typed, size, false, &t, watching, view, 0, with)
+        };
+        let usual = draw("/c", false, &[]);
+        assert!(
+            usual.iter().any(|l| l.contains("tui-chat-hint")),
+            "{usual:?}"
+        );
+        let shown = draw("/c", false, &commands);
+        assert!(
+            shown.iter().all(|l| !l.contains("tui-chat-hint")),
+            "{shown:?}"
+        );
+        // The name that starts with `c` comes first; then, in the agent's order, the ones whose description has a `c`.
+        let rows: Vec<&String> = shown.iter().filter(|l| l.starts_with('/')).collect();
+        assert_eq!(rows.len(), 3, "{shown:?}");
+        assert_eq!(rows[0], "/compact · shrink the conversation");
+        assert!(
+            rows[1].starts_with("/review") && rows[2].starts_with("/init"),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter().all(|r| !r.contains('\u{1b}')),
+            "plain text only"
+        );
+        let review = draw("/rev", false, &commands);
+        assert!(
+            review
+                .iter()
+                .any(|l| l == "/review  <pr> · review a change"),
+            "{review:?}"
+        );
+        // Narrow: each row is cut to the width.
+        let narrow = render_chat_view_back_with(
+            &[],
+            "a",
+            "/c",
+            (20, 10),
+            false,
+            &t,
+            false,
+            view,
+            0,
+            &commands,
+        );
+        assert!(narrow.iter().all(|l| l.chars().count() <= 20), "{narrow:?}");
+        // A space: no longer a menu. A watcher's chat has no line to type on. No commands: the usual hint.
+        for kept in [
+            draw("/c ", false, &commands),
+            draw("/c", true, &commands),
+            draw("/zzz", false, &commands),
+        ] {
+            assert!(kept.iter().all(|l| !l.starts_with("/compact")), "{kept:?}");
+        }
+        assert!(draw("/c ", false, &commands)
+            .iter()
+            .any(|l| l.contains("tui-chat-hint")));
+        // The scroll bound counts the rows that are there.
+        let held: Vec<ChatEntry> = (1..=30)
+            .map(|i| ChatEntry {
+                entry_id: i,
+                role: ChatRole::Agent as i32,
+                kind: ChatKind::Text as i32,
+                text: format!("line {i}"),
+                ..Default::default()
+            })
+            .collect();
+        let with = chat_max_back_with(&held, "a", "/c", size, &t, false, view, &commands);
+        let without = chat_max_back(&held, "a", "/c", size, &t, false, view);
+        assert!(with >= without, "{with} {without}");
     }
 
     /// M3.3: scrolled back, only the conversation moves (the hint and the line being typed stay), never past its first row; and with a
