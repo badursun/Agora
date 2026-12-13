@@ -48,6 +48,16 @@ test that fails on current code.
 - **T72 `remove_build_output`, `remove_claimed`, `claim`**: the owner's names are `[A-Za-z0-9._-]`, never starting with `-` or ending
   with `.`, never `.git`; a name is acted on only as the disk spells it at the top, a real folder, ignored by git and tracking nothing.
 
+## Round 3 (reading only, no proof, so no finding)
+
+- **T128 callers' path set** (`create_worktree`, `StartWorktree::unlinked_after`, `delete_branch`): each walks `logs/refs/heads/<branch>`
+  before and after the one git command that writes it (and the rollback's deletion the same way); the branch name passes the core's
+  branch-name rules first, so no `..` or empty part reaches the walk; `HEAD`, `config`, `packed-refs` and `refs/` are the pin's. The new
+  worktree's own `logs/HEAD` is in a folder git creates new. Nothing found; a Windows reparse point still needs WHITE.
+- **T133 move and copy** (`place`, `place_one`, `take_back`): every entry is checked free through the held handle before it is moved, a
+  move that finds another volume falls back to the handle copy, and a failure takes back what was put. The one gap, an entry an agent
+  puts at a name between the check and the rename is taken back with the clone, is the row's own stated residual (the agent's loss).
+
 ## Not yet looked at
 
 T72's claim stamps and stale-claim release, `git::keeps_work` against a rewritten `.gitignore`, T128's `ref_paths.rs` walk on Windows
