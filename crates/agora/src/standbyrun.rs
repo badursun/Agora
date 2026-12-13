@@ -1001,9 +1001,67 @@ pub fn run(say: &Say, o: &Opts) -> ExitCode {
 /// [`follow_forever`]'s mark for "no frame from the hub yet".
 const NOT_HEARD: u64 = u64::MAX;
 
-/// Monotonic ms since `base`, never [`NOT_HEARD`].
+/// Monotonic ms since `base`, never [`NOT_HEARD`]. With `--features test-seams` and `AGORA_TEST_CLOCK_SCALE=N` (a whole number, 2 to
+/// 1000), time counts N times faster, so a drill's 90 s of silence is seconds ([`seams`]); every reading of it (the stamp of a frame, the
+/// silence measured from it, the silence watch) goes through here, so they agree.
 fn mono_ms(base: Instant) -> u64 {
-    u64::try_from(base.elapsed().as_millis()).map_or(NOT_HEARD - 1, |ms| ms.min(NOT_HEARD - 1))
+    let ms = u64::try_from(base.elapsed().as_millis()).unwrap_or(u64::MAX);
+    ms.saturating_mul(seams::clock_scale()).min(NOT_HEARD - 1)
+}
+
+/// The takeover drills' seams (t-6793): built into a program only with `--features test-seams`. Without it there is no variable read
+/// here at all: [`vote_port`] is the discovery port and [`clock_scale`] is 1.
+mod seams {
+    #[cfg(feature = "test-seams")]
+    pub(super) fn clock_scale() -> u64 {
+        scale_of(std::env::var("AGORA_TEST_CLOCK_SCALE").ok().as_deref())
+    }
+    /// A whole number from 2 to 1000, else 1.
+    #[cfg(feature = "test-seams")]
+    pub(super) fn scale_of(v: Option<&str>) -> u64 {
+        v.and_then(|v| v.parse::<u64>().ok())
+            .filter(|n| (2..=1000).contains(n))
+            .unwrap_or(1)
+    }
+    #[cfg(not(feature = "test-seams"))]
+    pub(super) const fn clock_scale() -> u64 {
+        1
+    }
+
+    /// The UDP port votes are answered and asked on: 7446, or `AGORA_VOTE_PORT` in a program built for the drills.
+    #[cfg(feature = "test-seams")]
+    pub(super) fn vote_port() -> u16 {
+        port_of(std::env::var("AGORA_VOTE_PORT").ok().as_deref())
+    }
+    #[cfg(feature = "test-seams")]
+    pub(super) fn port_of(v: Option<&str>) -> u16 {
+        v.and_then(|v| v.parse::<u16>().ok())
+            .filter(|p| *p != 0)
+            .unwrap_or(agora_hub::discovery::DISCOVERY_PORT)
+    }
+    #[cfg(not(feature = "test-seams"))]
+    pub(super) const fn vote_port() -> u16 {
+        agora_hub::discovery::DISCOVERY_PORT
+    }
+
+    /// The ports a candidate's requests go to on this host's loopback (`AGORA_VOTE_PEERS=7101,7102`), in place of the LAN: machines of
+    /// one host cannot all be on 7446. `None` without the feature or the variable: the LAN, as always.
+    #[cfg(feature = "test-seams")]
+    pub(super) fn vote_peers() -> Option<Vec<u16>> {
+        peers_of(std::env::var("AGORA_VOTE_PEERS").ok().as_deref())
+    }
+    #[cfg(feature = "test-seams")]
+    pub(super) fn peers_of(v: Option<&str>) -> Option<Vec<u16>> {
+        let list: Vec<u16> = v?
+            .split(',')
+            .filter_map(|p| p.trim().parse().ok())
+            .collect();
+        (!list.is_empty()).then_some(list)
+    }
+    #[cfg(not(feature = "test-seams"))]
+    pub(super) const fn vote_peers() -> Option<Vec<u16>> {
+        None
+    }
 }
 
 /// A task that ends with the value holding it.
@@ -1105,7 +1163,7 @@ fn vote_listener(
     let sign_socket = socket.to_path_buf();
     let copy = dir.join(standby_copy::COPY_FILE);
     agora_hub::vote_answer::Listener::new(agora_hub::vote_answer::Config {
-        port: agora_hub::discovery::DISCOVERY_PORT,
+        port: seams::vote_port(),
         bind: std::net::Ipv4Addr::UNSPECIFIED,
         ipv6: Some(crate::hubcli::discovery_ipv6()),
         facts: Box::new(move || vote_facts(&facts.0, &facts.1)),
@@ -1731,11 +1789,25 @@ async fn ask_for_votes(
 /// Where a candidate's round asks: the LAN as `AGORA-FIND1` reaches it (IPv4 limited and directed broadcast from each interface, the
 /// IPv6 group on each interface), on 7446.
 fn lan_targets() -> agora_hub::vote_ask::Targets {
+    if let Some(ports) = seams::vote_peers() {
+        let lo = std::net::Ipv4Addr::LOCALHOST;
+        return agora_hub::vote_ask::Targets {
+            v4: vec![(
+                lo,
+                ports
+                    .into_iter()
+                    .map(|p| std::net::SocketAddr::from((lo, p)))
+                    .collect(),
+            )],
+            v6: Vec::new(),
+            port: seams::vote_port(),
+        };
+    }
     let list = agora_platform::interface_addresses().unwrap_or_default();
     agora_hub::vote_ask::Targets {
         v4: crate::joincmd::queries(),
         v6: agora_hub::discovery::askable(&crate::joincmd::ipv6_interfaces(&list)),
-        port: agora_hub::discovery::DISCOVERY_PORT,
+        port: seams::vote_port(),
     }
 }
 
@@ -2645,6 +2717,36 @@ mod tests {
 
     /// ADR-0086 Amendment E (t-3558 S6b): the command line a won round starts reads, through the program's own parser, as the
     /// unattended `--auto` takeover from the standby with the candidate's names and folders.
+    /// t-6793: the drills' seams are read only in a program built with `--features test-seams`. A default build has no code that reads
+    /// any of the three variables: its vote port is the discovery port, its clock runs at its own speed and its requests go to the LAN.
+    /// (The variables are not set here: the process is shared with other tests, and the default build never looks.)
+    #[test]
+    fn the_drill_seams_are_not_in_a_default_build() {
+        #[cfg(not(feature = "test-seams"))]
+        {
+            assert_eq!(seams::vote_port(), agora_hub::discovery::DISCOVERY_PORT);
+            assert_eq!(seams::clock_scale(), 1);
+            assert_eq!(seams::vote_peers(), None);
+            let base = Instant::now() - Duration::from_secs(2);
+            assert!((2_000..60_000).contains(&mono_ms(base)));
+        }
+        #[cfg(feature = "test-seams")]
+        {
+            // With the feature, what the variables say is read as documented, and anything else is the default.
+            assert_eq!(seams::port_of(Some("7101")), 7101);
+            for bad in [None, Some("0"), Some("x"), Some("70000")] {
+                assert_eq!(seams::port_of(bad), agora_hub::discovery::DISCOVERY_PORT);
+            }
+            assert_eq!(seams::scale_of(Some("50")), 50);
+            for bad in [None, Some("1"), Some("1001"), Some("x")] {
+                assert_eq!(seams::scale_of(bad), 1);
+            }
+            assert_eq!(seams::peers_of(Some("7102, 7103")), Some(vec![7102, 7103]));
+            assert_eq!(seams::peers_of(Some("")), None);
+            assert_eq!(seams::peers_of(None), None);
+        }
+    }
+
     #[test]
     fn a_won_rounds_takeover_reads_as_the_auto_takeover() {
         let args = takeover_args(
