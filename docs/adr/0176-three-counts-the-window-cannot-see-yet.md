@@ -158,3 +158,9 @@ Checked free on `main` at b99415865 and among the schema proposals in flight (AD
   ends or is replaced; the Flow page and the board's flow line show "2 of 10 tasks taken · 6 of 20 checks this hour" from it, and the
   cards' count with "up to 20 checks an hour" without it. A window that opens later reads each folder's held work from
   `Snapshot.workspace_held`. The three follow-ups lines are removed.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- "It is a schema change, so nothing is built until the maintainer's OK" is stale: Accepted 2026-12-12 and built (`a7da5fa50`, `b212cff5b`, `04e11a863`, `2691c77f3`).

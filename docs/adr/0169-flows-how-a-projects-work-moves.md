@@ -452,3 +452,11 @@ if it is one of the owner's signed notes of the kept flow; the check's tail is u
 - **The node finds the note itself.** It cannot: it does not run the flow and does not know which edge the hub's run took.
 - **Leaving it out** (today). The loop "tests failed, here is the output" then gives a card with no reason, which the owner signed to
   avoid.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The threat-model rows landed as T136 and T143 (T129 is ADR-0166's). Built: phase (a) and most of (b); not built: `agora flow stop` (decision 7; cards t-6677, t-6696).
+- Amendment A: the lines that say a shared flow's steps wait on a later decision are overtaken by Amendment B and ADR-0176; a node's own board does not yet write `FLOW_STEP` (card t-6661).
+- Amendment B: "nothing is built until the maintainer's OK" is stale: Accepted 2026-12-12 and built (`5a60bd151`, `5094c9ca4`, `5977009d7`, `caccb6740`).

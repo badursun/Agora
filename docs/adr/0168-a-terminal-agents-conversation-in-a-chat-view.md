@@ -171,3 +171,11 @@ of the run's first file takes `position(1, 0)`, the file's start, when its line 
 such as a usage or snapshot record, gives none). The first look, the ticks and an older page all number it so from the file's first
 bytes, before and after a node restart. A window then knows from the oldest entry that nothing comes before it and offers no **Load
 earlier messages**. No message changes. An older window keeps the button, and its first ask finds nothing.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The threat-model row is T132 (`docs/security/threat-model.md`), not T129 (which is ADR-0166's, as ADR-0169 already says).
+- The pane head's "Chat" view is named "Conversation" in the window (`locales/en/web.ftl`, `chat-log`).
+- Amendment A (the first piece numbered from the file's start) has no Status line; it is built (`ea977733f`). Listed for the lead.

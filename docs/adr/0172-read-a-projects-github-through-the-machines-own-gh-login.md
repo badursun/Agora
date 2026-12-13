@@ -126,3 +126,9 @@ already names its repository in its `origin` remote. These two facts are enough 
   - Disconnect stays on the machine (`agora node github disconnect`); the window offers no Disconnect yet (follow-ups).
   - Screenshots: `docs/ux/screens/github-connect-*.png` and `github-read-only-*.png`, from the demo page `#/gallery/github`
     (`scripts/screenshots-github-connect.mjs`).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The command is `agora node github connect` (it was written `agora github connect`); Disconnect is built.

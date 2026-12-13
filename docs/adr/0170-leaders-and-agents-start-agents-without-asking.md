@@ -102,3 +102,9 @@ found that a carried start's refusal reached the asking agent without its params
 2. Should `any` (every agent may start helpers) be on by default when the owner turns the grant on, or only `leader`? (Proposed: both,
    as the maintainer asked.)
 3. Quota threshold 80 % of the window? (Proposed: 80 %, per grant.)
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- "Settings → Agents" is where the grant was proposed; the owner's grant is on the machine card and in Team (`apps/web/src/components/StartGrants.tsx`, `docs/ux/settings.md`).

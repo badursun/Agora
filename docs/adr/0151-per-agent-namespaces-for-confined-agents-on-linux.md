@@ -204,3 +204,10 @@ kind.
 - b1: this amendment, then the schema (fixtures, protocol.md, the hub's clearing for non-owners).
 - b2: `agora update` writes the note; the node reads, reports and removes it. Tests use a scratch home.
 - b3: the window: the card and the Machines line with the copy box, screenshots in both themes.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- "so it waits for the maintainer's decision. Nothing here may be built before then" is stale: Accepted 2026-12-04 (option (a)) and built, except decision 3's machine card, which needs a schema field (cards t-6716 and t-6724, a decision).
+- Amendment A: the same sentence is stale: Accepted 2026-12-11 with its schema and built (`11f66d8bb`, `2a160970b`, `5ef5f8f7b`).

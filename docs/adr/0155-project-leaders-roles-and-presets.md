@@ -295,3 +295,10 @@ Build the team and its tools first, then add the leader's grant under the accept
 6. Node: the stamp on leader calls, grant and version checks (versions on disk), `team.leader_give`, `task_give` delivery and the dropped
    queued give. Window: the grant's actions and end on the leader's row, Remove and Renew. CLI `agora team grant`.
 7. The whole acceptance flow as an integration test; docs (`mesh-tools.md`, `docs/ux/task-board.md`, the guide's role section).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The scope files `.temp_files/t2125/...` named in the slice supplements are not in the repository (`.temp_files/` is ignored by git); the fields themselves are in `schema/` and `docs/specs/protocol.md`.
+- "All in `docs/specs/protocol.md` and `docs/specs/mesh-tools.md` when built": built, with the exceptions the sweep lists (the stored "leader changed" reason, cards t-6710 and t-6712).

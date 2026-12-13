@@ -460,3 +460,9 @@ These narrow how the accepted decisions are built; none widens what an agent may
    b3aaaa124 added three threat-model lines from agora-ac's read, no schema change). The record names the leader and the owner
    (`by` = `leader:<node>/<agent>`, `for_owner` = the grant signer's owner). Built after 0.3.59: S11a the target, S11b the hub, S11c
    the window's word, S12 the three-machine test.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Items written as "not yet", "follow" or "still to build" in decisions 9, 13, 15 and 18 are built since: the window's plan-limit panels (`apps/web/src/components/ProjectQuota.tsx`, `Quota.tsx`), `agora quota show` (`crates/agora/src/quotashow.rs`), the shared board's transfer route (`crates/agora-hub/src/server/task_transfer.rs`) and the leader's hand-on (`746b55ecf`, `e5ff62dbc`, `f499f93b7`); M8.11 is done (`c5c53e291`). Still open: attributing plan limits to the default login (card t-6787, a decision).

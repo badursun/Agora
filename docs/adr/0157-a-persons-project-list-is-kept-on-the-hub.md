@@ -205,3 +205,9 @@ never touches a folder, and a project can keep other folders that still exist.
   known-folder row of Start an agent and Add a project has an × (**Forget**) for the owner (`KnownFolderForget.tsx`), at once for a
   row marked Not found and after a question for any other (`knownFolders.test.tsx`). A button rather than decision 4's ⋯ item: the
   rows sit in a modal dialog, where a menu list (in a portal outside it) gets no pointer and its Escape closes the dialog.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The Status line names Amendment B but not Amendment A (Accepted 2026-12-06, missing project folders shown); both are built.

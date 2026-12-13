@@ -180,3 +180,10 @@ benchmarks and independent review. No production code is part of this proposal.
 The maintainer accepted A after being shown the interaction concept and its development-app setup trade-off. The selection-only,
 opener-only bridge and reviewed feedback are the chosen direction. This acceptance does not choose HTML rewriting, a node-owned
 browser, the separate desktop option, or an unspecified wire schema. The concrete run-bound delivery schema is the next approval gate.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The schema gate "still needs the explicit schema approval" was passed through ADR-0153 (Accepted; `dd90fcebe`), so the run-bound delivery schema is built.
+- "The separate desktop decision in decisions" has no item in `docs/backlog/decisions.md` now.

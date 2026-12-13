@@ -96,3 +96,9 @@ to agents as a hub `MeshPost`).
 ## Open questions
 
 None. agent-224 settled the draft's one question (2026-12-10): members see the paths as they see other workspace events.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Decision 8 (the window shows how many changes are held) is built (`0c18bbb3f`); the text has no "Built" section for it.

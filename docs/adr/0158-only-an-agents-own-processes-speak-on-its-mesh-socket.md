@@ -126,3 +126,9 @@ as any agent of the same user.
   are spawned by the agent, so none is expected (agent-191 decided to ship with this one open risk).
 - **Tests:** the fake adapter's and the fake ACP agent's `--relay-session` carry a test's connections to the socket their session's
   `mcpServers` names, from inside the adapter's tree (`crates/agora-fake-agent/src/relay.rs`).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- "Not to be built until accepted" is stale: the ADR is Accepted (a) and built (`4ad54554e`, `dbaa79d60`).

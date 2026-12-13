@@ -151,3 +151,9 @@ Where the build differs from the text above, by choice:
 - Decision 4: (a), (b) or (c)?
 - Should a picked session that is `recent` (decision 5) need a second click to confirm? (Proposed: no, a warning is enough.)
 - 50 rows enough, or a "show older" page? (Proposed: 50, paging later if asked.)
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The open questions at the end were settled when the ADR was accepted: the Status text says their proposed answers stand (option (a), an 80-character title, owner-only, 50 rows).

@@ -382,3 +382,10 @@ verified on the node. The threat model records it as a residual until this is bu
 3. **The window and the terminal client** sign a finish they send to a machine's own board.
 4. **The hub** forwards a finish to a node that offers the capability only with a signature, and an unsigned one to a node that offers
    `board.finish.v1` alone.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The consequence that "a person still cannot mark a task done or under review without its agent" was overtaken by Amendment A (a person moves a card to Review or Done); "Add task inside To do is not offered yet" is built.
+- Amendment A has no "Built" line: it is built (`d562a4761`, `cc4cfa1ed`, `6bf9f3f4a`).

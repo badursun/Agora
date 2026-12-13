@@ -169,3 +169,9 @@ chat kind runs too). That row's choice of kind is inferred from the integration 
 - Step 2, the window (t-6441): a machine that says `self_update` of any kind lists only the programs one of whose kinds says it, updated
   through that kind, with **Check for update** only where it says `update_check`; an older machine keeps the level rule and both
   buttons (`MachineAgentUpdates.updateKinds`). The demo kinds say what their built-in manifests say.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Amendment A: "nothing is built on it before that" is stale: accepted with its schema 2026-12-12 and built (`6d5fcf743`, `f65472903`).

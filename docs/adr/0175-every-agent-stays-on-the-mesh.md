@@ -174,3 +174,9 @@ writers only.
   `*-acp` kinds; but the maintainer works in the terminal sessions, and not every tool offers it. Kept for kinds that have it.
 - **(c) A wait loop the agent is told to keep (AGENTS.md's standby).** In force, but it depends on each model following it, and it
   ends with the turn.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The build status in this text stops at step 4 S4. Later, Claude Code hears of its unread mail through its own hooks (`f69336589`), the stand in its `Stop` hook is `[hooks] stand` (manifest engine 34) and `[[hooks.event]] mail` is engine 33 (`docs/specs/agent-manifest.md`).
