@@ -313,6 +313,7 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
                 {a.machine && <span className="pane-head__machine" data-pane-who-machine="">{visibleText(a.machine)}</span>}
                 {!conversationShowsState && <span className="pane-head__word-state" data-pane-who-state="">{stateWord}</span>}</span>
             </span>
+            {folded && !conversationShowsState && <span className="pane-head__mark"><StatusMark state={shown.state} label={shown.word} failed={failed} /></span>}
           </> : <>
             <span className="pane-head__names">
               <span className="pane-head__name">{agentName}</span>

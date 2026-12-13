@@ -198,8 +198,8 @@ A pane has one strip, 36 px, that holds its tabs and its tools (it replaces toda
   turns them back. The agent first is the default, and the choice is kept in the browser (`agora.paneHead.v1`). **It takes the same room:**
   the card's width and height, its buttons and the screen under it do not move. The state's pill becomes a ring around the agent's mark
   ([visual-language.md](visual-language.md#agent-state-language)) with its word in the second line. A narrow card gives up the machine,
-  then the agent's name, and draws the project smaller; a lone pane's card below 17rem leaves the ring out, and below 15rem keeps the
-  ring alone, with the names as its tooltip. A short pane shows the project's name alone. A drag of the name still moves the pane and
+  then the agent's name, and draws the project smaller; a lone pane's card above 15rem and up to 17rem leaves the ring out and shows the state's own mark in
+  its place (a short pane has no second line for the word), and at 15rem and below keeps the ring alone, with the names as its tooltip. A short pane shows the project's name alone. A drag of the name still moves the pane and
   turns nothing, its context menu is the same, and a click leaves the focus on the pane
   (screens `docs/ux/screens/pane-head-card/project-first-{dark,light}.png`).
 - **A lone agent pane has no strip** (t-4420 slice B): a frame that holds one pane showing an agent, without tabs, draws no strip; its

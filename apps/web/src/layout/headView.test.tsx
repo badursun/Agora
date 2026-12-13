@@ -102,6 +102,16 @@ describe("a pane's head card, project first", () => {
     expect(who('a').querySelector('.state-ring')).not.toBeNull();
   });
 
+  it("keeps the state's own mark in a bar's card, for the widths where the ring gives way to the name", () => {
+    setHeadView('project');
+    draw([agent('a')]);
+    expect(who('a').querySelector('.pane-head__mark')).not.toBeNull();
+    expect(who('a').querySelector('.state-ring')).not.toBeNull();
+    // A conversation says the state itself, so its card has no mark of its own.
+    draw([agent('a', { terminal: false })]);
+    expect(who('a').querySelector('.pane-head__mark')).toBeNull();
+  });
+
   it('is turned from the keyboard by the mark, which keeps the focus', () => {
     draw([agent('a')]);
     expect(turn('a').getAttribute('aria-label')).toBe(t('pane-head-turn'));

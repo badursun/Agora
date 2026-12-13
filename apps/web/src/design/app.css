@@ -909,10 +909,16 @@
   [data-head-view='project'] .pane-head__where > .pane-head__word-state::before { content: none; }
 }
 /* A card without a strip also holds the pane's tools: there the name is smaller, then the ring gives it its room (the state's word stays),
-   and where only a sliver of it would be left the ring stands alone, the names its accessible name and tooltip. */
+   and where only a sliver of it would be left the ring stands alone, the names its accessible name and tooltip. The two ranges do not touch: above
+   15rem and up to 17rem the name has the room and the ring gives way, so the state's own mark (the one the bar's card keeps in the agent view, and
+   the one a short pane's single line has no word line for) takes its place; at 15rem and under the ring stands alone. */
 @container pane-head (max-width: 19rem) { .pane-head--bar .pane-head__project { font-size: var(--text-body); } }
-@container pane-head (min-width: 15rem) and (max-width: 17rem) { .pane-head--bar [data-head-view='project'] .pane-head__turn { @apply sr-only; } }
-@container pane-head (max-width: 15rem) { .pane-head--bar [data-head-view='project'] .pane-head__names { @apply sr-only; } }
+.pane-head--bar [data-head-view='project'] .pane-head__mark { display: none; }
+@container pane-head (width > 15rem) and (width <= 17rem) {
+  .pane-head--bar [data-head-view='project'] .pane-head__turn { @apply sr-only; }
+  .pane-head--bar [data-head-view='project'] .pane-head__mark { display: flex; }
+}
+@container pane-head (width <= 15rem) { .pane-head--bar [data-head-view='project'] .pane-head__names { @apply sr-only; } }
 /* t-4420 slice B: a frame with one agent pane has no bar; its card is the bar. The name is where the pane is dragged from, ⋯ (and
    Restore) and Close pane sit at the card's end, and the machine's colour runs along its lower edge. Nothing beside a narrow card marks
    the state, so below 28rem it keeps the state's mark (its word in the tooltip) in place of the pill and leaves Restart and Stop to ⋯;
