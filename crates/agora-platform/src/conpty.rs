@@ -286,6 +286,79 @@ impl Inner {
         // SAFETY: a live process handle.
         unsafe { WaitForSingleObject(self.process.0, 0) == WAIT_OBJECT_0 }
     }
+
+    /// t-6743: ends what hangs under this terminal's process by its parent links and is in no job of ours: a program installed from
+    /// the Microsoft Store starts in its package's own job and what it starts in none, so ending the terminal's job misses them
+    /// (docs/design/resource-limits.md). One walk at the kill, nothing during the terminal's life. What has lost its parent link by
+    /// then (its parent ended) stays out of reach, as before.
+    ///
+    /// Only a process that is certainly a descendant is ended: each candidate's handle is opened first and kept until the end, so its
+    /// id cannot be reused meanwhile; the list is read again with the handle open, and the process must still be listed under that
+    /// parent; and both creation times are read from handles, the child's no earlier than its parent's. Where a time cannot be read
+    /// the process is left alone (fail closed), as a wrongly ended process costs more than a missed one.
+    fn end_escaped(&self, job: HANDLE) {
+        use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+        use windows_sys::Win32::System::Threading::{
+            GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+        };
+        // When the process behind this handle was created, from the handle (so it is the one that is open, never a reused id's).
+        let born = |h: HANDLE| -> Option<u64> {
+            // SAFETY: all-zero FILETIMEs are valid out-buffers; a live process handle.
+            let (mut created, mut exited, mut kernel, mut user) = unsafe { std::mem::zeroed() };
+            // SAFETY: a live process handle and four out values.
+            let ok =
+                unsafe { GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user) };
+            let c: windows_sys::Win32::Foundation::FILETIME = created;
+            (ok != 0).then(|| (u64::from(c.dwHighDateTime) << 32) | u64::from(c.dwLowDateTime))
+        };
+        let Some(root_born) = born(self.process.0) else {
+            return;
+        };
+        // (id, creation time, the open handle) of each certain descendant.
+        let mut tree: Vec<(u32, u64, Handle)> = Vec::new();
+        let mut next = vec![(self.pid, root_born)];
+        while let Some((parent, parent_born)) = next.pop() {
+            let listed = crate::winproc::children(parent).unwrap_or_default();
+            let mut open: Vec<(u32, Handle)> = Vec::new();
+            for child in listed {
+                if tree.iter().any(|(pid, _, _)| *pid == child) {
+                    continue;
+                }
+                // SAFETY: plain call; the handle is closed by `Handle`.
+                let h = Handle(unsafe {
+                    OpenProcess(
+                        PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                        0,
+                        child,
+                    )
+                });
+                if !h.0.is_null() {
+                    open.push((child, h));
+                }
+            }
+            // With the handles open no id can change hands: a process still listed under `parent` is one.
+            let again = crate::winproc::children(parent).unwrap_or_default();
+            for (child, h) in open {
+                let Some(child_born) = born(h.0) else {
+                    continue;
+                };
+                if again.contains(&child) && child_born >= parent_born {
+                    next.push((child, child_born));
+                    tree.push((child, child_born, h));
+                }
+            }
+        }
+        for (_, _, h) in &tree {
+            let mut ours = 0;
+            // SAFETY: a live process handle, the terminal's live job (`kill` holds it) and an out value; a process that is in no job
+            // of ours would outlive the job's end, so it is ended here.
+            unsafe {
+                if IsProcessInJob(h.0, job, &mut ours) != 0 && ours == 0 {
+                    TerminateProcess(h.0, 1);
+                }
+            }
+        }
+    }
 }
 
 impl PtyControlOps for Inner {
@@ -335,6 +408,7 @@ impl PtyControlOps for Inner {
             match &self.job {
                 // Also once the agent's own process exited: what it left in the job is ended too (W4, t-582 review).
                 Some(j) => {
+                    self.end_escaped(j.0);
                     TerminateJobObject(j.0, 1);
                 }
                 None if !self.exited() => {
@@ -2171,6 +2245,87 @@ mod tests {
         p.kill().unwrap();
         p.wait().unwrap();
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// Whether the process with this id is still running (one that cannot be opened has ended).
+    fn running(pid: u32) -> bool {
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+        // SAFETY: plain call; the handle is closed by `Handle`.
+        let h = Handle(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) });
+        // SAFETY: a live handle, checked for null.
+        !h.0.is_null() && unsafe { WaitForSingleObject(h.0, 0) } != WAIT_OBJECT_0
+    }
+
+    /// t-6743, docs/design/resource-limits.md (the Store limit): a program Store PowerShell starts and detaches
+    /// (`Start-Process -WindowStyle Hidden`) is in no job, so ending the terminal's job left it running. Killing the terminal now
+    /// ends what hangs under its process tree, in a job of ours or not. Skipped where PowerShell is not installed from the Store.
+    #[test]
+    fn killing_a_terminal_ends_a_detached_child_of_store_powershell_too() {
+        let alias = std::env::var_os("LOCALAPPDATA")
+            .map(|d| std::path::PathBuf::from(d).join(r"Microsoft\WindowsApps\pwsh.exe"))
+            .filter(|p| p.exists());
+        let Some(alias) = alias else {
+            eprintln!("skipped: PowerShell is not installed from the Microsoft Store here");
+            return;
+        };
+        let alias = alias.to_string_lossy().into_owned();
+        if alias.contains(' ') {
+            eprintln!("skipped: the alias path has a space, which this test does not quote");
+            return;
+        }
+        let mut p = cmd(&[
+            "/d",
+            "/c",
+            &alias,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Start-Process",
+            "ping.exe",
+            "-ArgumentList",
+            "'-n','977','127.0.0.1'",
+            "-WindowStyle",
+            "Hidden;",
+            "Start-Sleep",
+            "120",
+        ]);
+        // The detached ping hangs under the tree by its parent link: wait for it to appear.
+        let mut pings = Vec::new();
+        let end = Instant::now() + Duration::from_secs(30);
+        while pings.is_empty() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(500));
+            let mut next = vec![p.pid()];
+            while let Some(parent) = next.pop() {
+                for c in crate::winproc::children(parent).unwrap_or_default() {
+                    next.push(c);
+                    if crate::process_name(c).is_ok_and(|n| n.eq_ignore_ascii_case("ping")) {
+                        pings.push(c);
+                    }
+                }
+            }
+        }
+        assert!(!pings.is_empty(), "the detached ping did not start");
+        p.kill().unwrap();
+        p.wait().unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while pings.iter().any(|pid| running(*pid)) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let left: Vec<u32> = pings.iter().copied().filter(|pid| running(*pid)).collect();
+        // Whatever the verdict, no ping of this test stays behind.
+        for pid in &left {
+            use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE};
+            // SAFETY: plain calls; the handle is closed by `Handle`.
+            let h = Handle(unsafe { OpenProcess(PROCESS_TERMINATE, 0, *pid) });
+            if !h.0.is_null() {
+                // SAFETY: a live handle.
+                unsafe { TerminateProcess(h.0, 1) };
+            }
+        }
+        assert!(
+            left.is_empty(),
+            "the detached ping outlived the terminal: {left:?}"
+        );
     }
 }
 
