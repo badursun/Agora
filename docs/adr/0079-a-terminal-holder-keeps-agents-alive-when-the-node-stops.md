@@ -222,3 +222,11 @@ and typed through them.
 - the matching tests, the v1 limits, and questions 5 and 6.
 
 None of them changes a decision the maintainer accepted. **Confirmed 2026-11-16 by the maintainer's own message in the merger chat: "ADR-0079'daki inceleme eklerini onaylıyorum"** (the review additions to decisions 2, 4 and 8, the tests and limits, and the proposed answers to questions 5 and 6: later).
+
+## Status of the build (2026-12-13, t-6778)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The holder is built on all three systems: Linux and macOS (`agora-platform/src/unixhold.rs`), and Windows (`winhold.rs`, `e996d5dc6`; its structured agents on pipes, `9c36948f8`, ADR-0093 step 3). The earlier "Built" line above names only the Linux service unit.
+- Decision 5 (a node that does not speak the holder's version does not attach) holds, but the link is negotiated now, not one fixed version: a node speaks the newest version the holder does, of 1 to 5 (`LINK_VERSION*` in `crates/agora-node/src/holder_link.rs`: pipe agents 2, ADR-0093; the holder's proof 3, ADR-0137; a login passed on a descriptor 4, ADR-0162; terminal agents 5).
+- Open question 6 (a crash-proof end on Linux): each agent runs in a systemd scope of its own on Linux (`a3c5aaea8`, `in_own_scope` in `crates/agora-platform/src/linux.rs`). Whether those scopes end an agent when the holder dies with no node attached is not verified here, so the question stays open.

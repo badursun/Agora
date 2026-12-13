@@ -6,7 +6,7 @@ Origin: issue #440 (T16), found in the ADR-0059 security review; its Windows hal
 
 
 ## Context
-- The node's control socket (`crates/agora-node/src/control.rs`, `ControlServer::start`, `local_listen` in `crates/agora-platform/src/unix.rs`)
+- The node's control socket (`crates/agora-node/src/control/mod.rs`, `ControlServer::start`, `local_listen` in `crates/agora-platform/src/unix.rs`)
   is owner-only by file mode (0600; a named pipe with an owner-only descriptor on Windows). The accept loop checks nothing about the peer: the
   module comment says "the socket is owner-only, so no further authentication is needed locally". Every connection may send every command
   (`AgentStart` with `launch_options`, `AgentLaunch`, `AgentStop`, `AgentPrompt`, `TerminalInput`, `ApprovalResolve`, ...), unsigned: the

@@ -44,7 +44,7 @@ the node and removed the logon task. Binaries built locally from the same code w
    Control on, this is a dead end: `agora.exe` does not run at all, and the only way out is turning Smart App Control off for good. Optionally submit each
    release to Microsoft as a false positive (from the maintainer's account; each release is a new hash).
 
-## Decision (proposed)
+## Decision
 Option 1, SignPath Foundation, as the first step: it costs nothing, keeps the key out of our hands and can run inside the existing
 release workflow. If SignPath does not accept the project, or the maintainer wants their own name as the publisher, option 2.
 Until a signed release exists, option 4 stays, as documented.

@@ -194,5 +194,14 @@ The first-party list's first reviewed entry is Claude Code 2.1.332, `binary-down
 the vendor's npm platform packages (`.tgz` on `registry.npmjs.org`): they answer without a redirect, stay under rung 3's 200 MiB cap and
 hold the one program, while the vendor's own binary download is over the cap and GitHub release assets redirect. Rung 3's rules were not
 changed for it. The list's one publisher is `agora`, whose key is the release key's Ed25519 public key, since the release key signs the
-whole list: a trust choice made by the lead (agent-224) under the maintainer's standing "as recommended" rule. Codex waits for an
-installer that writes more than one program (follow-ups).
+whole list: a trust choice made by the lead (agent-224) under the maintainer's standing "as recommended" rule. Codex waited for an
+installer that writes more than one program (follow-ups); built since, ADR-0142 Amendment C S5b (t-6554).
+
+## Status of the build (2026-12-13, t-6778)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Rungs 1 to 5 and 7 are built (`crates/agora-adapters/src/agent_install.rs`, `agent_packages`, `crates/agora-node/src/agent_installs.rs`; ADR-0142 with its Amendments A to C).
+- Rung 6 (the other installer kinds) is not built: `npm-global`, `package-manager` and `vendor-script` do not exist in code, and nothing recorded dropping them; the card is t-6767.
+- Codex's reviewed entry is built: a tree in the second list, `manifests/agents/list/codex.archive-tree.entry.json` (ADR-0142 Amendment C S5b, `47c98b548`), and its install ran on macOS, Linux and Windows (`8be58809b`).
+- Rung 8 (per-OS runs recorded under `docs/reviews/`): recorded for Codex's entry; the runs for the other installs are open (t-6554).

@@ -35,3 +35,9 @@ Status: Accepted (2026-12-11, maintainer approval relayed by agent-224 on t-5960
 count, including a pure rename. Absent fields mean the counts are unavailable, including for binary or untracked paths, older
 nodes, and an incomplete numstat record. The binary flag remains independent. The diff request, permissions, caps, and
 truncation flags stay as before. No additional Git process or file read is needed.
+
+## Status of the build (2026-12-13, t-6778)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- Amendment A is built (t-5960, 2026-12-11): the node gives `ChangedPath` its `added` and `removed` counts from the bounded numstat (`173e4a4d1`), and the web window shows the changed files with their line counts (`56c87718a`). The terminal client reads a file the whole diff did not reach on its own from `paths` (t-683, `5bdcabbbf`).

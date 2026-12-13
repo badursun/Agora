@@ -97,7 +97,7 @@ and the window while the file masked it. The invariant "Secrets never leave the 
 **Decision** (the maintainer's answer above). The node replaces its own known secret values (decision 7's: its secret store and the
 environment variables its policy passes to agents, ADR-0084) in everything it sends a follower: each entry of the live stream
 (every version of an entry that changes in place), the snapshot a new follower gets, and any page or history of the conversation it
-sends, with the same rule and residuals as the file. Paging (`chat.history`, decision 4) is not built yet; when it is, it serves the
+sends, with the same rule and residuals as the file. Paging (`chat.history`, decision 4) is built (t-639, 2026-12-01); it serves the
 same redacted entries. No schema change: a follower gets the same messages, with `<redacted>` where a value was.
 
 **How #1147 builds it** (for the maintainer's review with that PR).

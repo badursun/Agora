@@ -105,12 +105,11 @@ untrusted, clamped; the reporter rung: a settings file the agent trusts).
   allow-listed record to a socket the node owns, and a person's own status line keeps working by chaining to it. Built, with the fake
   agent: manifest `[status_line]` (engine 10), the settings file beside the hooks (one file, one flag), `agora agent statusline`, the
   socket line `agora/report_quota` with its own rate, `source = "statusline"`, the person's own status line chained from their
-  user-level settings only; `agents.self_report` covers it. Not in the shipped `claude-code` manifest until the maintainer checks it
-  on a real version (stdin shape and `--settings` checked on Claude Code 2.1.332's help and documentation, no real session run).
+  user-level settings only; `agents.self_report` covers it. Held back from the shipped `claude-code` manifest at first, until the maintainer's check on a real version; it ships there now (`[status_line]` in `manifests/agents/claude-code.toml`) (stdin shape and `--settings` checked on Claude Code 2.1.332's help and documentation, no real session run).
 
 ## Amendment A (Accepted 2026-12-12): a tool's plan limits read from a command it offers
 
-Status: Accepted 2026-12-12 (the maintainer, 2026-12-12: "11 öneriyi de kabul ediyorum"). Written for M2.8 by agent-225, at agent-224's request; it waits for the maintainer's acceptance by name, as step 4 did.
+Status: Accepted 2026-12-12 (the maintainer, 2026-12-12: "11 öneriyi de kabul ediyorum"). Written for M2.8 by agent-225, at agent-224's request; it is built (`crates/agora-node/src/quota_command.rs`, `[quota.command]` in `manifests/agents/antigravity.toml`, t-6515). A real `agy` run on a signed-in account is still owed.
 
 ### Context
 
@@ -121,7 +120,7 @@ paths and window values only) had the group "Gemini Models" with `gemini-weekly`
 the command asks Google's service each time. WrongStack (its session files hold tokens only; `wstack usage` is a token and cost
 summary) and OpenCode (provider API keys) have no plan windows to read.
 
-### Decision (proposed)
+### Decision
 
 1. **A command source.** A manifest may give `[quota.command]` instead of a file mapping: `argv` (the kind's own program and its
    arguments, from the manifest only, never from a setting, a repository or the hub; a folder manifest that replaces a built-in kind

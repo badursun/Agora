@@ -1,7 +1,7 @@
 # 0095. A project has a kanban board, and a task can be dispatched to an agent
 Status: Accepted
 Date: 2026-11-20
-Accepted: 2026-11-20 (the maintainer's explicit message in the merger chat: "ADR-0095 ve ADR-0096'yı kabul ediyorum"). The open questions' proposed answers stand; the Review column's "accepted by" field (a schema step) stays deferred.
+Accepted: 2026-11-20 (the maintainer's explicit message in the merger chat: "ADR-0095 ve ADR-0096'yı kabul ediyorum"). The open questions' proposed answers stand; the Review column's "accepted by" field (a schema step) stayed deferred; the Review column was built later, ADR-0125.
 Schema for build steps 2 and 3 approved: 2026-11-21 (the maintainer, in the merger chat: "ADR-0095'in dağıtım şema eklemelerini (TaskDispatch komutu, dağıtım olayı, yetenek bayrağı) onaylıyorum."): the `TaskDispatch` command, the `TaskDispatched` event and the capability `task.dispatch` (`docs/specs/protocol.md`, "Giving a task to an agent"). Step 4 still needs its own approval.
 
 Builds on ADR-0031 and ADR-0039/0040 (the mesh task board, shared across machines), ADR-0020 (approvals), ADR-0057 (agents start agents,
@@ -47,7 +47,7 @@ Origin: the maintainer, 2026-11-20: a kanban board per project, with tasks on it
    (ADR-0057), shown under the parent. Dispatching to one is the same action; it does not widen the helper's limits (folder, confinement,
    depth) and does not need the parent's consent. "Start a new one" under a parent is the ordinary ADR-0057 start and so asks for the
    person's signed approval as an agent-made request would; a person starting it from the window needs no more than a normal start.
-9. **Automatic dispatch is out of the first version.** No rule sends a task to an idle agent.
+9. **Automatic dispatch is out of the first version.** No rule sends a task to an idle agent. (Built later: an idle agent can ask for the next task, ADR-0131.)
 10. **Scope of a dispatch.** Same project only. The picker lists agents of the task's project; other projects' agents are not offered, and the
     node refuses an agent of another project (`mesh.recipient_unknown`, as for `handoff` with a task). A machine other than the one holding
     the task's board entry is a different choice and is named in the card ("on <machine>"); it is allowed only by the person's pick.
@@ -140,3 +140,9 @@ a local card, offered only while its writer's link carries the capability. Built
 machine's own Review board, and a prompt that could not be sent gives it back there; after the board moved to the hub (which gives the
 card the shared board's next ID), the same request, and one bound to the machine for the ID the shared card holds now, are refused
 through the hub and on the node's socket, the shared card keeps its claim revision and history, and no prompt reaches the agent.
+
+## Status of the build (2026-12-13, t-6778)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The build status above lists the task-time anchors (t-803) and the bound-writer steps (t-2315); the board, dispatch and pickup steps are tracked in `docs/backlog/roadmap.md` (M8.2), which also names the Review column (ADR-0125) and automatic pickup (ADR-0131).

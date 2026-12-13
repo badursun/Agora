@@ -129,8 +129,8 @@ the head parser (bounded, rejects malformed heads, never reads bodies).
 ## Status of the build
 1. Schema: done. `schema/agora/v1/preview.proto` (commands 102..105, results 26..28, events 80..81, frame kinds 20..22), capability
    `preview.v1`, error codes `preview.port_refused`, `preview.limit`, `preview.expired`, `preview.unknown`, `preview.unavailable`, golden
-   fixtures, the signing domain `preview-action-v1` with vectors, and `docs/specs/preview.md`. The capability is not advertised yet (steps
-   2 and 3 add it); node and hub refuse the commands with `protocol.capability_missing`.
+   fixtures, the signing domain `preview-action-v1` with vectors, and `docs/specs/preview.md`. The capability was not advertised until steps
+   2 and 3 added it (the node's uplink lists `preview.v1` now); before that, node and hub refused the commands with `protocol.capability_missing`.
 2. Node forwarder and policy checks: done. The forward table (`crates/agora-node/src/preview.rs`, tests in
    `crates/agora-node/tests/preview.rs`): open, close and list on the control socket and, signed under `preview-action-v1`, through the
    hub; the port rules (1024 and up unless the owner's `preview.privileged_ports` names one below, never one the owner's
@@ -149,7 +149,7 @@ the head parser (bounded, rejects malformed heads, never reads bodies).
    `PreviewConnect` on the node's link, written only while no command waits), `preview_net.rs` (the per-forward listeners, the entry,
    the relay with the node's credit, revocation) and `POST /api/preview/enter` (`signin.rs`); `docs/specs/preview.md` "The hub's
    part", threat model T78. The audit row names the forward and its port (hub store schema 24). Left (follow-ups): point 7's scope with the window (step 4), the hub
-   offering `preview.v1` to windows, and a benchmark under preview load before it is turned on in a release. Decided 2026-11-27 (the maintainer): only the person who opened a forward may
+   offering `preview.v1` to windows (done in step 4 below), and a benchmark under preview load before it is turned on in a release. Decided 2026-11-27 (the maintainer): only the person who opened a forward may
    connect to it through the hub; the per-forward origin follows the accepted open question (a separate hub port where possible,
    otherwise refuse and say why).
 4. Web Browser pane: started (2026-11-27). The hub side of it: `preview.v1` in the hub's capabilities (a window's signed

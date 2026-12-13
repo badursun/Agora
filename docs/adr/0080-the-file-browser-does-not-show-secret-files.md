@@ -17,7 +17,7 @@ seeing details; this text is the detailed proposal and is not accepted until the
 - This is a convenience rule, not a sandbox: an agent in the worktree can still read these files, as the project's own code can. It decides what a
   *window* shows.
 
-## Decision (proposed)
+## Decision
 1. **The node decides, by name, what is secret.** A file is *secret* when its name matches this list, in any folder below the worktree, case-insensitively
    on Windows and macOS: `.env`, `.env.*` (except `.env.example`, `.env.sample`, `.env.template`, which are meant to be shared), `*.pem`, `*.key`, `*.p12`,
    `*.pfx`, `*.kdbx`, `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519` (not their `.pub`), `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`; and anything inside a

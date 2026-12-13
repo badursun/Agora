@@ -73,7 +73,7 @@ few tools) or use a sub-agent for it.
 4. Presets from a person's settings (kind names only).
 
 ## Build status
-Steps 1 to 4 are built in the web window (branch `claude/helper-agent`), with no schema or protocol change:
+Steps 1 to 4 are built in the web window (on `main`), with no schema or protocol change:
 - **Step 1.** The preset format (`docs/specs/agent-manifest.md`, "Ready agent presets") and the bundled preset
   `manifests/agents/presets/helper.json` (kinds in the open question's order: WrongStack (structured), opencode, Claude Code, Codex;
   the project folder; no settings; a first message). **Start Helper** in the command palette (`helper.start`) opens the ordinary start

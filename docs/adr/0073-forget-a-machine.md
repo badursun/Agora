@@ -167,3 +167,8 @@ another machine where it matters: the id stays beside it wherever a machine is c
 **Build order:** 1. schema, fixtures, capability (after the maintainer's OK); 2. the hub (command, event, projection, audit, the
 standby copy); 3. the CLI; 4. the window and the TUI, screenshots in both themes and the Docker visual.
 
+## Status of the build (2026-12-13, t-6778)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The Consequences say the threat model gains a `refuse_return` line. `docs/security/threat-model.md` has no row for forgetting a machine yet (no `NodeForget`, `refuse_return` or forgotten-machine row); the row comes with the terminal client's rename step (t-6752).

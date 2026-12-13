@@ -46,7 +46,7 @@ Origin: issue #547, from the third review of #477: under `sandbox = worktree` a 
 4. **Make `worktree` refuse to start where it cannot enforce this.** Too harsh for older Linux: `worktree` would stop working on kernels
    that run it today. Rejected as the default; an owner may ask for it.
 
-## Decision (proposed)
+## Decision
 1. **Scrub, on every system, now.** A confined agent's environment never carries `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`,
    `DBUS_SESSION_BUS_ADDRESS`, `DOCKER_HOST`, `TMUX` or `TMUX_PANE` from the node (listed in `agora-node`, applied through the existing
    `env_remove` patterns; a manifest's own `[process] env` still wins). The owner may let one through with a policy line

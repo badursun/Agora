@@ -171,8 +171,8 @@ Everything is additive (ADR-0006): new enum values, new fields and new messages 
 - Step 1 (real-agent fixtures): not done; the maintainer's to approve.
 - Step 2 (schema and codegen): done in PR #771, schema only: `CommandRequest` 106 (`AgentSetConfig`) and 107 (`AgentCancelTurn`), `CommandOk` 29
   (`AgentPromptResult`), `Event` 39 (`AgentSessionConfig`) and 66 (`AgentCommands`), `ChatEntry` fields 9-20, `ChatKind` 6 and 7, the errors
-  `agent.option_unknown` and `agent.queue_full`, golden fixtures (`schema/fixtures/chat-rich/` for the new fields and oneof arms). No capability is
-  advertised by any build; a node answers both commands with `protocol.capability_missing` and the hub never forwards them. Spec: `docs/specs/protocol.md`.
+  `agent.option_unknown` and `agent.queue_full`, golden fixtures (`schema/fixtures/chat-rich/` for the new fields and oneof arms). At that step no capability was
+  advertised by any build (the four are advertised from the node step below); a node then answered both commands with `protocol.capability_missing` and the hub never forwards them. Spec: `docs/specs/protocol.md`.
 - Same PR, node: a mode that skips permissions (`AgentSetMode`) now follows the node's `skip_permissions` policy (`agent.option_forbidden`); and
   `agent.set_config` / `agent.cancel_turn` are in the team-default `signed_commands`.
 - Steps 3 and 4 (the ACP bridge and the node): done in one PR (the bridge, the node and the docs, three commits). The bridge maps thinking
@@ -208,8 +208,7 @@ Everything is additive (ADR-0006): new enum values, new fields and new messages 
   `usage_update`) is unverified.
 - Step 6 (web): done in a separate PR: tool calls as one row that changes in place (status mark, duration, files, output tail), thinking, the
   plan with step status, permission records, Stop turn, the queue with Drop the queue, the agent's own settings as menus (a choice that skips
-  permissions is shown disabled and never sent), the `/` menu. The window cannot read a node's capabilities (`NodeSnapshot` has no field for
-  them; adding one is a schema change and needs an ADR), so it goes by what the node sent (rich entries, settings or commands, or an
+  permissions is shown disabled and never sent), the `/` menu. At that step the window could not read a node's capabilities (`NodeSnapshot.capabilities` came later, ADR-0132), so it went by what the node sent (rich entries, settings or commands, or an
   `AgentPromptResult`); a node's capabilities in the snapshot would make this exact. Step 7 (TUI): not started.
 - Fix #908 (RM-44, found on Linux and Windows): after Stop turn with prompts waiting, the call that ran kept spinning, the composer kept
   "Waiting for this turn to end." while the agent was idle, and the waiting prompts' answers read as one glued reply (a waiting prompt's

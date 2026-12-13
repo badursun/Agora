@@ -18,7 +18,7 @@ that confines agents.
   and the credential risk is accepted, (c) `agora doctor` warns and the owner follows the recipe. (b) gives up the rule the sandbox exists for. (c)
   leaves every confined agent unable to commit until each owner edits a policy file.
 
-## Decision (proposed): option (a)
+## Decision: option (a)
 1. **The node writes the agent's global git configuration.** Each time a confined agent starts, the node writes one small file for it and points git
    at it with the environment: `GIT_CONFIG_GLOBAL=<that file>` and `GIT_CONFIG_NOSYSTEM=1`. The repository's own `.git/config` still applies, as it does
    to any git.
@@ -30,7 +30,7 @@ that confines agents.
    `gpgsign = true` with no key would make every commit fail).
 3. **The file is the agent's to read, not to write.** It lives in the agent's own state folder (outside the node home, which stays closed to the
    agent, #477), and the sandbox gives the agent a read grant for it and no write grant. It is rewritten at every start, so a change the person makes to
-   their real configuration reaches the next agent, and nothing an agent does to a copy outlives it.
+   their real configuration reaches the next agent, and nothing an agent does to a copy outlives it. *(Where the file lives is replaced by ADR-0098: it is in the node's own data folder, `<data>/git-config`, not in the agent's state folder; the rest of this decision stands.)*
 4. **The owner can still choose otherwise.** If the owner's policy already grants `sandbox.read` for `~/.gitconfig`, the node does not set
    `GIT_CONFIG_GLOBAL`: the explicit choice stays as it is today.
 5. **A missing identity says so.** With no `user.name` or `user.email` anywhere, a commit fails as it does for any git. `agora doctor` names this case on

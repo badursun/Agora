@@ -425,4 +425,4 @@ Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-
 
 - Amendment B is Accepted (2026-12-05), not "Proposed ... not to be built until accepted", and is built (`0df822def` to `673ee0d53`). Its `share.items.not_given` capability is offered now: the node's uplink lists it (`crates/agora-node/src/uplink_client.rs`), so "offered by nobody yet" no longer holds.
 - Secrets are given since Amendment A (`99de2ddfe`, `2c7d4fd4a`): "Secrets are not given yet" and the window words that repeat it ("is not given to agents yet", the form's warning) describe the state before it. The window's copy was brought in line by t-6781 (`9ffd8ffe7`); a node older than v0.3.45 still reports `secret_needs_launcher`.
-- Codex loads shared skills (Amendment B). Still open in the window: limiting a shared item to some kinds and adding files beside `SKILL.md` (card t-6780).
+- Codex loads shared skills (Amendment B). Limiting a shared item to some kinds and adding files beside `SKILL.md` are built in the window (`b1efd63da`, t-6780).

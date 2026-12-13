@@ -40,7 +40,7 @@ Origin: issue #546, second half. On macOS a confined Claude Code says "Not logge
 4. **Document `claude setup-token` / API key in the node's service environment.** The workaround that exists; keep it working but
    make it deliberate (below).
 
-## Decision (proposed)
+## Decision
 1. **A manifest field names what the kind reads**, additive, with `min_engine` raised (ADR-0059 style):
    `[accounts] credential_env = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]`. Only names checked on a real version are declared.
    The first listed name is the one `agora doctor` suggests.
@@ -94,7 +94,7 @@ Origin: issue #546, second half. On macOS a confined Claude Code says "Not logge
 
 ## Built
 Built on 2026-11-17 (issue #546, second half). `[accounts] credential_env` in `agora-adapters::manifest` (`Accounts`, `credential_name_ok`; `ENGINE_VERSION` 4,
-the shipped `claude-code` and `codex` manifests say `min_engine = 4`); the store, the plan and the policy parse in `agora-node::credentials`
+the shipped `claude-code` and `codex` manifests said `min_engine = 4` then; they say 34 now, `ENGINE_VERSION` 36; ADR-0162 extends this plan with a login passed on a descriptor); the store, the plan and the policy parse in `agora-node::credentials`
 (`<data>/secrets/<NAME>` through `ensure_private_dir`/`write_private`); `Policy::credentials`; the plan applied in `Supervisor::launch` (terminal agents:
 first start, helpers, restart, resume) and `launch_adapter` (adapter agents); `agora node secret` in `crates/agora/src/secretcmd.rs`; `agora doctor` checks
 `credential*`. Choices the text left open: the store is `<data>/secrets` (the node's data folder, so `--data` moves it), not `<home>/secrets`; a name is refused

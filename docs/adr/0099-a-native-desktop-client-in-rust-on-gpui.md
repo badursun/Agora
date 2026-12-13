@@ -238,3 +238,9 @@ All checked or quoted on 2026-11-22.
 - Zed's licences per component: https://zed.dev/software-overview (not re-read for this ADR)
 - Avalonia's GPUI comparison: https://avaloniaui.net/gpui-compare (not re-read for this ADR; its claims are not relied on)
 - `docs/ux/terminal-fidelity.md`, `docs/design/performance.md`, `docs/ux/themes.md`, `docs/security/threat-model.md` (T1, T22, T55)
+
+## Status of the build (2026-12-13, t-6778)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- ADR-0097 was never written: PR #874 was closed "not now" on 2026-11-22 (see ADR-0041). Where this ADR says "Proposed ADR-0097" or builds on its decisions 1 to 4, it means that closed proposal; it is not a decision of the project.

@@ -313,7 +313,7 @@ ADR's choices (option E, fencing by epoch, manual only), and adds:
 - a hub steps down only on a machine's proof (`Hello.hub_record`) and stays down;
 - "apply again" for divergent work waits for step 4.
 
-Step 4 (continuous replication with a drill): design proposed in `docs/design/hub-replication.md` (2026-12-03). agent-113 agreed
+Step 4 (continuous replication with a drill; built since, t-947, its last slice 4d-4 `19936886e`, 2026-12-04): design proposed in `docs/design/hub-replication.md` (2026-12-03). agent-113 agreed
 to its feed format and to leaving "apply again" out; the standby's certificate and the audit hash chain first are Amendment B
 (Accepted 2026-12-03, below), which also approves its schema. The measurements (its section 10) come first.
 
@@ -385,7 +385,7 @@ Status: Accepted (the maintainer, 2026-12-05, to agent-191: "adr lere önerdiği
 Date: 2026-12-04
 
 Proposed by mac/agent-40 with agent-113's technical agreement (t-947 4d-3 follow-up, threat model T109 "Not covered"). The maintainer
-decides; nothing is built until then. It adds two protocol messages, so it needs the maintainer's explicit OK.
+decided it on 2026-12-05 (the status below). It added two protocol messages; built in `821e212e6` (2026-12-05, t-2320).
 
 **The gap.** Semi-synchronous completion (t-947 4d-3) makes a revocation, the standby grant and an approval decision wait, at most 2 s,
 until an attached standby holds them. Six owner commands on the hub's machine do not go through the hub: `agora hub user
@@ -446,8 +446,7 @@ Status: Accepted (the maintainer, 2026-12-05, to agent-191: "adr lere önerdiği
 Date: 2026-12-04
 
 Proposed by linux/agent-86 with agent-113's technical agreement, after agent-182's replication audit (F2401 (ii), F2403 (a)). The
-maintainer decides; nothing is built until then. It adds two protocol fields and a capability, so it needs the maintainer's explicit
-OK.
+maintainer decided it on 2026-12-05 (the status below). It added two protocol fields and a capability; built in `225b8e05b` (phase 0) and `821e212e6` (the schema fields), 2026-12-05, t-2320.
 
 **The gaps.**
 1. *F2401 (ii).* A hub restored from an older export keeps its group and epoch, and continues a standby's copy whenever none of the
@@ -637,6 +636,8 @@ machines. Answer 1's real run moves from a build gate to a recommendation before
 **Tests.** The plan's drill A1 to A7 (`crates/agora/tests/takeover_auto_drill.rs`), the vote's refusals, the lease's count after a
 suspend, and golden fixtures for every new field and message. The real-machine check of answer 1 comes first.
 
+**Build status (2026-12-13, t-6778).** S1 to S6b are on main (`e58c98118`, `b6f726dcf`, `7a94ff0a7`, `26d5fbfb9`, `d4aee8f77`, `07bc420dc`, `a18c64988`, `9cce5b8ac`, `62b6251c7`, `12119e003`), with the owner's switch in the web window (`apps/web/src/components/AutoTakeover.tsx`). S6c waits for the drill. The drill file `crates/agora/tests/takeover_auto_drill.rs` exists since `d9f3c72ff` (S8, t-6793), with A1 (a killed hub is taken over by exactly one standby); A2 to A7 are not written yet.
+
 ## 9. Open questions, with the proposed answer
 1. **Automatic or manual takeover first?** Manual first (steps 1 to 4); automatic (step 5) only after the manual path has run for a release and only with three machines.
 2. **Who may promote?** An owner, signing from a device already trusted on that machine; never a member or viewer.
@@ -652,7 +653,7 @@ suspend, and golden fixtures for every new field and message. The real-machine c
 10. **Does a superseded hub's divergent work ever merge automatically?** No: void unless the owner re-confirms each item.
 11. **Retention of the replicated log on a standby?** Same as the hub's; measured in step 4.
 
-## Threat-model impact (to be added to `docs/security/threat-model.md` when accepted)
+## Threat-model impact (added to `docs/security/threat-model.md` as T102, T103 and T109)
 - New rows: a standby machine is stolen or compromised (it holds the replicated tables, never the CA key under option E); a forged or replayed hub record (owner-signed, epoch-ordered,
   group-bound); an attacker serving a rogue hub (no valid record, no follower); a fork after a partition (fencing and void-unless-confirmed); a stolen owner device key can sign a takeover (it can
   already sign approvals; audited; revocable at once through the existing device revocation, which the standby honours).
@@ -664,3 +665,9 @@ suspend, and golden fixtures for every new field and message. The real-machine c
   machine may take over") when accepted.
 - Risks, stated: replication and fencing are the parts that are hard to get right and are only trusted after the partition tests of steps 3 and 4 pass in CI on all three operating systems; two
   machines cannot be made automatic safely; a long VM pause defeats the lease (fencing is the backstop); losing every owner device and the hub together is a re-enrolment.
+
+## Status of the build (2026-12-13, t-6778)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The Consequences' "amends ADR-0056 decision 1" is not recorded in ADR-0056, which carries no "amended by ADR-0086" note (ADR-0056 is in the 0036-0070 sweep, t-6777).

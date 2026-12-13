@@ -9,7 +9,7 @@ terminal holder (ADR-0079) is the one mechanism that keeps agents through an upd
 
 Built so far: decision 6, the bridge reconnect (step 1; see `docs/specs/mesh-tools.md`). The exec and the handoff file are not built. The bridge checks who serves the node's socket on its first connection and on every reconnect (t-6751): `LocalStream::server` (Unix peer credentials; on Windows the pipe's server process and its token's user), and a server that is not this user's, or whose credentials cannot be read, is refused as a failed try, with nothing sent to it. The socket is still owner-only, and a same-user attacker can already ptrace the agent; mesh results stay untrusted data.
 
-Refines the live handoff of ADR-0019 (Accepted), which is not built yet. It changes only the mechanism on Unix; the rest of 0019 stands.
+Refines the live handoff of ADR-0019 (Accepted; that handoff is built since, by ADR-0019 Amendment A through the holder of ADR-0079, so "not built yet" no longer holds). It changes only the mechanism on Unix; the rest of 0019 stands.
 
 ## Context
 ADR-0019 decided that updating a node must not kill running agents. On Unix, the old node passes the PTY master file descriptors to a
