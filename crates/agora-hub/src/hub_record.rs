@@ -40,6 +40,22 @@ pub fn record_hash(r: &HubRecord) -> String {
     hex(ring::digest::digest(&ring::digest::SHA256, &signed_message(r)).as_ref())
 }
 
+/// A record carries one certificate with the matching fingerprint.
+fn sole_ca(pem: &str, fingerprint: &str) -> bool {
+    let pem = pem.trim_ascii();
+    if pem.lines().next() != Some("-----BEGIN CERTIFICATE-----")
+        || pem.lines().next_back() != Some("-----END CERTIFICATE-----")
+    {
+        return false;
+    }
+    let Ok((rest, block)) = x509_parser::pem::parse_x509_pem(pem.as_bytes()) else {
+        return false;
+    };
+    rest.is_empty()
+        && block.label == "CERTIFICATE"
+        && hex(ring::digest::digest(&ring::digest::SHA256, &block.contents).as_ref()) == fingerprint
+}
+
 /// SHA-256 of the DER of the first certificate in `pem`, lowercase hex; `None` when it does not parse.
 pub fn ca_fingerprint(pem: &str) -> Option<String> {
     let (_, der) = x509_parser::pem::parse_x509_pem(pem.as_bytes()).ok()?;
@@ -332,7 +348,7 @@ fn check_shape(r: &HubRecord) -> Result<(), Error> {
     if !is_hash(&r.ca_fingerprint) {
         return Err(invalid("ca_fingerprint"));
     }
-    if ca_fingerprint(&r.ca_cert_pem).as_deref() != Some(r.ca_fingerprint.as_str()) {
+    if !sole_ca(&r.ca_cert_pem, &r.ca_fingerprint) {
         return Err(invalid("ca_cert_pem"));
     }
     if !(r.previous_record_hash.is_empty() || is_hash(&r.previous_record_hash)) {
@@ -682,6 +698,18 @@ mod tests {
             addresses: vec!["blackview.local:7443".into(), "192.168.1.20:7443".into()],
             ca_pem: ca.cert_pem().to_string(),
         }
+    }
+
+    #[test]
+    fn hub_record_shape_accepts_one_certificate_and_refuses_a_duplicate() {
+        let facts = facts();
+        let group = new_group_id().unwrap();
+        let mut record = draft(&group, &facts, None, 5).unwrap();
+        // This exercises record shape alone. Signature verification is separate.
+        record.signature = vec![0; 64];
+        assert_eq!(check_shape(&record), Ok(()));
+        record.ca_cert_pem = format!("{}\n{}", facts.ca_pem, facts.ca_pem);
+        assert_eq!(check_shape(&record), Err(invalid("ca_cert_pem")));
     }
 
     /// The vectors' hashes (`schema/fixtures/signing/hub-record-v1.json`), which the protocol crate does not compute.

@@ -1278,15 +1278,16 @@ impl Hub {
     pub fn superseded_since(&self) -> Option<(agora_protocol::v1::HubRecord, std::time::Instant)> {
         use prost::Message;
         let mut g = self.superseded.lock().unwrap_or_else(|p| p.into_inner());
-        g.get_or_insert_with(|| {
-            self.store
-                .setting(crate::hub_record::SUPERSEDED_KEY)
-                .ok()
-                .flatten()
-                .and_then(|b| agora_protocol::v1::HubRecord::decode(b.as_slice()).ok())
-                .map(|r| (r, std::time::Instant::now()))
-        })
-        .clone()
+        if let Some(cached) = g.as_ref() {
+            return cached.clone();
+        }
+        // Cache a value only after reading the store successfully, so a transient failure can be retried.
+        let raw = self.store.setting(crate::hub_record::SUPERSEDED_KEY).ok()?;
+        let current = raw
+            .and_then(|b| agora_protocol::v1::HubRecord::decode(b.as_slice()).ok())
+            .map(|r| (r, std::time::Instant::now()));
+        *g = Some(current.clone());
+        current
     }
 
     /// ADR-0086 steps 2 and 3: the public key of one of the hub owner's own devices (the person `owner`), when `device_id` is one and is
