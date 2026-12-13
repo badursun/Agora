@@ -98,7 +98,7 @@ const DARK: Tokens = {
 };
 const LIGHT: Tokens = {
   'surface-0': '#f6f6f8', 'surface-1': '#ffffff', 'surface-2': '#efeff3', border: '#e1e1e8', text: '#17171c', 'text-muted': '#5b5b68',
-  accent: '#4f46e5', 'on-accent': '#ffffff', 'state-working': '#175fb5', 'state-needs-you': '#a35a00', 'state-finished': '#146c36',
+  accent: '#4f46e5', 'on-accent': '#ffffff', 'state-working': '#175fb5', 'state-needs-you': '#965200', 'state-finished': '#146c36',
   'state-idle': '#5b5b68', 'state-unknown': '#6a6a76', ...SHAPE,
 };
 export const baseTokens = (scheme: Scheme): Tokens => (scheme === 'light' ? LIGHT : DARK);

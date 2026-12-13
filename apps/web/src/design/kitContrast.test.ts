@@ -72,7 +72,7 @@ const CUSTOM = (() => { const p = parseTheme({ 'agora-theme': 1, name: 'White ac
 describe('widget kit colours (ADR-0102)', () => {
   it('mixes like the browser (the values proposal (d) measured for Dark and Light)', () => {
     expect(mix('#fbbf24', 0.14, '#111114')).toBe('#2c261d');
-    expect(mix('#a35a00', 0.1, '#ffffff')).toBe('#f7eee8');
+    expect(mix('#965200', 0.1, '#ffffff')).toBe('#f5ede7');
     expect(mix('#f87171', 0.4, '#111114')).toBe('#643637');
   });
 

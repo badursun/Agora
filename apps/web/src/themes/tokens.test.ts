@@ -167,7 +167,7 @@ describe('theme tokens', () => {
     expect(issueText(w.find((i) => i.code === 'tint-contrast' && i.fg === 'danger')!)).toBe('Red (errors) on Error background is 4.4:1; it needs at least 4.5:1 to be readable.');
     // Each scheme mixes at its own strength (app.css `--tint`): 14 % in Dark, 10 % in Light.
     expect(tints(baseTokens('dark'), 'dark').needs).toBe('#2c261d');
-    expect(tints(baseTokens('light'), 'light').needs).toBe('#f7eee8');
+    expect(tints(baseTokens('light'), 'light').needs).toBe('#f5ede7');
   });
 
   it('warns about the fixed red as words on the theme\'s own surfaces (#1054)', () => {

@@ -141,7 +141,7 @@
   --group-head: color-mix(in oklab, var(--text) 7%, var(--group-bg));
   --row-bg: var(--surface-1);
   --row-hover: color-mix(in oklab, var(--text) 6%, var(--row-bg));
-  --row-current: color-mix(in oklab, var(--accent) calc(var(--tint) + 18%), var(--row-bg));
+  --row-current: color-mix(in oklab, var(--accent) calc(var(--tint) + 14%), var(--row-bg));
 }
 /* The group that holds the agent in front takes the accent too: a tinted band and frame, so where it is shows from the groups alone. */
 .shell-side .ide-group:has(.ide-card[aria-current='true']) {

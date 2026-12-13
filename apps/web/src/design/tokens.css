@@ -86,7 +86,7 @@
   --accent: #4f46e5;
   --on-accent: #ffffff;
   --state-working: #175fb5;
-  --state-needs-you: #a35a00;
+  --state-needs-you: #965200;
   --state-finished: #146c36;
   --state-idle: #5b5b68;
   --state-unknown: #6a6a76;
@@ -119,7 +119,7 @@
     --accent: #4f46e5;
     --on-accent: #ffffff;
     --state-working: #175fb5;
-    --state-needs-you: #a35a00;
+    --state-needs-you: #965200;
     --state-finished: #146c36;
     --state-idle: #5b5b68;
     --state-unknown: #6a6a76;
