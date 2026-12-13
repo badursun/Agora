@@ -314,6 +314,8 @@ fn fit_core(snapshot: &mut v1::Snapshot) {
         "hub_record",
     )
     .pop();
+    s.team = keep_fitting(std::mem::take(&mut s.team), 18, &mut remaining, "team");
+    s.flows = keep_fitting(std::mem::take(&mut s.flows), 19, &mut remaining, "flows");
 }
 
 /// G020: `body` as the hub's event at `pos`, its title or path cut (ending in [`CUT_MARK`]) when the event is over one frame; `None`
@@ -3597,5 +3599,41 @@ mod repaint_gate_tests {
         let later = now + REPAINT_GAP + Duration::from_millis(1);
         assert!(gate.allow(6000, later), "the old ones expired");
         assert!(gate.0.len() <= 2, "{}", gate.0.len());
+    }
+
+    #[test]
+    fn fit_core_caps_team_and_flows_within_default_max_payload_f2781() {
+        use super::{fit_core, DEFAULT_MAX_PAYLOAD};
+        use agora_protocol::v1;
+        use prost::Message;
+        let mut s = v1::Snapshot {
+            pos: 1,
+            agents: (0..320)
+                .map(|i| v1::AgentSnapshot {
+                    agent_id: format!("a-{i}"),
+                    kind: "x".repeat(4000),
+                    ..Default::default()
+                })
+                .collect(),
+            flows: vec![v1::FlowInForce {
+                local_board_node_id: String::new(),
+                change: Some(v1::FlowChanged {
+                    project_id: "p1".into(),
+                    flow_sha256: vec![1u8; 32],
+                    name: "y".repeat(20_000),
+                    state: v1::FlowState::Enabled as i32,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(s.encoded_len() > DEFAULT_MAX_PAYLOAD);
+        fit_core(&mut s);
+        assert!(
+            s.encoded_len() <= DEFAULT_MAX_PAYLOAD,
+            "encoded_len {} exceeded DEFAULT_MAX_PAYLOAD",
+            s.encoded_len()
+        );
     }
 }
