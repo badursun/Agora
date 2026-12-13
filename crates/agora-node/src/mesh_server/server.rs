@@ -3499,17 +3499,72 @@ impl MeshServer {
             .set_files_changed(&worktree.to_string_lossy(), n);
     }
 
-    /// ADR-0173 (t-5974): the live lease paths of `project`, asked as `agent` (an agent of this node in it) the way that agent's own
-    /// `workspace_status` is routed: from this node's broker for a project that lives on this machine only (`false`), from the hub's
-    /// board for a shared one (`true`). `None` when that cannot be told: the hub could not be asked, or its view lists as many leases
-    /// as it ever lists ([`agora_mesh::awareness::MAX_LEASES`]) or one it may have cut, so a path it left out may be leased. Waits for
-    /// the hub at most [`BOARD_WAIT`]; never called on the supervision thread.
+    /// ADR-0173 (t-5974): the live lease paths of `project` that may cover `changed` (paths relative to the folder looked at), asked as
+    /// `agent` (an agent of this node in it) the way that agent's own `workspace_status` is routed: from this node's broker for a
+    /// project that lives on this machine only (`false`; every live lease then), from the hub's board for a shared one (`true`). A
+    /// shared project's leases come from the hub's `leases_covering` (t-6692: every lease covering a path asked, however many leases
+    /// the project holds). A hub that does not know that tool, or one that cannot be asked it, is asked `workspace_status` as before.
+    /// `None` when that cannot be told: the hub could not be asked, its answer was cut or it lists as many leases as `workspace_status`
+    /// ever lists ([`agora_mesh::awareness::MAX_LEASES`]) or one it may have cut, so a path it left out may be leased. Waits for the
+    /// hub at most [`BOARD_WAIT`] a call; never called on the supervision thread.
     pub fn held_leases(
         &self,
         agent: &AgentId,
         project: &str,
+        changed: &[String],
         now_ms: u64,
     ) -> Option<(Vec<String>, bool)> {
+        use agora_mesh::awareness::{COVER_PATHS_MAX, COVER_PATH_BYTES, LEASES_COVERING_TOOL};
+        // A path the tool cannot be asked, or more paths than a few calls carry, goes the old way.
+        let askable = changed.len() <= COVER_PATHS_MAX * HELD_COVER_CALLS
+            && changed
+                .iter()
+                .all(|p| !p.is_empty() && p.len() <= COVER_PATH_BYTES && !p.contains('\0'));
+        let mut covering: Option<Vec<String>> = askable.then(Vec::new);
+        if let Some(found) = covering.as_mut() {
+            // No changed path still asks once (an empty list), so the answer says whether the project is the hub's.
+            let chunks: Vec<&[String]> = if changed.is_empty() {
+                vec![changed]
+            } else {
+                changed.chunks(COVER_PATHS_MAX).collect()
+            };
+            for chunk in chunks {
+                match self.board_call(
+                    agent,
+                    project,
+                    LEASES_COVERING_TOOL,
+                    &json!({"paths": chunk}),
+                ) {
+                    BoardRoute::Local => {
+                        covering = None;
+                        break;
+                    }
+                    BoardRoute::Shared(v) => {
+                        let ok = v.get("isError").and_then(Value::as_bool) != Some(true);
+                        let body = agora_mesh::mcp::tool_result_value(&v).filter(|_| ok);
+                        let rows = body
+                            .as_ref()
+                            .filter(|b| b.get("truncated").and_then(Value::as_bool) == Some(false))
+                            .and_then(|b| b.get("leases")?.as_array());
+                        let Some(rows) = rows else {
+                            // Cut or not understood: a path left out may be leased.
+                            return None;
+                        };
+                        for l in rows {
+                            found.push(l.get("path")?.as_str()?.to_string());
+                        }
+                    }
+                    // An older hub refuses the tool; so does one out of reach. Today's rule asks the plain way.
+                    BoardRoute::Unavailable => {
+                        covering = None;
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(paths) = covering {
+            return Some((paths, true));
+        }
         match self.board_call(agent, project, "workspace_status", &json!({})) {
             BoardRoute::Local => {
                 let m = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
@@ -3766,6 +3821,8 @@ thread_local! {
 
 /// ADR-0173 (t-5974): the hub's `workspace_status` cuts each lease path to this many bytes.
 const HUB_LEASE_PATH_BYTES: usize = 512;
+/// t-6692: how many `leases_covering` calls (200 paths each) one held look makes at most.
+const HELD_COVER_CALLS: usize = 5;
 
 /// t-6321: the bound leader `(node, agent)` in a hub board's `team_status` answer; `None` when it names none, or one not bound to a run.
 fn bound_leader(status: &Value) -> Option<(String, String)> {

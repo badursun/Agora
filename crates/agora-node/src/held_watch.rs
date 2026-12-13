@@ -106,11 +106,13 @@ pub enum Out {
 pub trait World {
     /// One look at `folder` ([`crate::git::held_look_until`]); `None` when it could not be made in time or failed.
     fn look(&mut self, folder: &Path, prefix: Option<&str>) -> Option<(HeldLook, String)>;
-    /// The live lease paths of `project` asked as `asker`, and whether the project is shared; `None` when that cannot be told.
+    /// The live lease paths of `project` asked as `asker` that may cover `changed` (every live lease for a project of this machine),
+    /// and whether the project is shared; `None` when that cannot be told.
     fn leases(
         &mut self,
         asker: &AgentId,
         project: &str,
+        changed: &[String],
         now_ms: u64,
     ) -> Option<(Vec<String>, bool)>;
     /// `project`'s bound leader when it is one of `running` (an agent of this node running now).
@@ -287,12 +289,17 @@ impl HeldWatch {
     }
 }
 
-/// One look at a shared folder: the leases of each of its projects (asked as an agent of this node in that project), then git. A part
+/// One look at a shared folder: git first, then the leases of each of its projects that may cover the changed paths (asked as an agent of this node in that project). A part
 /// that cannot be told leaves the clocks as they were.
 fn look(f: &mut Folder, folder: &Path, now_ms: u64, running: &[Running], world: &mut impl World) {
     if f.projects.is_empty() {
         return;
     }
+    // The changed paths first: a shared project's leases are asked for those paths (t-6692), so any number of leases can be told.
+    let Some((seen, prefix)) = world.look(folder, f.prefix.as_deref()) else {
+        return;
+    };
+    f.prefix = Some(prefix);
     let mut leases = Vec::new();
     let mut local = true;
     for project in &f.projects {
@@ -304,16 +311,12 @@ fn look(f: &mut Folder, folder: &Path, now_ms: u64, running: &[Running], world: 
         else {
             return;
         };
-        let Some((paths, shared)) = world.leases(&asker.id, project, now_ms) else {
+        let Some((paths, shared)) = world.leases(&asker.id, project, &seen.paths, now_ms) else {
             return;
         };
         leases.extend(paths);
         local &= !shared;
     }
-    let Some((seen, prefix)) = world.look(folder, f.prefix.as_deref()) else {
-        return;
-    };
-    f.prefix = Some(prefix);
     let cover = LeaseCover::new(leases.iter().map(String::as_str));
     f.clocks.look(
         now_ms,
@@ -374,7 +377,13 @@ mod tests {
             ))
         }
 
-        fn leases(&mut self, asker: &AgentId, _: &str, _: u64) -> Option<(Vec<String>, bool)> {
+        fn leases(
+            &mut self,
+            asker: &AgentId,
+            _: &str,
+            _: &[String],
+            _: u64,
+        ) -> Option<(Vec<String>, bool)> {
             self.asked_as.push(asker.as_str().to_string());
             (!self.unknown).then(|| (self.leases.clone(), self.shared))
         }
@@ -495,10 +504,9 @@ mod tests {
         fake.unknown = true;
         fake.paths.clear();
         w.tick(LOOK_EVERY_MS, &two, 1, &mut fake);
-        assert_eq!(
-            fake.looks, 1,
-            "git is not asked when the leases are unknown"
-        );
+        // t-6692: git is read first (a shared project's leases are asked for the changed paths), so it is asked; its answer alone
+        // changes nothing while the leases are unknown.
+        assert_eq!(fake.looks, 2);
         let out = w.tick(T, &two, 1, &mut fake);
         assert_eq!(events(&out)[0].held_paths, 1);
     }

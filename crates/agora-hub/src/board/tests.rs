@@ -1449,6 +1449,196 @@ mod board_tests {
         assert_eq!(st["leases"][0]["ttl"], 60);
     }
 
+    /// t-6692: `workspace_status` lists at most 20 leases (and cuts a path to 512 bytes), so a node could not tell that a path was
+    /// unleased once a project held that many. `leases_covering` answers for the paths the node names, whatever the count.
+    #[test]
+    fn leases_covering_finds_every_lease_that_covers_a_path_however_many_the_project_holds() {
+        let b = Boards::new();
+        let v = view(&["alpha", "beta"]);
+        assert!(!b.membership(&v, 1_000).is_empty());
+        b.join_settled("alpha", "p");
+        b.join_settled("beta", "p");
+        for i in 0..25 {
+            let a = run(
+                &b,
+                &v,
+                "beta",
+                "lease_acquire",
+                json!({"paths": [format!("src/f{i:02}.rs")], "ttl_s": 600}),
+                2_000,
+            );
+            assert!(text(&a).contains("lease_id"), "{}", text(&a));
+        }
+        let folder = run(
+            &b,
+            &v,
+            "beta",
+            "lease_acquire",
+            json!({"paths": ["lib"], "ttl_s": 600}),
+            2_000,
+        );
+        assert!(text(&folder).contains("lease_id"), "{}", text(&folder));
+        // The premise: the plain view stops at 20.
+        let status: Value = serde_json::from_str(&text(&run(
+            &b,
+            &v,
+            "alpha",
+            "workspace_status",
+            json!({}),
+            3_000,
+        )))
+        .unwrap();
+        assert_eq!(status["leases"].as_array().unwrap().len(), 20);
+        let covering = |node: &str, paths: Value| -> Value {
+            let a = run(
+                &b,
+                &v,
+                node,
+                agora_mesh::awareness::LEASES_COVERING_TOOL,
+                json!({ "paths": paths }),
+                3_000,
+            );
+            serde_json::from_str(&text(&a)).unwrap()
+        };
+        let paths_of = |r: &Value| -> Vec<String> {
+            let mut p: Vec<String> = r["leases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| l["path"].as_str().unwrap().to_string())
+                .collect();
+            p.sort();
+            p
+        };
+        // The 25th lease, past the 20 the plain view lists, is found; so is its owner and time.
+        let last = covering("alpha", json!(["src/f24.rs"]));
+        assert_eq!(paths_of(&last), ["src/f24.rs"]);
+        assert_eq!(last["leases"][0]["owner"], "beta/a");
+        assert_eq!(last["leases"][0]["ttl"], 600 - 1);
+        assert_eq!(last["truncated"], false);
+        // Control: a path nothing covers, and no path at all.
+        assert!(paths_of(&covering("alpha", json!(["docs/x.md", "src/f25.rs"]))).is_empty());
+        assert!(paths_of(&covering("alpha", json!([]))).is_empty());
+        // A folder asked covers every lease below it; a lease on a folder covers a path below it.
+        assert_eq!(paths_of(&covering("alpha", json!(["src"]))).len(), 25);
+        assert_eq!(paths_of(&covering("beta", json!(["lib/a/b.rs"]))), ["lib"]);
+        // Several paths in one call.
+        assert_eq!(
+            paths_of(&covering(
+                "alpha",
+                json!(["src/f00.rs", "src/f24.rs", "lib/x"])
+            )),
+            ["lib", "src/f00.rs", "src/f24.rs"]
+        );
+    }
+
+    /// t-6692: the tool is for a node's own look and answers only what its input and its scope allow.
+    #[test]
+    fn leases_covering_refuses_what_is_not_a_bounded_list_of_paths_and_a_node_that_is_not_in_the_project(
+    ) {
+        let b = Boards::new();
+        let v = view(&["alpha", "beta"]);
+        let tool = agora_mesh::awareness::LEASES_COVERING_TOOL;
+        let ask = |node: &str, v: &View, args: Value| {
+            b.call(v, node, "a", "p", tool, &args.to_string(), 1_000)
+        };
+        for bad in [
+            json!({}),
+            json!({"paths": "src"}),
+            json!({"paths": [1]}),
+            json!({"paths": [""]}),
+            json!({"paths": ["a\u{0}b"]}),
+            json!({"paths": ["x".repeat(agora_mesh::awareness::COVER_PATH_BYTES + 1)]}),
+            json!({"paths": vec!["a"; agora_mesh::awareness::COVER_PATHS_MAX + 1]}),
+        ] {
+            assert!(
+                matches!(ask("alpha", &v, bad.clone()).verdict, Verdict::Invalid(_)),
+                "{bad}"
+            );
+        }
+        // The largest list and path are taken.
+        let ok = json!({"paths": vec!["x".repeat(agora_mesh::awareness::COVER_PATH_BYTES); agora_mesh::awareness::COVER_PATHS_MAX]});
+        assert!(matches!(
+            ask("alpha", &v, ok).verdict,
+            Verdict::Done {
+                is_error: false,
+                ..
+            }
+        ));
+        // A node with no checkout of the project, and a project that is not shared, are not the hub's: the same answer as every board tool.
+        assert_eq!(
+            ask("gamma", &v, json!({"paths": ["a"]})).verdict,
+            Verdict::NotShared
+        );
+        assert_eq!(
+            ask("alpha", &view(&["alpha"]), json!({"paths": ["a"]})).verdict,
+            Verdict::NotShared
+        );
+    }
+
+    /// t-6692: past 64 KiB the answer says so and carries a part, never more.
+    #[test]
+    fn leases_covering_says_when_its_answer_was_cut() {
+        let b = Boards::new();
+        let v = view(&["alpha", "beta", "gamma"]);
+        assert!(!b.membership(&v, 1_000).is_empty());
+        for n in ["alpha", "beta", "gamma"] {
+            b.join_settled(n, "p");
+        }
+        // Each of three agents holds 30 paths of about 1000 bytes: about 90 KiB in all.
+        for node in ["alpha", "beta", "gamma"] {
+            let paths: Vec<String> = (0..30)
+                .map(|i| format!("big/{node}{i:02}/{}", "x".repeat(985)))
+                .collect();
+            let a = run(
+                &b,
+                &v,
+                node,
+                "lease_acquire",
+                json!({"paths": paths, "ttl_s": 600}),
+                2_000,
+            );
+            assert!(
+                text(&a).contains("lease_id"),
+                "{}",
+                &text(&a)[..text(&a).len().min(200)]
+            );
+        }
+        let a = run(
+            &b,
+            &v,
+            "alpha",
+            agora_mesh::awareness::LEASES_COVERING_TOOL,
+            json!({"paths": ["big"]}),
+            3_000,
+        );
+        let t = text(&a);
+        let r: Value = serde_json::from_str(&t).unwrap();
+        assert_eq!(r["truncated"], true);
+        let held = r["leases"].as_array().unwrap().len();
+        assert!((1..90).contains(&held), "{held}");
+        assert!(
+            t.len() <= agora_mesh::awareness::COVER_ANSWER_BYTES + 512,
+            "{}",
+            t.len()
+        );
+        // Control: the same call for a folder with one lease below it fits, and its path comes whole (a thousand bytes, not cut to 512).
+        let one = run(
+            &b,
+            &v,
+            "alpha",
+            agora_mesh::awareness::LEASES_COVERING_TOOL,
+            json!({"paths": ["big/alpha00"]}),
+            3_000,
+        );
+        let one: Value = serde_json::from_str(&text(&one)).unwrap();
+        assert_eq!(
+            (one["leases"].as_array().unwrap().len(), &one["truncated"]),
+            (1, &json!(false))
+        );
+        assert!(one["leases"][0]["path"].as_str().unwrap().len() > 512);
+    }
+
     #[test]
     fn one_online_node_is_not_a_shared_project_and_a_node_cannot_use_a_project_it_has_no_checkout_of(
     ) {

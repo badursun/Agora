@@ -102,3 +102,4 @@ None. agent-224 settled the draft's one question (2026-12-10): members see the p
 Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
 
 - Decision 8 (the window shows how many changes are held) is built (`0c18bbb3f`); the text has no "Built" section for it.
+- The shared project's lease read (Context above) no longer stops at 20 leases (t-6692): the look reads git first, then asks the hub which leases cover the changed paths (`BoardCall.tool` `leases_covering`, a node-internal tool: `docs/specs/mesh-tools.md`). An older hub refuses it and the node keeps the old rule. Residual: the hub cannot tell the node's own call of that tool from a call an agent's socket might make (`BoardCall` carries only `from_agent`), so the gate is the node's, as for `workspace_status`: the name is in no tool list and the node's agent socket refuses it (tested).

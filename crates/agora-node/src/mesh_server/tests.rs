@@ -4663,6 +4663,232 @@ mod server_tests {
         }
     }
 
+    /// t-6692: a hub link for the held-work look: it answers `leases_covering` from `held` (every lease path of the project, 25 of them
+    /// when a test makes them) as the hub does, or refuses it as an older hub does, or cuts it; `workspace_status` lists the first 20.
+    struct LeasesLink {
+        held: Vec<String>,
+        covering: Covering,
+        calls: Mutex<Vec<(String, Value)>>,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Covering {
+        Answers,
+        /// An older hub: the tool is refused (`protocol.invalid_message` `tool`).
+        Unknown,
+        /// The hub's answer was cut.
+        Cut,
+    }
+
+    impl RemoteLink for LeasesLink {
+        fn post(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &[String],
+            done: Box<dyn FnOnce(Result<(), String>) + Send>,
+        ) {
+            done(Err("node.offline".into()));
+        }
+        fn board(
+            &self,
+            _: &str,
+            _: &str,
+            tool: &str,
+            arguments_json: &str,
+            done: Box<dyn FnOnce(Result<BoardReply, BoardError>) + Send>,
+        ) {
+            let args: Value = serde_json::from_str(arguments_json).unwrap();
+            self.calls
+                .lock()
+                .unwrap()
+                .push((tool.to_string(), args.clone()));
+            let ok = |v: Value| {
+                Ok(BoardReply {
+                    shared: true,
+                    result_json: agora_mesh::mcp::ok_tool_result(&v).to_string(),
+                })
+            };
+            let row = |p: &String| json!({"path": p, "owner": "n/b", "ttl": 60});
+            done(if tool == agora_mesh::awareness::LEASES_COVERING_TOOL {
+                match self.covering {
+                    Covering::Unknown => Err(BoardError::Hub(
+                        agora_protocol::Error::new(
+                            agora_protocol::ErrorCode::ProtocolInvalidMessage,
+                        )
+                        .with("field", "tool"),
+                    )),
+                    Covering::Cut => ok(json!({"leases": [], "truncated": true})),
+                    Covering::Answers => {
+                        let asked: Vec<&str> = args["paths"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|p| p.as_str().unwrap())
+                            .collect();
+                        let rows: Vec<Value> = self
+                            .held
+                            .iter()
+                            .filter(|h| {
+                                asked.iter().any(|a| agora_core::lease::paths_overlap(h, a))
+                            })
+                            .map(row)
+                            .collect();
+                        ok(json!({"leases": rows, "truncated": false}))
+                    }
+                }
+            } else {
+                if tool == "workspace_status" {
+                    let rows: Vec<Value> = self.held.iter().take(20).map(row).collect();
+                    ok(json!({"leases": rows}))
+                } else {
+                    ok(json!([]))
+                }
+            });
+        }
+    }
+
+    fn held_server(
+        name: &str,
+        held: usize,
+        covering: Covering,
+    ) -> (MeshServer, Arc<LeasesLink>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("agora-held-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let server = MeshServer::new(&dir, Limits::default()).unwrap();
+        let link = Arc::new(LeasesLink {
+            held: (0..held).map(|i| format!("src/f{i:02}.rs")).collect(),
+            covering,
+            calls: Mutex::default(),
+        });
+        server.set_remote(link.clone() as Arc<dyn RemoteLink>);
+        server.shares.set("p", true);
+        (server, link, dir)
+    }
+
+    fn tools_asked(link: &LeasesLink) -> Vec<String> {
+        link.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(t, _)| t.clone())
+            .collect()
+    }
+
+    /// t-6692 (ADR-0173): the held-work look on a shared project holding more leases than `workspace_status` lists. The 25th lease is
+    /// found, however many the project holds; before, 20 or more leases ended the look with no answer.
+    #[test]
+    fn the_held_look_finds_a_lease_past_the_twenty_the_plain_view_lists() {
+        let a = AgentId::new("a");
+        let (server, link, dir) = held_server("covering", 25, Covering::Answers);
+        let changed = vec!["src/f24.rs".to_string(), "docs/x.md".to_string()];
+        assert_eq!(
+            server.held_leases(&a, "p", &changed, 1),
+            Some((vec!["src/f24.rs".to_string()], true))
+        );
+        assert_eq!(tools_asked(&link), ["leases_covering"]);
+        // Control: the same project's plain view stops at 20 and the look says nothing .
+        let (plain, plain_link, plain_dir) = held_server("plain", 25, Covering::Unknown);
+        assert_eq!(plain.held_leases(&a, "p", &changed, 1), None);
+        assert_eq!(
+            tools_asked(&plain_link),
+            ["leases_covering", "workspace_status"]
+        );
+        // No path changed: one call, which says the project is the hub's, and no lease.
+        link.calls.lock().unwrap().clear();
+        assert_eq!(
+            server.held_leases(&a, "p", &[], 1),
+            Some((Vec::new(), true))
+        );
+        assert_eq!(tools_asked(&link), ["leases_covering"]);
+        // More than 200 paths go in calls of 200, and their answers are joined.
+        link.calls.lock().unwrap().clear();
+        let many: Vec<String> = (0..201)
+            .map(|i| format!("other/{i}"))
+            .chain(["src/f00.rs".to_string()])
+            .collect();
+        let found = server.held_leases(&a, "p", &many, 1).unwrap();
+        assert_eq!(found, (vec!["src/f00.rs".to_string()], true));
+        let sizes: Vec<usize> = link
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, a)| a["paths"].as_array().unwrap().len())
+            .collect();
+        assert_eq!(sizes, [200, 2]);
+        // So many that the calls would pile up: the plain view is asked, which says nothing at 25 leases.
+        link.calls.lock().unwrap().clear();
+        let too_many: Vec<String> = (0..1001).map(|i| format!("x/{i}")).collect();
+        assert_eq!(server.held_leases(&a, "p", &too_many, 1), None);
+        assert_eq!(tools_asked(&link), ["workspace_status"]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&plain_dir);
+    }
+
+    /// t-6692: an older hub refuses the tool and the node asks the plain way, as before; a cut answer is no answer; a path it cannot
+    /// ask about (too long) goes the plain way too.
+    #[test]
+    fn the_held_look_keeps_its_old_rule_when_the_hub_does_not_know_the_tool_or_cuts_its_answer() {
+        let a = AgentId::new("a");
+        let changed = vec!["src/f02.rs".to_string()];
+        // An older hub, three leases: the plain view lists them all.
+        let (server, link, dir) = held_server("old-hub", 3, Covering::Unknown);
+        let (paths, shared) = server.held_leases(&a, "p", &changed, 1).unwrap();
+        assert!(shared);
+        assert_eq!(paths.len(), 3);
+        assert_eq!(tools_asked(&link), ["leases_covering", "workspace_status"]);
+        // A cut answer: nothing is known, and the plain view is not asked behind it.
+        let (cut, cut_link, cut_dir) = held_server("cut", 3, Covering::Cut);
+        assert_eq!(cut.held_leases(&a, "p", &changed, 1), None);
+        assert_eq!(tools_asked(&cut_link), ["leases_covering"]);
+        // A path too long to ask about (the tool takes 512 bytes): the plain way.
+        let long = vec!["x".repeat(agora_mesh::awareness::COVER_PATH_BYTES + 1)];
+        let (long_server, long_link, long_dir) = held_server("long", 3, Covering::Answers);
+        assert!(long_server.held_leases(&a, "p", &long, 1).is_some());
+        assert_eq!(tools_asked(&long_link), ["workspace_status"]);
+        for d in [dir, cut_dir, long_dir] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// t-6692: the tool is the node's own. An agent's socket does not list it and a call naming it never reaches the hub, on a project
+    /// the node knows is shared (where its own board tools do), so no agent can ask the hub's board through it.
+    #[test]
+    fn an_agent_cannot_reach_the_hubs_leases_covering_tool() {
+        if !agora_platform::LOCAL_SOCKETS_SUPPORTED {
+            return;
+        }
+        let (server, link, dir) = held_server("agent", 25, Covering::Answers);
+        let sock = server
+            .register(AgentInfo {
+                id: AgentId::new("a"),
+                kind: "fixture".into(),
+                node: "n".into(),
+                project: "p".into(),
+                label: "a".into(),
+                worktree: String::new(),
+                state: "idle".into(),
+            })
+            .unwrap();
+        let mut client = Client::new(&sock);
+        let tool = agora_mesh::awareness::LEASES_COVERING_TOOL;
+        assert!(!client.names().iter().any(|n| n == tool));
+        assert!(!agora_mesh::mcp::BOARD_TOOLS.contains(&tool));
+        let reply = client.rpc(
+            "tools/call",
+            json!({"name": tool, "arguments": {"paths": ["src"]}}),
+        );
+        let refused = reply.get("error").is_some() || reply["result"]["isError"] == json!(true);
+        assert!(refused, "{reply}");
+        assert!(tools_asked(&link).is_empty(), "{:?}", tools_asked(&link));
+        // Control: a board tool the agent may call does reach the hub on this project.
+        client.rpc("tools/call", json!({"name": "task_list", "arguments": {}}));
+        assert!(!tools_asked(&link).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// One MCP client on an agent's socket: a line out, a line back.
     struct Client {
         w: LocalStream,

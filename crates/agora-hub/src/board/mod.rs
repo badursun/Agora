@@ -302,9 +302,31 @@ fn stored_task_fields(value: &Value) -> Option<TaskFields> {
     .then_some(fields)
 }
 
+/// `leases_covering`'s `paths`: none to [`agora_mesh::awareness::COVER_PATHS_MAX`] strings (none asks only whether the project is the hub's) of at most
+/// [`agora_mesh::awareness::COVER_PATH_BYTES`] bytes, none empty or holding a NUL; `None` for anything else.
+fn cover_paths(args: &Value) -> Option<Vec<String>> {
+    let list = args.get("paths")?.as_array()?;
+    if list.len() > agora_mesh::awareness::COVER_PATHS_MAX {
+        return None;
+    }
+    list.iter()
+        .map(|p| {
+            p.as_str()
+                .filter(|p| {
+                    !p.is_empty()
+                        && p.len() <= agora_mesh::awareness::COVER_PATH_BYTES
+                        && !p.contains('\0')
+                })
+                .map(str::to_string)
+        })
+        .collect()
+}
+
 /// Whether a board tool can change the board. `task_list` and `workspace_status` also repair stale assignments and expire leases.
 pub fn changes_board(tool: &str) -> bool {
-    BOARD_TOOLS.contains(&tool) || tool == "workspace_status"
+    BOARD_TOOLS.contains(&tool)
+        || tool == "workspace_status"
+        || tool == agora_mesh::awareness::LEASES_COVERING_TOOL
 }
 
 #[derive(Default)]
@@ -518,6 +540,48 @@ impl Boards {
     /// `workspace_status` on a shared project: the hub's facts about every running agent of the project on an online node (kind,
     /// machine, state, the board task it claimed, the paths it holds, who started it), the board's open tasks and live leases, and how
     /// many machines are online. Read only; the calling node merges it with what it knows of its own agents.
+    /// t-6692: the live leases of `project` that cover any of `paths` (a lease on a folder covers what is below it, a path and a lease
+    /// both folded as leases compare), as `workspace_status` shows a lease (`path`, `owner`, `ttl`) but with the whole path and with no
+    /// count limit, so the node can tell that a path is unleased however many leases the project holds. The answer is bounded
+    /// ([`agora_mesh::awareness::COVER_ANSWER_BYTES`]); past it `truncated` is true and the list is a part. The scope is
+    /// `workspace_status`'s: the caller is a node of the project, and what it can learn is a lease of the project that covers a path it
+    /// names, which a refused `lease_acquire` tells an agent of the project already.
+    fn leases_covering(&self, view: &View, project: &str, paths: &[String], now_ms: u64) -> Answer {
+        let mut guard = self.by_project.lock().unwrap_or_else(|e| e.into_inner());
+        let mesh = guard
+            .entry(project.to_string())
+            .or_insert_with(|| Mesh::new(Limits::default()));
+        self.sync(mesh, view, project, now_ms);
+        mesh.release_orphans();
+        mesh.expire_leases(now_ms);
+        let asked: Vec<String> = paths.iter().map(|p| fold_path(p).into_owned()).collect();
+        let mut leases: Vec<Value> = Vec::new();
+        let mut size = 0usize;
+        let mut truncated = false;
+        for (path, holder, expires) in mesh.live_leases(project, now_ms) {
+            let held = fold_path(&path);
+            let held = held.trim_matches('/');
+            if held.is_empty() || !asked.iter().any(|p| paths_overlap(held, p)) {
+                continue;
+            }
+            let row = json!({"path": path, "owner": holder.as_str(),
+                             "ttl": expires.saturating_sub(now_ms).div_ceil(1000)});
+            size += row.to_string().len();
+            if size > agora_mesh::awareness::COVER_ANSWER_BYTES {
+                truncated = true;
+                break;
+            }
+            leases.push(row);
+        }
+        let text = json!({"project": project, "leases": leases, "truncated": truncated});
+        let mut a = answer(Verdict::Done {
+            result: json!({"content": [{"type": "text", "text": text.to_string()}], "isError": false}),
+            is_error: false,
+        });
+        a.events = mesh.take_events();
+        a
+    }
+
     fn status(&self, view: &View, project: &str, caller: &AgentId, now_ms: u64) -> Answer {
         let mut guard = self.by_project.lock().unwrap_or_else(|e| e.into_inner());
         let mesh = guard
@@ -1899,9 +1963,11 @@ impl Boards {
         }
         let channel = tool == "send_message";
         let status = tool == "workspace_status";
+        // t-6692: the node's own held-work look asks which leases cover the paths it names (never an agent's tool).
+        let covering = tool == agora_mesh::awareness::LEASES_COVERING_TOOL;
         // ADR-0155 (t-3069): the board writes the project's team, so it answers the team tools too.
         let team = matches!(tool, TEAM_STATUS_TOOL | TEAM_ROLE_TOOL);
-        if !channel && !status && !team && !BOARD_TOOLS.contains(&tool) {
+        if !channel && !status && !covering && !team && !BOARD_TOOLS.contains(&tool) {
             return bad("tool");
         }
         let Ok(mut args) = serde_json::from_str::<Value>(arguments_json) else {
@@ -1941,6 +2007,12 @@ impl Boards {
                 &AgentId::new(format!("{node}/{agent}")),
                 now_ms,
             );
+        }
+        if covering {
+            let Some(paths) = cover_paths(&args) else {
+                return bad("arguments_json");
+            };
+            return self.leases_covering(view, project, &paths, now_ms);
         }
         // ADR-0039 amendment B: while the project's nodes are handing over their local work, nothing is granted against work the
         // board has not seen yet.

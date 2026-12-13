@@ -1,0 +1,1 @@
+- The check for work held too long in a shared folder now also works on a shared project that holds 20 or more file leases; before, it said nothing there.

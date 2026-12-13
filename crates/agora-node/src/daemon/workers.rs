@@ -98,12 +98,13 @@ impl crate::held_watch::World for HeldWorld<'_> {
         &mut self,
         asker: &AgentId,
         project: &str,
+        changed: &[String],
         now_ms: u64,
     ) -> Option<(Vec<String>, bool)> {
         if self.stop.load(Ordering::Acquire) {
             return None;
         }
-        self.mesh.held_leases(asker, project, now_ms)
+        self.mesh.held_leases(asker, project, changed, now_ms)
     }
 
     fn leader(&mut self, project: &str, running: &[crate::held_watch::Running]) -> Option<AgentId> {

@@ -732,6 +732,15 @@ its own rows (they know more), puts the board's task and leases into them and ad
 `mesh.remote = false`, an older hub that refuses the tool, or 3 s without an answer) the answer is the node's alone with
 `partial: true` and the summary says so.
 
+**A node's own question to the hub's board (ADR-0173, t-6692).** The node's held-work look asks a shared project
+`BoardCall{tool: "leases_covering", arguments_json: {"paths": [...]}}`: at most 200 paths of at most 512 bytes (none asks only whether the
+project is the hub's), answered with every live lease of the project that covers one of them (a lease on a folder covers what is below it;
+`path` whole, `owner`, `ttl`, as `workspace_status` shows a lease) and `truncated`, true when the answer passed 64 KiB (the node then knows
+nothing and changes no clock). `workspace_status` lists at most 20 leases and cuts a path to 512 bytes, so a project with 20 or more could
+not be looked at. It is not an agent's tool: it is in no tool list and not in `BOARD_TOOLS`, an agent's socket refuses the name, and the hub
+answers it, as it answers `workspace_status`, only for a node that takes part in the project. A hub that does not know it refuses `tool`,
+and the node asks `workspace_status` as before. No new message and no capability word.
+
 ### The hub-wide view (ADR-0112)
 
 Agents can see every machine of their hub and every agent running on it, in any project, to answer "which machine runs what" and to

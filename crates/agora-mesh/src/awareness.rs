@@ -17,6 +17,17 @@ pub const DOING_MAX: usize = 120;
 pub const MAX_AGENTS: usize = 100;
 pub const MAX_TASKS: usize = 20;
 pub const MAX_LEASES: usize = 20;
+
+/// t-6692: a node-internal board tool, never an agent's: which of a project's live leases cover the paths the node names (a lease on a
+/// folder covers what is below it). Not one of `BOARD_TOOLS` and not in any tool list: only the node's own held-work look
+/// (ADR-0173) asks it, through `BoardCall.tool`, which is a free string. A hub that does not know it refuses the tool and the node
+/// goes on as it did.
+pub const LEASES_COVERING_TOOL: &str = "leases_covering";
+/// At most this many paths in one `leases_covering` call, each at most [`COVER_PATH_BYTES`] bytes.
+pub const COVER_PATHS_MAX: usize = 200;
+pub const COVER_PATH_BYTES: usize = 512;
+/// The most of the covering leases one answer carries (bytes of its text); past it the answer says `truncated`.
+pub const COVER_ANSWER_BYTES: usize = 64 * 1024;
 /// The longest task title and lease path in an answer (bytes).
 const TITLE_MAX: usize = 120;
 const PATH_MAX: usize = 200;
