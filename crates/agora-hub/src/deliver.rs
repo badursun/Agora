@@ -501,11 +501,30 @@ fn find_body(r: &[u8]) -> Option<usize> {
 
 /// Validates the final response's field lines and reports whether transfer coding was declared.
 fn validate_response_fields(head: &[u8]) -> io::Result<bool> {
+    let head = head.strip_suffix(b"\r\n\r\n").unwrap_or(head);
+    let mut lines = Vec::new();
+    let mut rest = head;
+    while let Some(pos) = rest.windows(2).position(|w| w == b"\r\n") {
+        lines.push(&rest[..pos]);
+        rest = &rest[pos + 2..];
+    }
+    lines.push(rest);
+    if lines
+        .first()
+        .is_none_or(|status| status.contains(&b'\r') || status.contains(&b'\n'))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "malformed HTTP response status line",
+        ));
+    }
     let mut transfer_coded = false;
-    for raw in head.split(|b| *b == b'\n').skip(1) {
-        let line = raw.strip_suffix(b"\r").unwrap_or(raw);
-        if line.is_empty() {
-            break;
+    for line in lines.into_iter().skip(1) {
+        if line.is_empty() || line.contains(&b'\r') || line.contains(&b'\n') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "malformed HTTP response field",
+            ));
         }
         let Some(colon) = line.iter().position(|b| *b == b':') else {
             return Err(io::Error::new(
@@ -1336,5 +1355,15 @@ mod tests {
         let url = serve_once(b"HTTP/1.0 200 OK\r\nX-A_B~C: value\r\n\r\n{}");
         assert_eq!(get(&url, 100).unwrap().1, b"{}");
         println!("FIX VERIFIED: F434 malformed response field lines are rejected");
+    }
+
+    #[test]
+    fn f2797_bare_lf_empty_line_cannot_hide_trailing_response_fields() {
+        let url =
+            serve_once(b"HTTP/1.0 200 OK\r\nX-Good: 1\r\n\nTransfer-Encoding: chunked\r\n\r\nOK");
+        assert_eq!(
+            get(&url, 100).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }
