@@ -48,6 +48,8 @@ too, the Mac's stays on 0.3.68 until a person installs the DMG. Landed on `main`
 - the CI flake sweep (t-6640: 415e2a08c, 187ee885e, c2fe0bc33) and the browser job running the flow scripts (c4d0e5302);
 - flows: a card's Stop ends that task's run only (t-6653, 6f047e351), a shared flow's give tries the agents that hold no card first
   (t-6624, 035a0cff6), ADR-0169 Amendment C (Proposed, 884cef6a9), and the Team chat's notice rows (t-6613, 1b51090b6);
+- release prep: `scripts/update-prices.sh` refreshes the bundled price snapshot before the release commit, and `scripts/local-ci.sh` runs
+  `check-prices-catalog.sh` (t-6748, 1dba00bdb); `THIRD_PARTY.md` lists the web client's runtime packages (t-6749, 15392d20a);
 - WrongStack's earlier sessions at start (`[sessions] id_after`, engine 36, t-6786, b7bab5b4b); the terminal client's model and provider
   line (ADR-0123, t-6779, bdfb9826a); the private clipboard's refusals tested (t-6788, 7c18aa609).
 
@@ -332,15 +334,16 @@ checkpoint and retention decision.
   last choice per kind and machine (web window and terminal client; never how the agent acts)
 - [ ] **M2.3 Confinement** (ADR-0047, ADR-0050, ADR-0083)
   - [x] per-project and per-kind choice of the level (decision 1): lines that only raise the default (2026-11-30)
-  - [ ] **win**: measure the Windows sandbox on real agents, then on by default if it holds. Measured 2026-12-01: it does not hold (no
+  - [ ] **win**: the open Windows lines are t-6630 (libuv and Bun blockers), t-6742 (PowerShell 5.1 and 7), t-6743 (the Store
+    PowerShell's child), and the decisions t-6744 (the npm tree walk) and t-6791 (`worktree-offline` outside macOS). Measure the Windows sandbox on real agents, then on by default if it holds. Measured 2026-12-01: it does not hold (no
     shipped real kind works confined; the Shell kind and git do), so it stays off; what is left is in follow-ups.md
   - [ ] Linux pathname sockets (ADR-0083): waits on the kernel. Landlock has no right for pathname sockets up to ABI 8 (Linux 7.0, measured
     on blackview 2026-12-02; the abstract-socket and signal scopes are on); `agora doctor` says so (`sockets-abstract`). Built when a kernel offers one.
   - [x] the Windows socket rule (ADR-0083 Amendment A, accepted and built 2026-12-01): the confinement refuses pipes and sockets an agent
     was not given, and `sandbox.sockets` grants an AF_UNIX socket file
 - [ ] **M2.4 Team mode** (ADR-0049, [P7-09](phase-7.md)): per-user devices and members' shared-board access are built.
-  A two-person run on the LAN (**human**) remains open. Postgres (T3) is deferred on measurement: it starts when a real hub meets one of
-  ADR-0049 Amendment C's triggers (Proposed; [the plan](../reviews/2026-12-12-postgres-store-plan.md)).
+  A two-person run on the LAN (**human**, t-6632) remains open. Postgres (T3) is deferred on measurement: it starts when a real hub meets one of
+  ADR-0049 Amendment C's triggers (Proposed; decision card t-6633; [the plan](../reviews/2026-12-12-postgres-store-plan.md)).
 - [ ] **M2.5 Desktop app** (ADR-0048, P7-06): the remaining steps; signed and notarized builds wait on M2.12 (t-6637), and M4.2 follows it. Built for 0.3.61 (ADR-0048
   Amendment F): `agora desktop` / `agora --ui desktop` opens the installed app with the machine's hub filled in (t-4246, 245cb8e54), and
   every release publishes the NSIS, DMG, AppImage and `.deb` with `.sha256` and the release key's `.sig` (t-4247, ee28131d2).
@@ -380,7 +383,8 @@ checkpoint and retention decision.
 - [x] **M2.14 The terminal repaint carries the program's modes and its history** (ADR-0100, **schema** for step 2)
   - [x] step 1, the modes in the repaint (#953); step 2, the history before the repaint when a window asks (#959); step 3, the web
     window and the terminal client ask for it (#964)
-- [ ] **M2.12 Code signing** (ADR-0077, **human**): SignPath for Windows, Apple Developer ID for macOS; one signed release recorded
+- [ ] **M2.12 Code signing** (ADR-0077, **human**): SignPath for Windows, Apple Developer ID for macOS; one signed release recorded (t-6637; its steps: the SignPath application t-6659, the Apple
+  Developer ID t-6660, `release.yml` signing Windows t-6662 and macOS t-6664, one signed release checked t-6666)
 
 ## M3. New features (Accepted, not built)
 
@@ -442,13 +446,15 @@ checkpoint and retention decision.
     the drill is t-6638 and S6c, the hub stating the word, is t-6639. S8's drills on real processes have started
     (`crates/agora/tests/takeover_auto_drill.rs`, t-6793: a hub, three nodes and two standbys on loopback; A1, a killed hub taken over
     by exactly one standby, d9f3c72ff, behind `--features test-seams`); they are not evidence for S6c. A3, A5, A2 and the UDP 7446
-    checks on WHITE and the Mac are still to come.
+    checks on WHITE and the Mac are still to come. A4, A6 and A7 are proved in `agora-core` and the standby run's tests (the drill
+    file's header says so). ADR-0086 Amendment E has no Built section for S1 to S6b yet (t-6793 step 5).
 - [ ] **M3.10 Agent login and accounts**. [ADR-0134](../adr/0134-agent-accounts-are-configured-on-the-node.md)
   (Accepted) starts with node-local account management (built 2026-11-30: `agora node account`). Built since: a confined agent's own
   account folder (Amendment A), and choosing the account from the window (decision 4: schema f5620d92c, node and hub 3797c66d1, web
   06c5bb71a, 2026-12-02).
   - [x] Show the default Claude Code subscription login per machine to the owner ([ADR-0149](../adr/0149-show-the-default-subscription-account-on-its-machine.md)).
-  - [ ] `config_dir_env` in shipped manifests after a **human** check per kind (t-6641).
+  - [ ] `config_dir_env` in shipped manifests after a **human** check per kind (t-6641): only Claude Code names `CLAUDE_CONFIG_DIR`, and
+    only in `[status_line]`; no shipped kind declares `[accounts] config_dir_env` yet.
   - [ ] The terminal client's start asks which account, as the window's does (t-6790).
 - [x] **M3.11 A structured agent can be allowed always** (ADR-0101, Accepted 2026-11-22; the agent decides how long it keeps the answer)
   - [x] part A, steps 1 to 3 (**schema**, bridge and node, hub): #1007, merged
@@ -569,6 +575,8 @@ Items already in M2 and M3 are not repeated here.
 - [x] **M7.8 Live update** (ADR-0019, ADR-0075; G4): the hub hands out signed node binaries after approval; stable and preview channels
   (M2.7 is the handoff). Built as t-601 (ADR-0019 Amendment A): the signed release manifest, the verify path,
   `agora hub releases`, `ReleaseList`, `ReleaseFetch`, `NodeUpdate` on the node, the swap and the supervisor's restart and put-back;
+  `hub.releases.fetch = auto` keeps the release the hub's check found, installs nothing, and does not retry a failed keep within six
+  hours (ADR-0019 Amendment C, t-6746, c0b6ac20d);
   t-645: the window (one machine, then the fleet, the hub's own machine last) and `update.auto`. Rehearsed green on Linux, macOS and
   Windows on 2026-12-02 (`scripts/e2e-node-update.mjs`, [review](../reviews/2026-12-02-node-update-rehearsal.md)); the first real
   update of each OS from a published release is in follow-ups.
@@ -576,7 +584,9 @@ Items already in M2 and M3 are not repeated here.
   - [x] a signature-checking install script: `install.sh` and `install.ps1` install the newest release, checked against its `.sha256`
     and the release key's `.sig` (92c534de3, 2026-11-27); `--desktop` / `-Desktop` install the desktop app the same way (95cb737b8,
     d3c0b3983, ADR-0048 Amendment G); CI installs the newest release with both and verifies it (463abbdfd)
-  - [ ] a Homebrew tap and a preview channel: a **decision** (t-6644)
+  - [ ] a Homebrew tap and published preview releases (the hub already knows the preview channel, ADR-0019 Amendment A): a **decision**
+    (t-6644)
+  - [x] `bench.yml` started by hand builds the base too and fails on a regression over 10% (t-6745, c701b75a2)
 - [x] **M7.10 Terminal repaint leftovers** (ADR-0100): origin mode and scroll region restored
 - [ ] **M7.11 QUIC and the direct path** (ADR-0011, ADR-0023): **deferred** (2026-12-03). Order with M3.8's follow-up, which the board
   cannot hold: the WAN measurement (t-6740) comes first, and the watch card (t-6649) closes or opens on its number. Measured first (M3.8): through the hub relay a
