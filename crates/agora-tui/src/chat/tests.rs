@@ -766,6 +766,116 @@ fn loaded_pages_stay_while_live_entries_come_and_a_snapshot_resets_them() {
     assert_eq!(older_ask(&entries, &older), Some(2001));
 }
 
+/// ADR-0090 #908: the order a person reads. The node numbers a prompt that waited behind a turn before the answers of that turn; once it is
+/// sent its entry comes again (same id, not queued) with the time it went.
+mod order {
+    use super::super::ordered;
+    use super::*;
+
+    fn at(id: u64, role: ChatRole, text: &str, at_ms: u64) -> ChatEntry {
+        ChatEntry {
+            entry_id: id,
+            role: role as i32,
+            kind: ChatKind::Text as i32,
+            text: text.into(),
+            at_ms,
+            ..Default::default()
+        }
+    }
+
+    fn texts(list: &[&ChatEntry]) -> Vec<String> {
+        list.iter().map(|e| e.text.clone()).collect()
+    }
+
+    #[test]
+    fn a_prompt_sent_after_a_turn_reads_after_that_turns_answers_and_a_waiting_one_last() {
+        // First prompt, a turn of two answers; the second prompt waited behind it (id 2) and was sent at 2500 (the answers of the first
+        // turn went at 2000 and 2100, the answer to the second at 3000).
+        let first = at(1, ChatRole::User, "ask one", 1000);
+        let a1 = at(3, ChatRole::Agent, "answer 1a", 2000);
+        let a2 = at(4, ChatRole::Agent, "answer 1b", 2100);
+        let sent = at(2, ChatRole::User, "ask two", 2500);
+        let a3 = at(5, ChatRole::Agent, "answer 2", 3000);
+        let all = [first.clone(), sent.clone(), a1, a2, a3];
+        assert_eq!(
+            texts(&ordered(&all)),
+            ["ask one", "answer 1a", "answer 1b", "ask two", "answer 2"]
+        );
+        // Still waiting: after everything, however many answers came meanwhile.
+        let mut waiting = sent;
+        waiting.queued = true;
+        let all = [first, waiting, all[2].clone(), all[3].clone()];
+        assert_eq!(
+            texts(&ordered(&all)),
+            ["ask one", "answer 1a", "answer 1b", "ask two"]
+        );
+    }
+
+    /// The rows a person reads follow it (the terminal client drew the entries by number, so a prompt sent after a turn sat before that
+    /// turn's answers).
+    #[test]
+    fn the_drawn_conversation_follows_the_order_a_person_reads() {
+        let all = [
+            at(1, ChatRole::User, "ask one", 1000),
+            at(2, ChatRole::User, "ask two", 2500),
+            at(3, ChatRole::Agent, "answer 1a", 2000),
+            at(4, ChatRole::Agent, "answer 1b", 2100),
+            at(5, ChatRole::Agent, "answer 2", 3000),
+        ];
+        let rows = crate::render::render_chat(&all, "a", "", (80, 30), false, &super::t, false);
+        let at_row = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
+        assert!(at_row("ask one") < at_row("answer 1a"), "{rows:?}");
+        assert!(at_row("answer 1b") < at_row("ask two"), "{rows:?}");
+        assert!(at_row("ask two") < at_row("answer 2"), "{rows:?}");
+    }
+
+    #[test]
+    fn what_has_no_time_or_needs_no_moving_keeps_the_nodes_order() {
+        // An old node sends no time: nothing moves past an entry without one, so the order is by id as it was.
+        let list = [
+            at(1, ChatRole::User, "u1", 0),
+            at(2, ChatRole::Agent, "a2", 0),
+            at(3, ChatRole::User, "u3", 0),
+            at(4, ChatRole::Agent, "a4", 0),
+        ];
+        assert_eq!(texts(&ordered(&list)), ["u1", "a2", "u3", "a4"]);
+        // The agent's own entries are never reordered among themselves, whatever times they carry.
+        let list = [
+            at(1, ChatRole::Agent, "x", 900),
+            at(2, ChatRole::Agent, "y", 100),
+        ];
+        assert_eq!(texts(&ordered(&list)), ["x", "y"]);
+        assert!(ordered(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_prompt_the_node_said_it_will_not_send_is_where_its_number_puts_it() {
+        let mut dropped = at(2, ChatRole::User, "never sent", 1500);
+        dropped.queued = true;
+        let mut note = at(4, ChatRole::Agent, "", 2000);
+        note.kind = ChatKind::Notice as i32;
+        note.code = "adapter.queue_dropped".into();
+        note.params.insert("entries".into(), "2".into());
+        let list = [
+            at(1, ChatRole::Agent, "hello", 1000),
+            dropped.clone(),
+            at(3, ChatRole::Agent, "more", 1800),
+            note.clone(),
+        ];
+        // Named by the notice: not waiting (it is not going to be sent), so not drawn last.
+        assert_eq!(texts(&ordered(&list)), ["hello", "never sent", "more", ""]);
+        // An older node's notice names nothing: it covers every queued prompt before it.
+        note.params.clear();
+        let list = [
+            at(1, ChatRole::Agent, "hello", 1000),
+            dropped,
+            at(3, ChatRole::Agent, "more", 1800),
+            note,
+        ];
+        assert_eq!(texts(&ordered(&list)), ["hello", "never sent", "more", ""]);
+    }
+}
+
 mod slash {
     use super::super::slash_matches;
     use agora_protocol::v1::AgentCommand;

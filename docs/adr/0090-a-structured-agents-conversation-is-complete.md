@@ -230,8 +230,11 @@ Everything is additive (ADR-0006): new enum values, new fields and new messages 
   window sends neither. As the web window: `/stop` is read only from a node that speaks the rich form (an older one gets the line as a
   request), and it and `/thinking` go through while the agent's request waits; an agent that reports no settings gets `/effort` and
   `/set` as a request (they may be its own commands); a call is shown stopped only once the agent is idle, finished or gone (blocked on
-  a request, or in a state not known, it is still in its turn); the agent's names for its settings are one line in a note. No message or schema change. Not built in the TUI: the `/` menu of the agent's own commands, a tool
-  call's output, and the web's time ordering of a waiting prompt (#908).
+  a request, or in a state not known, it is still in its turn); the agent's names for its settings are one line in a note. No message or schema change. Built in the TUI afterwards (t-6769, 2026-12-13): the `/` menu of the agent's own commands as rows in the hint (slices 1-2: `AgentCommands`
+  kept per agent, `chat::slash_matches` ordered as the window's menu), Tab completing the first match (slice 3, `chat::complete_slash`), a tool
+  call's output folded under its line (slice 4: six rows and how many more, `/output` unfolds, every row plain text), and the window's time
+  ordering of the person's prompts (slice 5, #908: `chat::ordered`, by `at_ms`, a prompt still waiting last, one the node said it will not send
+  by its number; the window's own `sentAfter` mark, which only a window that followed the stream can make, is not used).
 
 
 ## Amendment A (Accepted, 2026-11-20): switching a running agent to a mode that skips permission questions needs the owner's signed approval, and then it works

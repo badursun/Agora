@@ -1245,7 +1245,7 @@ fn chat_parts(
 ) -> (Vec<String>, Vec<String>, Option<String>) {
     let (bold, reset) = if color { (BOLD, RESET) } else { ("", "") };
     let mut lines: Vec<String> = Vec::new();
-    for e in entries {
+    for e in crate::chat::ordered(entries) {
         let who = if e.role == ChatRole::User as i32 {
             t(key!("tui-chat-you"), &[])
         } else {

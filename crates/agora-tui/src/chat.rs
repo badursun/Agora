@@ -265,6 +265,76 @@ pub fn complete_slash(commands: &[AgentCommand], typed: &str) -> Option<String> 
 pub const OUTPUT_PREVIEW_ROWS: usize = 6;
 pub const OUTPUT_MAX_ROWS: usize = 200;
 
+/// The notice a node writes when it will not send the prompts that waited behind a turn (`adapter.queue_dropped`, ADR-0090; since #908 its
+/// `entries` parameter names the ids, joined by commas).
+const QUEUE_DROPPED: &str = "adapter.queue_dropped";
+
+/// The waiting prompts a node said it will not send: those the notices name, and for an older node's notice (no `entries`) every queued
+/// prompt of the person's before it.
+fn not_sent(entries: &[ChatEntry]) -> std::collections::HashSet<u64> {
+    let mut out = std::collections::HashSet::new();
+    let mut before = 0;
+    for e in entries {
+        if e.kind != ChatKind::Notice as i32 || e.code != QUEUE_DROPPED {
+            continue;
+        }
+        match e.params.get("entries") {
+            None => before = e.entry_id,
+            Some(ids) => out.extend(
+                ids.split(',')
+                    .filter_map(|id| id.trim().parse::<u64>().ok())
+                    .filter(|id| *id > 0),
+            ),
+        }
+    }
+    if before > 0 {
+        out.extend(
+            entries
+                .iter()
+                .filter(|e| e.role == ChatRole::User as i32 && e.queued && e.entry_id < before)
+                .map(|e| e.entry_id),
+        );
+    }
+    out
+}
+
+/// #908 (ADR-0090), the order a person reads, as the window's `ordered`: the node numbers entries as they arrive, so a prompt that
+/// waited behind a turn has a smaller id than the answers of that turn; once it is sent its entry comes again with the time it went
+/// (`at_ms` is when an entry's event happened). A prompt of the person's is placed before the first other entry that has a larger id
+/// and is not older than it (ties and out-of-order times broken by id); an entry without a time (0, an older node) moves nothing past
+/// it. A prompt still waiting is drawn after everything. The agent's own entries keep the node's order. The window also places a prompt
+/// it saw sent after the entry it followed (`sentAfter`, only a window that followed the stream knows it); the terminal client goes by
+/// time. Pure: `entries` are as [`merge`] keeps them, in id order.
+pub fn ordered(entries: &[ChatEntry]) -> Vec<&ChatEntry> {
+    let user = ChatRole::User as i32;
+    let dropped = not_sent(entries);
+    let others: Vec<&ChatEntry> = entries.iter().filter(|e| e.role != user).collect();
+    // `before[i]`: the prompts that go in front of `others[i]` (the last slot: after every other entry).
+    let mut before: Vec<Vec<&ChatEntry>> = vec![Vec::new(); others.len() + 1];
+    let mut waiting: Vec<&ChatEntry> = Vec::new();
+    for e in entries.iter().filter(|e| e.role == user) {
+        if e.queued && !dropped.contains(&e.entry_id) {
+            waiting.push(e);
+            continue;
+        }
+        let mut at = others.partition_point(|o| o.entry_id <= e.entry_id);
+        while at < others.len() && others[at].at_ms > 0 && others[at].at_ms < e.at_ms {
+            at += 1;
+        }
+        before[at].push(e);
+    }
+    let mut out = Vec::with_capacity(entries.len());
+    for (i, group) in before.iter_mut().enumerate() {
+        group.sort_by_key(|e| e.entry_id);
+        out.append(group);
+        if let Some(o) = others.get(i) {
+            out.push(o);
+        }
+    }
+    out.extend(waiting);
+    out
+}
+
 /// How the conversation is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct View {
