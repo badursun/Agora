@@ -160,7 +160,16 @@ device-not_in_scope = Permission to trust device { $device_id } does not cover m
 device-revoked = The device { $device_id } was removed after it was approved.
 lease-held = { $path } is locked by { $holder_agent_id } until { $expires_at }.
 board-unavailable = The shared board for { $project_id } is not reachable right now. Your work continues locally.
-board-full = The local board for { $project_id } is full.
+board-full = { $limit ->
+        [shared_active] The board for { $project_id } holds { $count } of the { $max } cards it can hold, and too few are finished to archive. Finish or archive some first.
+        [shared_archive] The archive of the board for { $project_id } holds { $count } of { $max } cards that other cards still refer to, so nothing can be archived. Remove those links first.
+        [legacy_join] The board for { $project_id } has { $count } cards, counting those older machines are still handing over; the most it takes is { $max }. Update those machines to the current version, or finish some cards.
+        [store_cards] This machine's own boards hold { $count } of the { $max } cards it can keep. Finish some cards on its boards to make room.
+        [store_bytes] This machine's own boards use { $count } of the { $max } bytes they can keep. Shorten or finish large cards on its boards.
+        [team_storage] This machine cannot keep another team or flow for { $project_id }: its store is full.
+        [id] The board for { $project_id } has no card number left to give.
+       *[other] The board for { $project_id } is full.
+    }
 board-not_allowed = This Agora is shared with other people, so agents can see only some machines and agents. The owner can change this setting.
 board-recover_not_needed = The board for { $project_id } can be read, so there is nothing to recover.
 board-recover_mismatch = The saved copy of the board for { $project_id } is not the one you downloaded. Nothing was changed. Download it again first.

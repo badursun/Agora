@@ -4,7 +4,7 @@
 import { agora } from '../gen/agora.js';
 import type { AgentTileModel } from '../model';
 import type { CommandBody } from './live';
-import { refusalKey } from './refusal';
+import { boardFullKey, refusalKey } from './refusal';
 import { runBytes, runHex, WIRE_ROLE, type TeamIdentity, type TeamRoleName, type TeamV } from './team';
 
 /** An agent the owner can give a role to now: running, on a connected machine, in the project, and its first run known. */
@@ -123,6 +123,6 @@ export function teamRefusal(error: unknown): string {
   if (code === 'protocol.invalid_message' && params?.field === 'project_id') return 'team-refused-project';
   if (code === 'auth.forbidden') return 'team-refused-forbidden';
   if (code === 'node.offline') return 'team-refused-offline';
-  if (code === 'board.full') return 'board-task-board-full';
+  if (code === 'board.full') return boardFullKey(params);
   return (code && refusalKey(code)) || 'team-refused';
 }

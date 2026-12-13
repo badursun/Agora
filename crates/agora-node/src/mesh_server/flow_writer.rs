@@ -20,7 +20,9 @@ fn board_error(project: &str, e: TeamWrite<TeamError>) -> Error {
             Error::new(ErrorCode::ProtocolInvalidMessage).with("field", "flow")
         }
         TeamWrite::Joining => Error::new(ErrorCode::TeamJoining).with("project_id", project),
-        TeamWrite::Full => Error::new(ErrorCode::BoardFull).with("project_id", project),
+        TeamWrite::Full => {
+            Error::board_full_cause(project, agora_protocol::board_limit::TEAM_STORAGE)
+        }
         TeamWrite::Unavailable => {
             Error::new(ErrorCode::BoardUnavailable).with("project_id", project)
         }
@@ -73,7 +75,9 @@ impl MeshServer {
         let stopped = board
             .set_flow_state(&self.mesh, project, sha256, FlowState::Stopped)
             .map_err(|e| match e {
-                TeamWrite::Full => Error::new(ErrorCode::BoardFull).with("project_id", project),
+                TeamWrite::Full => {
+                    Error::board_full_cause(project, agora_protocol::board_limit::TEAM_STORAGE)
+                }
                 _ => Error::new(ErrorCode::BoardUnavailable).with("project_id", project),
             })?;
         if !stopped {

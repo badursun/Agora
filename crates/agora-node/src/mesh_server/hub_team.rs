@@ -502,7 +502,12 @@ impl HubTeams {
             return Err(Error::new(ErrorCode::Internal).with("incident_id", "hub_teams.unreadable"));
         };
         if !projects.contains_key(&project) && projects.len() >= MAX_PROJECTS {
-            return Err(Error::new(ErrorCode::BoardFull).with("project_id", project.as_str()));
+            return Err(Error::board_full(
+                project.as_str(),
+                agora_protocol::board_limit::TEAM_STORAGE,
+                projects.len(),
+                MAX_PROJECTS,
+            ));
         }
         let before = projects.get(&project).cloned().unwrap_or_default();
         if change.team_version < before.team_version {

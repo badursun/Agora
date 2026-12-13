@@ -2,7 +2,7 @@ import { agora } from '../gen/agora.js';
 import type { Device } from './approval';
 import { signedBoardFinish } from './boardFinish';
 import type { Live } from './live';
-import { refusalKey } from './refusal';
+import { boardFullKey, refusalKey } from './refusal';
 import { TASK_TRANSFER_CAPABILITY, TASK_TRANSFER_SHARED_CAPABILITY, type TransferRequest, type TransferResult } from './taskTransfer';
 
 export const BOARD_EDIT_CAPABILITY = 'board.edit.v1';
@@ -154,7 +154,7 @@ export function boardEditError(error: unknown): string {
   if (code === 'protocol.invalid_message' && params?.field === 'claim_revision') return 'board-task-claim-changed';
   // ADR-0163 Amendment A: the task or its claim changed since the window read it.
   if (code === 'task.finish_stale') return 'board-task-claim-changed';
-  if (code === 'board.full') return 'board-task-board-full';
+  if (code === 'board.full') return boardFullKey(params);
   if (code === 'auth.forbidden') return 'board-task-forbidden';
   // ADR-0163 Amendment B: the machine did not take this window's signature on a finish; an older hub drops it on the way.
   if (code === 'approval.signature_invalid') return params?.hub === 'old' ? 'board-task-finish-hub-old' : 'board-task-finish-signature';

@@ -46,5 +46,20 @@ const KEYS: Record<string, string> = {
 /** The locale key to say for a refusal code; undefined for none known (the caller uses its own general sentence). */
 export const refusalKey = (code: string): string | undefined => KEYS[code];
 
+/** ADR-0177 (c): `board.full` names the limit it hit (`limit`), and the window says that one and what makes room. A sender that names none
+ *  (an older hub or machine), or a limit this window does not know, reads as the general sentence. */
+const BOARD_FULL: Record<string, string> = {
+  shared_active: 'board-task-board-full-shared-active',
+  shared_archive: 'board-task-board-full-shared-archive',
+  legacy_join: 'board-task-board-full-legacy-join',
+  store_cards: 'board-task-board-full-store-cards',
+  store_bytes: 'board-task-board-full-store-bytes',
+  team_storage: 'board-task-board-full-team-storage',
+  id: 'board-task-board-full-id',
+};
+export const boardFullKey = (params?: Record<string, string>): string =>
+  (params?.limit !== undefined && Object.hasOwn(BOARD_FULL, params.limit) ? BOARD_FULL[params.limit] : undefined) ?? 'board-task-board-full';
+export const BOARD_FULL_KEYS: readonly string[] = ['board-task-board-full', ...Object.values(BOARD_FULL)];
+
 /** Every locale key `refusalKey` can return, for tests. */
 export const REFUSAL_KEYS: readonly string[] = [...new Set(Object.values(KEYS))];

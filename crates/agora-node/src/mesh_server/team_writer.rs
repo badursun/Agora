@@ -202,7 +202,10 @@ impl MeshServer {
                     return Err(invalid("project_id"))
                 }
                 Err(e) if e.kind() == io::ErrorKind::StorageFull => {
-                    return Err(Error::new(ErrorCode::BoardFull).with("project_id", project))
+                    return Err(Error::board_full_cause(
+                        project,
+                        agora_protocol::board_limit::TEAM_STORAGE,
+                    ))
                 }
                 Err(_) => {
                     return Err(Error::new(ErrorCode::BoardUnavailable).with("project_id", project))
@@ -221,7 +224,9 @@ impl MeshServer {
                     TeamWrite::Joining => {
                         Error::new(ErrorCode::TeamJoining).with("project_id", project)
                     }
-                    TeamWrite::Full => Error::new(ErrorCode::BoardFull).with("project_id", project),
+                    TeamWrite::Full => {
+                        Error::board_full_cause(project, agora_protocol::board_limit::TEAM_STORAGE)
+                    }
                     TeamWrite::Unavailable => {
                         Error::new(ErrorCode::BoardUnavailable).with("project_id", project)
                     }

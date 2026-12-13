@@ -1109,10 +1109,6 @@ impl LocalBoards {
         anchor: Option<&AnchorEdit>,
     ) -> Result<(), agora_protocol::Error> {
         let (next, changed) = candidate.staged_task_rows();
-        let full = || {
-            agora_protocol::Error::new(agora_protocol::ErrorCode::BoardFull)
-                .with("project_id", project)
-        };
         let unavailable = |_| super::board_unavailable(project);
         let mut count = self.row_sizes.len();
         let mut bytes = self.row_bytes;
@@ -1149,8 +1145,20 @@ impl LocalBoards {
         // The header includes the two brackets delimiting the empty rows.
         let total =
             empty + bytes + count.saturating_sub(1) + self.transfer_bytes + self.transfer_reserve;
-        if count > MAX_TASKS || total as u64 > MAX_BYTES {
-            Err(full())
+        if count > MAX_TASKS {
+            Err(agora_protocol::Error::board_full(
+                project,
+                agora_protocol::board_limit::STORE_CARDS,
+                count,
+                MAX_TASKS,
+            ))
+        } else if total as u64 > MAX_BYTES {
+            Err(agora_protocol::Error::board_full(
+                project,
+                agora_protocol::board_limit::STORE_BYTES,
+                total,
+                MAX_BYTES as usize,
+            ))
         } else {
             Ok(())
         }
@@ -3145,16 +3153,25 @@ mod tests {
         board.row_sizes = (1..=MAX_TASKS)
             .map(|id| (format!("existing-{id}"), 1))
             .collect();
-        assert_eq!(
-            board.mutate(&mesh, "p", create).unwrap_err().code,
-            agora_protocol::ErrorCode::BoardFull
+        let refused = board.mutate(&mesh, "p", create).unwrap_err();
+        assert_eq!(refused.code, agora_protocol::ErrorCode::BoardFull);
+        // ADR-0177 (c): the refusal says which limit, how many cards and the most.
+        assert!(
+            matches!(refused.params.get("limit"), Some(agora_protocol::ParamValue::Str(l)) if l == "store_cards")
+        );
+        assert!(
+            matches!(refused.params.get("max"), Some(agora_protocol::ParamValue::Int(m)) if *m == MAX_TASKS as i64)
+        );
+        assert!(
+            matches!(refused.params.get("count"), Some(agora_protocol::ParamValue::Int(c)) if *c > MAX_TASKS as i64)
         );
         assert_eq!(mesh.lock().unwrap().next_id(), next);
         board.row_sizes.clear();
         board.row_bytes = MAX_BYTES as usize;
-        assert_eq!(
-            board.mutate(&mesh, "p", create).unwrap_err().code,
-            agora_protocol::ErrorCode::BoardFull
+        let refused = board.mutate(&mesh, "p", create).unwrap_err();
+        assert_eq!(refused.code, agora_protocol::ErrorCode::BoardFull);
+        assert!(
+            matches!(refused.params.get("limit"), Some(agora_protocol::ParamValue::Str(l)) if l == "store_bytes")
         );
         assert_eq!(mesh.lock().unwrap().next_id(), next);
         assert!(mesh

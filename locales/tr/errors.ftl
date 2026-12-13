@@ -166,7 +166,16 @@ device-not_in_scope = { $device_id } cihazına güvenme izni { $node_id } makine
 device-revoked = { $device_id } cihazı onaylandıktan sonra kaldırıldı.
 lease-held = { $path } dosyasını { $holder_agent_id }, { $expires_at } zamanına kadar kilitledi.
 board-unavailable = { $project_id } için ortak panoya şu anda ulaşılamıyor. Çalışmanız bu makinede devam ediyor.
-board-full = { $project_id } projesinin yerel panosu dolu.
+board-full = { $limit ->
+        [shared_active] { $project_id } panosu alabileceği { $max } karttan { $count } tanesini tutuyor ve arşivlenecek kadar bitmiş kart yok. Önce bazılarını bitirin ya da arşivleyin.
+        [shared_archive] { $project_id } panosunun arşivi, başka kartların hâlâ bağlandığı { $count } / { $max } kart tutuyor; bu yüzden hiçbir şey arşivlenemez. Önce bu bağlantıları kaldırın.
+        [legacy_join] { $project_id } panosunda, eski makinelerin hâlâ aktardığı kartlar dahil { $count } kart var; alabileceği en çok { $max }. O makineleri güncelleyin ya da bazı kartları bitirin.
+        [store_cards] Bu makinenin kendi panoları saklayabileceği { $max } karttan { $count } tanesini tutuyor. Yer açmak için panolarındaki bazı kartları bitirin.
+        [store_bytes] Bu makinenin kendi panoları saklayabileceği { $max } bayttan { $count } baytı kullanıyor. Panolarındaki büyük kartları kısaltın ya da bitirin.
+        [team_storage] Bu makine { $project_id } için bir ekip ya da akış daha tutamıyor: deposu dolu.
+        [id] { $project_id } panosunda verilecek kart numarası kalmadı.
+       *[other] { $project_id } panosu dolu.
+    }
 board-not_allowed = Başkaları da bu Agora'yı kullanıyor, bu yüzden ajanlar yalnızca bazı makineleri ve ajanları görebilir. Sahibi bu ayarı değiştirebilir.
 board-recover_not_needed = { $project_id } projesinin panosu okunabiliyor, kurtarılacak bir şey yok.
 board-recover_mismatch = { $project_id } panosunun kayıtlı kopyası indirdiğiniz kopya değil. Hiçbir şey değiştirilmedi. Önce yeniden indirin.

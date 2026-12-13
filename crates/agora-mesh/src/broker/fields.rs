@@ -6,7 +6,7 @@ use agora_protocol::v1::{
     board_edit::Edit, event::Body, TaskFields, TaskFieldsChanged, TaskParentLinked, TaskPriority,
     TaskStage,
 };
-use agora_protocol::{Error, ErrorCode};
+use agora_protocol::{board_limit, Error, ErrorCode};
 
 use super::{Mesh, TaskRec};
 
@@ -17,8 +17,14 @@ const RANK_GAP: u64 = 1 << 20;
 fn invalid(field: &'static str) -> Error {
     Error::new(ErrorCode::ProtocolInvalidMessage).with("field", field)
 }
-fn full(project: &str) -> Error {
-    Error::new(ErrorCode::BoardFull).with("project_id", project)
+/// `board.full` for the shared board's active limit (ADR-0177 (c)).
+fn full_active(project: &str, count: usize) -> Error {
+    Error::board_full(
+        project,
+        board_limit::SHARED_ACTIVE,
+        count,
+        MAX_SHARED_ACTIVE_TASKS,
+    )
 }
 fn missing(task: &str) -> Error {
     Error::new(ErrorCode::TaskNotFound).with("task_id", task)
@@ -302,8 +308,8 @@ impl Mesh {
             .iter()
             .filter(|(_, row)| row.project == project)
             .collect();
-        let extra = (rows.iter().filter(|(_, row)| row.is_archived()).count() + added)
-            .saturating_sub(ARCHIVED);
+        let archived = rows.iter().filter(|(_, row)| row.is_archived()).count();
+        let extra = (archived + added).saturating_sub(ARCHIVED);
         if extra == 0 {
             return Ok(Vec::new());
         }
@@ -319,7 +325,12 @@ impl Mesh {
             .map(|(id, _)| id.clone())
             .collect();
         if eligible.len() < extra {
-            return Err(full(project));
+            return Err(Error::board_full(
+                project,
+                board_limit::SHARED_ARCHIVE,
+                archived,
+                ARCHIVED,
+            ));
         }
         eligible.sort_by_key(number);
         eligible.truncate(extra);
@@ -610,7 +621,7 @@ impl Mesh {
                         let evictions = self.archive_rows(project, 1, &[])?;
                         self.purge_archive(project, evictions);
                     } else if self.active_task_count(project) >= MAX_SHARED_ACTIVE_TASKS {
-                        return Err(full(project));
+                        return Err(full_active(project, self.active_task_count(project)));
                     }
                     self.mark_archive(project, &id, edit.archived);
                 }
@@ -752,7 +763,7 @@ impl Mesh {
             .map(|(id, _)| id.clone())
             .collect();
         if done.len() < over {
-            return Err(full(project));
+            return Err(full_active(project, self.active_task_count(project)));
         }
         done.sort_by_key(number);
         let evictions = self.archive_rows(project, over, protect)?;
@@ -764,8 +775,9 @@ impl Mesh {
     }
 
     pub fn check_shared_task_capacity(&self, project: &str, added: usize) -> Result<(), Error> {
-        if self.active_task_count(project).saturating_add(added) > MAX_SHARED_ACTIVE_TASKS {
-            return Err(full(project));
+        let active = self.active_task_count(project);
+        if active.saturating_add(added) > MAX_SHARED_ACTIVE_TASKS {
+            return Err(full_active(project, active));
         }
         Ok(())
     }
@@ -1762,9 +1774,24 @@ mod tests {
         // Below the limit nothing is archived; at it, two Done cards make room for two.
         mesh.make_shared_room("p", 0, &[]).unwrap();
         assert_eq!(mesh.active_task_count("p"), MAX_SHARED_ACTIVE_TASKS);
+        // ADR-0177 (c): the refusal names the limit, the cards there are and the most.
+        let refused = mesh.make_shared_room("p", 3, &[]).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BoardFull);
         assert_eq!(
-            mesh.make_shared_room("p", 3, &[]).unwrap_err().code,
-            ErrorCode::BoardFull
+            refused.params.get("limit"),
+            Some(&agora_protocol::ParamValue::Str("shared_active".into()))
+        );
+        assert_eq!(
+            refused.params.get("count"),
+            Some(&agora_protocol::ParamValue::Int(
+                MAX_SHARED_ACTIVE_TASKS as i64
+            ))
+        );
+        assert_eq!(
+            refused.params.get("max"),
+            Some(&agora_protocol::ParamValue::Int(
+                MAX_SHARED_ACTIVE_TASKS as i64
+            ))
         );
         assert_eq!(mesh.active_task_count("p"), MAX_SHARED_ACTIVE_TASKS);
         mesh.make_shared_room("p", 2, &[]).unwrap();
@@ -1795,9 +1822,15 @@ mod tests {
         mesh.import_tasks((ARCHIVED + MAX_SHARED_ACTIVE_TASKS + 1) as u64, &rows);
         assert_eq!(mesh.active_task_count("p"), MAX_SHARED_ACTIVE_TASKS);
         let before = mesh.tasks.len();
+        let refused = mesh.make_shared_room("p", 1, &[]).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BoardFull);
         assert_eq!(
-            mesh.make_shared_room("p", 1, &[]).unwrap_err().code,
-            ErrorCode::BoardFull
+            refused.params.get("limit"),
+            Some(&agora_protocol::ParamValue::Str("shared_archive".into()))
+        );
+        assert_eq!(
+            refused.params.get("count"),
+            Some(&agora_protocol::ParamValue::Int(ARCHIVED as i64))
         );
         assert_eq!(mesh.tasks.len(), before);
         assert!(!mesh.tasks[&TaskId::new(format!("t-{}", ARCHIVED + 2))].is_archived());

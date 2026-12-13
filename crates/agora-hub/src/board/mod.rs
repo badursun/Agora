@@ -2291,10 +2291,22 @@ impl Boards {
         self.check_board_growth(mesh, project, added)
     }
 
+    /// `board.full` for the legacy join ceiling (ADR-0177 (c)): the cards on the board plus those reserved for older machines' joins.
+    fn legacy_join_full(&self, mesh: &Mesh, project: &str) -> Error {
+        let joins = self.joins.lock().unwrap_or_else(|e| e.into_inner());
+        let reserved = joins.legacy_slots.get(project).copied().unwrap_or_default();
+        Error::board_full(
+            project,
+            agora_protocol::board_limit::LEGACY_JOIN,
+            mesh.active_task_count(project).saturating_add(reserved),
+            LEGACY_JOIN_CEILING,
+        )
+    }
+
     fn check_board_growth(&self, mesh: &Mesh, project: &str, added: usize) -> Result<(), Error> {
         mesh.check_shared_task_capacity(project, added)?;
         if self.legacy_join_room(mesh, project) < added {
-            return Err(Error::new(ErrorCode::BoardFull).with("project_id", project));
+            return Err(self.legacy_join_full(mesh, project));
         }
         Ok(())
     }
@@ -2362,7 +2374,7 @@ impl Boards {
             _ => false,
         };
         if growing && self.legacy_join_room(mesh, project) == 0 {
-            return Err(Error::new(ErrorCode::BoardFull).with("project_id", project));
+            return Err(self.legacy_join_full(mesh, project));
         }
         if matches!(edit, Edit::Create(_)) {
             let next = (mesh.next_id()..u64::MAX)
@@ -2370,7 +2382,7 @@ impl Boards {
                     let key = format!("{project}/t-{id}");
                     !view.tasks.contains_key(&key) && !view.archived_tasks.contains_key(&key)
                 })
-                .ok_or_else(|| Error::new(ErrorCode::BoardFull).with("project_id", project))?;
+                .ok_or_else(|| Error::board_full_cause(project, agora_protocol::board_limit::ID))?;
             mesh.import_tasks(next, &[]);
         }
         let id = mesh.edit_board(project, actor, edit, now_ms)?;
@@ -2664,5 +2676,65 @@ mod legacy_ceiling_tests {
             )
             .unwrap();
         assert_eq!(id, "t-2");
+    }
+
+    /// ADR-0177 (c): a create refused by the legacy join ceiling says so, with the cards counted and the ceiling.
+    #[test]
+    fn a_create_refused_by_the_legacy_join_ceiling_names_that_limit() {
+        let boards = Boards::new();
+        {
+            let mut guard = boards.by_project.lock().unwrap();
+            let mesh = guard
+                .entry("p".to_string())
+                .or_insert_with(|| Mesh::new(Limits::default()));
+            let rows: Vec<_> = (1..=MAX_JOIN_TASKS)
+                .map(|id| agora_mesh::broker::TaskEntry {
+                    id: agora_core::TaskId::new(format!("t-{id}")),
+                    project: "p".into(),
+                    title: "fixture".into(),
+                    detail: String::new(),
+                    depends_on: Vec::new(),
+                    parent_task_id: None,
+                    status: agora_mesh::broker::TaskStatus::Open,
+                    owner: None,
+                    creator: None,
+                    summary: None,
+                    review: None,
+                    fields: None,
+                    reviews: None,
+                    holders: Default::default(),
+                    authors: Default::default(),
+                })
+                .collect();
+            mesh.import_tasks(MAX_JOIN_TASKS as u64 + 1, &rows);
+        }
+        assert!(boards.reserve_legacy_join("p"));
+        assert!(boards.reserve_legacy_join("p"));
+        let refused = boards
+            .edit_board(
+                &View::default(),
+                "p",
+                "owner",
+                Edit::Create(BoardTaskCreate {
+                    title: "New".into(),
+                    ..Default::default()
+                }),
+                10,
+            )
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BoardFull);
+        let text = |k: &str| refused.params.get(k).cloned();
+        assert_eq!(
+            text("limit"),
+            Some(agora_protocol::ParamValue::Str("legacy_join".into()))
+        );
+        assert_eq!(
+            text("count"),
+            Some(agora_protocol::ParamValue::Int(LEGACY_JOIN_CEILING as i64))
+        );
+        assert_eq!(
+            text("max"),
+            Some(agora_protocol::ParamValue::Int(LEGACY_JOIN_CEILING as i64))
+        );
     }
 }

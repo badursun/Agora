@@ -950,8 +950,9 @@ impl ErrorCode {
             ErrorCode::DeviceNotInScope => &["device_id", "node_id"],
             ErrorCode::DeviceRevoked => &["device_id"],
             ErrorCode::LeaseHeld => &["path", "holder_agent_id", "expires_at"],
+            // ADR-0177 (c): which limit (`limit`, one of [`board_limit`]), and where known how many (`count`) of how many at most (`max`).
+            ErrorCode::BoardFull => &["project_id", "limit", "count", "max"],
             ErrorCode::BoardUnavailable
-            | ErrorCode::BoardFull
             | ErrorCode::BoardSubtasksUnavailable
             | ErrorCode::BoardRecoverNotNeeded
             | ErrorCode::BoardRecoverMismatch => &["project_id"],
@@ -1148,6 +1149,39 @@ impl Error {
         self.params.insert(name.to_string(), value.into());
         self
     }
+
+    /// ADR-0177 (c): `board.full` with the limit that was hit (`limit`: one of [`board_limit`]), how many there were (`count`) and the
+    /// most there may be (`max`), so a window or an agent says which limit and what makes room.
+    pub fn board_full(project: &str, limit: &str, count: usize, max: usize) -> Self {
+        Self::board_full_cause(project, limit)
+            .with("count", i64::try_from(count).unwrap_or(i64::MAX))
+            .with("max", i64::try_from(max).unwrap_or(i64::MAX))
+    }
+
+    /// `board.full` with its cause only, for a limit that has no count (an id that cannot be allocated, a store that is out of space).
+    pub fn board_full_cause(project: &str, limit: &str) -> Self {
+        Self::new(ErrorCode::BoardFull)
+            .with("project_id", project)
+            .with("limit", limit)
+    }
+}
+
+/// ADR-0177 (c): the values of `board.full`'s `limit` parameter. An older sender names no limit, and a client says the general sentence.
+pub mod board_limit {
+    /// A shared board's 1,000 active cards (finished cards that are not archived count; a new card archives them first).
+    pub const SHARED_ACTIVE: &str = "shared_active";
+    /// A shared board's archive is full of cards that other cards still name.
+    pub const SHARED_ARCHIVE: &str = "shared_archive";
+    /// Cards waiting to join a shared board from older machines would pass the join ceiling.
+    pub const LEGACY_JOIN: &str = "legacy_join";
+    /// A machine's own boards hold the most cards their store keeps.
+    pub const STORE_CARDS: &str = "store_cards";
+    /// A machine's own boards use the most bytes their store keeps.
+    pub const STORE_BYTES: &str = "store_bytes";
+    /// A machine's store of teams or flows has no room for another project's.
+    pub const TEAM_STORAGE: &str = "team_storage";
+    /// The board has no card number left to hand out.
+    pub const ID: &str = "id";
 }
 
 impl Error {

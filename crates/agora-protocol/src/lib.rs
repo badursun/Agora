@@ -36,7 +36,7 @@ pub mod team_grant;
 #[cfg(feature = "ws")]
 pub mod ws;
 
-pub use error::{Error, ErrorCode, ParamValue};
+pub use error::{board_limit, Error, ErrorCode, ParamValue};
 pub use frame::{Decoder, Frame};
 
 /// ADR-0124: maximum number of retained runs in a node's startup announcement.

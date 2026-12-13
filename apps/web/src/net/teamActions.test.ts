@@ -78,6 +78,10 @@ describe('ADR-0155 team commands from the window', () => {
     expect(teamRefusal({ code: 'protocol.invalid_message', params: { field: 'change' } })).toBe('team-refused-unchanged');
     expect(teamRefusal({ code: 'node.offline' })).toBe('team-refused-offline');
     expect(teamRefusal({ code: 'board.full' })).toBe('board-task-board-full');
+    // ADR-0177 (c): the limit it names picks the sentence; an older sender or an unknown limit reads as the general one.
+    expect(teamRefusal({ code: 'board.full', params: { limit: 'team_storage' } })).toBe('board-task-board-full-team-storage');
+    expect(teamRefusal({ code: 'board.full', params: { limit: 'from_the_future' } })).toBe('board-task-board-full');
+    expect(teamRefusal({ code: 'board.full', params: { limit: '__proto__' } })).toBe('board-task-board-full');
     expect(teamRefusal({ code: 'board.unavailable' })).toBe('refusal-board-unavailable');
     expect(teamRefusal({ code: 'auth.forbidden' })).toBe('team-refused-forbidden');
     expect(teamRefusal({ code: 'protocol.capability_missing' })).toBe('refusal-unsupported');
