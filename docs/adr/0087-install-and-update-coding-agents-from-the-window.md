@@ -205,3 +205,8 @@ Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-
 - Rung 6 (the other installer kinds) is not built: `npm-global`, `package-manager` and `vendor-script` do not exist in code, and nothing recorded dropping them; the card is t-6767.
 - Codex's reviewed entry is built: a tree in the second list, `manifests/agents/list/codex.archive-tree.entry.json` (ADR-0142 Amendment C S5b, `47c98b548`), and its install ran on macOS, Linux and Windows (`8be58809b`).
 - Rung 8 (per-OS runs recorded under `docs/reviews/`): recorded for Codex's entry; the runs for the other installs are open (t-6554).
+
+## Amendment (2026-12-13, t-6767)
+
+Decided 2026-12-13 (maintainer: 'hepsi önerdiğin gibi, 39 ve 47 hariç'), option B ([seventh round, item 22](../backlog/decisions.md#decided-waiting-on-the-build)).
+Verified `archive-tree` (ADR-0142 Amendment C) and `binary-download` are the valid install paths for agents in place of rung 6's `npm-global`, `package-manager` and `vendor-script` installers; agents shipping only through those remain "not offered here".
