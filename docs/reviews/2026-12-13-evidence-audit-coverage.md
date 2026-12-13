@@ -13,7 +13,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 
 ## Result
 
-146 rows: **47 audited**, 6 tested only, 61 adjacent only, **32 none** (updated by agent-42 after the node file writes and the snapshot bounds rounds).
+146 rows: **49 audited**, 6 tested only, 61 adjacent only, **30 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds).
 
 ## Threat-model rows
 
@@ -24,7 +24,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T3 | Rogue node enrollment | audited | 2026-12-04-t1143-client-chain, 2026-12-06-t3657 |
 | T4 | Cross-agent prompt injection over mesh (agent A tells agent B to exfiltrate or delete) | audited | 2026-12-04-t1143-client-chain, 2026-12-09-untrusted-text |
 | T5 | Prompt injection from repository content causing destructive commands | audited | 2026-12-04-t1143-client-chain |
-| T6 | Malicious adapter or manifest | **none** |  |
+| T6 | Malicious adapter or manifest | audited | 2026-12-13-evidence-audit-rules-list-held-notice |
 | T7 | Secret leakage via terminal streams or logs | **none** |  |
 | T8 | Agent escapes its worktree | audited | 2026-12-09-linux-proc-env, 2026-12-09-macos-confinem, 2026-12-09-windows-proces |
 | T9 | Supply chain (our dependencies, our releases) | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
@@ -155,7 +155,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T134 | The hub's own check of the release host (ADR-0019 Amendment C, C1, t-5509): a hostile rele | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
 | T135 | A project's GitHub read through the machine's own `gh` login (ADR-0172, t-6009, schema ste | adjacent | 2026-12-04-t948, 2026-12-09-signed-updates |
 | T136 | A flow's check run on the task holder's machine (ADR-0169 decision 4, `FlowCheckRun`, t-60 | audited | 2026-12-12-flow-checks |
-| T137 | A shared folder's held work told to the project's leader (ADR-0173, `WorkspaceHeldChanged` | **none** |  |
+| T137 | A shared folder's held work told to the project's leader (ADR-0173, `WorkspaceHeldChanged` | audited | 2026-12-13-evidence-audit-rules-list-held-notice |
 | T138 | The hub restarts into its machine's new release on its owner's word (ADR-0019 Amendment C, | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
 | T139 | The Clipboard tab sends this window's copies to the person's other devices on its own (ADR | **none** |  |
 | T140 | The root step left after an update (ADR-0151 Amendment A, `NodeOnline.root_step_build`/`ro | adjacent | 2026-12-04-adr0151-namespaces, 2026-12-05-adr0151-s3-profile |
