@@ -404,7 +404,11 @@ function Way({ flow, index, path, locked, apply, end }: {
     const text = s.code === undefined ? s.text : `${s.text} ${s.code}`;
     return `${i + 1} · ${text.length > 48 ? `${text.slice(0, 47)}…` : text}`;
   };
-  const none = exhausted ? t('flow-edge-exhausted-default', { column: column('blocked') }) : t('flow-edit-way-none');
+  const none = exhausted || (path === 'given_back' && step.kind === 'wait' && step.on === 'reported')
+    ? t('flow-edge-exhausted-default', { column: column('blocked') })
+    : path === 'returned' && step.kind === 'ask'
+      ? t('flow-edge-run-ends')
+      : t('flow-edit-way-none');
   return (
     <div className={`flow-edit__way${exhausted ? ' flow-edit__way--out' : ''}`} data-flow-edit-way={path}>
       <Field label={wayLabel(step, path)}>{(id) => (

@@ -71,6 +71,15 @@ describe('Settings search', () => {
     expect(settingsSelection('devices/%')).toEqual({ section: 'devices' });
     expect(settingsSelection('passkeys')).toEqual({ section: 'sign-in' });
     expect(settingsSelection('machines')).toEqual({ place: 'machines' });
+    expect(settingsSelection('flows')).toEqual({ place: 'board' });
+  });
+
+  it('indexes Flows in Settings search in English and Turkish and points to Board (t-6971)', () => {
+    const en = findSettings(settingsSearchEntries({ reach }), 'flow');
+    expect(en.some((entry) => entry.anchor === 'flows' && entry.place === 'board')).toBe(true);
+    setLanguage('tr');
+    const tr = findSettings(settingsSearchEntries({ reach }), 'akış');
+    expect(tr.some((entry) => entry.anchor === 'flows' && entry.place === 'board')).toBe(true);
   });
 
   it('focuses Find only while Settings is present and navigates to a result with Enter', () => {

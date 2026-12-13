@@ -38,6 +38,8 @@ describe('the Settings place', () => {
     const alone = renderToStaticMarkup(<Second {...props(undefined)} />);
     expect(alone).not.toContain('Sign-in and lock');
     expect(alone).not.toContain('waiting');
+    expect(html).toContain('data-settings-flows-link');
+    expect(alone).not.toContain('data-settings-flows-link');
   });
 
   it('draws Terminal and Advanced itself, the rest through the window, and falls back when a section is not offered', () => {

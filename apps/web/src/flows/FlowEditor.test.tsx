@@ -201,6 +201,18 @@ describe('the flow editor (t-6175)', () => {
     expect(latest).toContain('timeout_s = 900');
     expect(latest).not.toContain('#');
   });
+
+  it('labels wait given_back and ask returned default options accurately instead of Nothing else (t-6971)', () => {
+    mount();
+    click(q('[data-flow-edit-step="2"]'));
+    const givenBackOption = q<HTMLSelectElement>('[data-flow-edit-way="given_back"] [data-flow-edit-goes]')!.options[0]!;
+    expect(givenBackOption.textContent).toBe('move it to Blocked and tell the leader');
+    const timeoutOption = q<HTMLSelectElement>('[data-flow-edit-way="timeout"] [data-flow-edit-goes]')!.options[0]!;
+    expect(timeoutOption.textContent).toBe('Nothing else');
+    click(q('[data-flow-edit-step="7"]'));
+    const returnedOption = q<HTMLSelectElement>('[data-flow-edit-way="returned"] [data-flow-edit-goes]')!.options[0]!;
+    expect(returnedOption.textContent).toBe('this task leaves the flow');
+  });
 });
 
 describe('dragging (t-6175 S3b)', () => {

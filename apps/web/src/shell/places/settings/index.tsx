@@ -29,6 +29,10 @@ function SettingsSecond({ nav, host }: PlaceProps) {
   return (<>
     <SideHead labelKey="settings-link" />
     <FindSettings entries={settingsSearchEntries({ reach })} onChoose={(entry) => {
+      if (entry.place) {
+        nav.go(entry.place);
+        return;
+      }
       const path = settingsEntryPath(entry);
       nav.go('settings', path);
       if (nav.item === path && entry.row) revealSetting(document, entry.row);
@@ -43,6 +47,17 @@ function SettingsSecond({ nav, host }: PlaceProps) {
             ))}
           </div>
         ))}
+        {reach.hub && (
+          <div className="shell-settings__flows">
+            <button type="button" className="shell-settings__flows-btn" data-settings-flows-link="" onClick={() => nav.go('board')}>
+              <Icon name="flow" className="size-4 flex-none text-muted" />
+              <span className="grid min-w-0 text-start">
+                <span className="truncate text-sm font-medium">{t('shell-settings-flows-link')}</span>
+                <span className="truncate text-caption text-muted">{t('shell-settings-flows-hint')}</span>
+              </span>
+            </button>
+          </div>
+        )}
       </nav>
     </FindSettings>
   </>);

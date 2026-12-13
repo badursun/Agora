@@ -16,7 +16,7 @@ import '../shell/places/settings/settings.css';
 import { PageFrame } from './PageFrame';
 
 /** What a Settings address asks for: the list, a section (and a row in it), or the Machines page. */
-export function settingsScreen(path: string, host: Pick<SettingsHost, 'reach'>): { list: true } | { section: string; row?: string } | { place: 'machines' } {
+export function settingsScreen(path: string, host: Pick<SettingsHost, 'reach'>): { list: true } | { section: string; row?: string } | { place: 'machines' | 'board' } {
   const target = path ? settingsSelection(path) : undefined;
   if (target && 'place' in target) return target;
   if (!target || !shownSection(target.section, host.reach)) return { list: true };
@@ -31,8 +31,8 @@ export function SettingsScreens({ path, host, go, base = '#/device' }: {
   base?: string;
 }) {
   const screen = settingsScreen(path, host);
-  const machines = 'place' in screen;
-  useEffect(() => { if (machines) window.location.replace('#/machines'); }, [machines]);
+  const place = 'place' in screen ? screen.place : undefined;
+  useEffect(() => { if (place === 'machines') window.location.replace('#/machines'); }, [place]);
   if ('place' in screen) return null;
   if ('list' in screen) return <SettingsList host={host} go={go} base={base} />;
   return <SettingsSectionScreen key={screen.section} section={screen.section} row={screen.row} host={host} onBack={() => go(base)} />;

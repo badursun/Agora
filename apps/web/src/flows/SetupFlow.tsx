@@ -76,8 +76,12 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const [from, setFrom] = useState<'template' | 'paste'>('template');
   const [text, setText] = useState(LEAD_DEV_REVIEW_TOML);
   const [editing, setEditing] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const reading = useMemo(() => readFlow(enc.encode(text)), [text]);
   const flow: Flow | undefined = reading.ok ? reading.flow : undefined;
+  const lastValidFlow = useRef<Flow | undefined>(flow);
+  if (flow) lastValidFlow.current = flow;
+  const partsFlow = flow ?? lastValidFlow.current;
   const [chosen, setChosen] = useState<ReadonlyMap<string, FlowBinding | null>>(new Map());
   const [limits, setLimits] = useState<FlowLimits>(current?.limits ?? DEFAULT_LIMITS);
   const [hours, setHours] = useState(DEFAULT_FLOW_HOURS);
@@ -88,7 +92,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const textId = useId();
   const team = source.team?.(flowKey);
   const machines = source.machines(flowKey);
-  const slots = flow?.slots ?? [];
+  const slots = partsFlow?.slots ?? [];
   const bindings: FlowBinding[] = slots.flatMap((slot) => {
     const b = chosen.has(slot) ? chosen.get(slot) : firstBinding(slot, current);
     return b ? [b] : [];
@@ -144,31 +148,56 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
             <div className="grid min-w-0 content-start gap-2">
               <span className="text-xs font-medium text-muted">{t('flow-setup-from')}</span>
               <SegmentedControl label={t('flow-setup-from')} value={from} disabled={busy} onChange={(next) => {
-                setFrom(next);
-                if (next === 'template') { setText(LEAD_DEV_REVIEW_TOML); setEditing(false); } else setEditing(true);
+                if (next === 'paste') {
+                  setConfirmReset(false);
+                  setFrom('paste');
+                  setEditing(true);
+                  return;
+                }
+                if (text === LEAD_DEV_REVIEW_TOML || text.trim() === '') {
+                  setConfirmReset(false);
+                  setFrom('template');
+                  setText(LEAD_DEV_REVIEW_TOML);
+                  setEditing(false);
+                } else {
+                  setConfirmReset(true);
+                }
               }} items={[{ value: 'template' as const, label: t('flow-setup-from-template') }, { value: 'paste' as const, label: t('flow-setup-from-paste') }]} />
+              {confirmReset && (
+                <div role="alert" className="flow-replace flex flex-wrap items-center gap-2" data-flow-reset-confirm="">
+                  <Icon name="warn" className="size-4 flex-none text-danger" />
+                  <span className="flex-1 text-sm">{t('flow-setup-reset-confirm')}</span>
+                  <Button size="sm" variant="danger-ghost" disabled={busy} data-flow-reset-go="" onClick={() => {
+                    setConfirmReset(false); setFrom('template'); setText(LEAD_DEV_REVIEW_TOML); setEditing(false);
+                  }}>{t('flow-setup-reset-go')}</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} data-flow-reset-keep="" onClick={() => setConfirmReset(false)}>
+                    {t('flow-setup-reset-keep')}
+                  </Button>
+                </div>
+              )}
               <div className="mt-2 flex items-center gap-2">
-                <label htmlFor={editing ? textId : undefined} className="flex-1 text-xs font-medium text-muted">{t(editing ? 'flow-setup-text' : 'flow-steps-title')}</label>
-                <Button size="sm" variant="ghost" data-flow-edit-text="" onClick={() => setEditing((e) => !e)}>
-                  <Icon name={editing ? 'step' : 'pencil'} className="size-3.5" />{t(editing ? 'flow-setup-show-steps' : 'flow-setup-edit-text')}
+                <label htmlFor={editing || !flow ? textId : undefined} className="flex-1 text-xs font-medium text-muted">{t(editing || !flow ? 'flow-setup-text' : 'flow-steps-title')}</label>
+                <Button size="sm" variant="ghost" disabled={busy || ((editing || !flow) && !reading.ok)} data-flow-edit-text="" onClick={() => {
+                  if ((editing || !flow) && !reading.ok) return;
+                  setEditing((e) => !e);
+                }}>
+                  <Icon name={editing || !flow ? 'step' : 'pencil'} className="size-3.5" />{t(editing || !flow ? 'flow-setup-show-steps' : 'flow-setup-edit-text')}
                 </Button>
               </div>
-              {editing
+              {editing || !flow
                 ? <textarea id={textId} dir="ltr" spellCheck={false} rows={18} value={text} disabled={busy} data-flow-text=""
-                  className="flow-setup__text" onChange={(e) => setText(e.target.value)} />
-                : flow
-                  ? <div className="kit-card"><FlowEditor flow={flow} text={text} bindings={bindings} disabled={busy} onChange={setText} /></div>
-                  : null}
+                  className="flow-setup__text" onChange={(e) => { setConfirmReset(false); setText(e.target.value); }} />
+                : <div className="kit-card"><FlowEditor flow={flow} text={text} bindings={bindings} disabled={busy} onChange={(next) => { setConfirmReset(false); setText(next); }} /></div>}
               {!reading.ok && <p role="alert" className="flow-replace m-0" data-flow-refused={reading.error.code}><Icon name="warn" className="size-4 flex-none text-danger" />{refusalLine(reading.error)}</p>}
             </div>
             <div className="grid min-w-0 content-start gap-4">
-              {flow && <fieldset className="m-0 grid gap-2 border-0 p-0">
+              {partsFlow && <fieldset className="m-0 grid gap-2 border-0 p-0">
                 <legend className="mb-1 p-0 text-xs font-medium text-muted">{t('flow-parts-title')}</legend>
                 {parts.map((p) => {
                   const word = slotWord(p.slot, p.binding && 'role' in p.binding ? [p.binding] : []);
                   return <div key={p.slot} className="flow-part" data-flow-part={p.slot}>
                     <span className="text-sm">{slotWord(p.slot)}</span>
-                    <select className="min-h-9 min-w-0 rounded-s border border-line bg-surface-1 px-2 text-sm pointer-coarse:min-h-11" value={bindingValue(p.binding)} disabled={busy}
+                    <select className="min-h-9 min-w-0 rounded-s border border-line bg-surface-1 px-2 text-sm pointer-coarse:min-h-11" value={bindingValue(p.binding)} disabled={busy || !flow}
                       aria-label={t('flow-part-choose', { part: slotWord(p.slot) })} ref={(el) => { if (el) selects.current.set(p.slot, el); }}
                       onChange={(e) => choose(p.slot, e.target.value)}>
                       <option value="">{t('flow-part-unbound')}</option>

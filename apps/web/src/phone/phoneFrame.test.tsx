@@ -12,6 +12,8 @@ import type { AgentTileModel } from '../model';
 import type { ApprovalModel, MachineModel } from '../net/view';
 import { DOCK_DWELL_MS, PhoneDetails, PhoneHome } from './Phone';
 import { demoBoards } from '../fixtures';
+import { FlowContext } from '../flows/flowSource';
+import { fixedFlowSource } from '../flows/flowDemo';
 import { phoneScreen } from './nav';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -163,6 +165,21 @@ describe("the phone's Board", () => {
     expect(board.textContent).toContain('Run the API suite against the new schema');
     // A place of the bottom bar: no Back.
     expect(host.querySelector('button[aria-label="Back to the list"]')).toBeNull();
+  });
+
+  it('offers a Flow button on PhoneBoard even when no flow is running yet (t-6971)', () => {
+    const emptySource = { ...fixedFlowSource('other', Date.now()), enable: async () => {} };
+    act(() => root.render(
+      <FlowContext.Provider value={emptySource}>
+        <PhoneDetails tab="board" agents={fleet} machines={machines} boards={demoBoards} messages={[]} onOpen={() => undefined} onBack={() => undefined}
+          bottom={<span data-bar />} />
+      </FlowContext.Provider>,
+    ));
+    const btn = host.querySelector<HTMLButtonElement>('[data-phone-flow-open]');
+    expect(btn).not.toBeNull();
+    act(() => btn!.click());
+    expect(host.querySelector('[data-phone-flow]')).not.toBeNull();
+    expect(host.querySelector('[data-flow-page="none"]')).not.toBeNull();
   });
 });
 

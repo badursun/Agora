@@ -103,6 +103,8 @@ body {
 /* t-5499: the phone's Board fills the screen between its bars: the picker, filter and column tabs stay, the chosen column scrolls. */
 .phone-board > * { flex: none; }
 .phone-board > [data-board-frame] { flex: 1; }
+.phone-board__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.phone-board__head > .phone-section__title, .phone-board__head > .phone-board__pick { flex: 1; min-width: 0; }
 .phone-board__pick select { width: 100%; }
 .phone-board--flow { overflow-y: auto; }
 .phone-preview { display: flex; flex: 1; min-height: 0; }

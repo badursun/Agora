@@ -101,4 +101,46 @@ describe('Set up a flow (t-6005)', () => {
     expect(q('[data-flow-setup-reason]')).toBeNull();
     expect(q<HTMLButtonElement>('[data-flow-start]')!.disabled).toBe(false);
   });
+
+  it('names the machine policy file instead of UI settings (t-6971)', () => {
+    mount(fixedFlowSource('p', AT));
+    const dialogText = q('[data-flow-setup]')!.textContent ?? '';
+    expect(dialogText).toContain('policy file');
+    expect(dialogText).toContain('flow = give');
+    expect(dialogText).not.toContain('in its own settings');
+  });
+
+  it('keeps the text editor and Who does each part visible, and disables Show the steps while text is invalid (t-6971)', () => {
+    mount(fixedFlowSource('p', AT));
+    act(() => q<HTMLButtonElement>('[data-flow-edit-text]')!.click());
+    setText(q<HTMLTextAreaElement>('[data-flow-text]')!, LEAD_DEV_REVIEW_TOML.replace('argv = ["cargo", "test"]', 'argv = []'));
+    const toggle = q<HTMLButtonElement>('[data-flow-edit-text]')!;
+    expect(toggle.disabled).toBe(true);
+    act(() => toggle.click());
+    expect(q<HTMLTextAreaElement>('[data-flow-text]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-flow-part]')).toHaveLength(2);
+    expect(q<HTMLSelectElement>('[data-flow-part="developer"] select')!.disabled).toBe(true);
+  });
+
+  it('asks before overwriting edited flow text when switching back to the template (t-6971)', () => {
+    mount(fixedFlowSource('p', AT));
+    act(() => q<HTMLButtonElement>('[data-flow-edit-text]')!.click());
+    const edited = LEAD_DEV_REVIEW_TOML.replace('cargo', 'pytest');
+    setText(q<HTMLTextAreaElement>('[data-flow-text]')!, edited);
+    const radios = [...document.querySelectorAll<HTMLButtonElement>('[data-flow-setup] [role="radio"]')];
+    const templateBtn = radios[0]!;
+    const pasteBtn = radios[1]!;
+    act(() => pasteBtn.click());
+    expect(q<HTMLTextAreaElement>('[data-flow-text]')!.value).toBe(edited);
+    act(() => templateBtn.click());
+    expect(q('[data-flow-reset-confirm]')).not.toBeNull();
+    expect(q<HTMLTextAreaElement>('[data-flow-text]')!.value).toBe(edited);
+    act(() => q<HTMLButtonElement>('[data-flow-reset-keep]')!.click());
+    expect(q('[data-flow-reset-confirm]')).toBeNull();
+    expect(q<HTMLTextAreaElement>('[data-flow-text]')!.value).toBe(edited);
+    act(() => templateBtn.click());
+    act(() => q<HTMLButtonElement>('[data-flow-reset-go]')!.click());
+    expect(q('[data-flow-reset-confirm]')).toBeNull();
+    expect(document.querySelectorAll('[data-flow-step]')).toHaveLength(9);
+  });
 });

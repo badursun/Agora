@@ -72,7 +72,7 @@ export const shownGroups = (reach: SettingsReach): SectionGroup[] =>
 
 /** Where an anchor lands: a section, or the Machines place (the Machines card left Settings). Old anchors keep working, so a saved link
  *  or a bookmark still lands (regroup §2, "Old anchors and words that name a place"). Unknown anchors land nowhere. */
-export type SettingsTarget = { readonly section: SettingsSection } | { readonly place: 'machines' };
+export type SettingsTarget = { readonly section: SettingsSection } | { readonly place: 'machines' | 'board' };
 
 const OLD_ANCHORS: Readonly<Record<string, SettingsSection>> = {
   device: 'devices',
@@ -87,6 +87,7 @@ const OLD_ANCHORS: Readonly<Record<string, SettingsSection>> = {
 export function settingsTarget(anchor: string | undefined): SettingsTarget | undefined {
   if (!anchor) return undefined;
   if (anchor === 'machines') return { place: 'machines' };
+  if (anchor === 'flows') return { place: 'board' };
   const old = Object.prototype.hasOwnProperty.call(OLD_ANCHORS, anchor) ? OLD_ANCHORS[anchor] : undefined;
   if (old) return { section: old };
   const now = SETTINGS_SECTIONS.find((s) => s.id === anchor);

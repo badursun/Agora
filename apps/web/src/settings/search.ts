@@ -13,6 +13,7 @@ export interface SettingsSearchEntry {
   readonly section: SettingsSection;
   readonly sectionLabel: string;
   readonly anchor: string;
+  readonly place?: 'board';
   readonly row?: string;
   readonly label: string;
   readonly words: string;
@@ -41,7 +42,7 @@ const SECTION_DESCRIPTIONS: Partial<Record<SettingsSection, string>> = {
 const LEGACY_ROWS = new Set(['color-scheme', 'language', 'theme-sync', 'idle-lock']);
 
 export function settingsSearchEntries({ reach, legacy }: SearchScope): SettingsSearchEntry[] {
-  return SETTINGS_REGISTER.sections.flatMap((section) => {
+  const entries = SETTINGS_REGISTER.sections.flatMap((section) => {
     if (!shownSection(section.id, reach)) return [];
     const anchor = legacy ? (section.id === 'devices' ? legacy.devices : LEGACY_ANCHORS[section.id]) : section.id;
     if (!anchor) return [];
@@ -60,6 +61,20 @@ export function settingsSearchEntries({ reach, legacy }: SearchScope): SettingsS
       };
     })];
   });
+  if (reach.hub && !legacy) {
+    const label = t('shell-settings-flows-link');
+    const boardLabel = t('shell-place-board');
+    entries.push({
+      section: 'agents',
+      sectionLabel: boardLabel,
+      anchor: 'flows',
+      place: 'board',
+      label,
+      words: [label, t('shell-settings-flows-hint'), boardLabel].join(' '),
+      icon: 'flow',
+    });
+  }
+  return entries;
 }
 
 export const settingsSearchText = (text: string): string => text.toLocaleLowerCase(getLanguage());
@@ -70,7 +85,7 @@ export const settingsEntryPath = (entry: SettingsSearchEntry): string => entry.r
 
 export function settingsPaletteEntries(scope: SearchScope, go: (path: string) => void): PaletteItem[] {
   return settingsSearchEntries(scope).map((entry) => ({
-    id: `settings-${entry.row ?? entry.section}`,
+    id: `settings-${entry.row ?? entry.anchor}`,
     label: t('settings-palette-item', { name: entry.label }),
     searchText: entry.words,
     queryOnly: true,
@@ -80,7 +95,7 @@ export function settingsPaletteEntries(scope: SearchScope, go: (path: string) =>
   }));
 }
 
-export function settingsSelection(path: string | undefined): { section: SettingsSection; row?: string } | { place: 'machines' } | undefined {
+export function settingsSelection(path: string | undefined): { section: SettingsSection; row?: string } | { place: 'machines' | 'board' } | undefined {
   const parts = path?.split('/') ?? [];
   const [anchor, row] = parts;
   const target = settingsTarget(anchor);
