@@ -704,6 +704,12 @@ impl<'a> Audit<'a> {
         outcome: &str,
         accepted: bool,
     ) -> Result<usize, StoreError> {
+        // Never settle a row back to `"sent"`: that would leave it open to a second update and duplicate outcome link in `audit_chain`.
+        let outcome = if outcome == "sent" {
+            "protocol.invalid_message"
+        } else {
+            outcome
+        };
         let changed = conn
             .execute(
                 "UPDATE audit SET outcome = ?2, signer_verified = (?3 AND requested_device_id != '')
@@ -2035,5 +2041,18 @@ mod rollup_tests {
             println!("ROLLUP_COST {threads} client(s), per input, best of 8 x 2000 each: before {before:.1} us (sent row + outcome), after {after:.2} us (check + count)");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finish_with_sent_does_not_corrupt_audit_chain_f2780() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let audit = Audit::new(&store);
+        let id = audit
+            .record(10, "eda", "AgentStop", "node-1", "sent")
+            .unwrap();
+        audit.finish(id, "sent").unwrap();
+        audit.finish(id, "ok").unwrap();
+        let conn = store.lock().unwrap();
+        assert!(crate::audit_chain::verify(&conn).is_ok());
     }
 }
