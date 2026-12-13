@@ -530,6 +530,8 @@ pub struct TaskView {
     /// Origin of the last legacy row. A local projection may retire only its own row.
     pub(crate) legacy_writer: Option<String>,
     pub(crate) board_revision: Option<u64>,
+    /// The latest assignment's event, retained with its report so a flow can prove it assigned that work.
+    pub(crate) assignment_revision: Option<u64>,
     pub(crate) board_position: u64,
     pub project_id: String,
     pub title: String,
@@ -2792,6 +2794,15 @@ impl View {
                 } else {
                     self.tasks.get(&key).and_then(|task| task.board_revision)
                 };
+                let assignment_revision = if producer != RESERVED_HUB_ID || owner.is_empty() {
+                    None
+                } else if before.is_some_and(|task| task.owner == owner && (!task.done || t.done)) {
+                    before.and_then(|task| task.assignment_revision)
+                } else if !t.done {
+                    Some(ev.seq)
+                } else {
+                    None
+                };
                 let anchor = before.and_then(|task| {
                     let assigned = producer == RESERVED_HUB_ID && !owner.is_empty() && !t.done && task.owner != owner;
                     if assigned { None } else { task.anchor.clone() }
@@ -2801,6 +2812,7 @@ impl View {
                     TaskView {
                         legacy_writer: (producer != RESERVED_HUB_ID).then(|| producer.to_owned()),
                         board_revision,
+                        assignment_revision,
                         board_position: if producer == RESERVED_HUB_ID { pos } else {
                             self.tasks.get(&key).map_or(0, |task| task.board_position)
                         },

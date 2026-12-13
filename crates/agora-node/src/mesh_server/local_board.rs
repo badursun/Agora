@@ -1200,6 +1200,15 @@ impl LocalBoards {
                 // A checkpoint stays while the claim it was written under does.
                 row.checkpoint.clone_from(&before.checkpoint);
             }
+            // A direct agent report on a board without Review keeps its assignment's revision. Reopen or another claimant clears it.
+            if row.state == State::Done
+                && row.owner.is_some()
+                && row.owner == before.owner
+                && matches!(before.state, State::Claimed | State::Done)
+                && self.without_review(&row.project)
+            {
+                row.assignment_revision = before.assignment_revision;
+            }
         }
         let (assign, stamp) = match edit {
             Some(AnchorEdit::Assign {
@@ -1265,9 +1274,20 @@ impl LocalBoards {
     }
 
     pub(super) fn assignment_is_current(&self, task: &str, revision: u64) -> bool {
-        self.committed_rows
-            .get(task)
-            .is_some_and(|row| row.assignment_revision == Some(revision))
+        self.committed_rows.get(task).is_some_and(|row| {
+            row.state == State::Claimed && row.assignment_revision == Some(revision)
+        })
+    }
+
+    /// The same claim this run assigned produced the card's report, on a board without Review.
+    pub(super) fn flow_report_is_current(&self, project: &str, task: &str, revision: u64) -> bool {
+        self.without_review(project)
+            && self.committed_rows.get(task).is_some_and(|row| {
+                row.project == project
+                    && row.state == State::Done
+                    && row.owner.is_some()
+                    && row.assignment_revision == Some(revision)
+            })
     }
 
     fn commit_project(

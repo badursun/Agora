@@ -904,11 +904,45 @@ impl Hub {
             replaced = task.map(|task| (task, owner));
             replacement_events = kept;
         }
+        let reopening = task.zip(flow_give.as_ref().filter(|bound| bound.reopen));
+        if let Some((task, bound)) = reopening {
+            let reopened = if self.flow_report_is_current(&g.view, project, task, &bound.before) {
+                self.boards.edit_board(
+                    &g.view,
+                    project,
+                    "flow",
+                    v1::board_edit::Edit::Reopen(v1::BoardTaskReopen {
+                        task_id: task.to_owned(),
+                        stage: v1::TaskStage::Todo as i32,
+                    }),
+                    now_ms,
+                )
+            } else {
+                Err(
+                    agora_protocol::Error::new(agora_protocol::ErrorCode::TaskNotOpen)
+                        .with("task_id", task),
+                )
+            };
+            match reopened {
+                Ok((_, mut events)) => replacement_events.append(&mut events),
+                Err(error) => {
+                    if let Some(board) = before {
+                        self.boards.restore(project, board);
+                    }
+                    let mut answer = crate::board::answer(crate::board::Verdict::Done {
+                        result: agora_mesh::mcp::protocol_error_result(&error),
+                        is_error: true,
+                    });
+                    answer.notices = notices;
+                    return answer;
+                }
+            }
+        }
         let mut a = self
             .boards
             .call(&g.view, node, &call.from_agent, project, tool, args, now_ms);
         a.notices.extend(notices);
-        if (subtask || github_report || replaced.is_some())
+        if (subtask || github_report || replaced.is_some() || reopening.is_some())
             && !matches!(
                 a.verdict,
                 crate::board::Verdict::Done {
@@ -1210,6 +1244,13 @@ impl Hub {
                     });
                     if let Some(checkpoint) = handed_on {
                         answer["checkpoint"] = checkpoint;
+                    }
+                    if let Some(note) = flow_give
+                        .as_ref()
+                        .and_then(|bound| bound.retry_note.as_ref())
+                    {
+                        answer["flow_note"] = serde_json::json!(note.text);
+                        answer["flow_check_tail"] = serde_json::json!(note.tail);
                     }
                     *result = agora_mesh::mcp::ok_tool_result(&answer);
                 }

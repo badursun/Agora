@@ -1684,6 +1684,71 @@ next = "take"
             .unwrap();
     }
 
+    #[test]
+    fn a_back_edge_gives_the_flows_own_reported_card_again_without_review() {
+        let n = node_with("flow-report-retry", &BTreeSet::new());
+        n.run(set(0, who("a", 1), &RUN_A, v1::TeamRole::Leader))
+            .unwrap();
+        n.run(set(1, who("b", 2), &[0xb1; 16], v1::TeamRole::Developer))
+            .unwrap();
+        guarded(&n);
+        let source = br#"format = 1
+name = "retry"
+slots = ["developer"]
+
+[[steps]]
+id = "take"
+kind = "take"
+next = "give"
+
+[[steps]]
+id = "give"
+kind = "give"
+slot = "developer"
+next = "wait"
+
+[[steps]]
+id = "wait"
+kind = "wait"
+for = "reported"
+next = { to = "give", max = 1, note = "Please repeat this work." }
+"#;
+        info(
+            &n,
+            signed(
+                &n.owner,
+                "dev-1",
+                source.to_vec(),
+                vec![role("developer", v1::TeamRole::Developer)],
+                2,
+                |s| s.name = "retry".into(),
+            ),
+        )
+        .unwrap();
+        let gives = Arc::new(ClaimFirst::default());
+        n.mesh.set_flow_gives(Arc::clone(&gives) as Arc<_>);
+        assert_eq!(n.mesh.flow_board_review(P), Some(false));
+        let task = agent_task(&n, "work");
+        let mut cache = crate::mesh_server::flow_driver::FlowCache::default();
+        drive_until(&n, &mut cache, |f| f["given_agent"] == "b");
+        report(&n, &task);
+        assert_eq!(
+            task_of(&n, &task).status,
+            agora_mesh::broker::TaskStatus::Done
+        );
+        let flow = drive_until(&n, &mut cache, |f| {
+            f["run"]["paused"] == "refused" || gives.prompts.lock().unwrap().len() == 2
+        });
+        let prompts = gives.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 2, "{flow}");
+        assert_eq!(holder(&n, &task).as_deref(), Some("b"));
+        assert!(prompts[1].contains("Please repeat this work."));
+        let card = n.mesh.read_own_board(P, &task).unwrap();
+        assert!(card.history.iter().any(|entry| {
+            entry.kind() == v1::TaskHistoryKind::Reopened && entry.actor_agent_id == "flow:retry"
+        }));
+    }
+
     /// ADR-0169 decision 4 (t-6003 S3b-3c): once the developer reported the task, the check runs in its checkout. Passing, the run
     /// goes on (the leader told); failing, its tail is kept with the run, and the back edge to a reported task waits for the owner (Q7(b)
     /// is off). Each check is written as sent before it runs.

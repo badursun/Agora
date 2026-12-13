@@ -476,10 +476,8 @@ impl LocalBoards {
                 agora_protocol::ErrorCode::FlowNotEnabled,
             ));
         }
-        if let Some(agora_core::flow_run::Phase::Given { claim_revision }) =
-            after.run.as_mut().map(|r| &mut r.phase)
-        {
-            *claim_revision = self.revision.saturating_add(1);
+        if let Some(run) = after.run.as_mut() {
+            run.record_claim_revision(self.revision.saturating_add(1));
         }
         let revision = self.revision;
         let previous = self.flows.insert(project.to_string(), after);

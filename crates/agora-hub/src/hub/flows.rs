@@ -184,7 +184,11 @@ pub(crate) fn flow_step_bodies(
                 project_id: project.to_string(),
                 task_id: t.task.clone(),
                 entry: Some(v1::TaskHistoryEntry {
-                    kind: v1::TaskHistoryKind::FlowStep as i32,
+                    kind: if t.why == "reopened" {
+                        v1::TaskHistoryKind::Reopened as i32
+                    } else {
+                        v1::TaskHistoryKind::FlowStep as i32
+                    },
                     at_ms: now_ms,
                     actor_user_id: by.to_string(),
                     actor_agent_id: format!("flow:{name}"),
@@ -717,6 +721,9 @@ impl Hub {
                     expires_at_ms: kept.expires_at_ms,
                     team: &team,
                     review_on: g.view.review_projects.contains(project),
+                    reopen_reported: before.run.task.as_deref().is_some_and(|task| {
+                        self.flow_report_is_current(&g.view, project, task, &before.run)
+                    }),
                     reach: Reach::Anywhere,
                     now_ms,
                 };
@@ -1203,6 +1210,8 @@ impl Hub {
             before: before.run.clone(),
             after,
             taken: give.taken.clone(),
+            reopen: give.reopen,
+            retry_note: give.note.filter(|_| give.reopen),
         };
         let Some(reference) = self.dispatch_refs.issue_flow(
             &before.by,
@@ -1407,6 +1416,26 @@ impl Hub {
             })
     }
 
+    /// Reopen only a report that came from the task assignment recorded by this flow run.
+    pub(super) fn flow_report_is_current(
+        &self,
+        view: &crate::projection::View,
+        project: &str,
+        task: &str,
+        flow: &FlowRuntime,
+    ) -> bool {
+        !view.review_projects.contains(project)
+            && flow
+                .run
+                .as_ref()
+                .and_then(|run| run.task_claim_revision)
+                .is_some_and(|revision| {
+                    view.tasks
+                        .get(&format!("{project}/{task}"))
+                        .is_some_and(|row| row.done && row.assignment_revision == Some(revision))
+                })
+    }
+
     /// S3d-3b: whether a claim carrying a flow's give reference bound to `bound` may go on, under the hub's lock: the flow it gave under
     /// is still the one enabled on `project`, and its run is still the one it gave from (stopped, replaced or moved on: the claim is
     /// refused, `flow.not_enabled`, and nothing moves).
@@ -1438,10 +1467,8 @@ impl Hub {
             .map(|s| s.name)
             .unwrap_or_default();
         let mut run = bound.after.clone();
-        if let (Some(agora_core::flow_run::Phase::Given { claim_revision: at }), Some(revision)) =
-            (run.run.as_mut().map(|r| &mut r.phase), claim_revision)
-        {
-            *at = revision;
+        if let (Some(run), Some(revision)) = (run.run.as_mut(), claim_revision) {
+            run.record_claim_revision(revision);
         }
         self.boards.set_flow(
             project,

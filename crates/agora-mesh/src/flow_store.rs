@@ -48,6 +48,8 @@ pub struct StoredRun {
     sent_back: bool,
     /// `task` or `review`.
     given_to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    task_claim_revision: Option<u64>,
 }
 
 fn pause_word(p: Pause) -> &'static str {
@@ -174,6 +176,7 @@ pub fn store(run: &RunState) -> StoredRun {
         tail: run.tail.clone(),
         carried: run.carried.clone().map(|n| (n.text, n.tail)),
         sent_back: run.sent_back,
+        task_claim_revision: run.task_claim_revision,
         given_to: match run.given_to {
             Holder::Task => "task",
             Holder::Review => "review",
@@ -226,6 +229,7 @@ pub fn restore(s: StoredRun) -> Option<RunState> {
         tail: s.tail,
         carried: s.carried.map(|(text, tail)| Note { text, tail }),
         sent_back: s.sent_back,
+        task_claim_revision: s.task_claim_revision.filter(|revision| *revision != 0),
         given_to: match s.given_to.as_str() {
             "task" => Holder::Task,
             "review" => Holder::Review,
@@ -349,6 +353,7 @@ mod tests {
             }),
             sent_back: true,
             given_to: Holder::Review,
+            task_claim_revision: Some(5),
         };
         let phases = [
             Phase::At,
@@ -433,6 +438,7 @@ mod tests {
             carried: None,
             sent_back: false,
             given_to: Holder::Task,
+            task_claim_revision: Some(3),
         });
         let json = serde_json::to_vec(&store_runtime(&rt)).unwrap();
         let back = serde_json::from_slice(&json).unwrap();

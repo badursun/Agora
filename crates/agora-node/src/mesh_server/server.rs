@@ -2115,7 +2115,7 @@ impl MeshServer {
         task_id: &str,
         dispatch: Option<(&[u8], [u8; 16])>,
     ) -> Result<DispatchClaim, agora_protocol::Error> {
-        self.dispatch_claim_at(project, agent, task_id, dispatch, 0)
+        self.dispatch_claim_at(project, agent, task_id, dispatch, 0, None)
     }
 
     /// ADR-0095 Amendment A (t-2315): claim open task `task_id` on this node's own durable board of `project`, written by `writer`, and
@@ -2600,6 +2600,7 @@ impl MeshServer {
         task_id: &str,
         dispatch: Option<(&[u8], [u8; 16])>,
         replace_revision: u64,
+        flow: Option<[u8; 32]>,
     ) -> Result<DispatchClaim, agora_protocol::Error> {
         let project = agora_core::fold_project_id(project);
         let project = project.as_ref();
@@ -2614,7 +2615,7 @@ impl MeshServer {
             m.limits()
         };
         let local = || {
-            if replace_revision != 0 {
+            if replace_revision != 0 || flow.is_some() {
                 return Err(board_unavailable(project));
             }
 
@@ -2667,7 +2668,10 @@ impl MeshServer {
         } else {
             "claimed"
         };
-        if task.get("status").and_then(Value::as_str) != Some(wanted) {
+        let status = task.get("status").and_then(Value::as_str);
+        // Only a signed shared flow's referenced claim may ask the hub to reopen a reported card. The hub rechecks its ownership.
+        let retry = flow.is_some() && dispatch.is_some() && status == Some("done");
+        if status != Some(wanted) && !retry {
             return Err(
                 agora_mesh::broker::MeshError::TaskNotOpen(task_id.to_string()).to_error(&limits),
             );
@@ -2700,7 +2704,7 @@ impl MeshServer {
                 link.board(agent.as_str(), project, "task_claim", &claim_args, done)
             }),
         };
-        let (anchor, earlier_note, handed_on) = match claimed {
+        let (anchor, reply, handed_on) = match claimed {
             BoardRoute::Shared(v) => {
                 let reply: Value = serde_json::from_str(&answer(&v)?).unwrap_or_default();
                 // ADR-0156 slice 3 (t-3205 S8b): the hub hands the task on at its last holder's checkpoint (the owner's transfer); only
@@ -2716,14 +2720,7 @@ impl MeshServer {
                         revision,
                         previous: None,
                     });
-                (
-                    anchor,
-                    reply["earlier_note"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned(),
-                    handed_on,
-                )
+                (anchor, reply, handed_on)
             }
             // The hub said the project is no longer shared between the two calls: the node's broker holds it now.
             BoardRoute::Local => return local(),
@@ -2741,12 +2738,40 @@ impl MeshServer {
                 agora_mesh::dispatch::TransferLines::default(),
                 limits.max_body_bytes,
             ),
+            None if retry => {
+                let note = reply["flow_note"].as_str().filter(|note| {
+                    let kept = self
+                        .hub_statements()
+                        .and_then(|teams| teams.shared_flow(project));
+                    kept.filter(|kept| {
+                        Some(kept.statement.flow_sha256.as_slice())
+                            == flow.as_ref().map(|hash| hash.as_slice())
+                    })
+                    .and_then(|kept| agora_core::flow::parse(&kept.statement.flow).ok())
+                    .is_some_and(|flow| {
+                        flow.steps
+                            .iter()
+                            .flat_map(|step| step.kind.edges())
+                            .any(|(_, edge)| edge.note.as_deref() == Some(*note))
+                    })
+                });
+                agora_mesh::dispatch::build_flow_prompt(
+                    project,
+                    task_id,
+                    &title,
+                    &detail,
+                    None,
+                    note,
+                    reply["flow_check_tail"].as_str(),
+                    limits.max_body_bytes,
+                )
+            }
             None => agora_mesh::dispatch::build_prompt_with_note(
                 project,
                 task_id,
                 &title,
                 &detail,
-                &earlier_note,
+                reply["earlier_note"].as_str().unwrap_or_default(),
                 limits.max_body_bytes,
             ),
         };

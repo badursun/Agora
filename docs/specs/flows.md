@@ -177,7 +177,9 @@ reason the card was given back with is cleared. The prompt is the task's, then t
   prompt says which task it reviews. An agent that held the task never takes it: the slot's other agents come first, and with only
   such agents bound the run pauses (refused), the review task left open. A restart gives the review task the run made, never a
   second; one still open and given back by no one is given again at the next give of that step. The `wait` after it reads the review
-  task's report. A reported task sent back along a back edge is not given at all (Q7(b) is off): the run pauses there.
+  task's report. On a machine's board without Review, a back edge can reopen the reported task and give it again if that
+  task was last assigned by this run (t-6674). The board commits the reopen, claim and run together and records a REOPENED line
+  for the flow. A card in Review stays with the person and the run pauses at the give.
 - Stop, another flow in its place and the expiry take back the gives not typed yet (a prompt held for its agent or still queued), and
   give their cards back open; one already typed stays with its agent, as a leader's (ADR-0169 decision 7).
 
@@ -217,7 +219,10 @@ task's history, kind `FLOW_STEP` (decision 5): the actor is the person who enabl
 `<step> · <why> · went back <n>`, why being the board fact it read (`open`, `reported`, `given_back`, `review_accepted`, …), the action
 (`taken`, `moved`, `messaged`, `blocked`) or how the run ended (`next`, `returned`, `task_gone`, …). A spent budget or the expiry is
 recorded as `FlowChanged` with no person, and the machines are told it as a stop. A `message` goes to the team's agent on its machine
-as a mesh post from `flow` (`[flow <name>] <text>`), best effort; one to the person is kept in the hub's log.
+as a mesh post from `flow` (`[flow <name>] <text>`), best effort; one to the person is kept in the hub's log. When a back edge
+returns to a give on a shared board without Review, the hub compares the report's assignment with the run's claim and
+reopens the card in the same commit as the receiving machine's claim. The machine carries the signed edge note and labels the
+check tail as untrusted output. The hub records REOPENED for the flow in that commit.
 
 A give (S3d-3b) goes to the first agent bound to the step's slot (a role's members in the team's order, those holding no card on the
 shared board first, t-6624) that runs now, under that identity, on a machine that agreed on

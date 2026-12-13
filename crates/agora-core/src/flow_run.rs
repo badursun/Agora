@@ -263,9 +263,21 @@ pub struct RunState {
     pub sent_back: bool,
     /// Whose report the next `wait` reads.
     pub given_to: Holder,
+    /// The board revision of this run's last claim of the original task, when its writer records it.
+    pub task_claim_revision: Option<u64>,
 }
 
 impl RunState {
+    /// Identify the writer's committed claim, retaining the original task's assignment across later steps.
+    pub fn record_claim_revision(&mut self, revision: u64) {
+        if let Phase::Given { claim_revision } = &mut self.phase {
+            *claim_revision = revision;
+            if self.given_to == Holder::Task {
+                self.task_claim_revision = Some(revision);
+            }
+        }
+    }
+
     /// [`Runner::lost`], for a writer that reads its runs back before it has the flow at hand.
     pub fn lose_check(&mut self) {
         self.end_check(Pause::CheckLost);
@@ -310,6 +322,7 @@ impl RunState {
             carried: None,
             sent_back: false,
             given_to: Holder::Task,
+            task_claim_revision: None,
         }
     }
 }

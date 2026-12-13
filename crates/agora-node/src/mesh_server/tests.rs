@@ -3747,7 +3747,7 @@ mod server_tests {
             let link = TransferLink(BoardLink(Mutex::new(board().0)), checkpoint);
             server.set_remote(Arc::new(link));
             server
-                .dispatch_claim_at("p", &w, task, Some((&reference, [7; 16])), revision)
+                .dispatch_claim_at("p", &w, task, Some((&reference, [7; 16])), revision, None)
                 .unwrap()
         };
         let handed = claim(checkpoint.clone(), &task, 5);

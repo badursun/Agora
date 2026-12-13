@@ -37,14 +37,13 @@ use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
 
 const REMOTE: &str = "example.com/t/shared-flow";
 
-/// The flow: take a card, give it to a developer, wait for the report, run `git --version` (on every platform the tests run on)
-/// where the developer works, and take the next card.
+/// The flow checks for a branch in the developer's checkout, goes back to give once on failure, and takes the next card on success.
 const FLOW: &str = "format = 1\nname = \"triage\"\nslots = [\"developer\"]\n\n\
     [[steps]]\nid = \"take\"\nkind = \"take\"\nnext = \"give\"\n\n\
     [[steps]]\nid = \"give\"\nkind = \"give\"\nslot = \"developer\"\nnext = \"hold\"\n\n\
     [[steps]]\nid = \"hold\"\nkind = \"wait\"\nfor = \"reported\"\nnext = \"tests\"\n\n\
-    [[steps]]\nid = \"tests\"\nkind = \"check\"\nargv = [\"git\", \"--version\"]\ntimeout_s = 60\nnext = \"passed\"\n\n\
-    [[steps]]\nid = \"passed\"\nkind = \"branch\"\nif_true = \"take\"\nif_false = \"take\"\n";
+    [[steps]]\nid = \"tests\"\nkind = \"check\"\nargv = [\"git\", \"rev-parse\", \"--verify\", \"refs/heads/flow-check-ready\"]\ntimeout_s = 60\nnext = \"passed\"\n\n\
+    [[steps]]\nid = \"passed\"\nkind = \"branch\"\nif_true = \"take\"\nif_false = { to = \"give\", max = 1, note = \"Retry the same card.\", tail = true }\n";
 
 /// Accepts the tests' one signed-in user, the hub's owner.
 struct OneUser;
@@ -681,7 +680,34 @@ fn a_shared_projects_flow_gives_checks_restarts_and_stops_over_real_links() {
             .any(|s| s.starts_with("give · given"))
     });
 
-    // 2. The developer reports it: the check runs on beta and passes. The next card's give is held before beta claims it (10 s),
+    // 2. The first report fails the check. The same card is reopened and given to beta over the normal node-to-hub link.
+    let done = tools.call(
+        "task_complete",
+        serde_json::json!({"task_id": first, "summary": "first attempt"}),
+    );
+    assert_ne!(done["isError"], true, "{done}");
+    wait("the failed check gives the first card back to beta", || {
+        served.dispatched(&first) == 2
+            && served
+                .card("First")
+                .is_some_and(|t| !t.done && t.claimed_by_agent_id == b_key)
+    });
+    assert!(served
+        .flow_steps(&first)
+        .iter()
+        .any(|s| s.starts_with("tests · failed")));
+    assert!(served.events().iter().any(|e| matches!(
+        &e.body,
+        Some(v1::event::Body::TaskHistoryRecorded(h)) if h.task_id == first
+            && h.entry.as_ref().is_some_and(|entry| entry.kind() == v1::TaskHistoryKind::Reopened
+                && entry.actor_agent_id == "flow:triage")
+    )));
+    git(
+        &home.join("beta").join("proj"),
+        &["branch", "flow-check-ready"],
+    );
+
+    // The second report passes. The next card's give is held before beta claims it (10 s),
     // and the hub's give of it after the restart (15 s, given at once or after the board's join of at most 5 s), so the claim with
     // the lost reference comes first, after the join.
     hold("claim 10000\nclaim 15000\n");

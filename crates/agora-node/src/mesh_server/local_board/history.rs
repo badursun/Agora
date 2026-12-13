@@ -37,6 +37,8 @@ pub(in crate::mesh_server) struct Line {
     at_ms: u64,
     flow: String,
     text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    reopened: bool,
 }
 
 /// One card's lines, oldest first, in the store.
@@ -172,6 +174,7 @@ impl LocalBoards {
                 at_ms: steps.now_ms,
                 flow: steps.flow.to_string(),
                 text,
+                reopened: taken.why == "reopened",
             });
             if lines.len() > MAX_LINES {
                 lines.drain(..lines.len() - MAX_LINES);
@@ -198,7 +201,11 @@ impl LocalBoards {
                 lines
                     .iter()
                     .map(|l| v1::TaskHistoryEntry {
-                        kind: v1::TaskHistoryKind::FlowStep as i32,
+                        kind: if l.reopened {
+                            v1::TaskHistoryKind::Reopened as i32
+                        } else {
+                            v1::TaskHistoryKind::FlowStep as i32
+                        },
                         at_ms: l.at_ms,
                         actor_user_id: String::new(),
                         actor_agent_id: format!("flow:{}", l.flow),
@@ -236,6 +243,7 @@ mod tests {
             at_ms: 1,
             flow: "triage".into(),
             text: text.into(),
+            reopened: false,
         }
     }
 

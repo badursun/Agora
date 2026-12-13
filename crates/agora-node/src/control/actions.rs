@@ -182,6 +182,7 @@ pub(super) fn task_dispatch_claiming(
             &d.task_id,
             dispatch,
             d.replace_claim_revision,
+            leader.as_ref().and_then(|tag| tag.flow),
         ),
     };
     let claim = match claimed {

@@ -147,6 +147,7 @@ struct PendingGive {
     expires_at_ms: u64,
     candidates: Vec<AgentIdentity>,
     note: Option<Note>,
+    reopen: bool,
     /// The flow's runtime as it was read, and as it is with the give recorded (its claim revision and agent filled in at the commit).
     before: FlowRuntime,
     after: FlowRuntime,
@@ -300,6 +301,13 @@ impl MeshServer {
             expires_at_ms: kept.expires_at_ms,
             team: &team,
             review_on,
+            reopen_reported: before.task.as_deref().is_some_and(|task| {
+                before
+                    .run
+                    .as_ref()
+                    .and_then(|run| run.task_claim_revision)
+                    .is_some_and(|revision| board.flow_report_is_current(project, task, revision))
+            }),
             reach: Reach::Machine(&node),
             now_ms,
         };
@@ -330,6 +338,7 @@ impl MeshServer {
                 statement,
                 candidates: g.candidates,
                 note: g.note,
+                reopen: g.reopen,
                 before,
                 after: g.after,
                 taken: g.taken,
@@ -708,8 +717,10 @@ impl MeshServer {
             if !m.durable_board(project) {
                 return Err(super::board_unavailable(project));
             }
-            m.check_task_claim(agent, task)
-                .map_err(|e| e.to_error(&m.limits()))?;
+            if !g.reopen {
+                m.check_task_claim(agent, task)
+                    .map_err(|e| e.to_error(&m.limits()))?;
+            }
             m.limits()
         };
         let anchor = self.take_next.capture_task_anchor(agent, project);
@@ -719,6 +730,18 @@ impl MeshServer {
         };
         if !boards.project_writable(project) {
             return Err(super::board_unavailable(project));
+        }
+        if g.reopen
+            && !g
+                .before
+                .run
+                .as_ref()
+                .and_then(|run| run.task_claim_revision)
+                .is_some_and(|revision| boards.flow_report_is_current(project, task, revision))
+        {
+            return Err(
+                agora_mesh::broker::MeshError::TaskNotOpen(task.to_owned()).to_error(&limits)
+            );
         }
         let anchor = anchor.filter(|a| self.take_next.task_anchor_is_current(agent, a));
         let edit = super::local_board::AnchorEdit::Assign {
@@ -744,6 +767,17 @@ impl MeshServer {
             Some(&edit),
             Some(&steps),
             |m| {
+                if g.reopen {
+                    m.edit_board(
+                        project,
+                        "flow",
+                        v1::board_edit::Edit::Reopen(v1::BoardTaskReopen {
+                            task_id: task.to_owned(),
+                            stage: v1::TaskStage::Todo as i32,
+                        }),
+                        g.now_ms,
+                    )?;
+                }
                 m.flow_dispatch(project, agent, task, note, tail)
                     .map_err(|e| e.to_error(&limits))
             },

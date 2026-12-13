@@ -312,6 +312,8 @@ pub struct StepIn<'a> {
     pub team: &'a TeamState,
     /// Whether the board has Review (ADR-0163).
     pub review_on: bool,
+    /// The writer matched the completed card to this run's original assignment.
+    pub reopen_reported: bool,
     pub reach: Reach<'a>,
     pub now_ms: u64,
 }
@@ -384,6 +386,7 @@ pub struct Give {
     pub candidates: Vec<AgentIdentity>,
     /// The give step's role slot, as the flow's TOML names it (the hub's `FlowGive.slot`).
     pub slot: String,
+    pub reopen: bool,
     pub note: Option<Note>,
     /// The run as it is with the give recorded (its claim revision and agent filled in at the commit).
     pub after: FlowRuntime,
@@ -586,7 +589,7 @@ fn decide_step(
         flow,
         budget,
         expires_at_ms: s.expires_at_ms,
-        sends_reported_back: false,
+        sends_reported_back: !s.review_on && s.reopen_reported,
     };
     let mut rt = before.clone();
     let mut set_aside = None;
@@ -664,7 +667,7 @@ fn decide_step(
                 // The task itself: given outside the lock, the run that records it with its claim.
                 Action::Give {
                     slot,
-                    target: GiveTarget::Task { reopen: false },
+                    target: GiveTarget::Task { reopen },
                     note,
                 } => {
                     let mut given = run.clone();
@@ -682,11 +685,15 @@ fn decide_step(
                     let mut candidates = slot_agents(s.team, statement, &slot, s.reach);
                     candidates.sort_by_key(|i| mesh.claimed_task(&s.reach.board_id(i)).is_some());
                     // Recorded with the claim that makes the give (the hub's and a machine's own board's history, t-6661).
+                    if reopen {
+                        taken.push(acted("reopened", &run));
+                    }
                     taken.push(acted("given", &run));
                     return Some(Decision::Give(Box::new(Give {
                         task,
                         candidates,
                         slot,
+                        reopen,
                         note,
                         after,
                         taken,
@@ -738,6 +745,7 @@ fn decide_step(
                         task: review,
                         candidates,
                         slot,
+                        reopen: false,
                         note,
                         after,
                         taken,
@@ -774,8 +782,7 @@ fn decide_step(
                         taken,
                     })));
                 }
-                // A reported task sent back is never given here (Q7(b) is off).
-                Action::Wait { .. } | Action::Give { .. } => rt.run = Some(run),
+                Action::Wait { .. } => rt.run = Some(run),
                 Action::Move { column } => {
                     let reason = match column {
                         MoveColumn::Blocked => Some(BLOCKED_REASON),

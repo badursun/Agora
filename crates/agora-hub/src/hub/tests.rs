@@ -2121,7 +2121,7 @@ mod hub_tests {
             [[steps]]\nid = \"give\"\nkind = \"give\"\nslot = \"developer\"\nnext = \"hold\"\n\n\
             [[steps]]\nid = \"hold\"\nkind = \"wait\"\nfor = \"reported\"\nnext = \"tests\"\n\n\
             [[steps]]\nid = \"tests\"\nkind = \"check\"\nargv = [\"true\"]\ntimeout_s = 30\nnext = \"passed\"\n\n\
-            [[steps]]\nid = \"passed\"\nkind = \"branch\"\nif_true = \"take\"\nif_false = \"take\"\n"
+            [[steps]]\nid = \"passed\"\nkind = \"branch\"\nif_true = \"take\"\nif_false = { to = \"give\", max = 1, note = \"Run it again.\", tail = true }\n"
             .to_vec();
         assert!(agora_core::flow::parse(&flow).is_ok());
         let sha = ring::digest::digest(&ring::digest::SHA256, &flow)
@@ -2759,6 +2759,41 @@ mod hub_tests {
             now + 5_000,
         );
         assert_eq!(hub.boards.flow("p").unwrap().1.run, written, "taken once");
+        drop(hub);
+        let _ = std::fs::remove_dir_all(dir);
+
+        let (hub, _link, mut rx, dir, c) = reported("check-back-edge");
+        let run_id: [u8; 16] = c.run_id.try_into().unwrap();
+        hub.flow_check_answered(
+            "p",
+            run_id,
+            crate::hub::checked_of(Some(&result(&run_id, false)), &run_id),
+            now + 4_000,
+        );
+        hub.drive_shared_flows(now + 4_000);
+        let retry = gives(&mut rx);
+        assert_eq!(retry.len(), 1, "the failed check gives the same card again");
+        assert_eq!(retry[0].task_id, "t-1");
+        assert_eq!(
+            hub.boards.board_task("p", "t-1").unwrap().status,
+            TaskStatus::Done
+        );
+        assert!(ok(&claim(&hub, &retry[0])));
+        assert_eq!(
+            hub.boards.board_task("p", "t-1").unwrap().status,
+            TaskStatus::Claimed
+        );
+        assert!(hub
+            .store()
+            .events_after(0, 10_000)
+            .unwrap()
+            .iter()
+            .any(|row| matches!(
+                Event::decode(row.payload.as_slice()).unwrap().body,
+                Some(Body::TaskHistoryRecorded(h)) if h.task_id == "t-1"
+                    && h.entry.as_ref().is_some_and(|e| e.kind() == v::TaskHistoryKind::Reopened
+                        && e.actor_agent_id == "flow:triage")
+            )));
         drop(hub);
         let _ = std::fs::remove_dir_all(dir);
 
