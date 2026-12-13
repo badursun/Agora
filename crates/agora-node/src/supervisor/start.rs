@@ -51,7 +51,7 @@ impl Supervisor {
         );
     }
 
-    /// ADR-0108: whether the agent runs (in this node or in the holder) or waits for a restart: what a forget must not touch.
+    /// ADR-0108: an agent can be running, waiting to restart, or between steps of a start or stop. A forget must leave it alone.
     pub fn live(&self, id: &AgentId) -> bool {
         self.agents
             .get(id)
@@ -60,6 +60,8 @@ impl Supervisor {
                 .adapters
                 .get(id)
                 .is_some_and(|a| a.running || a.restart_at.is_some())
+            || self.still_starting(id)
+            || self.still_ending(id)
     }
 
     /// Agents that are running or waiting for a restart.

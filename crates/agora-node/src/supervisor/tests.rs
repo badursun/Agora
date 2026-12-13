@@ -2648,6 +2648,35 @@ mod split_start_tests {
         }
     }
 
+    #[test]
+    fn live_stays_true_during_lock_free_stop_and_resume_windows_f2732() {
+        if !agora_platform::PTY_SUPPORTED {
+            return;
+        }
+        let (root, repo, mut sup) = rig("live-lockfree-f2732");
+        sup.register(
+            agora_adapters::Manifest::parse(
+                "kind = \"shell\"\ndisplay_name = \"S\"\nversion = \"1\"\nmin_engine = 1\n[process]\nlaunch = [\"sh\"]\n",
+            )
+            .unwrap(),
+        );
+        let id = sup
+            .start(&req(&repo, &root, "shell", "s"), Instant::now())
+            .unwrap();
+        assert!(sup.live(&id));
+        let (_evs, ending) = sup.stop_detached(&id).unwrap();
+        assert!(sup.still_ending(&id));
+        assert!(sup.live(&id), "live() must stay true while still_ending");
+        ending.finish();
+        assert!(!sup.live(&id), "live() must be false once stopped");
+        let step = sup.prepare_resume(&id, None).unwrap();
+        assert!(sup.still_starting(&id));
+        assert!(sup.live(&id), "live() must stay true while still_starting");
+        drop(step);
+        assert!(!sup.live(&id));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// t-5903: a start between its steps holds its place among the limits until it is dropped, also when the step without the lock
     /// panics: the place is let go without the lock, and the next start goes through.
     #[test]
