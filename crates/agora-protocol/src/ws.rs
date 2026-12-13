@@ -109,12 +109,13 @@ where
             let mut resp = resp;
             // Browsers cannot set headers on a WebSocket; they offer subprotocols instead:
             // `agora.v1` and `agora.bearer.<token>`. Echo only `agora.v1`, never the token.
-            if let Some(offered) = req
+            let mut speaks_v1 = false;
+            for offered in req
                 .headers()
-                .get("sec-websocket-protocol")
-                .and_then(|v| v.to_str().ok())
+                .get_all("sec-websocket-protocol")
+                .iter()
+                .filter_map(|v| v.to_str().ok())
             {
-                let mut speaks_v1 = false;
                 for p in offered.split(',').map(str::trim) {
                     if p == SUBPROTOCOL {
                         speaks_v1 = true;
@@ -124,12 +125,12 @@ where
                         }
                     }
                 }
-                if speaks_v1 {
-                    resp.headers_mut().insert(
-                        "sec-websocket-protocol",
-                        HeaderValue::from_static(SUBPROTOCOL),
-                    );
-                }
+            }
+            if speaks_v1 {
+                resp.headers_mut().insert(
+                    "sec-websocket-protocol",
+                    HeaderValue::from_static(SUBPROTOCOL),
+                );
             }
             Ok(resp)
         },
@@ -492,5 +493,41 @@ mod tests {
         .await
         .expect("must not hang");
         assert!(r.is_err());
+    }
+
+    /// Replay of the shared-folder pile: a client may offer its subprotocols in more than one `Sec-WebSocket-Protocol` header (a proxy or a
+    /// library splits them); the server answers `agora.v1` if any header offers it, and never echoes the token. A raw request is sent because a
+    /// WebSocket client library checks the answer against the first header only.
+    #[tokio::test]
+    async fn the_subprotocol_is_found_in_a_later_header_too() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (s, _) = l.accept().await.unwrap();
+            accept_with_token(s).await.unwrap().1
+        });
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        let request = format!(
+            "GET / HTTP/1.1\r\nHost: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: agora.bearer.s3cret\r\n\
+             Sec-WebSocket-Protocol: agora.v1\r\n\r\n"
+        );
+        c.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = Vec::new();
+        let mut buf = [0u8; 512];
+        while !answer.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = c.read(&mut buf).await.unwrap();
+            assert!(n > 0, "the server closed before answering");
+            answer.extend_from_slice(&buf[..n]);
+        }
+        let text = String::from_utf8_lossy(&answer).to_lowercase();
+        assert!(text.starts_with("http/1.1 101"), "{text}");
+        assert!(text.contains("sec-websocket-protocol: agora.v1"), "{text}");
+        assert!(
+            !text.contains("s3cret"),
+            "the token is never echoed: {text}"
+        );
+        assert_eq!(server.await.unwrap().as_deref(), Some("s3cret"));
     }
 }
