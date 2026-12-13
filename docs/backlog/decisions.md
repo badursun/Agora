@@ -32,7 +32,7 @@ Schema means an additive protocol step that the maintainer approves before it is
 ### Seventh round (2026-12-13): the decisions the plan-1212 sweep found
 
 The maintainer asked for a card for every remaining piece of work and an ADR sweep. The seventh-round answers are recorded below.
-Items 39 and 46 are still open here. The confined-agent restart proposal above and the product-name choice also remain open.
+Item 46 is still open here (item 39 was decided (c) on 2026-12-13, afternoon). The confined-agent restart proposal above and the product-name choice also remain open.
 The full numbered questions and alternatives are in this file's history at `a2faebe9a`.
 
 39. **t-6677** (a Decide card could not be added: the board is full) `FlowList`, a node-local read of the kept flows and the checks
@@ -71,6 +71,11 @@ GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has
 ## Decided, waiting on the build
 
 - **2026-12-13, ADR-0177 (the board's limits)**, the maintainer ("hepsi önerdiğin gibi"): (a) a new card archives the oldest Done cards at the active limit for any creator, an agent's included; (c) `board.full` carries `limit`, `count` and `max` (additive error parameters) and the window and agent words say the right remedy. (b), a windowed board, is not now, and more than one board per project (boards with their own audience) is a later separate question; both are in [ADR-0177](../adr/0177-the-boards-limits-say-which-limit-was-hit-and-finished-cards-do-not-crowd-out-new-ones.md) as not decided. (a) built and under review; (c) next.
+- **2026-12-13 (afternoon), flows on our own work**, the maintainer ("hepsi önerdiğin gibi, devam et", after the flow note `docs/reviews/2026-12-13-flow-dogfood.md`):
+  item 39 (c): no `FlowList` and no `agora flow show|stop` now; (a) only if a real run shows a person stuck with an unreachable window. The team has
+  `developer` and `reviewer` roles; gives may reach agents that act without asking (`include_skip_permissions`, ticked by the person when enabling);
+  the checks run on blackview (`flow = give_and_check`); the first trial is one small docs-only task labelled `flow`, watched on the Flow page.
+  t-6674 and t-6675 stand as decided above (1 (c), 2 (c)).
 - **2026-12-13, the maintainer's answers, seventh round** ("hepsi önerdiğin gibi, 39 ve 47 hariç").
   The numbers below are from the decision list. In the answer sheet, 47 was the confined-agent restart proposal and 48
   had no recommendation. Both stay open, along with item 39.
