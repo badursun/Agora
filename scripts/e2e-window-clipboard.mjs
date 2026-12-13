@@ -30,8 +30,12 @@ document.querySelector('#copy').onclick = async () => {
     try {
       const page = await context.newPage();
       const origin = `${scheme}://clipboard.test`;
-      await page.route(`${origin}/**`, (route) => route.request().url().endsWith('/clipboard.mjs')
-        ? route.fulfill({ contentType: 'text/javascript', body: js }) : route.fulfill({ contentType: 'text/html', body: html }));
+      // The two modules clipboard.ts imports (where a copy came from, the window's copy list) are not what this script checks: stubs.
+      const modules = { '/clipboard.mjs': js, '/clipboardTarget': 'export const copiedFrom = () => undefined;', '/copyHistory': 'export const copyHistory = { record() {} };' };
+      await page.route(`${origin}/**`, (route) => {
+        const body = modules[new URL(route.request().url()).pathname];
+        return body === undefined ? route.fulfill({ contentType: 'text/html', body: html }) : route.fulfill({ contentType: 'text/javascript', body });
+      });
       await page.goto(`${origin}/`);
       assert.equal(await page.evaluate(() => isSecureContext), scheme === 'https');
       assert.equal(await page.evaluate(() => typeof navigator.clipboard?.writeText), scheme === 'https' ? 'function' : 'undefined');

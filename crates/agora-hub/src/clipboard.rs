@@ -757,6 +757,289 @@ mod tests {
         .is_err());
     }
 
+    /// t-6788 (ADR-0164 "Verification before enabling"): each way a clipboard command is refused, seen at the command itself (the
+    /// signed proof, the person, the device, the size, the shelf's two guards), and after all of them the person's shelf is as it was:
+    /// no item, the same clear generation, the same membership.
+    #[test]
+    fn every_refusal_is_seen_at_the_command_and_leaves_the_shelf_as_it_was() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let clipboard = Clipboard::default();
+        let (first, stranger, other, gone) = (Key::new(), Key::new(), Key::new(), Key::new());
+        let devices = Devices::new(&store);
+        for (person, id, key) in [
+            ("alice", "first", &first),
+            ("alice", "stranger", &stranger),
+            ("alice", "gone", &gone),
+            ("bob", "other", &other),
+        ] {
+            devices
+                .register(person, &key.register(id, id, NOW), NOW)
+                .unwrap();
+        }
+        // A device the person revoked (its row is kept, marked): its signature is no longer taken.
+        store
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE user_devices SET revoked_ms = ?1 WHERE device_id = 'gone'",
+                [NOW as i64],
+            )
+            .unwrap();
+        let ask = |user: &str, request: &v1::ClipboardCommand, now| {
+            clipboard.command(&store, user, request, now)
+        };
+        let Some(Reply::Challenge(challenge)) = ask(
+            "alice",
+            &v1::ClipboardCommand {
+                operation: Some(Operation::Challenge(v1::ClipboardChallenge {})),
+                proof: None,
+            },
+            NOW,
+        )
+        .unwrap() else {
+            panic!("challenge")
+        };
+        let audience = challenge.audience;
+        let signed_at = |key: &Key, id: &str, audience: &[u8], at: u64, nonce: u8, op| {
+            let mut request = signed(key, id, audience, nonce, op);
+            if let Some(proof) = request.proof.as_mut() {
+                proof.issued_at_ms = at;
+            }
+            let bytes = agora_protocol::clipboard::signed_bytes(&request).unwrap();
+            request.proof.as_mut().unwrap().signature = key.sign(&bytes);
+            request
+        };
+        let list = || Operation::List(v1::ClipboardList {});
+        let Some(Reply::Devices(directory)) = ask(
+            "alice",
+            &signed(
+                &first,
+                "first",
+                &audience,
+                1,
+                Operation::Enroll(v1::ClipboardEnroll {
+                    encryption_public_key: vec![1; 422],
+                }),
+            ),
+            NOW,
+        )
+        .unwrap() else {
+            panic!("directory")
+        };
+        let Some(Reply::List(before)) =
+            ask("alice", &signed(&first, "first", &audience, 2, list()), NOW).unwrap()
+        else {
+            panic!("list")
+        };
+        assert!(before.items.is_empty());
+        let put = envelope(
+            directory.membership_revision,
+            before.clear_generation,
+            &["first"],
+        );
+        let refused = |name: &str, result: Result<Option<Reply>, Error>, code: ErrorCode| {
+            let error = result
+                .err()
+                .unwrap_or_else(|| panic!("{name} was accepted"));
+            assert_eq!(error.code, code, "{name}");
+        };
+        let forbid = || ErrorCode::AuthForbidden;
+        let invalid = || ErrorCode::ProtocolInvalidMessage;
+
+        // The proof: another hub's audience, too old, from the future, no proof at all.
+        refused(
+            "another hub's audience",
+            ask("alice", &signed(&first, "first", &[7; 32], 3, list()), NOW),
+            forbid(),
+        );
+        refused(
+            "an old proof",
+            ask(
+                "alice",
+                &signed_at(&first, "first", &audience, NOW, 4, list()),
+                NOW + PROOF_TTL_MS + 1,
+            ),
+            forbid(),
+        );
+        refused(
+            "a proof from the future",
+            ask(
+                "alice",
+                &signed_at(
+                    &first,
+                    "first",
+                    &audience,
+                    NOW + CLOCK_SKEW_MS + 1,
+                    5,
+                    list(),
+                ),
+                NOW,
+            ),
+            forbid(),
+        );
+        refused(
+            "no proof",
+            ask(
+                "alice",
+                &v1::ClipboardCommand {
+                    operation: Some(list()),
+                    proof: None,
+                },
+                NOW,
+            ),
+            forbid(),
+        );
+        // Who signs: a device that is not the person's (a hub administrator, or any other person, is a person whose devices these are
+        // not), another device's key under this device's name, a device never enrolled.
+        refused(
+            "another person's device",
+            ask("bob", &signed(&first, "first", &audience, 6, list()), NOW),
+            forbid(),
+        );
+        refused(
+            "another device's key under this device's name",
+            ask("alice", &signed(&other, "first", &audience, 7, list()), NOW),
+            forbid(),
+        );
+        refused(
+            "a registered device that was never enrolled",
+            ask(
+                "alice",
+                &signed(&stranger, "stranger", &audience, 8, list()),
+                NOW,
+            ),
+            forbid(),
+        );
+        refused(
+            "a revoked device",
+            ask("alice", &signed(&gone, "gone", &audience, 30, list()), NOW),
+            forbid(),
+        );
+        // The size of the whole command, before anything is read.
+        let mut huge = put.clone();
+        huge.sealed_body = vec![0; MAX_COMMAND_BYTES];
+        refused(
+            "an oversized command",
+            ask(
+                "alice",
+                &signed(&first, "first", &audience, 9, Operation::Put(huge)),
+                NOW,
+            ),
+            forbid(),
+        );
+        // The shelf's own guards, through the command: a preview, a key and a recipient list over their limits, a stale membership and
+        // a stale clear generation.
+        let mut big_preview = put.clone();
+        big_preview.sealed_preview = vec![0; MAX_PREVIEW_BYTES + 1];
+        let mut big_key = put.clone();
+        big_key.recipients[0].sealed_key = vec![0; MAX_KEY_BYTES + 1];
+        let mut many = put.clone();
+        many.recipients = (0..=MAX_RECIPIENTS)
+            .map(|i| v1::ClipboardRecipient {
+                device_id: format!("d{i}"),
+                sealed_key: vec![1; 8],
+            })
+            .collect();
+        for (n, (name, bad)) in [
+            ("an oversized preview", big_preview),
+            ("an oversized key", big_key),
+            ("too many recipients", many),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            refused(
+                name,
+                ask(
+                    "alice",
+                    &signed(
+                        &first,
+                        "first",
+                        &audience,
+                        10 + n as u8,
+                        Operation::Put(bad),
+                    ),
+                    NOW,
+                ),
+                invalid(),
+            );
+        }
+        let stale_membership = ClipboardPut {
+            expected_membership_revision: put.expected_membership_revision + 1,
+            ..put.clone()
+        };
+        refused(
+            "a stale membership",
+            ask(
+                "alice",
+                &signed(
+                    &first,
+                    "first",
+                    &audience,
+                    20,
+                    Operation::Put(stale_membership),
+                ),
+                NOW,
+            ),
+            invalid(),
+        );
+        let stale_clear = ClipboardPut {
+            expected_clear_generation: put.expected_clear_generation + 1,
+            ..put.clone()
+        };
+        refused(
+            "a stale clear generation",
+            ask(
+                "alice",
+                &signed(&first, "first", &audience, 21, Operation::Put(stale_clear)),
+                NOW,
+            ),
+            invalid(),
+        );
+        // A signed command is spent once: the same bytes again are refused, and an unsigned item id nobody put is not found.
+        let list_once = signed(&first, "first", &audience, 22, list());
+        ask("alice", &list_once, NOW).unwrap();
+        refused(
+            "a replayed command",
+            ask("alice", &list_once, NOW),
+            forbid(),
+        );
+
+        // After all of it: nothing was put, nothing cleared, nobody enrolled or removed.
+        let Some(Reply::List(after)) = ask(
+            "alice",
+            &signed(&first, "first", &audience, 23, list()),
+            NOW,
+        )
+        .unwrap() else {
+            panic!("list")
+        };
+        assert!(after.items.is_empty());
+        assert_eq!(after.clear_generation, before.clear_generation);
+        let Some(Reply::Devices(now)) = ask(
+            "alice",
+            &signed(
+                &first,
+                "first",
+                &audience,
+                24,
+                Operation::Devices(v1::ClipboardDevices {}),
+            ),
+            NOW,
+        )
+        .unwrap() else {
+            panic!("directory")
+        };
+        assert_eq!(now.membership_revision, directory.membership_revision);
+        // And the item that was well formed is accepted, so the refusals above were not a shelf that takes nothing.
+        ask(
+            "alice",
+            &signed(&first, "first", &audience, 25, Operation::Put(put)),
+            NOW,
+        )
+        .unwrap();
+    }
+
     #[test]
     fn replay_after_eviction_preserves_the_original_lifetime() {
         let mut shelf = Shelf::default();
