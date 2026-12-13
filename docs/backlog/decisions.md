@@ -228,6 +228,18 @@ ADRs whose unbuilt parts should be amended away:
     Recommendation: (a), with step 3's benchmark as its gate. Unblocks: t-6655's
     steps 2 to 4 (the manifest's `links` and its checks, the terminal's link layer with the benchmark, the three desktop webviews). No
     `schema/` change. `sandbox`.
+44. **t-6736** How stale may a slow window get before the hub drops it? ([the proposal](../design/performance.md#bounding-a-slow-windows-staleness-the-proposal-t-6736-2026-12-13),
+    d99533bd3). A window that reads slower than the board's stream is dropped only once the kernel buffers in front of its 1,024-event
+    queue are full (about 5.3 MB), so it can show events 13 to 21 s old (42 s at 128 KiB/s, minutes when it is only a little
+    slower); the window already says "Catching up" (t-5406). This is a networking and hot-path trade-off with a performance budget
+    (ADR-0022). Options: (a) **a 1 MiB send buffer for window sockets**, after one owed measurement (phones through a relay, and the
+    full-speed windows' tail; the gate is written in the proposal): the staleness drops to under half of today's (6.6 to 18 s instead
+    of 15 to 42), memory goes down, and the cost is a rate cap of 1 MiB over the round trip (below the stream only above 2.6 s of
+    round trip); (b) **build nothing**: today's rule stays the hard bound, and the window says "Catching up" while it is behind. (b) is
+    safe: nothing is lost (a dropped window resumes from its cursor with a snapshot), memory per slow window is bounded (0.4 to 0.9
+    MiB), and a slow window never delays the others (t-5189). An age rule on the queue was rejected (it never fires on today's channel;
+    with a longer one it drops phones and costs memory, t-5252). Recommendation: (a), in that order (measurement first), because the
+    bound it gives is cheap and its cost lies past any link a window uses; (b) if no one is hurt by the staleness. Not schema. `hot path`.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendment E (t-6685) comes as its own proposal (Amendment D is item 43); t-6719 needs its check against
