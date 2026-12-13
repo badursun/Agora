@@ -1,0 +1,511 @@
+//! ADR-0086 Amendment E (t-6793, S8): the automatic takeover on real processes in scratch homes. A hub on one home with its own node, two
+//! more machines each with a node and a standby that keeps a copy and answers votes, the owner's signed record naming those two in its
+//! takeover part. The drills below kill, pause or cut the hub and watch what the standbys do.
+//!
+//! **These drills run on a standby that states `hub.auto_takeover.v1` by a test seam, at a scaled clock, on loopback ports.** They are
+//! **not** evidence for S6c and not a reason to release the word: S6c, stating the capability in a release, waits for the maintainer's
+//! drill on the real machines (docs/reviews/2026-12-10-takeover-drill-runbook.md, t-6638). What they prove is S4 to S6b, the lease, the
+//! vote and the takeover, end to end on real processes, as a regression suite.
+//!
+//! The seams (`--features test-seams`, ADR-0086 E S8; a default build has none of them, and this file is not built without the feature):
+//! - `AGORA_STATE_AUTO_TAKEOVER=1`: the standby states the capability in its replication Hello, so the hub takes a takeover part;
+//! - `AGORA_VOTE_PORT` and `AGORA_VOTE_PEERS`: three machines on one host cannot all use UDP 7446, so each standby answers on a port of
+//!   its own and a candidate asks the others on loopback;
+//! - `AGORA_TEST_CLOCK_SCALE=N`: **the standby's monotonic clock runs N times faster.** At the scale used here ([`SCALE`], 30) the hub's
+//!   90 s of silence is 3 s, and a candidate's wait (90 s, then 30 s a place in the list) 3 s, 4 s. The consts and the rules are the
+//!   real ones; only the standby's elapsed time is scaled. The hub's own lease clock is **not** scaled (a drill that needs it, A5 and
+//!   A2, says so). Read a drill that takes seconds as 90 s of silence on a clock 30 times faster, not as a real 90 s.
+//!
+//! Every test is `#[ignore]`d (each starts several processes and waits); run them by name, one at a time, under a scratch TMPDIR (never
+//! `/tmp`), with the feature on:
+//! `TMPDIR=$HOME/.cache/agt-tests-drill cargo test -p agora --features test-seams --test takeover_auto_drill -- --ignored --test-threads=1 --nocapture`
+//! No real login service is reached (a fake `systemctl` first on `PATH`, a scratch `HOME` and `XDG_CONFIG_HOME`; on macOS a fake
+//! `AGORA_LAUNCHCTL` and an empty `AGORA_LAUNCH_AGENTS`), and every process is the test's own child or is ended by `agora down` in its
+//! scratch home.
+//!
+//! Not here, and why (each is proved where its rules live): A4 (an expired or withdrawn grant, a machine not on the list: no
+//! takeover), A6 (a standby paused under 90 s: nothing happens) and A7 (two machines only: automatic takeover cannot be switched on)
+//! are the rules `agora_core::auto_takeover` tests (`the_part_is_off_unless_signed_listed_distinct_and_unexpired`, the vote book and the
+//! every-assignment majority test) and the decision chain `standbyrun::tests::a_candidate_asks_only_when_its_takeover_would_pass` and
+//! `a_refused_takeover_spends_no_vote_and_sends_nothing`; a process-level "nothing happened" would only wait past the threshold to see
+//! the same refusals those tests assert exactly.
+#![cfg(feature = "test-seams")]
+#![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const AGORA: &str = env!("CARGO_BIN_EXE_agora");
+
+/// The scale of the standby's clock in these drills (see the header).
+const SCALE: &str = "30";
+
+struct Proc(Child);
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+fn free_udp_port() -> u16 {
+    std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+fn wait(what: &str, within: Duration, mut ok: impl FnMut() -> bool) {
+    let end = Instant::now() + within;
+    while !ok() {
+        assert!(Instant::now() < end, "{what} did not happen");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A command of `home`'s machine: no login service anywhere, a scratch `HOME` and `XDG_CONFIG_HOME` beside it.
+fn agora(home: &Path, args: &[&str]) -> Command {
+    let root = home.parent().unwrap();
+    let fake = root.join("fake-bin");
+    std::fs::create_dir_all(&fake).unwrap();
+    let ctl = fake.join("systemctl");
+    if !ctl.exists() {
+        std::fs::write(&ctl, "#!/bin/sh\necho not-found\nexit 1\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&ctl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let launchctl = fake.join("launchctl");
+    if !launchctl.exists() {
+        std::fs::write(
+            &launchctl,
+            "#!/bin/sh\ncase \"$*\" in\n  \"print gui/\"*/*) exit 113;;\n  \"print gui/\"*) exit 0;;\nesac\nexit 1\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&launchctl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let launch_agents = fake.join("LaunchAgents");
+    std::fs::create_dir_all(&launch_agents).unwrap();
+    let path = std::env::join_paths(std::iter::once(fake.clone()).chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
+    let mut c = Command::new(AGORA);
+    c.args(args)
+        .env("AGORA_HOME", home)
+        .env("AGORA_LANG", "en")
+        .env("PATH", path)
+        .env("AGORA_LAUNCHCTL", &launchctl)
+        .env("AGORA_LAUNCH_AGENTS", &launch_agents)
+        .env("HOME", root.join("fake-home"))
+        .env("XDG_CONFIG_HOME", root.join("fake-config"))
+        .stdin(Stdio::null());
+    c
+}
+
+fn run(home: &Path, args: &[&str]) -> String {
+    let out = agora(home, args).output().unwrap();
+    let text =
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "agora {args:?}: {text}");
+    text
+}
+
+/// A hub running from `hub_dir` on `port`; its first line read (it is up).
+fn hub(home: &Path, hub_dir: &Path, port: u16) -> Proc {
+    let mut child = agora(
+        home,
+        &[
+            "hub",
+            "run",
+            "--listen",
+            &format!("0.0.0.0:{port}"),
+            "--hub-dir",
+        ],
+    )
+    .arg(hub_dir)
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()
+    .unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    out.read_line(&mut line).unwrap();
+    assert!(line.contains("running on"), "{line}");
+    std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
+    Proc(child)
+}
+
+fn max(db: &Path, sql: &str) -> i64 {
+    if !db.exists() {
+        return -1;
+    }
+    let Ok(conn) =
+        rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    else {
+        return -1;
+    };
+    conn.query_row(sql, [], |r| r.get::<_, Option<i64>>(0))
+        .ok()
+        .flatten()
+        .unwrap_or(-1)
+}
+
+/// A machine of the drill: its home, its name, and the vote port its standby answers on.
+struct Machine {
+    name: String,
+    home: PathBuf,
+    port: u16,
+}
+
+impl Machine {
+    /// A command of this machine's standby side, with the drill's seams: the capability stated, this machine's vote port, the other
+    /// machines' ports to ask, and the scaled clock.
+    fn seamed(&self, args: &[&str], peers: &[u16]) -> Command {
+        let mut c = agora(&self.home, args);
+        c.env("AGORA_STATE_AUTO_TAKEOVER", "1")
+            .env("AGORA_VOTE_PORT", self.port.to_string())
+            .env(
+                "AGORA_VOTE_PEERS",
+                peers
+                    .iter()
+                    .map(u16::to_string)
+                    .collect::<Vec<_>>()
+                    .join(","),
+            )
+            .env("AGORA_TEST_CLOCK_SCALE", SCALE)
+            .env("AGORA_STANDBY_RETRY_MS", "300");
+        c
+    }
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        if self.home.exists() {
+            let _ = agora(&self.home, &["down"]).output();
+        }
+    }
+}
+
+/// The scratch folder of a drill: removed at the end, a failed one kept for reading when `AGORA_DRILL_KEEP` is set.
+struct Root(PathBuf);
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        if std::env::var_os("AGORA_DRILL_KEEP").is_none() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+/// The rig: a hub of epoch 1 on its own machine ("blackview") with its node, and two machines ("laptop", "desk"), each with a node that
+/// joined it, trusts the owner's key, holds a standby permission and keeps a standby copy that has caught up, and the owner's signed
+/// record whose takeover part lists both (laptop first), in force for a day. `hub` is the running hub.
+struct Rig {
+    _root: Root,
+    hub_home: PathBuf,
+    hub_dir: PathBuf,
+    port: u16,
+    hub: Option<Proc>,
+    /// The nodes of the hub's own machine and of the two others, running (the hub knows a machine by its node's connection).
+    _nodes: Vec<Proc>,
+    machines: Vec<Machine>,
+}
+
+impl Rig {
+    fn new(name: &str) -> Rig {
+        let root = std::env::temp_dir().join(format!("agora-auto-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let guard = Root(root.clone());
+        let (hub_home, hub_dir) = (root.join("blackview").join("agora"), root.join("hub"));
+        for d in [&hub_home, &hub_dir] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let port = free_port();
+        let (device, pkcs8) = agora_tui::device::Device::generate().unwrap();
+        std::fs::write(hub_home.join("tui-device.p8"), &pkcs8).unwrap();
+        let ca = agora_hub::ca::Ca::generate("blackview").unwrap();
+        std::fs::write(hub_dir.join("ca.pem"), ca.cert_pem()).unwrap();
+        std::fs::write(hub_dir.join("ca.key"), ca.key_pem()).unwrap();
+        {
+            let hub = agora_hub::hub::Hub::open(
+                agora_hub::store::SqliteStore::open(&hub_dir.join("hub.db")).unwrap(),
+            )
+            .unwrap();
+            agora_hub::devices::Devices::new(hub.store())
+                .register("owner", &device.registration("Terminal", 1).unwrap(), 1)
+                .unwrap();
+            // A screen password, so the hub may listen on every address a takeover's record names.
+            agora_hub::password::ScreenPassword::with_iterations(hub.store(), 1)
+                .set("a long enough screen password")
+                .unwrap();
+            let mut r = agora_protocol::v1::HubRecord {
+                group_id: hub.group_id().unwrap(),
+                epoch: 1,
+                serial: 1,
+                hub_name: "blackview".into(),
+                addresses: vec![format!("127.0.0.1:{port}")],
+                ca_fingerprint: agora_hub::hub_record::ca_fingerprint(ca.cert_pem()).unwrap(),
+                ca_cert_pem: ca.cert_pem().to_string(),
+                issued_at_ms: 1,
+                signer_device_id: device.id.clone(),
+                ..Default::default()
+            };
+            r.signature = device
+                .sign(&agora_protocol::hub_record::signed_message(&r))
+                .unwrap();
+            hub.publish_hub_record(r, 1).unwrap();
+        }
+        let hub_proc = hub(&hub_home, &hub_dir, port);
+        let hub_arg = hub_dir.to_str().unwrap().to_string();
+        let fp = agora_node::device_trust::fingerprint(&device.public_key())
+            .to_uppercase()
+            .replace('-', " ");
+        let enroll = |home: &Path, id: &str| {
+            let code_text = run(&hub_home, &["hub", "code", "--hub-dir", &hub_arg]);
+            let code = code_text
+                .split("Enrollment code: ")
+                .nth(1)
+                .and_then(|r| r.split(' ').next())
+                .expect(&code_text)
+                .to_string();
+            run(
+                home,
+                &[
+                    "node",
+                    "enroll",
+                    "--hub",
+                    &format!("wss://localhost:{port}"),
+                    "--ca",
+                    hub_dir.join("ca.pem").to_str().unwrap(),
+                    "--code",
+                    &code,
+                    "--id",
+                    id,
+                ],
+            );
+            run(
+                home,
+                &[
+                    "node",
+                    "trust",
+                    "--from-hub",
+                    "--yes",
+                    "--fingerprint",
+                    &fp,
+                    "--data",
+                    home.join("data").to_str().unwrap(),
+                ],
+            );
+        };
+        // The hub's own machine has a node of its own: the hub knows which machine it runs on.
+        enroll(&hub_home, "blackview");
+        let mut machines = Vec::new();
+        for member in ["laptop", "desk"] {
+            let home = root.join(member).join("agora");
+            std::fs::create_dir_all(&home).unwrap();
+            std::fs::write(home.join("tui-device.p8"), &pkcs8).unwrap();
+            enroll(&home, member);
+            run(
+                &hub_home,
+                &["hub", "standby", "allow", member, "--hub-dir", &hub_arg],
+            );
+            machines.push(Machine {
+                name: member.to_string(),
+                home,
+                port: free_udp_port(),
+            });
+        }
+        // Each standby asks the others, on their ports.
+        let ports: Vec<u16> = machines.iter().map(|m| m.port).collect();
+        for m in &machines {
+            let others: Vec<u16> = ports.iter().copied().filter(|p| *p != m.port).collect();
+            let out = m
+                .seamed(&["hub", "standby", "enable"], &others)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        let hub_db = hub_dir.join("hub.db");
+        for m in &machines {
+            let copy = m.home.join("standby").join("standby.db");
+            wait("a copy catching up", Duration::from_secs(60), || {
+                max(&copy, "SELECT MAX(pos) FROM events")
+                    == max(&hub_db, "SELECT MAX(pos) FROM events")
+            });
+        }
+        // Every machine's node runs, so the hub's snapshot lists each and marks the one that runs from the hub's own home.
+        let mut nodes = Vec::new();
+        for home in std::iter::once(&hub_home).chain(machines.iter().map(|m| &m.home)) {
+            nodes.push(Proc(
+                agora(home, &["node", "run"])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            ));
+            wait("a node joining", Duration::from_secs(60), || {
+                std::fs::read_to_string(home.join("data").join(agora_node::link_state::FILE))
+                    .is_ok_and(|s| s.starts_with("up"))
+            });
+        }
+        Rig {
+            _root: guard,
+            hub_home,
+            hub_dir,
+            port,
+            hub: Some(hub_proc),
+            _nodes: nodes,
+            machines,
+        }
+    }
+
+    fn hub_db(&self) -> PathBuf {
+        self.hub_dir.join("hub.db")
+    }
+}
+
+/// The rig comes up: a hub of epoch 1, two machines each with a node and a standby whose copy caught up with the hub's events and audit.
+/// The takeover part is the next step (A1 builds on it).
+#[test]
+#[ignore = "starts a hub, three nodes and two standbys; run by name under a scratch TMPDIR"]
+fn the_rig_comes_up_with_two_standbys_following_the_hub() {
+    let rig = Rig::new("rig");
+    assert!(rig.hub.is_some());
+    assert_eq!(rig.machines.len(), 2);
+    let head = max(&rig.hub_db(), "SELECT MAX(pos) FROM events");
+    assert!(head > 0, "the hub has events");
+    for m in &rig.machines {
+        let copy = m.home.join("standby").join("standby.db");
+        assert_eq!(
+            max(&copy, "SELECT MAX(pos) FROM events"),
+            head,
+            "{}'s copy",
+            m.name
+        );
+    }
+    let _ = (&rig.hub_home, rig.port);
+}
+
+/// The owner signs the takeover part naming both machines (laptop first); the hub takes it because their standbys state the capability.
+/// Returns the command's words.
+impl Rig {
+    fn publish_part(&self) -> String {
+        let out = agora(
+            &self.hub_home,
+            &[
+                "hub",
+                "record",
+                "--takeover",
+                "laptop,desk",
+                "--days",
+                "1",
+                "--yes",
+                "--hub-dir",
+                self.hub_dir.to_str().unwrap(),
+            ],
+        )
+        .output()
+        .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{text}");
+        text
+    }
+}
+
+/// A1, the hub killed: the owner has signed the takeover part for laptop then desk; the hub's process is killed. Within the (scaled)
+/// silence and the candidate's wait, exactly one standby wins the vote and takes over: the new hub (epoch 2) runs from its machine.
+#[test]
+#[ignore = "starts a hub, three nodes and two standbys; run by name under a scratch TMPDIR"]
+fn a1_a_killed_hub_is_taken_over_by_exactly_one_standby() {
+    let mut rig = Rig::new("a1");
+    rig.publish_part();
+    // Both standbys have to have taken the part and opened their vote listener before the hub goes: a copy caught up with the record.
+    let hub_db = rig.hub_db();
+    for m in &rig.machines {
+        let copy = m.home.join("standby").join("standby.db");
+        wait(
+            "the part reaching the copy",
+            Duration::from_secs(60),
+            || {
+                max(&copy, "SELECT MAX(pos) FROM events")
+                    == max(&hub_db, "SELECT MAX(pos) FROM events")
+            },
+        );
+    }
+    let killed = Instant::now();
+    drop(rig.hub.take());
+    // One of them takes over: a hub folder appears on its machine and a hub of epoch 2 answers there.
+    let mut winner: Option<usize> = None;
+    wait("a standby taking over", Duration::from_secs(120), || {
+        winner = rig
+            .machines
+            .iter()
+            .position(|m| m.home.join("hub").join("hub.db").exists());
+        winner.is_some()
+    });
+    let winner = winner.unwrap();
+    eprintln!(
+        "{} took over {:.1}s after the hub was killed",
+        rig.machines[winner].name,
+        killed.elapsed().as_secs_f64()
+    );
+    // Exactly one: the other has no hub folder.
+    for (i, m) in rig.machines.iter().enumerate() {
+        if i != winner {
+            assert!(
+                !m.home.join("hub").join("hub.db").exists(),
+                "{} took over as well",
+                m.name
+            );
+        }
+    }
+    // The first on the owner's list won, and its new hub's audit says how: a takeover of epoch 2 by the vote of both machines.
+    assert_eq!(rig.machines[winner].name, "laptop", "the list's first");
+    let new_db = rig.machines[winner].home.join("hub").join("hub.db");
+    wait("the takeover's audit rows", Duration::from_secs(30), || {
+        audit_rows(&new_db, "hub.takeover[epoch=2]") == 1
+            && audit_rows(&new_db, "hub.takeover_auto[epoch=2,voters=desk+laptop]") == 1
+    });
+    assert!(
+        rig.machines[winner]
+            .home
+            .join("hub")
+            .join("hub-record-epoch2.bin")
+            .is_file(),
+        "the record of epoch 2"
+    );
+}
+
+/// How many audit rows of the hub at `db` have exactly this action.
+fn audit_rows(db: &Path, action: &str) -> i64 {
+    let Ok(conn) =
+        rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    else {
+        return -1;
+    };
+    conn.query_row(
+        "SELECT COUNT(*) FROM audit WHERE action = ?1",
+        [action],
+        |r| r.get(0),
+    )
+    .unwrap_or(-1)
+}
