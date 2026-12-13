@@ -42,6 +42,8 @@ epoch before it goes in.
 5. **After the takeover back**, the former old hub, when it is the hub again, is not still fenced: to be read in the drill (whether its stored
    `superseded` record is cleared by its own takeover record is not something this group changes); `lease_regained` lifts a lapse and enrollment works again.
 
+6. **The standby run is a direct child of the standby lock holder in a real service start** (asked for the held `standbyrun.rs` `under_lock` change, see [the pile replay state](2026-12-13-pile-replay-node-state.md)): `ps -o pid,ppid` on blackview and gmktec-ubuntu for the lock holder named in `run/standby.lock` and the run; a child means the change can go in as written (a run started by hand beside it then writes no session), a grandchild (a wrapper in between) means the relation must be an ancestor check first.
+
 ## Drill plan
 
 Run on the machines and in the order of [the takeover drill runbook](2026-12-10-takeover-drill-runbook.md) (blackview to gmktec-ubuntu and back),

@@ -37,3 +37,18 @@ all: F2737-F2739 (adapters), F2740 (platform linux.rs).
 `#[test]`; per-id patches by hunk index (`pick.py`) and per-test splitting (`splitT.py`); `mk.sh` makes a branch from the base commit with the
 chosen patches; the focused run is `cargo test -p agora-node --lib -- <module>`. Run A / run B logs are in `logs/`. No full-crate gate, no
 clippy and no per-id commits were done before the hand-over.
+
+## Outcome, agent-227 (2026-12-13, later the same day)
+
+Each of these was proved red alone on main, fixed narrowly, gated and reviewed by agent-224 before it went in.
+
+| Id | Where it went |
+| --- | --- |
+| sandbox x3 (forged Git folder inside the worktree, `runner/../`, program path that resolves to a root) | `d7fd96162` (narrow fixes, not the six-hunk patch; the existing git test that expected the forged folder to pass `git_dirs` now expects the refusal) |
+| F2755, F2756 device_trust | `1d05ca54e`; the revoke order (mark cleared first, so a retry still finds the device) `80157ef45`; the cost of F2756 and a malformed-rows note in `follow-ups.md` |
+| F2766, F2767, F2768 git.rs | `5b6943ccc`. F2766's "still red with the fix" was a leftover marker file in the shared temp folder from an earlier red run; the test's marker now lives in the repo's own folder |
+| F2728, F2729 uplink | **Dropped, already on main**: F2728 has a generation guard and a test of the same name; `on_welcome` already keeps only capabilities both sides offered (F2729's change was two accessors) |
+| F2740 platform linux.rs | `9dc2315d4` |
+| F2762 hold.rs | `da9a2bd76` (a list of departed nodes; the pile's extra `node_may_read` change was left out, it has no test) |
+| standbyrun `under_lock` | **Waits for the takeover drill** (agent-224): the diff is kept in `~/.cache/agt-tests-227/x-sbr`; the question the drill answers is in the drill plan, check 6 |
+
