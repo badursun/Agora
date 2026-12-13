@@ -273,6 +273,8 @@ pub struct Board {
     options: BoardOptions,
     held: BTreeMap<String, HeldFiles>,
     held_total: usize,
+    /// ADR-0169 decision 7: the flow in force on this board and what is left of its budget, as one plain line; `None` when none is.
+    pub flow: Option<String>,
 }
 
 impl Board {
@@ -809,7 +811,62 @@ pub fn board_for_writer(
         options: options.clone(),
         held,
         held_total,
+        flow: flow_line(s, project_id, writer, t),
     }
+}
+
+/// The board's flow line (ADR-0169 decision 7, the web board's `BoardFlowLine`): the flow in force on this board, its state, and the
+/// tasks it has taken and the checks it has run this hour against the budget it was enabled with. A limit is named only when the
+/// statement is in the snapshot (the owner's window); a use is named only when the writer said it (`FlowUse`). A flow another one
+/// replaced, or none, has no line.
+fn flow_line(s: &Snapshot, project_id: &str, writer: Option<&str>, t: Text<'_>) -> Option<String> {
+    use agora_protocol::v1::FlowState;
+    let in_force = s.flows.iter().find(|f| {
+        f.local_board_node_id == writer.unwrap_or_default()
+            && f.change
+                .as_ref()
+                .is_some_and(|c| agora_core::same_project(&c.project_id, project_id))
+    })?;
+    let change = in_force.change.as_ref()?;
+    let state = match change.state() {
+        FlowState::Enabled => key!("tui-board-flow-running"),
+        FlowState::BudgetSpent => key!("tui-board-flow-budget-spent"),
+        FlowState::Stopped => key!("tui-board-flow-stopped"),
+        FlowState::Expired => key!("tui-board-flow-expired"),
+        FlowState::Replaced | FlowState::Unspecified => return None,
+    };
+    let mut line = t(
+        key!("tui-board-flow"),
+        &[
+            ("name", Arg::Str(one_line(&change.name, NAME_MAX))),
+            ("state", Arg::Str(t(state, &[]))),
+        ],
+    );
+    let budget = change.statement.as_ref().and_then(|st| st.budget.as_ref());
+    let count = |n: u32| Arg::Num(i64::from(n));
+    for (used, limit, once, of) in [
+        (
+            in_force.r#use.as_ref().map(|u| u.tasks_taken),
+            budget.map(|b| b.tasks),
+            key!("tui-board-flow-tasks"),
+            key!("tui-board-flow-tasks-of"),
+        ),
+        (
+            in_force.r#use.as_ref().map(|u| u.checks_this_hour),
+            budget.map(|b| b.checks_per_hour),
+            key!("tui-board-flow-checks"),
+            key!("tui-board-flow-checks-of"),
+        ),
+    ] {
+        let part = match (used, limit) {
+            (Some(used), Some(limit)) => t(of, &[("used", count(used)), ("limit", count(limit))]),
+            (None, Some(limit)) => t(once, &[("limit", count(limit))]),
+            (Some(_), None) | (None, None) => continue,
+        };
+        line.push_str(" · ");
+        line.push_str(&part);
+    }
+    Some(line)
 }
 
 /// `task`'s handoff deliveries as its card shows them (the web board's rule): newest first, those still going on, or else the latest
@@ -892,6 +949,9 @@ fn column_name(column: Column) -> &'static str {
 fn lines_for(b: &Board, selected: Option<usize>, t: Text<'_>) -> Vec<(LineKind, String)> {
     let count = |n: usize| ("count", Arg::Num(i64::try_from(n).unwrap_or(i64::MAX)));
     let mut out = Vec::new();
+    if let Some(flow) = &b.flow {
+        out.push((LineKind::Quiet, flow.clone()));
+    }
     if b.is_empty() {
         let id = if b.options.agent.is_some() || b.options.machine.is_some() {
             key!("tui-board-no-matches")
@@ -1273,12 +1333,9 @@ pub fn draw_board(
         },
         &[],
     ));
-    parts(
-        f,
-        &[head, Line::styled(controls, dim)],
-        body,
-        footer(banner, notice, keys.join(" · ")),
-    );
+    let mut heads = vec![head, Line::styled(controls, dim)];
+    heads.extend(b.flow.as_ref().map(|flow| Line::styled(flow.clone(), dim)));
+    parts(f, &heads, body, footer(banner, notice, keys.join(" · ")));
 }
 
 /// Whether `a` acts without asking now, as the web window decides it (`actsFreely`): started so (a launch option, ADR-0059), or its
@@ -1847,6 +1904,94 @@ mod tests {
         WorkspaceRegistered,
     };
     use std::fmt::Write as _;
+
+    /// t-6684: the board's header names the flow in force and what is left of its budget, as far as the window was told.
+    #[test]
+    fn the_boards_flow_line_says_the_flow_its_state_and_what_it_has_used() {
+        use agora_protocol::v1::{
+            FlowBudget, FlowChanged, FlowInForce, FlowState, FlowStatement, FlowUse,
+        };
+        let catalog = agora_i18n::Catalog::english();
+        let say = |id: &str, args: &[(&str, Arg)]| catalog.render(id, args).unwrap_or_default();
+        let flow = |node: &str, project: &str, state: FlowState, owner: bool, used: bool| {
+            let statement = owner.then(|| FlowStatement {
+                budget: Some(FlowBudget {
+                    tasks: 10,
+                    steps_per_task: 50,
+                    checks_per_hour: 20,
+                }),
+                ..Default::default()
+            });
+            Snapshot {
+                flows: vec![FlowInForce {
+                    local_board_node_id: node.into(),
+                    change: Some(FlowChanged {
+                        project_id: project.into(),
+                        name: "lead-dev-review".into(),
+                        state: state.into(),
+                        statement,
+                        ..Default::default()
+                    }),
+                    r#use: used.then_some(FlowUse {
+                        tasks_taken: 3,
+                        checks_this_hour: 1,
+                    }),
+                }],
+                ..Default::default()
+            }
+        };
+        let line = |s: &Snapshot, writer: Option<&str>| flow_line(s, "p", writer, &say);
+        let running = flow_line_for(&flow("", "p", FlowState::Enabled, true, true));
+        assert_eq!(
+            running.as_deref(),
+            Some("Flow · lead-dev-review · Running · 3 of 10 tasks · 1 of 20 checks this hour")
+        );
+        assert_eq!(
+            line(&flow("", "p", FlowState::Enabled, true, false), None).as_deref(),
+            Some("Flow · lead-dev-review · Running · up to 10 tasks · up to 20 checks an hour")
+        );
+        // A window that was not told the budget names no limit, and none that the writer did not say.
+        assert_eq!(
+            line(&flow("", "p", FlowState::Enabled, false, true), None).as_deref(),
+            Some("Flow · lead-dev-review · Running")
+        );
+        assert_eq!(
+            line(&flow("", "p", FlowState::BudgetSpent, true, true), None).as_deref(),
+            Some(
+                "Flow · lead-dev-review · Budget spent · 3 of 10 tasks · 1 of 20 checks this hour"
+            )
+        );
+        // Another project's flow, a machine's own board's flow on the shared board, and a replaced flow are not this board's line.
+        assert_eq!(
+            line(&flow("", "q", FlowState::Enabled, true, true), None),
+            None
+        );
+        assert_eq!(
+            line(&flow("m1", "p", FlowState::Enabled, true, true), None),
+            None
+        );
+        assert!(line(&flow("m1", "p", FlowState::Enabled, true, true), Some("m1")).is_some());
+        assert_eq!(
+            line(&flow("", "p", FlowState::Replaced, true, true), None),
+            None
+        );
+        assert_eq!(line(&Snapshot::default(), None), None);
+        // The name is untrusted text: one line, cut short.
+        let mut s = flow("", "p", FlowState::Enabled, false, false);
+        s.flows[0].change.as_mut().unwrap().name = format!("a\nb{}", "x".repeat(200));
+        let named = line(&s, None).unwrap();
+        assert!(
+            !named.contains('\n') && named.chars().count() < 100,
+            "{named}"
+        );
+
+        fn flow_line_for(s: &Snapshot) -> Option<String> {
+            let catalog = agora_i18n::Catalog::english();
+            flow_line(s, "p", None, &|id: &str, args: &[(&str, Arg)]| {
+                catalog.render(id, args).unwrap_or_default()
+            })
+        }
+    }
 
     fn text(id: &str, args: &[(&str, Arg)]) -> String {
         let mut s = id.to_string();

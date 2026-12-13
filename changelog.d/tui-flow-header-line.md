@@ -1,0 +1,1 @@
+- The terminal client's board names the flow in force under its title, with its state and what it has used of its budget (tasks taken, checks this hour) where it was told. (ADR-0169)

@@ -483,6 +483,15 @@ tui-board-card-held =
         [one] 1 file held
        *[other] { $count } files held
     }
+tui-board-flow = Flow · { $name } · { $state }
+tui-board-flow-running = Running
+tui-board-flow-budget-spent = Budget spent
+tui-board-flow-stopped = Stopped
+tui-board-flow-expired = Expired
+tui-board-flow-tasks = up to { $limit } tasks
+tui-board-flow-tasks-of = { $used } of { $limit } tasks
+tui-board-flow-checks = up to { $limit } checks an hour
+tui-board-flow-checks-of = { $used } of { $limit } checks this hour
 tui-board-controls = G group: { $group } · a agent: { $agent } · M machine: { $machine }
 tui-board-lane = { $name } ({ $count })
 tui-board-keys = ↑↓ choose · q back · Enter/g give · m offer · r report · c conversation · f files · h history · S settings
