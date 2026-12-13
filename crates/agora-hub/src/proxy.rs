@@ -315,9 +315,18 @@ impl ProxyTrust {
 
     /// Judges a request head (request line and headers) that arrived from a trusted peer, see [`ProxyTrust::trusts_peer`].
     pub fn judge(&self, head: &str) -> Verdict {
-        let headers: Vec<(String, &str)> = head
-            .split("\r\n")
-            .skip(1)
+        let mut raw_lines = head.split("\r\n").skip(1).take_while(|l| !l.is_empty());
+        if raw_lines
+            .clone()
+            .any(|l| l.contains('\r') || l.contains('\n'))
+        {
+            return Verdict::Refuse {
+                status: 421,
+                code: "proxy.host_not_allowed",
+            };
+        }
+        let headers: Vec<(String, &str)> = raw_lines
+            .by_ref()
             .filter_map(|l| l.split_once(':'))
             .map(|(k, v)| (k.to_ascii_lowercase(), v.trim()))
             .collect();
@@ -374,6 +383,9 @@ impl ProxyTrust {
                     code: "proxy.origin_not_allowed",
                 }
             }
+        }
+        if malformed(&self.header) {
+            return Verdict::Proxied(None);
         }
         let carried = values(&self.header);
         match carried.as_slice() {
@@ -1338,5 +1350,24 @@ mod tests {
     fn f499_authority_host_rejects_double_trailing_dot() {
         assert_eq!(authority_host("example.com."), Some("example.com".into()));
         assert_eq!(authority_host("example.com.."), None);
+    }
+
+    #[test]
+    fn judge_blocks_malformed_trusted_header_bare_lf_and_body_lines_f2777() {
+        let t = ProxyTrust::new("CF-Connecting-IP", &["agora.example.com".into()], &[]).unwrap();
+        assert_eq!(
+            t.judge(
+                "GET / HTTP/1.1\r\nHost: 127.0.0.1:7443\r\nCF-Connecting-IP : 203.0.113.9\r\n\r\n"
+            ),
+            Verdict::Proxied(None)
+        );
+        assert!(matches!(
+            t.judge("GET / HTTP/1.1\r\nHost: agora.example.com\r\nX-A: b\nOrigin: https://evil.example\r\n\r\n"),
+            Verdict::Refuse { .. }
+        ));
+        assert_eq!(
+            t.judge("POST / HTTP/1.1\r\nHost: agora.example.com\r\n\r\nCF-Connecting-IP: 203.0.113.9\r\n"),
+            Verdict::Proxied(None)
+        );
     }
 }
