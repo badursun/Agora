@@ -1,9 +1,9 @@
 # Evidence audit, M1.5: dispatch spam (T58), the node's handoff store (T62), a window's account choice (T101) and a kind's earlier conversations (T113) (2026-12-13)
 
-Round by agent-227, from the coverage table's `none` and `adjacent` rows ([coverage](2026-12-13-evidence-audit-coverage.md)). **Result: no finding.**
-This round only **read** the code against each row's claims and ran **no new proof**: nothing here was reproduced, and nothing is "fixed". Each
-line says which test already holds the claim, so a reader can tell what is evidence and what is reading. The tree is origin/main at
-`fe43e8577`.
+Round by agent-227, from the coverage table's `none` and `adjacent` rows ([coverage](2026-12-13-evidence-audit-coverage.md)). **Result: one
+finding, fixed (T58); no finding for T62, T101 and T113.** T62, T101 and T113 were **read** against their rows' claims and the tests that already
+hold them, and nothing was run for them; the T58 finding has a proof that failed on main and passes after the fix. Each line says which test
+holds the claim, so a reader can tell evidence from reading. The tree for the reading is origin/main at `fe43e8577`.
 
 ## T58, dispatch spam (ADR-0095)
 
@@ -18,12 +18,22 @@ board's own limits.
   person again after `DISPATCH_WINDOW`).
 - **A client cannot send a flow's give.** A window's `TaskDispatch` with `flow_give` set is never forwarded (`dispatch.rs`,
   `a_clients_flow_give_is_never_forwarded`).
-- **Read, not proven: a transfer is not counted.** A window's `TaskTransfer` takes its own route (`Route::TaskTransfer`, the unscoped owner's
-  only) and the hub makes the `TaskDispatch` to the target itself (`server/task_transfer.rs`), so it never passes `prepare_dispatch`. What bounds
-  it today, by the code: the owner only, the claim revision that must match (a stale one is refused), receipts that answer an exact retry, and
-  the target node's checkpoint probe, which a node bounds per project (T119). The row's "at most 8 a minute" therefore describes `TaskDispatch`,
-  not a transfer. This round did not try a flood of transfers, so it makes no claim about one; if the owner's own script making many
-  transfers matters, that is a round of its own (a fixed-seed sweep over `TaskTransfer` with a counter on the prompts sent).
+- **Finding F1 (low, fixed in `62fe1d03c`): a transfer was not counted, so the owner could make the hub flood a node.** A window's
+  `TaskTransfer` takes its own route (`Route::TaskTransfer`, the unscoped owner's only) and the hub makes the target's `TaskDispatch` itself
+  (`server/task_transfer.rs`), so it never passed `prepare_dispatch`: T58's "8 tries a minute per person" did not apply to it. Contract: the
+  T58 row and `docs/specs/protocol.md` ("at most 8 tries per minute per person"; "one dispatch per task at a time"). Reachability: the owner's
+  window or script, one connection (the handler's 256 in-flight requests were the only bound; the node's own prompt queue of 8 is far away).
+  **Proof**, a test on unchanged main (it printed the expected and the actual counts): 300 transfers of ONE task at one claim
+  revision, each with its own transfer id, to a target node that never claims: the hub sent the node **300 probes and 300 replacing
+  dispatches** (0 refused at once), each issuing a reference kept two minutes. **Fix:** `start` counts the transfer against the person's
+  `DispatchRates` as its first statement, every try (a retry too), refusing with the existing `task.dispatch_limited`; a refused one issues,
+  writes, probes, sends and claims nothing. After: 8 accepted, 8 probes and 8 dispatches, 292 refused (`a_flood_of_transfers_of_one_task_is_limited_like_dispatches`).
+  The window's hand-on error says it in the existing words (`give-refused-limited`).
+- **Recorded, not changed (hardening): the reference table evicts across people.** At 1,024 waiting references (`MAX_ISSUED`)
+  `DispatchRefs::issue` drops the oldest of **any** person's (agent-42's reading; a model test with one person's 1,034 references evicting
+  another's failed on main: "bob's reference was evicted by alice's 1034 references"), so the evicted person's dispatch notice, or a flow's
+  give, is lost (their claim stands as a legacy dispatch). Before F1 a flood of transfers filled the table by itself; with the limit one
+  person holds at most about 80 references (8 a minute, a dispatch's kept ten minutes), so it is reachable only by many accounts (about 13 or more), which T58 already names as its residual. Narrow fix if it ever matters: evict the same person's oldest first. The model test was not kept (it fails by design).
 - **Not looked at:** the node's `agent.queue_full` (8) and the held dispatch dropped after 15 minutes (node side).
 
 ## T62, the node's durable handoff inbox (ADR-0109)
@@ -74,4 +84,4 @@ board's own limits.
 
 ## Coverage
 
-T58, T62, T101 and T113 are audited (read, with the Unicode comparison above for T113's titles) by this note; the header counts of the coverage file are 55 audited, 6 tested only, 59 adjacent only, 26 none.
+T58 (one finding, fixed), T62, T101 and T113 (read, with the Unicode comparison above for T113's titles) are audited by this note; the header counts of the coverage file are 55 audited, 6 tested only, 59 adjacent only, 26 none.
