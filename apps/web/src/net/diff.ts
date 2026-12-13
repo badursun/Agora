@@ -200,10 +200,8 @@ function headerPath(rest: string): string | undefined {
 
 // `diff --git a/x b/x`; quoted names come as `"a/..." "b/..."`. For a new file read through --no-index it is `a/dev/null b/x`.
 function gitHeaderPath(rest: string): string {
-  if (rest.startsWith('"')) {
-    const m = /"(?:[^"\\]|\\.)*"\s*$/.exec(rest);
-    if (m) return unquote(m[0].trim()).replace(/^b\//, '');
-  }
+  const m = /(?:^|\s)("(?:[^"\\]|\\.)*")\s*$/.exec(rest);
+  if (m?.[1]) return unquote(m[1]).replace(/^b\//, '');
   // `a/P b/P` names one path twice; split it in the middle, so a folder named `x b` (`a/x b/f b/x b/f`) is not cut at its own " b/".
   // Only a rename or the `--no-index` form (`a/dev/null b/x`) has two different names; those take the last " b/" (a rename's name
   // comes from `rename to` anyway).
