@@ -30,3 +30,8 @@ Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-
 
 - "Not yet: fetching, caching, the install step with the user's approval" is built by ADR-0044. ADR-0044 decision 6 narrowed the key rotation flow and the separate revocation list (a revoked flag in the index; rotation is a new publisher entry).
 - "Hubs can run a private registry and allowlist publishers": the allowlist is not built.
+
+## Amendment (2026-12-13, t-6775)
+
+Decided 2026-12-13 (maintainer: 'hepsi önerdiğin gibi, 39 ve 47 hariç'), option B ([seventh round, item 32](../backlog/decisions.md#decided-waiting-on-the-build)).
+The pinned root key, the signed publisher list (with `revoked`), and a private registry's own `registry-url` and verification root key are the publisher controls; no additional allow-list is added.
