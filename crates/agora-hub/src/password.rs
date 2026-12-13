@@ -491,8 +491,9 @@ impl Tally {
 struct GuardState {
     by_address: HashMap<IpAddr, Tally>,
     global: Tally,
-    /// Lock decisions never move backward with the wall clock, so a deadline already observed to end cannot return.
-    observed_ms: u64,
+    /// Lock decisions never move backward with the wall clock, so a deadline already observed to end cannot return; the time also runs on
+    /// the monotonic clock, so one reading far ahead cannot stop it (M1.5 audit, T18).
+    clock: crate::ratchet::Ratchet,
 }
 
 /// Rate limits for everything that proves who is signing in (codes, the password, passkeys): per address and for the whole hub.
@@ -501,6 +502,7 @@ struct GuardState {
 #[derive(Debug, Default)]
 pub struct Guard {
     state: Mutex<GuardState>,
+    mono: crate::ratchet::Mono,
 }
 
 /// What one counted try changed ([`Guard::attempt_undoable`]), to take it back exactly ([`Guard::undo`]).
@@ -526,6 +528,14 @@ impl Guard {
         Self::default()
     }
 
+    #[cfg(test)]
+    fn with_mono(mono: crate::ratchet::Mono) -> Self {
+        Self {
+            mono,
+            ..Self::default()
+        }
+    }
+
     /// Starts a try: `Err(retry_after_ms)` while `client` is locked out, else the try is counted as a failure until
     /// [`Self::succeeded`] gives it back.
     pub fn attempt(&self, client: &Client, scope: Scope, now_ms: u64) -> Result<(), u64> {
@@ -540,8 +550,7 @@ impl Guard {
         now_ms: u64,
     ) -> Result<Undo, u64> {
         let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let now_ms = now_ms.max(s.observed_ms);
-        s.observed_ms = now_ms;
+        let now_ms = s.clock.now(now_ms, self.mono.instant());
         let local = client.is_local();
         let key = client.bucket();
         let mine = s.by_address.get(&key).and_then(|t| t.locked(now_ms));
@@ -646,6 +655,115 @@ mod tests {
 
     fn remote(last: u8) -> Client {
         Client::new(Some(IpAddr::from([203, 0, 113, last])), "")
+    }
+
+    /// A guard whose monotonic clock the test moves by hand: `at(wall_ms, mono_s)` sets both clocks, then the test calls the guard.
+    fn hand_guard() -> (Guard, impl Fn(u64, u64)) {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        let (base, offset) = (Instant::now(), Arc::new(Mutex::new(Duration::ZERO)));
+        let seen = Arc::clone(&offset);
+        let guard = Guard::with_mono(crate::ratchet::Mono::fake(move || {
+            base + *seen.lock().unwrap()
+        }));
+        // `at` only sets the monotonic clock (the wall clock is each call's own argument); it returns nothing to hold.
+        (guard, move |_wall, mono_s| {
+            *offset.lock().unwrap() = Duration::from_secs(mono_s);
+        })
+    }
+
+    const T0: u64 = 1_700_000_000_000;
+    const HOUR: u64 = 60 * 60 * 1000;
+    const YEAR: u64 = 365 * 24 * HOUR;
+
+    fn wrong_tries(g: &Guard, c: &Client, wall: u64) {
+        for i in 0..u64::from(ADDRESS_FREE_FAILURES) {
+            g.attempt(c, Scope::All, wall + i).unwrap();
+        }
+    }
+
+    /// M1.5 audit, T18: after the wall clock was once read far ahead and then came back (a machine that wakes with a wrong clock and is set
+    /// right again), a lockout set afterwards used to last until real time caught up with the far reading, for the owner on the hub's own
+    /// machine too ("waits at most a minute"). Now it ends after its own length of real time. The control is the same run without the far
+    /// reading; the probe on the old code answered `Err(60000)` two hours later, for both.
+    #[test]
+    fn a_lockout_ends_after_the_clock_was_once_read_far_ahead() {
+        let owner = Client::new(Some(IpAddr::from([127, 0, 0, 1])), "");
+        for c in [&owner, &remote(9)] {
+            for far in [false, true] {
+                let (g, at) = hand_guard();
+                if far {
+                    at(T0 + YEAR, 0);
+                    g.attempt(&remote(1), Scope::All, T0 + YEAR).unwrap();
+                    g.succeeded(&remote(1), Scope::All);
+                }
+                // The wall clock is right again: ten seconds on, five wrong tries lock the address.
+                at(T0 + 10_000, 10);
+                wrong_tries(&g, c, T0 + 10_000);
+                at(T0 + 40_000, 40);
+                assert!(
+                    g.attempt(c, Scope::All, T0 + 40_000).is_err(),
+                    "locked thirty seconds on (far reading: {far})"
+                );
+                at(T0 + 2 * HOUR, 2 * 60 * 60);
+                assert!(
+                    g.attempt(c, Scope::All, T0 + 2 * HOUR).is_ok(),
+                    "free again two hours on (far reading: {far}, address {:?})",
+                    c.addr
+                );
+            }
+        }
+    }
+
+    /// A wall clock that steps back never shortens a lock: the guard's time runs on.
+    #[test]
+    fn a_wall_clock_stepped_back_never_shortens_a_lock() {
+        let (g, at) = hand_guard();
+        let c = remote(3);
+        at(T0, 0);
+        wrong_tries(&g, &c, T0);
+        // An hour back on the wall clock, ten real seconds on: the lock (a minute) still holds.
+        at(T0 - HOUR + 10_000, 10);
+        assert!(g.attempt(&c, Scope::All, T0 - HOUR + 10_000).is_err());
+        // Sixty-one real seconds in, it is over, the wall clock still an hour behind.
+        at(T0 - HOUR + 61_000, 61);
+        assert!(g.attempt(&c, Scope::All, T0 - HOUR + 61_000).is_ok());
+    }
+
+    /// A long real idle gap forgets a count as before (a day with no failure starts again from zero).
+    #[test]
+    fn a_long_idle_gap_forgets_the_count_as_before() {
+        let (g, at) = hand_guard();
+        let c = remote(4);
+        at(T0, 0);
+        for i in 0..4 {
+            g.attempt(&c, Scope::All, T0 + i).unwrap();
+        }
+        let day_and_a_bit = 25 * HOUR;
+        at(T0 + day_and_a_bit, 25 * 60 * 60);
+        // Four more would lock if the first four were kept; they are not, so all five of these are free tries.
+        for i in 0..u64::from(ADDRESS_FREE_FAILURES) {
+            assert!(
+                g.attempt(&c, Scope::All, T0 + day_and_a_bit + i).is_ok(),
+                "try {i}"
+            );
+        }
+        assert!(
+            g.attempt(&c, Scope::All, T0 + day_and_a_bit + 10).is_err(),
+            "and then it is locked"
+        );
+    }
+
+    /// A suspend: the monotonic clock stands still while the wall clock moves on eight hours. The guard's time takes the wall clock (the
+    /// later of the two, `Ratchet::now`), so a lock set before the suspend is over when the machine wakes.
+    #[test]
+    fn a_suspend_does_not_leave_the_time_behind_the_wall_clock() {
+        let (g, at) = hand_guard();
+        let c = remote(5);
+        at(T0, 0);
+        wrong_tries(&g, &c, T0);
+        at(T0 + 8 * HOUR, 1);
+        assert!(g.attempt(&c, Scope::All, T0 + 8 * HOUR).is_ok());
     }
 
     #[test]

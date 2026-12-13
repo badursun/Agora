@@ -47,6 +47,7 @@ pub mod pairing;
 pub mod pairing_net;
 pub mod passkey;
 pub mod password;
+pub(crate) mod ratchet;
 pub mod plugin_catalog;
 pub mod plugin_package;
 pub mod plugins;

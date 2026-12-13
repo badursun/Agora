@@ -66,8 +66,9 @@ fn wait_for_token(held: u64, per_minute: u32) -> u64 {
 struct State {
     by_address: HashMap<IpAddr, Bucket>,
     global: Option<Bucket>,
-    /// Time never moves backward here, so a clock that steps back cannot hand out tokens twice.
-    observed_ms: u64,
+    /// Time never moves backward here, so a clock that steps back cannot hand out tokens twice; it also runs on the monotonic clock, so one
+    /// reading far ahead cannot stop the refill (M1.5 audit, T146).
+    clock: crate::ratchet::Ratchet,
     /// Per kind (address, hub): when a line was last written, and refusals since.
     logged_ms: [u64; 2],
     refused_since: [u32; 2],
@@ -77,11 +78,20 @@ struct State {
 #[derive(Debug, Default)]
 pub struct UpgradeLimit {
     state: Mutex<State>,
+    mono: crate::ratchet::Mono,
 }
 
 impl UpgradeLimit {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[cfg(test)]
+    fn with_mono(mono: crate::ratchet::Mono) -> Self {
+        Self {
+            mono,
+            ..Self::default()
+        }
     }
 
     /// Takes one token for an upgrade from `client` at `now_ms`, or says how long to wait. The hub's own machine is never limited.
@@ -94,8 +104,7 @@ impl UpgradeLimit {
         let mut line = None;
         let result = {
             let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let now = now_ms.max(s.observed_ms);
-            s.observed_ms = now;
+            let now = s.clock.now(now_ms, self.mono.instant());
             let full = |burst: u32| Bucket {
                 milli: u64::from(burst) * TOKEN,
                 at_ms: now,
@@ -251,6 +260,40 @@ mod tests {
         assert_eq!(l.check(&late, 5_100), Ok(()));
         let held = l.state.lock().unwrap().by_address[&late.bucket()].milli;
         assert_eq!(held, u64::from(ADDRESS_BURST - 1) * TOKEN);
+    }
+
+    /// M1.5 audit, T146: after the wall clock was once read far ahead and came back, the buckets used to stop refilling (the limiter's time
+    /// stood still at the far reading), so an address that had used its burst was refused for good. Now the refill runs on real time.
+    #[test]
+    fn the_buckets_refill_after_the_clock_was_once_read_far_ahead() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        const T0: u64 = 1_700_000_000_000;
+        for far in [false, true] {
+            let (base, offset) = (Instant::now(), Arc::new(Mutex::new(Duration::ZERO)));
+            let seen = Arc::clone(&offset);
+            let l = UpgradeLimit::with_mono(crate::ratchet::Mono::fake(move || {
+                base + *seen.lock().unwrap()
+            }));
+            let flood = remote(113, 9);
+            if far {
+                assert_eq!(
+                    l.check(&remote(1, 1), T0 + 365 * 24 * 60 * 60 * 1000),
+                    Ok(())
+                );
+            }
+            *offset.lock().unwrap() = Duration::from_secs(10);
+            for _ in 0..ADDRESS_BURST {
+                assert_eq!(l.check(&flood, T0 + 10_000), Ok(()), "far reading: {far}");
+            }
+            assert!(l.check(&flood, T0 + 10_000).is_err());
+            *offset.lock().unwrap() = Duration::from_secs(10 + 61);
+            assert_eq!(
+                l.check(&flood, T0 + 10_000 + 61_000),
+                Ok(()),
+                "a minute of real time later the bucket has refilled (far reading: {far})"
+            );
+        }
     }
 
     /// The hub's own machine is never limited, and a hub-wide empty bucket does not stop it.

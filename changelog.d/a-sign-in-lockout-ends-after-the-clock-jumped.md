@@ -1,0 +1,1 @@
+- A hub whose clock jumped no longer keeps a sign-in lockout forever: after one reading of the clock far ahead (a machine that wakes with a wrong clock and is set right again), a lockout, and the limit on opening live connections, now end after their own length of real time instead of staying until a hub restart.
