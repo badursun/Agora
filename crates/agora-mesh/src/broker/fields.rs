@@ -1031,6 +1031,206 @@ mod tests {
         id
     }
 
+    /// Evidence audit, T10 (G020): a fixed-seed sweep of every call that writes a string every window's snapshot carries whole (task
+    /// titles, details, summaries, labels, a give-back's reason, lease paths): oversized, NUL, hidden and bidi characters, multibyte at the
+    /// cut, empty. After every call each stored string is within its bound and the leases within their counts and bytes. The sweep must
+    /// have reached each call's accepting path (the counts below), so a quiet pass cannot mean nothing ran.
+    #[test]
+    fn every_string_a_snapshot_carries_stays_within_its_bound_under_a_fixed_seed_sweep() {
+        use agora_protocol::v1::TaskFinishTarget;
+        let mut seed: u64 = 0x9e3779b97f4a7c15;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let alpha: [&str; 14] = [
+            "a", "é", "€", "😀", "\0", "\u{200b}", "\u{202e}", "\n", "\t", " ", "/", "\\", ".", "ß",
+        ];
+        let gen = |n: &mut dyn FnMut() -> u64, bytes: usize| -> String {
+            let mut out = String::new();
+            let pick = alpha[(n() % alpha.len() as u64) as usize];
+            let mixed = n().is_multiple_of(2);
+            while out.len() < bytes {
+                let a = if mixed {
+                    alpha[(n() % alpha.len() as u64) as usize]
+                } else {
+                    pick
+                };
+                out.push_str(a);
+            }
+            out
+        };
+        let lim = Limits::default();
+        let sizes = [
+            0usize, 1, 31, 32, 33, 127, 128, 129, 200, 511, 512, 513, 1023, 1024, 1025, 2560,
+        ];
+        let mut mesh = Mesh::new(Limits::default());
+        let me = agent(&mut mesh, "node/a");
+        mesh.enable_review("p");
+        let (mut ok_create, mut ok_edit, mut ok_finish, mut ok_back, mut ok_lease, mut max_title) =
+            (0, 0, 0, 0, 0, 0usize);
+        let mut made: Vec<TaskId> = Vec::new();
+        let mut bad: Vec<String> = Vec::new();
+        for round in 0..4000u32 {
+            let size = sizes[(next() % sizes.len() as u64) as usize];
+            let text = gen(&mut next, size);
+            let before = mesh.export_tasks().1.len();
+            match next() % 9 {
+                0 => {
+                    let r = mesh.task_create(&me, &text, "d", &[]);
+                    if let Ok(t) = r {
+                        made.push(t);
+                    } else if mesh.export_tasks().1.len() != before {
+                        bad.push(format!("{round}: refused task_create changed the board"));
+                    }
+                }
+                1 => {
+                    if let Ok(t) = mesh.edit_board(
+                        "p",
+                        "owner",
+                        Edit::Create(BoardTaskCreate {
+                            title: text.clone(),
+                            detail: gen(&mut next, size),
+                            labels: vec![gen(&mut next, size % 40)],
+                            ..Default::default()
+                        }),
+                        u64::from(round),
+                    ) {
+                        made.push(t);
+                        ok_create += 1;
+                    }
+                }
+                2 if !made.is_empty() => {
+                    let t = made[(next() % made.len() as u64) as usize].clone();
+                    if mesh
+                        .edit_board(
+                            "p",
+                            "owner",
+                            Edit::Change(BoardTaskChange {
+                                task_id: t.as_str().to_owned(),
+                                title: Some(text.clone()),
+                                detail: Some(gen(&mut next, size)),
+                                set_labels: true,
+                                labels: vec![gen(&mut next, size % 40), gen(&mut next, 3)],
+                                ..Default::default()
+                            }),
+                            u64::from(round),
+                        )
+                        .is_ok()
+                    {
+                        ok_edit += 1;
+                    }
+                }
+                3 if !made.is_empty() => {
+                    let t = made[(next() % made.len() as u64) as usize].clone();
+                    if mesh
+                        .edit_board(
+                            "p",
+                            "owner",
+                            Edit::Finish(agora_protocol::v1::BoardTaskFinish {
+                                task_id: t.as_str().to_owned(),
+                                target: TaskFinishTarget::Review as i32,
+                                claim_revision: 0,
+                                reason: text.clone(),
+                                authorization: None,
+                            }),
+                            u64::from(round),
+                        )
+                        .is_ok()
+                    {
+                        ok_finish += 1;
+                    }
+                }
+                4 if !made.is_empty() => {
+                    let t = made[(next() % made.len() as u64) as usize].clone();
+                    if mesh.task_claim(&me, t.as_str()).is_ok()
+                        && mesh.give_back(&me, t.as_str(), &text).is_ok()
+                    {
+                        ok_back += 1;
+                    }
+                }
+                5 => {
+                    let n = (next() % 4) as usize + 1;
+                    let paths: Vec<String> = (0..n).map(|_| gen(&mut next, size)).collect();
+                    let r = mesh.lease_acquire(&me, &paths, 60_000, u64::from(round));
+                    if r.is_ok() {
+                        ok_lease += 1;
+                    }
+                }
+                _ => {
+                    let _ = mesh.task_create_subtask(
+                        &me,
+                        &text,
+                        &gen(&mut next, 5),
+                        &[],
+                        made.first().map_or("t-0", |t| t.as_str()),
+                    );
+                }
+            }
+            // The invariants after every call.
+            for e in mesh.export_tasks().1 {
+                if e.title.len() > lim.max_title_bytes {
+                    bad.push(format!("{round}: title {} bytes", e.title.len()));
+                }
+                if e.detail.len() > lim.max_body_bytes {
+                    bad.push(format!("{round}: detail {} bytes", e.detail.len()));
+                }
+                if let Some(f) = &e.fields {
+                    if f.release_reason.len() > crate::mcp::TASK_RELEASE_REASON_BYTES {
+                        bad.push(format!("{round}: reason {} bytes", f.release_reason.len()));
+                    }
+                    if f.labels.len() > 8
+                        || f.labels.iter().any(|l| {
+                            l.is_empty()
+                                || l.len() > 32
+                                || l.chars().any(|c| c.is_control() || text::is_hidden(c))
+                        })
+                    {
+                        bad.push(format!("{round}: labels {:?}", f.labels));
+                    }
+                }
+                max_title = max_title.max(e.title.len());
+                if let Some(s) = &e.summary {
+                    if s.len() > lim.max_body_bytes {
+                        bad.push(format!("{round}: summary {} bytes", s.len()));
+                    }
+                }
+            }
+            let held: Vec<_> = mesh.live_leases("p", u64::from(round));
+            let mut total = 0usize;
+            for (path, holder, _) in &held {
+                if path.len() > lim.max_lease_path_bytes {
+                    bad.push(format!("{round}: lease path {} bytes", path.len()));
+                }
+                if holder == &me {
+                    total += path.len();
+                }
+            }
+            if total > lim.max_lease_bytes_held {
+                bad.push(format!("{round}: lease bytes {total}"));
+            }
+            if held.len() > lim.max_leases_held {
+                bad.push(format!("{round}: leases {}", held.len()));
+            }
+        }
+        assert!(
+            ok_create > 10 && ok_edit > 5 && ok_finish > 20 && ok_back > 20 && ok_lease > 20,
+            "the sweep reached too little: create {ok_create} edit {ok_edit} finish {ok_finish} back {ok_back} lease {ok_lease}"
+        );
+        assert_eq!(
+            max_title, lim.max_title_bytes,
+            "the sweep reached the title limit"
+        );
+        bad.sort();
+        bad.dedup_by(|a, b| {
+            a.split_once(": ").map(|x| x.1.split(' ').next())
+                == b.split_once(": ").map(|x| x.1.split(' ').next())
+        });
+        assert!(bad.is_empty(), "violations: {bad:#?}");
+    }
+
     #[test]
     fn rejects_hidden_labels_and_oversize_fields_before_creating() {
         let mut mesh = Mesh::new(Limits::default());

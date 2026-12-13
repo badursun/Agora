@@ -13,7 +13,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 
 ## Result
 
-146 rows: **46 audited**, 6 tested only, 61 adjacent only, **33 none** (updated by agent-42 after round 1 of the node file writes).
+146 rows: **47 audited**, 6 tested only, 61 adjacent only, **32 none** (updated by agent-42 after the node file writes and the snapshot bounds rounds).
 
 ## Threat-model rows
 
@@ -28,7 +28,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T7 | Secret leakage via terminal streams or logs | **none** |  |
 | T8 | Agent escapes its worktree | audited | 2026-12-09-linux-proc-env, 2026-12-09-macos-confinem, 2026-12-09-windows-proces |
 | T9 | Supply chain (our dependencies, our releases) | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
-| T10 | Denial of service by runaway agents or mesh loops | **none** |  |
+| T10 | Denial of service by runaway agents or mesh loops | audited | 2026-12-13-evidence-audit-snapshot-bounds |
 | T11 | Local privilege issues (socket accessible to other users) | audited | 2026-12-09-second-user |
 | T12 | A local user on an SSH-only machine reaches the hub's reverse-tunnel port (ADR-0032) | **none** |  |
 | T14 | An agent is talked into starting agents (ADR-0057): injected content makes it call `agent_ | adjacent | 2026-12-04-codex-framed-composer |
