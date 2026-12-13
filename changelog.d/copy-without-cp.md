@@ -1,1 +1,1 @@
-- A download install and an agent install work on a system with no `cp` (NixOS): the copy that makes the new program runs through Agora's own copy step instead of failing with "not found" (F2451).
+- A download install and an agent install work on a system with no `cp` (NixOS): the copy that makes the new program runs through Agora's own copy step instead of failing with "not found".
