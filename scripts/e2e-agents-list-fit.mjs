@@ -114,12 +114,22 @@ try {
         const shown = [...counts.children].find(drawn);
         return { name: name.textContent, shown: name.clientWidth, full: name.scrollWidth, floor: parseFloat(getComputedStyle(name).minWidth),
           nameRight: r(name).right, countsLeft: r(shown).left, countsRight: r(shown).right, head: r(btn).right, wide: drawn(wide),
+          // What the counts and the name's floor need, and what the head has beside its icons: measured here from the layout, not from the
+          // product's own fold decision, so the check holds with any font (a runner's DejaVu Sans is wider than the pinned Noto Sans).
+          need: wide.scrollWidth + parseFloat(getComputedStyle(name).minWidth),
+          room: btn.clientWidth - parseFloat(getComputedStyle(btn).paddingLeft) - parseFloat(getComputedStyle(btn).paddingRight) - (parseFloat(getComputedStyle(btn).columnGap) || 0)
+            - [...btn.children].filter((c) => c !== counts && c !== name && getComputedStyle(c).position !== 'absolute')
+              .reduce((sum, c) => sum + c.getBoundingClientRect().width + (parseFloat(getComputedStyle(btn).columnGap) || 0), 0),
           box: Math.round(btn.clientWidth - parseFloat(getComputedStyle(btn).paddingLeft) - parseFloat(getComputedStyle(btn).paddingRight)) };
       }));
       for (const head of heads) {
       check(head.shown + 1 >= Math.min(head.full, head.floor - 0.5), `${label}: "${head.name}" shows ${head.shown}/${head.full} px, floor ${head.floor} px`);
       check(head.countsLeft >= head.nameRight - 0.5 && head.countsRight <= head.head + 0.5, `${label}: the counts (${head.wide ? 'all' : 'one'}) lie beside the name, inside the head`);
-      if (width >= 288 && head.name === 'webshop') check(head.wide, `${label}: all the counts show at ${width} px (the head's box is ${head.box} px)`);
+      // All the counts show wherever they and the name's floor fit beside the icons (at 288 px with the pinned fonts they do; with a wider
+      // font they may not, and the one count shows instead: the contract is fit or fold, never fold with room to spare). At 480 px the
+      // room is plenty in any font, so there they must show, and a head that always folded would fail here.
+      if (width >= 288 && head.name === 'webshop') check(head.wide || head.need > head.room + 0.5, `${label}: all the counts show at ${width} px unless they and the name's floor do not fit (need ${Math.round(head.need)} px, room ${Math.round(head.room)} px, the head's box is ${head.box} px)`);
+      if (width >= 480 && head.name === 'webshop') check(head.wide, `${label}: all the counts show at ${width} px (the head's box is ${head.box} px)`);
       }
       const actions = await page.$eval('[data-group-actions]', (el) => ({ opacity: getComputedStyle(el).opacity, position: getComputedStyle(el).position }));
       check(actions.opacity === '0' && actions.position === 'absolute', `${label}: the head's + and ⋯ are hidden and take no room (${JSON.stringify(actions)})`);
