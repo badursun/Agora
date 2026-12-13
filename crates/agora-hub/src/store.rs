@@ -1684,7 +1684,19 @@ pub fn restore(from: &Path, dest: &Path) -> Result<(), StoreError> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let tmp = dest.with_file_name(format!("{name}.restoring"));
-    std::fs::copy(from, &tmp).map_err(io)?;
+    let _ = std::fs::remove_file(&tmp);
+    let tmp_str = tmp
+        .to_str()
+        .ok_or_else(|| StoreError("restore path is not valid UTF-8".into()))?;
+    // Materialize `from` together with its `-wal` sidecar into a standalone file before touching `dest` or `<dest>.before-restore`.
+    let materialized =
+        Connection::open_with_flags(from, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .and_then(|conn| conn.execute("VACUUM INTO ?1", [tmp_str]))
+            .map_err(StoreError::from);
+    if let Err(e) = materialized {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     if dest.exists() {
         let kept = format!("{name}.before-restore");
         std::fs::rename(dest, dest.with_file_name(&kept)).map_err(io)?;
@@ -3029,5 +3041,39 @@ mod tests {
                 newest("audit_only_the_outcome")
             ]
         );
+    }
+
+    #[test]
+    fn restore_preserves_uncheckpointed_wal_commits_on_undo_f2772() {
+        let dir = std::env::temp_dir().join(format!("agora-store-f2772-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let backup = dir.join("backup.db");
+        let live = dir.join("hub.db");
+        {
+            let s = SqliteStore::open(&backup).unwrap();
+            s.set_setting("k", b"from-backup").unwrap();
+        }
+        let live_store = SqliteStore::open(&live).unwrap();
+        live_store.set_setting("k", b"v1").unwrap();
+        live_store.set_setting("k", b"v2-in-wal").unwrap();
+        let crashed_dir = dir.join("crashed");
+        std::fs::create_dir_all(&crashed_dir).unwrap();
+        let crashed_db = crashed_dir.join("hub.db");
+        std::fs::copy(&live, &crashed_db).unwrap();
+        std::fs::copy(dir.join("hub.db-wal"), crashed_dir.join("hub.db-wal")).unwrap();
+        drop(live_store);
+
+        restore(&backup, &crashed_db).unwrap();
+        let before = crashed_dir.join("hub.db.before-restore");
+        assert!(crashed_dir.join("hub.db.before-restore-wal").exists());
+        restore(&before, &crashed_db).unwrap();
+        let undone = SqliteStore::open(&crashed_db).unwrap();
+        assert_eq!(
+            undone.setting("k").unwrap().as_deref(),
+            Some(b"v2-in-wal".as_slice())
+        );
+        drop(undone);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
