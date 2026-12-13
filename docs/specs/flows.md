@@ -314,6 +314,7 @@ slots = ["developer", "reviewer"]
 id = "take"
 kind = "take"
 column = "todo"
+label = "flow"
 next = "give-developer"
 
 [[steps]]

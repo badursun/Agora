@@ -11,6 +11,8 @@ export type MachineFlowChoice = 'off' | 'give' | 'give_and_check';
 
 export interface FlowLimits { tasks: number; stepsPerTask: number; checksPerHour: number }
 export const DEFAULT_LIMITS: FlowLimits = { tasks: 10, stepsPerTask: 50, checksPerHour: 20 };
+/** t-6990: what Set up a flow starts from: a first run takes few cards, so a wrong label or column costs little. */
+export const SETUP_DEFAULT_LIMITS: FlowLimits = { ...DEFAULT_LIMITS, tasks: 3 };
 
 /** The flow in force for a project, or the one that last was. */
 export interface ProjectFlow {

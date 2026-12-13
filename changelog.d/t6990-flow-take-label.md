@@ -1,0 +1,1 @@
+- The flow set-up window takes only To do cards labelled "flow" by default, shows the label as an editable "Which cards" field, warns when a step would take any card, and starts with 3 tasks (t-6990).

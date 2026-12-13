@@ -18,7 +18,7 @@ import { readFlow, type FlowError } from './flowRead';
 import { FlowEditor } from './FlowEditor';
 import { PartRoleStart } from './PartRoleStart';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
-import { DEFAULT_LIMITS, flowKeyParts, type FlowLimits, type FlowSource, type FlowState, type FlowTeam, type MachineFlowChoice, type ProjectFlow } from './flowSource';
+import { SETUP_DEFAULT_LIMITS, flowKeyParts, type FlowLimits, type FlowSource, type FlowState, type FlowTeam, type MachineFlowChoice, type ProjectFlow } from './flowSource';
 import './flows.css';
 
 export const FLOW_HOURS: readonly number[] = [1, 2, 4, 8, 12, 24];
@@ -233,7 +233,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   if (flow) lastValidFlow.current = flow;
   const partsFlow = flow ?? lastValidFlow.current;
   const [chosen, setChosen] = useState<ReadonlyMap<string, FlowBinding | null>>(new Map());
-  const [limits, setLimits] = useState<FlowLimits>(current?.limits ?? DEFAULT_LIMITS);
+  const [limits, setLimits] = useState<FlowLimits>(current?.limits ?? SETUP_DEFAULT_LIMITS);
   const [hours, setHours] = useState(DEFAULT_FLOW_HOURS);
   const [skip, setSkip] = useState(current?.includeSkipPermissions ?? false);
   const [pendingSign, setPendingSign] = useState<PendingSign>();
@@ -570,6 +570,7 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
                     return (
                       <span key={tk.n} data-flow-sign-take={tk.n}>
                         {base}
+                        {!tk.label && <> · <b className="text-danger" data-flow-sign-take-any="">{t('flow-take-any-warning', { column: col })}</b></>}
                         {tk.matched !== undefined && <> · <span className="text-caption text-muted">{t('flow-take-matches', { count: tk.matched })}</span></>}
                       </span>
                     );

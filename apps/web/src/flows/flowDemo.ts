@@ -9,7 +9,7 @@ export const LEAD_DEV_REVIEW: Flow = {
   name: 'lead-dev-review',
   slots: ['developer', 'reviewer'],
   steps: [
-    { id: 'take', kind: 'take', column: 'todo', next: { to: 1 } },
+    { id: 'take', kind: 'take', column: 'todo', label: 'flow', next: { to: 1 } },
     { id: 'give-developer', kind: 'give', slot: 'developer', next: { to: 2 } },
     { id: 'wait-developer', kind: 'wait', on: 'reported', next: { to: 3 } },
     { id: 'tests', kind: 'check', argv: ['cargo', 'test'], dir: '.', timeoutS: 600, env: [], next: { to: 4 } },

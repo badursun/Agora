@@ -74,7 +74,7 @@ describe('Set up a flow (t-6005)', () => {
     expect(replacesText).toContain('Tasks it already gave stay with their agents.');
     expect(replacesText).not.toContain('This replaces lead-dev-review');
     // Take filter shown in confirmation (t-6979).
-    expect(q('[data-flow-sign-take="1"]')!.textContent).toContain('Step 1: To do, any label');
+    expect(q('[data-flow-sign-take="1"]')!.textContent).toContain('Step 1: To do, labelled “flow”');
     // Checks: exact argv, dir, timeout_s, clean env, exit 0 rule, step, and true execution context.
     expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('cargo test');
     expect(q('[data-flow-sign-check="4"]')!.textContent).toContain('folder .');
@@ -395,14 +395,15 @@ describe('Set up a flow (t-6005)', () => {
     expect(devPart.getAttribute('data-flow-part-running')).toBe('3');
     expect(devPart.textContent).toContain('dev-1 on Server (+2 more running)');
     // Live count of matching open tasks shown on Step 1.
-    expect(q('[data-flow-take-matches]')?.textContent).toBe('4 matching open tasks now');
-    // Filtering Step 1 by label "flow" updates the live count to 1.
+    // The template takes only cards labelled "flow": the live count is the labelled one.
+    expect(q('[data-flow-take-matches]')?.textContent).toBe('1 matching open task now');
+    // Clearing the label of Step 1 counts every To do card (4) and shows the warning.
     act(() => q<HTMLButtonElement>('[data-flow-edit-step="0"]')!.click());
     const labelInput = q<HTMLInputElement>('[data-flow-edit-field="label"]')!;
     const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-    act(() => { setVal.call(labelInput, 'flow'); labelInput.dispatchEvent(new Event('input', { bubbles: true })); });
+    act(() => { setVal.call(labelInput, ''); labelInput.dispatchEvent(new Event('input', { bubbles: true })); });
     act(() => { labelInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
-    expect(q('[data-flow-take-matches]')?.textContent).toBe('1 matching open task now');
+    expect(q('[data-flow-take-matches]')?.textContent).toBe('4 matching open tasks now');
   });
 
   it('includes forward edge notes and Take label + live match count in signing confirmation (t-6979)', async () => {
@@ -411,7 +412,6 @@ describe('Set up a flow (t-6005)', () => {
     mount({ ...fixedFlowSource('p', AT), team: () => team, matchingTasks });
     act(() => q<HTMLButtonElement>('[data-flow-edit-text]')!.click());
     const withForwardNote = LEAD_DEV_REVIEW_TOML
-      .replace('column = "todo"', 'column = "todo"\nlabel = "flow"')
       .replace(
         'id = "wait-developer"\nkind = "wait"\nfor = "reported"\nnext = "tests"',
         'id = "wait-developer"\nkind = "wait"\nfor = "reported"\nseconds = 7200\nnext = "tests"\ntimeout = { to = "tell-leader", note = "Developer timed out." }',
@@ -437,5 +437,30 @@ describe('Set up a flow (t-6005)', () => {
     scrollTop = 400;
     act(() => { dialog.dispatchEvent(new Event('scroll')); });
     expect(q('[data-flow-scroll-cue]')).toBeNull();
+  });
+
+  it('takes only labelled cards by default: shows the label as "Which cards", defaults Tasks to 3 (t-6990)', () => {
+    mount({ ...fixedFlowSource('p', AT), flow: () => undefined }, undefined);
+    expect(LEAD_DEV_REVIEW_TOML).toContain('kind = "take"\ncolumn = "todo"\nlabel = "flow"');
+    expect(q('[data-flow-take-any-row]')).toBeNull();
+    act(() => q<HTMLButtonElement>('[data-flow-edit-step="0"]')!.click());
+    expect(q('[data-flow-edit-field="label"]')!.closest('.flow-edit__field')!.textContent).toContain('Which cards');
+    expect(q<HTMLInputElement>('[data-flow-edit-field="label"]')!.value).toBe('flow');
+    expect(q('[data-flow-take-hint]')?.textContent).toBe('Only To do cards with this label are taken.');
+    expect(q('[data-flow-take-any]')).toBeNull();
+    expect(q<HTMLSelectElement>('select[data-flow-limit="tasks"]')?.value).toBe('3');
+  });
+
+  it('warns "takes ANY card" in the steps and the confirmation when a take step has no label (t-6990)', async () => {
+    const team = { ...DEMO_TEAM, roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true } } : r)) };
+    mount({ ...fixedFlowSource('p', AT), team: () => team });
+    act(() => q<HTMLButtonElement>('[data-flow-edit-text]')!.click());
+    setText(q<HTMLTextAreaElement>('[data-flow-text]')!, LEAD_DEV_REVIEW_TOML.replace('label = "flow"\n', ''));
+    act(() => q<HTMLButtonElement>('[data-flow-edit-text]')!.click());
+    expect(q('[data-flow-take-any-row]')?.textContent).toBe('Takes ANY card in To do, with any label. Add a label to take only some.');
+    act(() => q<HTMLButtonElement>('[data-flow-edit-step="0"]')!.click());
+    expect(q('[data-flow-take-any]')).not.toBeNull();
+    await openConfirm();
+    expect(q('[data-flow-sign-take-any]')?.textContent).toContain('Takes ANY card in To do');
   });
 });

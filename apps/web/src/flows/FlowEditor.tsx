@@ -237,6 +237,7 @@ export function FlowEditor({ flow, text, bindings, takeMatches, disabled, onChan
                   <span className={`flow-step__kind flow-step__kind--${step.kind}`}><Icon name={STEP_ICON[step.kind]} className="size-3.5" /></span>
                   <span className="flow-step__text" dir="auto">
                     {s.text}{s.code !== undefined && <> <code className="flow-step__code">{s.code}</code></>}
+                    {step.kind === 'take' && !step.label && <span className="flow-step__sub text-danger" data-flow-take-any-row="">{t('flow-take-any-warning', { column: column(step.column) })}</span>}
                     {(s.sub || matched !== undefined) && (
                       <span className="flow-step__sub">
                         {s.sub}
@@ -357,6 +358,9 @@ function StepFields({ flow, step, bindings, locked, set, refuse }: {
         <Choice label={t('flow-edit-column')} value={step.column} locked={locked} data="column" onChange={(c) => set({ column: c })}
           options={[['todo', column('todo')], ['blocked', column('blocked')]]} />
         <TextField label={t('flow-edit-label')} value={step.label ?? ''} locked={locked} data="label" onCommit={(v) => set({ label: v === '' ? undefined : v })} />
+        {step.label
+          ? <p className="flow-edit__hint m-0 text-caption text-muted" data-flow-take-hint="">{t('flow-edit-label-hint', { column: column(step.column) })}</p>
+          : <p className="flow-edit__hint m-0 text-caption text-danger" data-flow-take-any="">{t('flow-take-any-warning', { column: column(step.column) })}</p>}
       </>;
     case 'give':
       return <Choice label={t('flow-edit-slot')} value={step.slot} locked={locked} data="slot" onChange={(slot) => set({ slot })} options={slots} />;

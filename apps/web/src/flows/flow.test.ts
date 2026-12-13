@@ -7,7 +7,7 @@ afterEach(() => { setLanguage('en'); });
 
 describe('a flow in words (t-6005)', () => {
   it('says each step of the template as a sentence, with slots as plain words', () => {
-    expect(stepSentence(F, 0, B)).toMatchObject({ text: 'Take the next task from To do', sub: 'by the board’s order' });
+    expect(stepSentence(F, 0, B)).toMatchObject({ text: 'Take the next task labelled “flow” from To do', sub: 'by the board’s order' });
     expect(stepSentence(F, 1, B).text).toBe('Give it to Developer');
     expect(stepSentence(F, 2, B)).toMatchObject({ text: 'Wait until it is reported', sub: 'if it is given back: move it to Blocked and tell the leader' });
     expect(stepSentence(F, 3, B)).toMatchObject({ text: 'Check:', code: 'cargo test', sub: 'in the project folder, at most 10 min, on the machine of the agent that holds it' });
