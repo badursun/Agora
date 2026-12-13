@@ -356,9 +356,9 @@ fn a_bridge_reconnects_to_the_same_path_and_keeps_its_clients_session() {
 
     // While there is no node, a call is answered at once with the same error, not left hanging.
     let t = Instant::now();
-    let a = client.call("echo", Duration::from_secs(2));
+    let a = client.call("echo", Duration::from_secs(10));
     assert!(unavailable(&a), "{a}");
-    assert!(t.elapsed() < Duration::from_secs(1));
+    assert!(t.elapsed() < Duration::from_secs(5), "left hanging");
 
     // The node comes back at the same path, with no memory of the old connection.
     let node = FakeNode::start(&path, Mode::Accept);

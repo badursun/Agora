@@ -63,8 +63,12 @@ which end at the first gap), `winhold.rs:582` (`held.try_wait().is_some()` strai
 
 ## Steps (each under 1 h; tests only, no schema)
 
-1. **This list.** Done.
-2. **Pattern A:** hit 5 (a child that waits for the test instead of `sleep 0.3`). One commit, `agora-platform`.
-3. **Pattern B:** hits 1 to 4 (assert the cause, not a stall-sensitive duration: keep `took >= want`, move the upper bounds to a margin of
-   seconds or drop the ones the return value already proves). One commit, `agora-platform` and `agora`, plus the `mesh_bridge` call.
+1. **This list.** Done (415e2a08c).
+2. **Pattern A:** hit 5. Done: the child now waits for a newline the test writes (`read _`), not for `sleep 0.3`. Red shown first: the old
+   child with a 500 ms stall injected between `spawn` and `try_wait` fails (`left: Some(ExitStatus { code: Some(0) … })`, `right: None`);
+   the new child passes under the same stall.
+3. **Pattern B:** hits 1 to 4. Done: the "ended late" bound of `local_stream_wait` is the wait plus 5 s (it kept `took >= want`, the half
+   that matters); the two "returns at once" bounds that the return value already proves are gone; the `mesh_bridge` call has a 10 s
+   timeout and a 5 s bound (a hang is still seen); `unix.rs`' later-write bound is 5 s. No stall can be injected into those without a
+   hook in the product, so their red is not shown (the bounds were removed or widened, not replaced by new checks).
 4. **Pattern C:** nothing to fix. The Windows-only hits above go to WHITE (a read, and a run of `agora-platform` on Windows).

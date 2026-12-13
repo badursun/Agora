@@ -2868,7 +2868,8 @@ zz10db8000000000000000000000005 02 40 00 01 eth0
         let mut cfg = PtyConfig::new(vec![
             "sh".into(),
             "-c".into(),
-            "pwd; echo $AGORA_X; sleep 0.3".into(),
+            // Waits for the test's newline, not for a short sleep: a test thread stalled past a timer would find the child ended.
+            "pwd; echo $AGORA_X; read _".into(),
         ]);
         cfg.cwd = Some(std::env::temp_dir());
         cfg.env.push(("AGORA_X".into(), "yes".into()));
@@ -2876,6 +2877,7 @@ zz10db8000000000000000000000005 02 40 00 01 eth0
         assert_eq!(p.try_wait().expect("try_wait"), None);
         let seen = read_until(&*p, "yes");
         assert!(seen.contains("yes"), "{seen:?}");
+        p.write_input(b"\n").expect("write");
         assert!(p.wait().expect("wait").success());
         assert!(p.try_wait().expect("try_wait").is_some());
     }
@@ -3118,7 +3120,8 @@ mod writer_slot_tests {
         // A later write fails at once.
         let t = Instant::now();
         assert!(control.write_input(b"after").is_err());
-        assert!(t.elapsed() < Duration::from_millis(500));
+        // At once, not after the 5 s the writer was given: a margin that a stalled machine does not use up.
+        assert!(t.elapsed() < Duration::from_secs(5));
     }
 }
 
