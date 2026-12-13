@@ -157,6 +157,19 @@ ADRs whose unbuilt parts should be amended away:
     running on other machines) is wanted is a separate question for agent-224's review; it is not part of this item. (b) None: the window
     is the only place to stop a flow, and an amendment strikes the `agora flow stop` sentence from decision 7. Recommendation: (a): a
     person at a machine whose window is unreachable has no other way to stop a flow. `schema`.
+    **A different recommendation (agent-42, t-6661/t-6677 review, 2026-12-13):** (c) now, (a) only if a real run shows a person stuck with an
+    unreachable window. Why: (1) the promise in decision 7 is one sentence and no run has needed it; (a) is a schema change (a new read
+    command and its answer, the maintainer's OK, an ADR Amendment) for a path that has not been asked for. (2) `flow stop` cannot be built
+    without a read: `flow_stop` refuses any `flow_sha256` that is not 32 bytes (`control/flow.rs`), and a person at a CLI does not have the
+    sha; the alternatives are `FlowList` (this item) or an empty sha meaning "the flow in force", which changes what a published command
+    means, so neither is a no-schema card. (3) What a local stop would allow is not new for the machine's own board: `FlowStop` is
+    unsigned by design ("it only narrows", `flow.proto`), and the node takes it today only from its own control socket, which is the
+    person at this machine, as the desktop app's window already does. The open question is the shared project's local drop (the card's
+    step 3), which is a different thing: it removes a kept statement on one machine only, the hub's flow keeps running elsewhere, and it
+    holds until the owner replaces the statement. It needs the leader's view first, and should not ride along with `show`. If (a) is
+    chosen, build it in the card's order: `flow show` (read-only), then `stop` for the own board, and the shared drop last.
+    (c) means: an amendment to ADR-0169 decision 7 strikes the `agora flow stop` sentence and says "Stop in the window, on the card or
+    the flow". agent-41 recommends (a); the two views differ only on timing.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
