@@ -13,7 +13,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 
 ## Result
 
-146 rows: **51 audited**, 6 tested only, 61 adjacent only, **28 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds).
+146 rows: **54 audited**, 6 tested only, 60 adjacent only, **26 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds, and by agent-227 after the dispatch, handoff-store and account-choice round, read only).
 
 ## Threat-model rows
 
@@ -76,11 +76,11 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T55 | A compromised hub serves a page that signs with the person's own device key: the web clien | audited | 2026-12-04-desktop-file-drop, 2026-12-08-desktop-trust-path |
 | T56 | Prompt injection through task text (ADR-0095): a task title or detail written by an agent, | adjacent | 2026-12-03-t832, 2026-12-05-office |
 | T57 | A task given to the wrong agent, project or machine (ADR-0095): a window or hub bug, or a  | adjacent | 2026-12-03-t832, 2026-12-04-board-restore-refusal |
-| T58 | Dispatch spam (ADR-0095): a window or a script gives tasks over and over, or one task twic | **none** |  |
+| T58 | Dispatch spam (ADR-0095): a window or a script gives tasks over and over, or one task twic | audited | 2026-12-13-evidence-audit-dispatch-handoff-accounts |
 | T59 | A program's output, or a file it prints, stops the node's terminal emulator: with the kitt | adjacent | 2026-12-09-terminal-escapes |
 | T60 | ADR-0101 "Allow always for this session" on a structured agent's request: a hub that turns | audited | 2026-12-09-untrusted-text |
 | T61 | A structured agent's chat transcript on the node's disk (ADR-0089, ADR-0104 C1) is read by | audited | 2026-12-09-second-user |
-| T62 | The node's durable handoff inbox (ADR-0109, `<data>/handoffs/`), filled by the hub: a comp | adjacent | 2026-12-03-t832, 2026-12-04-t944 |
+| T62 | The node's durable handoff inbox (ADR-0109, `<data>/handoffs/`), filled by the hub: a comp | audited | 2026-12-13-evidence-audit-dispatch-handoff-accounts |
 | T63 | A community plugin in the web window (ADR-0114, `docs/ux/plugins.md`): a bad or hijacked p | audited | 2026-12-09-plugins |
 | T64 | The hub-wide view for agents (ADR-0112, `machines_list` and `agents_list {scope: "hub"}`): | adjacent | 2026-12-03-t832, 2026-12-04-archived-tasks |
 | T65 | The community theme catalog (ADR-0113 decision 6, `agora hub themes`, `crates/agora-hub/sr | audited | 2026-12-09-untrusted-text |
@@ -119,7 +119,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T98 | A node update from the hub (ADR-0019 Amendment A, being built, t-601) that its owner did n | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
 | T99 | A confined agent that reads or writes another terminal of its user (G014, Linux and macOS) | audited | 2026-12-09-macos-confinem |
 | T100 | A confined agent that signals a process of its user it did not start (G017, Linux and macO | tested | `crates/agora-platform/tests/winsandbox.rs` |
-| T101 | Agent accounts chosen from the window (ADR-0134 decision 4, M3.10): a hub, a member or a s | **none** |  |
+| T101 | Agent accounts chosen from the window (ADR-0134 decision 4, M3.10): a hub, a member or a s | audited | 2026-12-13-evidence-audit-dispatch-handoff-accounts |
 | T102 | The hub record (ADR-0086 step 2, M3.9): a rogue hub presents a record to be followed; an o | adjacent | 2026-12-03-t832, 2026-12-04-chain |
 | T103 | Hub takeover (ADR-0086 step 3, M3.9, `docs/design/hub-takeover.md`): an attacker makes a h | adjacent | 2026-12-03-t832, 2026-12-04-chain |
 | T104 | Default Claude Code login (ADR-0149): a scoped window, an agent or a replay of an owner re | adjacent | 2026-12-03-t832, 2026-12-04-chain |
