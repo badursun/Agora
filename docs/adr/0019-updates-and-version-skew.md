@@ -365,7 +365,10 @@ Build notes (t-5509, agent-227; agent-224 OK'd them 2026-12-10, none changes a d
 - **The hub's config is `<hub>/hub-policy.toml`** (agent-224, 2026-12-10), read at each check: `hub.releases.check = on | off` (default
   `on`). A file the hub cannot read whole (not a regular file of its own, over 64 KiB) or any line it does not understand turns the check
   off, and `agora doctor` says so (`hub-policy-problems`): a hub that must not reach the internet may have meant `off`.
-  `hub.releases.fetch` takes only `manual` until C3; `auto` is a line it does not understand.
+  `hub.releases.fetch = manual | auto` (default `manual`; t-6746): with `auto` the hub keeps the release a check just made known, through the
+  same keep as the owner's `ReleaseKeep` (the programs fetched and checked under the hub's pin; one release a check; a failure is logged by code, and the
+  same release is tried again at a check at least six hours after, never at every check; a newer release is not held back by it); `check = off` or a line it does not understand leaves nothing automatic. Keeping a release only puts it in
+  `<hub>/releases/`; nothing restarts or updates a machine without the owner's "Update everything" (C3).
 - **A known release is also newer than the hub's own version** (C1 and C2). A signature binds a manifest's bytes, not that it is the
   newest: a release host could serve an older signed manifest as the latest (a replay), which on a hub that keeps no release would
   otherwise be offered. The check also refuses a version that is not a stable release's before it reaches an address or a path, and a

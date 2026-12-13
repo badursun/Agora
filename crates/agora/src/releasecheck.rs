@@ -43,11 +43,13 @@ pub(crate) struct Policy {
     pub check: bool,
     /// How many lines it did not understand (1 for a file it could not read).
     pub problems: usize,
+    /// `hub.releases.fetch = auto`: the hub keeps the known release it finds, as the owner's `ReleaseKeep` would (t-6746).
+    pub fetch_auto: bool,
 }
 
 /// The hub's policy in `text`: any line it does not understand turns the check off.
 pub(crate) fn policy_of(text: &str) -> Policy {
-    let (mut off, mut problems) = (false, 0);
+    let (mut off, mut problems, mut auto) = (false, 0, false);
     for line in text
         .lines()
         .map(str::trim)
@@ -65,14 +67,16 @@ pub(crate) fn policy_of(text: &str) -> Policy {
         match (k.trim(), v) {
             ("hub.releases.check", "on") => {}
             ("hub.releases.check", "off") => off = true,
-            // `auto` comes with the hub's own downloads (C3).
-            ("hub.releases.fetch", "manual") => {}
+            ("hub.releases.fetch", "manual") => auto = false,
+            ("hub.releases.fetch", "auto") => auto = true,
             _ => problems += 1,
         }
     }
     Policy {
         check: !off && problems == 0,
         problems,
+        // A file with a line it does not understand turns every part of the policy off, `auto` too.
+        fetch_auto: auto && !off && problems == 0,
     }
 }
 
@@ -96,12 +100,14 @@ pub(crate) fn read_policy(path: &Path) -> Policy {
     let unreadable = Policy {
         check: false,
         problems: 1,
+        fetch_auto: false,
     };
     match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Policy {
                 check: true,
                 problems: 0,
+                fetch_auto: false,
             }
         }
         Ok(m) if m.is_file() => {}
@@ -149,6 +155,60 @@ pub(crate) enum Outcome {
     Unwritable,
     /// It is known now.
     Known(String),
+}
+
+/// What the hub's own keeping did after a check (t-6746, `hub.releases.fetch = auto`), for the hub's log line.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum AutoKept {
+    /// The known release is kept now, its program checked as `agora hub releases add` checks it.
+    Kept(String),
+    /// It was not kept, with the code (`update.signature`, `update.feed_unreachable`, `internal`, ...). The same release is not tried
+    /// again for [`RETRY_AFTER_MS`], so a download that keeps failing (about 200 MB each time) is not fetched at every check.
+    Failed(String, String),
+}
+
+/// How long a release whose keeping failed is left alone before the hub tries it again (agent-224's review of t-6746).
+pub(crate) const RETRY_AFTER_MS: u64 = 6 * 60 * 60 * 1000;
+
+/// The release the hub's own keeping last failed on, and when; a newer release replaces it.
+#[derive(Debug, Default)]
+pub(crate) struct AutoGuard {
+    failed: Option<(String, u64)>,
+}
+
+/// After a check that made `outcome`: with `hub.releases.fetch = auto`, keeps the release the check found, through `keep` (the same path
+/// as the owner's `ReleaseKeep`: fetch the programs, check them under the hub's pin, put the release in place). A release is the one just
+/// made known (`Known`), or one made known by an earlier check that no keep has put in place yet (`AlreadyKnown`: a kept release is
+/// `NotNewer`, so it never comes here again). One release a check; a release whose keep failed within [`RETRY_AFTER_MS`] of `now_ms` is
+/// not tried again. Nothing for any other outcome, and nothing when `policy` is not `auto`.
+pub(crate) fn auto_keep(
+    outcome: &Outcome,
+    policy: &Policy,
+    guard: &mut AutoGuard,
+    now_ms: u64,
+    keep: &dyn Fn(&str) -> Result<(), agora_protocol::Error>,
+) -> Option<AutoKept> {
+    let (Outcome::Known(version) | Outcome::AlreadyKnown(version)) = outcome else {
+        return None;
+    };
+    if !policy.check || !policy.fetch_auto {
+        return None;
+    }
+    if let Some((failed, at)) = &guard.failed {
+        if failed == version && now_ms.saturating_sub(*at) < RETRY_AFTER_MS {
+            return None;
+        }
+    }
+    Some(match keep(version) {
+        Ok(()) => {
+            guard.failed = None;
+            AutoKept::Kept(version.clone())
+        }
+        Err(e) => {
+            guard.failed = Some((version.clone(), now_ms));
+            AutoKept::Failed(version.clone(), e.code.as_str().to_string())
+        }
+    })
 }
 
 /// Where a check reads from: the release host, or a test's.
@@ -349,6 +409,8 @@ pub(crate) async fn watch(hub: Arc<agora_hub::hub::Hub>, hub_dir: PathBuf, base:
     let mut last_done = if last == 0 { start } else { last.min(start) };
     check.checked(last_done);
     let mut due = first_due(last, start, jitter_ms());
+    // The release the hub's own keeping failed on last (t-6746), kept across checks.
+    let guard = Arc::new(std::sync::Mutex::new(AutoGuard::default()));
     loop {
         let wait = Duration::from_millis(due.saturating_sub(now_ms()));
         let woken = tokio::time::timeout(wait, check.woken().notified())
@@ -364,20 +426,37 @@ pub(crate) async fn watch(hub: Arc<agora_hub::hub::Hub>, hub_dir: PathBuf, base:
         }
         // Read at each check: `off` means no request at all, the owner's included.
         if read_policy(&hub_dir.join(POLICY_FILE)).check {
-            let (dir, base) = (hub_dir.clone(), base.clone());
+            let (dir, base, guard) = (hub_dir.clone(), base.clone(), Arc::clone(&guard));
             let outcome = tokio::task::spawn_blocking(move || {
-                round(
+                let o = round(
                     &dir,
-                    &Host { base },
+                    &Host { base: base.clone() },
                     env!("CARGO_PKG_VERSION"),
                     &dir.join("release-key"),
                     now_ms(),
-                )
+                );
+                // t-6746: `hub.releases.fetch = auto` keeps what the check just made known, read again here as the check reads it.
+                let mut guard = guard.lock().unwrap_or_else(|e| e.into_inner());
+                let kept = auto_keep(
+                    &o,
+                    &read_policy(&dir.join(POLICY_FILE)),
+                    &mut guard,
+                    now_ms(),
+                    &|version| {
+                        crate::releasescmd::keep(&base, &dir, version, &dir.join("release-key"))
+                            .map(|_| ())
+                            .map_err(crate::releasescmd::KeepError::protocol)
+                    },
+                );
+                (o, kept)
             })
             .await;
-            if let Ok(o) = outcome {
+            if let Ok((o, kept)) = outcome {
                 // No person's words here: the outcome's name for the hub's log.
                 eprintln!("agora hub: release check: {o:?}");
+                if let Some(k) = kept {
+                    eprintln!("agora hub: release keep (fetch = auto): {k:?}");
+                }
             }
             last_done = now_ms();
             if agora_platform::ensure_private_dir(&releases::dir_in(&hub_dir)).is_ok()
@@ -408,7 +487,8 @@ mod tests {
             policy_of(""),
             Policy {
                 check: true,
-                problems: 0
+                problems: 0,
+                fetch_auto: false
             }
         );
         assert!(policy_of("# a comment\nhub.releases.check = on\n").check);
@@ -417,24 +497,45 @@ mod tests {
             policy_of("hub.releases.check = off\n"),
             Policy {
                 check: false,
-                problems: 0
+                problems: 0,
+                fetch_auto: false
             }
         );
         for bad in [
             "hub.releases.check = of\n",
             "hub.release.check = on\n",
             "hub.releases.check off\n",
-            "hub.releases.fetch = auto\n",
+            "hub.releases.fetch = sometimes\n",
+            "hub.releases.fetch auto\n",
         ] {
             assert_eq!(
                 policy_of(bad),
                 Policy {
                     check: false,
-                    problems: 1
+                    problems: 1,
+                    fetch_auto: false
                 },
                 "{bad}"
             );
         }
+    }
+
+    /// t-6746 (ADR-0019 Amendment C): `hub.releases.fetch = auto` is a line the hub understands, and only it turns the hub's own keeping
+    /// on; `manual` is the default and turns it off again (the last line wins); a line it does not understand, or `check = off`, leaves
+    /// nothing automatic.
+    #[test]
+    fn fetch_auto_is_understood_and_only_it_turns_the_hubs_own_keeping_on() {
+        let auto = |t: &str| policy_of(t);
+        assert!(!auto("").fetch_auto, "manual is the default");
+        let on = auto("hub.releases.fetch = auto\n");
+        assert_eq!((on.check, on.problems, on.fetch_auto), (true, 0, true));
+        assert!(auto("hub.releases.fetch = \"auto\"\nhub.releases.check = on\n").fetch_auto);
+        assert!(!auto("hub.releases.fetch = auto\nhub.releases.fetch = manual\n").fetch_auto);
+        assert!(!auto("hub.releases.fetch = manual\n").fetch_auto);
+        // Off keeps nothing, and a line it does not understand turns every part of the policy off.
+        assert!(!auto("hub.releases.fetch = auto\nhub.releases.check = off\n").fetch_auto);
+        let bad = auto("hub.releases.fetch = auto\nhub.releases.what = 1\n");
+        assert_eq!((bad.check, bad.problems, bad.fetch_auto), (false, 1, false));
     }
 
     #[test]
@@ -569,6 +670,99 @@ mod tests {
             "a".repeat(64)
         )
         .into_bytes()
+    }
+
+    /// t-6746: with `hub.releases.fetch = auto` the hub keeps the release its check found, through the keep it is given (the owner's
+    /// `ReleaseKeep` path); `manual` keeps nothing; no other outcome and no `check = off` reaches the keep.
+    #[test]
+    fn auto_keeps_only_the_release_a_check_found() {
+        use std::cell::RefCell;
+        let auto = policy_of("hub.releases.fetch = auto\n");
+        let manual = policy_of("hub.releases.fetch = manual\n");
+        let asked = RefCell::new(Vec::<String>::new());
+        let ok = |v: &str| {
+            asked.borrow_mut().push(v.to_string());
+            Ok(())
+        };
+        let mut guard = AutoGuard::default();
+        let known = Outcome::Known("0.3.71".into());
+        assert_eq!(
+            auto_keep(&known, &auto, &mut guard, 0, &ok),
+            Some(AutoKept::Kept("0.3.71".into()))
+        );
+        assert_eq!(*asked.borrow(), ["0.3.71"], "one release, once");
+        // Manual (the default), and a policy that is off: nothing is asked of the release host.
+        asked.borrow_mut().clear();
+        assert_eq!(auto_keep(&known, &manual, &mut guard, 0, &ok), None);
+        assert_eq!(auto_keep(&known, &policy_of(""), &mut guard, 0, &ok), None);
+        let off = policy_of("hub.releases.fetch = auto\nhub.releases.check = off\n");
+        assert_eq!(auto_keep(&known, &off, &mut guard, 0, &ok), None);
+        // Any other outcome of the check is not a release to keep (a kept release is `NotNewer`).
+        for o in [
+            Outcome::Unreachable,
+            Outcome::NotNewer("0.3.71".into()),
+            Outcome::Refused("update.signature".into()),
+            Outcome::Unwritable,
+        ] {
+            assert_eq!(auto_keep(&o, &auto, &mut guard, 0, &ok), None, "{o:?}");
+        }
+        assert!(asked.borrow().is_empty(), "the keep was never reached");
+    }
+
+    /// t-6746 (agent-224's review): a release the hub keeps by itself is tried again at the next check when the first try failed (it is
+    /// `AlreadyKnown` then, not `Known`), but not within [`RETRY_AFTER_MS`] of the failure, so a download that keeps failing is not fetched
+    /// at every check; a newer release is not held back by it, and a success clears it.
+    #[test]
+    fn a_failed_auto_keep_is_not_tried_again_within_six_hours() {
+        use std::cell::{Cell, RefCell};
+        let auto = policy_of("hub.releases.fetch = auto\n");
+        let calls = RefCell::new(Vec::<String>::new());
+        let fail = Cell::new(true);
+        let keep = |v: &str| {
+            calls.borrow_mut().push(v.to_string());
+            if fail.get() {
+                Err(agora_protocol::Error::new(
+                    agora_protocol::ErrorCode::UpdateFeedUnreachable,
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        let mut guard = AutoGuard::default();
+        let known = |v: &str| Outcome::Known(v.into());
+        let again = |v: &str| Outcome::AlreadyKnown(v.into());
+        let hour = 60 * 60 * 1000;
+        // The first try fails, and says why by code.
+        assert_eq!(
+            auto_keep(&known("0.3.71"), &auto, &mut guard, 0, &keep),
+            Some(AutoKept::Failed(
+                "0.3.71".into(),
+                "update.feed_unreachable".into()
+            ))
+        );
+        // The next check, inside six hours, finds it known already and leaves it alone.
+        assert_eq!(
+            auto_keep(&again("0.3.71"), &auto, &mut guard, 5 * hour, &keep),
+            None
+        );
+        assert_eq!(calls.borrow().len(), 1, "no second fetch inside six hours");
+        // A newer release is not held back by the older one's failure.
+        assert!(auto_keep(&known("0.3.72"), &auto, &mut guard, hour, &keep).is_some());
+        assert_eq!(calls.borrow().len(), 2);
+        // The newer release's own failure was at hour 1: at hour 7 less a moment it is still left alone, at hour 7 it is tried again.
+        assert!(auto_keep(&again("0.3.72"), &auto, &mut guard, 7 * hour - 1, &keep).is_none());
+        assert_eq!(calls.borrow().len(), 2);
+        fail.set(false);
+        assert_eq!(
+            auto_keep(&again("0.3.72"), &auto, &mut guard, 7 * hour, &keep),
+            Some(AutoKept::Kept("0.3.72".into()))
+        );
+        assert_eq!(calls.borrow().len(), 3);
+        // A success leaves no guard behind: the same release asked again is simply kept again.
+        assert_eq!(
+            auto_keep(&again("0.3.72"), &auto, &mut guard, 7 * hour + 1, &keep),
+            Some(AutoKept::Kept("0.3.72".into()))
+        );
     }
 
     fn feed(latest: &str, served: &[(&str, Vec<u8>, Vec<u8>)]) -> Fake {

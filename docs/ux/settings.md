@@ -101,6 +101,8 @@ the same entries when you search from elsewhere in the window.
   - **"Agora X is available."** with **Get it** for the newest release the hub knows of: the hub downloads it with every check
     (`ReleaseKeep`), "Downloading…" until it is kept; a refusal in words under the row (the check turned off in `hub-policy.toml`,
     a download already running, the release site out of reach, the release not passing its checks).
+    A hub whose `hub-policy.toml` says `hub.releases.fetch = auto` downloads and keeps the newest release itself, as soon as its
+    check finds it, so "Get it" is already done when the owner looks (nothing is updated by it; that is still "Update everything").
   - **"Agora X is ready on your Agora."** for a kept release newer than the hub, with the next step: no machine is offered a release
     newer than your Agora (decision 9), so it says to run `agora update` on the machine your Agora runs on first (named when known).
     In Machines, a hub that can restart into the update (ADR-0019 Amendment C, C3c) shows **Update everything** there instead of
