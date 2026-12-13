@@ -1179,11 +1179,16 @@ mod tests {
             std::fs::create_dir_all(&home).unwrap();
             let mut holder = Holder::open(&home, Box::new(move |_| Some(mine))).unwrap();
             let socket = socket_path(&home);
+            // The link stays open until the holder holds the node: a node that hangs up at once makes the holder's last steps (a socket
+            // option on a closed peer fails on macOS) end the take-up before it is done, which is the node's doing, not the holder's.
             let node = std::thread::spawn(move || {
-                agora_node::holder_link::Client::connect_with_version(&socket, version).map(|_| ())
+                agora_node::holder_link::Client::connect_with_version(&socket, version)
             });
             let until = std::time::Instant::now() + Duration::from_secs(10);
-            while holder.accept() == 0 && std::time::Instant::now() < until {
+            // `accept` answering non-zero is a connection taken, not yet the node taken up: the handshake can need another turn of it
+            // on a slow runner (CI run 49092607765, macOS), so go on until the holder holds the node, or the time is up.
+            while holder.node.is_none() && std::time::Instant::now() < until {
+                holder.accept();
                 std::thread::sleep(Duration::from_millis(10));
             }
             let got = node.join().unwrap();
