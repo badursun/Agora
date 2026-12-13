@@ -2074,7 +2074,10 @@ impl Boards {
                 Err(error) => agora_mesh::mcp::protocol_error_result(&error),
             }
         } else if let Some(error) = matches!(tool, "task_create" | SUBTASK_TOOL)
-            .then(|| self.check_board_growth(mesh, project, 1).err())
+            .then(|| {
+                self.make_room_and_check_growth(mesh, project, 1, &named_tasks(&args))
+                    .err()
+            })
             .flatten()
         {
             agora_mesh::mcp::protocol_error_result(&error)
@@ -2275,6 +2278,19 @@ impl Boards {
             .saturating_sub(slots)
     }
 
+    /// ADR-0177 (a): a card an agent creates (or the GitHub investigation the board makes) archives the oldest Done cards at the
+    /// active limit, as a person's create does, then meets the same growth check.
+    fn make_room_and_check_growth(
+        &self,
+        mesh: &mut Mesh,
+        project: &str,
+        added: usize,
+        protect: &[TaskId],
+    ) -> Result<(), Error> {
+        mesh.make_shared_room(project, added, protect)?;
+        self.check_board_growth(mesh, project, added)
+    }
+
     fn check_board_growth(&self, mesh: &Mesh, project: &str, added: usize) -> Result<(), Error> {
         mesh.check_shared_task_capacity(project, added)?;
         if self.legacy_join_room(mesh, project) < added {
@@ -2372,7 +2388,7 @@ impl Boards {
         let mesh = boards
             .entry(project.to_string())
             .or_insert_with(|| Mesh::new(Limits::default()));
-        self.check_board_growth(mesh, project, 1)?;
+        self.make_room_and_check_growth(mesh, project, 1, &[])?;
         Self::board_agent(mesh, project);
         let task = mesh
             .task_create(&AgentId::new(BOARD_AGENT), reference, url, &[])
@@ -2546,6 +2562,25 @@ impl Boards {
         retirements.extend(mesh.take_events());
         (retirements, notices)
     }
+}
+
+/// The tasks a create call names (`depends_on`, `parent_task_id`, `reviews`): when the archive is full, making room must not purge them
+/// (as an owner's create protects its `depends_on`).
+fn named_tasks(args: &Value) -> Vec<TaskId> {
+    let mut named: Vec<TaskId> = args
+        .get("depends_on")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(TaskId::new)
+        .collect();
+    for key in ["parent_task_id", "reviews"] {
+        if let Some(id) = args.get(key).and_then(Value::as_str) {
+            named.push(TaskId::new(id));
+        }
+    }
+    named
 }
 
 #[cfg(test)]

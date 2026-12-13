@@ -4315,4 +4315,144 @@ mod board_tests {
         assert!(load(u64::MAX - 1, &[1, 2], 10));
         println!("FIX VERIFIED");
     }
+
+    /// ADR-0177 (a): a full shared board refuses an agent's new card only when nothing finished can make room. An owner's create already
+    /// archives the oldest Done cards; an agent's create now does the same, and a board with no Done card still answers `board.full`.
+    #[test]
+    fn an_agents_create_on_a_full_board_archives_the_oldest_done_cards_like_an_owners_create() {
+        use agora_core::TaskId;
+        use agora_mesh::broker::{TaskEntry, TaskStatus, MAX_SHARED_ACTIVE_TASKS};
+        let answer = |a: &Answer| serde_json::from_str::<Value>(&text(a)).unwrap();
+        let v = view(&["alpha", "beta"]);
+        let rows = |done: usize| -> Vec<TaskEntry> {
+            (1..=MAX_SHARED_ACTIVE_TASKS)
+                .map(|id| TaskEntry {
+                    id: TaskId::new(format!("t-{id}")),
+                    project: "p".into(),
+                    title: "fixture".into(),
+                    detail: String::new(),
+                    depends_on: Vec::new(),
+                    parent_task_id: None,
+                    status: if id <= done {
+                        TaskStatus::Done
+                    } else {
+                        TaskStatus::Open
+                    },
+                    owner: (id <= done).then(|| AgentId::new("alpha/a")),
+                    creator: None,
+                    summary: None,
+                    review: None,
+                    fields: None,
+                    reviews: None,
+                    holders: Default::default(),
+                    authors: Default::default(),
+                })
+                .collect()
+        };
+        let board = |done: usize| {
+            let b = Boards::new();
+            {
+                let mut guard = b.by_project.lock().unwrap();
+                let mesh = guard
+                    .entry("p".to_string())
+                    .or_insert_with(|| agora_mesh::broker::Mesh::new(Default::default()));
+                mesh.import_tasks(MAX_SHARED_ACTIVE_TASKS as u64 + 1, &rows(done));
+            }
+            b
+        };
+        let active = |b: &Boards| b.by_project.lock().unwrap()["p"].active_task_count("p");
+
+        // Control: nothing finished, so nothing can make room.
+        let full = board(0);
+        let refused = run(
+            &full,
+            &v,
+            "alpha",
+            "task_create",
+            json!({"title": "new"}),
+            0,
+        );
+        assert_eq!(code(&refused), "board.full");
+        assert_eq!(active(&full), MAX_SHARED_ACTIVE_TASKS);
+
+        // Three finished cards: the oldest by number is archived and the new card fits.
+        let b = board(3);
+        let made = answer(&run(
+            &b,
+            &v,
+            "alpha",
+            "task_create",
+            json!({"title": "new"}),
+            0,
+        ));
+        assert!(made["task_id"].as_str().is_some(), "{made}");
+        assert_eq!(active(&b), MAX_SHARED_ACTIVE_TASKS);
+        let archived = |id: &str| {
+            b.by_project.lock().unwrap()["p"]
+                .board_task("p", id)
+                .unwrap()
+                .fields
+                .is_some_and(|f| f.archived)
+        };
+        assert!(archived("t-1"), "the oldest Done card is archived");
+        assert!(!archived("t-2") && !archived("t-3"));
+        assert_eq!(active(&b), MAX_SHARED_ACTIVE_TASKS);
+    }
+
+    /// ADR-0177 (a): a create that fails after making room (an unknown dependency) leaves one Done card archived and no card made, once
+    /// per limit crossing: the count is then below the limit, so the next failing call archives nothing.
+    #[test]
+    fn a_failed_create_at_the_limit_archives_at_most_one_done_card() {
+        use agora_core::TaskId;
+        use agora_mesh::broker::{TaskEntry, TaskStatus, MAX_SHARED_ACTIVE_TASKS};
+        let v = view(&["alpha", "beta"]);
+        let b = Boards::new();
+        let rows: Vec<TaskEntry> = (1..=MAX_SHARED_ACTIVE_TASKS)
+            .map(|id| TaskEntry {
+                id: TaskId::new(format!("t-{id}")),
+                project: "p".into(),
+                title: "fixture".into(),
+                detail: String::new(),
+                depends_on: Vec::new(),
+                parent_task_id: None,
+                status: if id <= 3 {
+                    TaskStatus::Done
+                } else {
+                    TaskStatus::Open
+                },
+                owner: (id <= 3).then(|| AgentId::new("alpha/a")),
+                creator: None,
+                summary: None,
+                review: None,
+                fields: None,
+                reviews: None,
+                holders: Default::default(),
+                authors: Default::default(),
+            })
+            .collect();
+        {
+            let mut guard = b.by_project.lock().unwrap();
+            let mesh = guard
+                .entry("p".to_string())
+                .or_insert_with(|| agora_mesh::broker::Mesh::new(Default::default()));
+            mesh.import_tasks(MAX_SHARED_ACTIVE_TASKS as u64 + 1, &rows);
+        }
+        let active = || b.by_project.lock().unwrap()["p"].active_task_count("p");
+        for _ in 0..2 {
+            let bad = run(
+                &b,
+                &v,
+                "alpha",
+                "task_create",
+                json!({"title": "new", "depends_on": ["t-99999"]}),
+                0,
+            );
+            assert!(
+                matches!(bad.verdict, Verdict::Done { is_error: true, .. }),
+                "{}",
+                text(&bad)
+            );
+        }
+        assert_eq!(active(), MAX_SHARED_ACTIVE_TASKS - 1);
+    }
 }

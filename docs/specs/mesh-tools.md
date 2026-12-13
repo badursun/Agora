@@ -506,8 +506,9 @@ Review board persists the reopen and reason together. A shared board requires a 
 The node replaces known secret values in labels and reasons before sending them. A refusal from the shared board leaves
 local tasks alone. If a node cannot establish whether an older hub owns the board, the release returns `board.unavailable`.
 
-A shared board limits new cards to 1,000 active rows and keeps up to 5,000 archived rows. Agents get `board.full` at the active
-limit. An owner's create can archive the oldest Done cards to make room. Archive retention keeps prerequisites and parents
+A shared board limits new cards to 1,000 active rows and keeps up to 5,000 archived rows. At the active limit a new card, created
+by an owner or by an agent (`task_create`, `task_create_subtask`), archives the oldest Done cards to make room (ADR-0177 (a)); the
+create answers `board.full` only when there are too few Done cards to archive. Archive retention keeps prerequisites and parents
 still referenced by another retained card, even when that card is archived. The hub refuses an archive that cannot make room
 without dropping a referenced card. Labels are limited to eight entries of 1–32 bytes. Hidden characters, including bidi controls
 and variation selectors such as U+FE0F, are refused. Title and detail in an owner edit show hidden characters as visible escapes.

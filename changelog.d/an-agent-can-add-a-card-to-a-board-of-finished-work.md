@@ -1,0 +1,1 @@
+- A shared board that is full of finished cards no longer stops an agent from adding a card: as for a person, the oldest finished cards are archived to make room, and the board says it is full only when too few finished cards are there to archive.

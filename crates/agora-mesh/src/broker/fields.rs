@@ -470,29 +470,7 @@ impl Mesh {
                 let counter = AgentId::new(format!("@{actor}"));
                 self.may_create_task(&counter, now)
                     .map_err(|e| e.to_error(&self.limits))?;
-                let over =
-                    (self.active_task_count(project) + 1).saturating_sub(MAX_SHARED_ACTIVE_TASKS);
-                if over != 0 {
-                    let mut done: Vec<_> = self
-                        .tasks
-                        .iter()
-                        .filter(|(_, row)| {
-                            row.project == project
-                                && !row.is_archived()
-                                && matches!(row.task.state(), TaskState::Done(_))
-                        })
-                        .map(|(id, _)| id.clone())
-                        .collect();
-                    if done.len() < over {
-                        return Err(full(project));
-                    }
-                    done.sort_by_key(number);
-                    let evictions = self.archive_rows(project, over, &deps)?;
-                    self.purge_archive(project, evictions);
-                    for id in done.into_iter().take(over) {
-                        self.mark_archive(project, &id, true);
-                    }
-                }
+                self.make_shared_room(project, 1, &deps)?;
                 let id = TaskId::new(self.id("t"));
                 self.insert_task(
                     id.clone(),
@@ -744,6 +722,45 @@ impl Mesh {
                 self.emit_task_fields(id);
             }
         }
+    }
+
+    /// ADR-0177 (a): makes room for `added` new cards on a shared board at its active limit by archiving the oldest Done cards (by task
+    /// number), for whoever creates: a person's create and an agent's. The archive keeps its retention rules ([`archive_rows`](Self::archive_rows):
+    /// the oldest archived cards beyond the bound go, never one another retained card still names, nor one in `protect`). `board.full` when
+    /// there are not enough Done cards, or the archive cannot make room without dropping a referenced card; nothing is changed then.
+    pub fn make_shared_room(
+        &mut self,
+        project: &str,
+        added: usize,
+        protect: &[TaskId],
+    ) -> Result<(), Error> {
+        let over = self
+            .active_task_count(project)
+            .saturating_add(added)
+            .saturating_sub(MAX_SHARED_ACTIVE_TASKS);
+        if over == 0 {
+            return Ok(());
+        }
+        let mut done: Vec<_> = self
+            .tasks
+            .iter()
+            .filter(|(_, row)| {
+                row.project == project
+                    && !row.is_archived()
+                    && matches!(row.task.state(), TaskState::Done(_))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        if done.len() < over {
+            return Err(full(project));
+        }
+        done.sort_by_key(number);
+        let evictions = self.archive_rows(project, over, protect)?;
+        self.purge_archive(project, evictions);
+        for id in done.into_iter().take(over) {
+            self.mark_archive(project, &id, true);
+        }
+        Ok(())
     }
 
     pub fn check_shared_task_capacity(&self, project: &str, added: usize) -> Result<(), Error> {
@@ -1702,6 +1719,89 @@ mod tests {
             ErrorCode::BoardFull
         );
         assert!(mesh.tasks.contains_key(&id));
+    }
+
+    fn fixture_row(id: usize, done: bool, archived: bool, depends_on: Vec<TaskId>) -> TaskEntry {
+        TaskEntry {
+            id: TaskId::new(format!("t-{id}")),
+            project: "p".into(),
+            title: "fixture".into(),
+            detail: String::new(),
+            depends_on,
+            parent_task_id: None,
+            status: if done {
+                TaskStatus::Done
+            } else {
+                TaskStatus::Open
+            },
+            owner: done.then(|| AgentId::new("node/a")),
+            creator: None,
+            summary: None,
+            review: None,
+            fields: archived.then_some(TaskFields {
+                archived: true,
+                ..Default::default()
+            }),
+            reviews: None,
+            holders: Default::default(),
+            authors: Default::default(),
+        }
+    }
+
+    /// ADR-0177 (a): `make_shared_room` is what an agent's create calls: it archives the oldest Done cards at the active limit, refuses
+    /// (`board.full`, nothing changed) when too few cards are Done or the archive cannot make room without dropping a referenced card.
+    #[test]
+    fn making_room_archives_the_oldest_done_cards_and_refuses_without_changing_anything() {
+        let rows = |done: usize| -> Vec<TaskEntry> {
+            (1..=MAX_SHARED_ACTIVE_TASKS)
+                .map(|id| fixture_row(id, id <= done, false, Vec::new()))
+                .collect()
+        };
+        let mut mesh = Mesh::new(Limits::default());
+        mesh.import_tasks(MAX_SHARED_ACTIVE_TASKS as u64 + 1, &rows(2));
+        // Below the limit nothing is archived; at it, two Done cards make room for two.
+        mesh.make_shared_room("p", 0, &[]).unwrap();
+        assert_eq!(mesh.active_task_count("p"), MAX_SHARED_ACTIVE_TASKS);
+        assert_eq!(
+            mesh.make_shared_room("p", 3, &[]).unwrap_err().code,
+            ErrorCode::BoardFull
+        );
+        assert_eq!(mesh.active_task_count("p"), MAX_SHARED_ACTIVE_TASKS);
+        mesh.make_shared_room("p", 2, &[]).unwrap();
+        assert!(mesh.tasks[&TaskId::new("t-1")].is_archived());
+        assert!(mesh.tasks[&TaskId::new("t-2")].is_archived());
+        assert_eq!(mesh.active_task_count("p"), MAX_SHARED_ACTIVE_TASKS - 2);
+        // The archive makes its own events: one fields change per archived card.
+        let archived = mesh
+            .take_events()
+            .into_iter()
+            .filter(|e| matches!(e, Body::TaskFieldsChanged(c) if c.fields.as_ref().is_some_and(|f| f.archived)))
+            .count();
+        assert_eq!(archived, 2);
+
+        // The archive is full of cards another retained card names: nothing can be dropped, so the refusal changes nothing.
+        let mut mesh = Mesh::new(Limits::default());
+        let mut rows: Vec<TaskEntry> = (1..=ARCHIVED)
+            .map(|id| fixture_row(id, true, true, Vec::new()))
+            .collect();
+        let named: Vec<TaskId> = (1..=ARCHIVED)
+            .map(|id| TaskId::new(format!("t-{id}")))
+            .collect();
+        rows.push(fixture_row(ARCHIVED + 1, false, false, named));
+        rows.push(fixture_row(ARCHIVED + 2, true, false, Vec::new()));
+        for id in ARCHIVED + 3..=ARCHIVED + MAX_SHARED_ACTIVE_TASKS {
+            rows.push(fixture_row(id, false, false, Vec::new()));
+        }
+        mesh.import_tasks((ARCHIVED + MAX_SHARED_ACTIVE_TASKS + 1) as u64, &rows);
+        assert_eq!(mesh.active_task_count("p"), MAX_SHARED_ACTIVE_TASKS);
+        let before = mesh.tasks.len();
+        assert_eq!(
+            mesh.make_shared_room("p", 1, &[]).unwrap_err().code,
+            ErrorCode::BoardFull
+        );
+        assert_eq!(mesh.tasks.len(), before);
+        assert!(!mesh.tasks[&TaskId::new(format!("t-{}", ARCHIVED + 2))].is_archived());
+        assert!(mesh.take_events().is_empty());
     }
 
     fn reopen(task: &TaskId, stage: TaskStage) -> Edit {
