@@ -159,3 +159,13 @@ Notes on the draft:
 2. May a flow give to agents that act without asking (`include_skip_permissions`)? Most of ours do.
 3. Which machine runs the checks (`flow = give_and_check`), and may its policy line be set?
 4. The three open decisions: the second Review (t-6675), a task sent back after a review (t-6674), and `agora flow show|stop` (item 39).
+
+## First trial (2026-12-13): what it showed
+
+The maintainer enabled the template `lead-dev-review` on 0.3.72 and moved the trial card to To do. What happened, from the hub's log:
+
+- **The template takes any card.** Its `take` step has no label, so the flow took the oldest To do card (an old gate card whose pull request was already merged) and gave it to a developer, who released it; the flow moved it to Blocked and took the next old card. The trial's own `flow` label filter was in the draft above, not in the template. Fix: the template takes only cards with a label, and the window says so (t-6990).
+- **The first gives were refused for hours with `flow.policy_off`**, although the machine's policy file already said `flow = give_and_check`. The node says its `flow` policy in the handshake and the hub trusts that until the next link; a changed policy line takes effect late. Fix: the node says a changed offer within seconds (t-6991).
+- **An agent that does not read its mail does not see a give.** A give to an idle Codex terminal waits for its next turn; a Claude agent answered at once. The setup window should say which kind of agent a slot is bound to and warn for kinds that read mail only between turns (follow-up).
+- **A card that is already done is still a card.** The flow gave a stale card to an agent, who released it; the flow's Blocked move was right. A take step should also skip cards whose linked work is already on main (follow-up).
+- **What worked:** a give reached an agent on the machine, the agent answered, a released card went to Blocked with the flow's own history line, and the owner's Stop is one click.
