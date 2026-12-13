@@ -5350,9 +5350,10 @@ diff --git a/.ssh/known b/.ssh/known\nold mode 100644\nnew mode 100755\n";
             format!("gitdir: {}\n", fake_admin.display()),
         )
         .expect(".git");
+        // The sandbox's own check refuses a shared Git folder inside the worktree; the node's git must not depend on that alone.
         assert!(
-            crate::sandbox::git_dirs(&wt).is_some_and(|(_, c)| c != common),
-            "the fake repository does not pass the check on disk"
+            crate::sandbox::git_dirs(&wt).is_none(),
+            "a repository inside the worktree is accepted as the shared Git folder"
         );
         fs::write(wt.join(".gitattributes"), "*.txt filter=ev\n").expect("attributes");
         std::thread::sleep(std::time::Duration::from_millis(1100));

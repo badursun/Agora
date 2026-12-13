@@ -432,7 +432,8 @@ pub fn git_dirs(worktree: &Path) -> Option<(PathBuf, PathBuf)> {
         return None;
     }
     // This worktree's `.git` by its real folder, never by following a link at `.git` itself.
-    let own = real(worktree)?.join(".git");
+    let real_wt = real(worktree)?;
+    let own = real_wt.join(".git");
     // Read once, bounded, without following a link or waiting on a FIFO swapped in after the look above.
     let read = |p: &Path| {
         crate::git::read_link_file(p)
@@ -450,6 +451,10 @@ pub fn git_dirs(worktree: &Path) -> Option<(PathBuf, PathBuf)> {
         return None;
     }
     let common = admin.parent()?.parent()?.to_path_buf();
+    // A shared Git folder planted inside the worktree is the agent's own to forge (its `objects` can be a link to anywhere): never one.
+    if common.starts_with(&real_wt) {
+        return None;
+    }
     if !(common.join("HEAD").is_file()
         && common.join("objects").is_dir()
         && common.join("refs").is_dir())
@@ -862,7 +867,11 @@ impl SandboxPolicy {
         let mut read_here = Vec::new();
         if program.contains(['/', std::path::MAIN_SEPARATOR]) {
             if let Some(dir) = Path::new(program).parent() {
-                if !dir.as_os_str().is_empty() && dir.parent().is_some() {
+                // Never a filesystem root, as written or once `..` and links are resolved (`/tmp/..` is `/`).
+                if !dir.as_os_str().is_empty()
+                    && dir.parent().is_some()
+                    && canonical(dir).parent().is_some()
+                {
                     read.push(dir.to_path_buf());
                 }
             }
@@ -1034,7 +1043,9 @@ impl SandboxPolicy {
                 let runner_real = canonical(&runner);
                 let below = |w: &Path, at: &Path, at_real: &Path| {
                     let w_real = canonical(w);
-                    (w.starts_with(at) && w != at)
+                    // Below the folder as written only without `..`: `runner/../hooks` starts with `runner` and is not below it.
+                    let plain = !w.components().any(|c| c == std::path::Component::ParentDir);
+                    (plain && w.starts_with(at) && w != at)
                         || (w_real.starts_with(at_real) && w_real != at_real)
                 };
                 profile
@@ -2065,6 +2076,95 @@ mod tests {
             Some("node")
         );
         assert!(install_dir_refused(&home.join(".tool/bin"), &home, &node));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn forged_in_worktree_git_dir_with_symlinked_objects_is_rejected() {
+        let root = std::env::temp_dir().join(format!("agora-forged-git-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let wt = root.join("wt");
+        let victim = root.join("victim");
+        let forged_common = wt.join(".forged_common");
+        let admin = forged_common.join("worktrees/mine");
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::create_dir_all(&victim).unwrap();
+        std::fs::write(forged_common.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::os::unix::fs::symlink(&victim, forged_common.join("objects")).unwrap();
+        std::fs::create_dir_all(forged_common.join("refs")).unwrap();
+        std::fs::write(wt.join(".git"), "gitdir: .forged_common/worktrees/mine\n").unwrap();
+        std::fs::write(
+            admin.join("gitdir"),
+            format!("{}\n", wt.join(".git").display()),
+        )
+        .unwrap();
+
+        assert_eq!(git_dirs(&wt), None);
+        let policy = SandboxPolicy {
+            level: Level::Worktree,
+            ..Default::default()
+        };
+        let sb = policy.profile("k", None, &wt, "/usr/bin/env").unwrap();
+        assert!(
+            !sb.write.iter().any(|p| canonical(p) == canonical(&victim)),
+            "forged gitdir symlink must not enter Sandbox::write"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn runner_dotdot_traversal_into_data_dir_is_caught_by_protected_reachable() {
+        let root = std::env::temp_dir().join(format!("agora-runner-dotdot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = root.join("data");
+        std::fs::create_dir_all(data.join(crate::runner_folders::ROOT_NAME)).unwrap();
+        std::fs::create_dir_all(data.join("hooks")).unwrap();
+        let policy = SandboxPolicy {
+            level: Level::Worktree,
+            data_dir: Some(data.clone()),
+            ..Default::default()
+        };
+        let traversal = data
+            .join(crate::runner_folders::ROOT_NAME)
+            .join("..")
+            .join("hooks");
+        let sb = agora_platform::Sandbox {
+            write: vec![traversal],
+            ..Default::default()
+        };
+        assert_eq!(
+            policy.first_protected_reachable(&sb),
+            Some(data.as_path()),
+            "runner/../hooks must not bypass protected_reachable"
+        );
+        let legit = data
+            .join(crate::runner_folders::ROOT_NAME)
+            .join("agent.1234");
+        let sb_ok = agora_platform::Sandbox {
+            write: vec![legit],
+            ..Default::default()
+        };
+        assert_eq!(policy.first_protected_reachable(&sb_ok), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn path_qualified_program_parent_cannot_open_filesystem_root() {
+        let root = std::env::temp_dir().join(format!("agora-prog-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let wt = root.join("wt");
+        std::fs::create_dir_all(&wt).unwrap();
+        let policy = SandboxPolicy {
+            level: Level::Worktree,
+            ..Default::default()
+        };
+        let sb = policy.profile("k", None, &wt, "/tmp/../agent").unwrap();
+        assert!(
+            !sb.read.iter().any(|p| canonical(p) == Path::new("/")),
+            "path-qualified /tmp/../agent must never open / in Sandbox::read: {:?}",
+            sb.read
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }
