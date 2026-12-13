@@ -68,11 +68,13 @@ impl SpawnRecord {
         self.rows.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Writes down `agent`'s process just spawned (replacing an earlier row of the agent), before the spawn returns. A failed write is
-    /// let go: the start goes on, as before this record.
+    /// Writes down `agent`'s process just spawned, before the spawn returns: it replaces an earlier row of the same agent and the same pid
+    /// only (t-6714). A row of the agent's earlier process stays until the tick lets it go (the ledger holds a later one, or it is gone):
+    /// one kept after a refused end ([`Self::keep`]) is still the next start's to end, not dropped because its agent started again. A
+    /// failed write is let go: the start goes on, as before this record.
     pub fn note(&self, agent: &AgentId, process: ProcessIdentity, before_ms: u64) {
         let mut rows = self.rows();
-        rows.retain(|r| r.agent != agent.as_str());
+        rows.retain(|r| r.agent != agent.as_str() || r.process.pid != process.pid);
         rows.push(Spawned {
             agent: agent.as_str().to_string(),
             process,
@@ -400,6 +402,34 @@ mod tests {
         assert!(!status.success(), "ended by the node");
     }
 
+    /// t-6714: a row is judged by its process identity (pid, start time, boot), never its pid alone: a pid that now belongs to another
+    /// process (it started later) is never ended, and its row is let go.
+    #[test]
+    fn a_row_whose_pid_now_belongs_to_another_process_is_never_ended() {
+        let d = std::env::temp_dir().join(format!("agora-spawned-reuse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let ledger = crate::ledger::Ledger::open(&d, 1).unwrap();
+        let row = Spawned {
+            agent: "agent-1".into(),
+            process: proc(77, "fake"),
+            before_ms: 1,
+        };
+        let mut later = proc(77, "someone-elses");
+        later.started += 1;
+        let (done, left) = reconcile(
+            vec![row],
+            &ledger,
+            &[],
+            |_| Ok(later.clone()),
+            |_| panic!("a process that is not the recorded one is never ended"),
+            |_| true,
+            2,
+        );
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(done.is_empty() && left.is_empty());
+    }
+
     /// t-6472 (F2694): a row whose process still runs but could not be handled (the end refused) is kept for the next start, as the
     /// process runs now; one whose process is gone is let go.
     #[cfg(unix)]
@@ -471,17 +501,49 @@ mod tests {
         }
         let again = SpawnRecord::open(&d);
         let rows = again.take_all();
-        assert_eq!(rows.len(), 2);
+        // The agent's earlier process stays beside its later one until the tick lets it go (t-6714).
+        assert_eq!(rows.len(), 3);
         assert_eq!(
             (
-                rows[1].agent.as_str(),
-                rows[1].process.pid,
-                rows[1].before_ms
+                rows[2].agent.as_str(),
+                rows[2].process.pid,
+                rows[2].before_ms
             ),
             ("agent-1", 4444, 9)
         );
         assert!(SpawnRecord::open(&d).is_empty(), "emptied on disk too");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// t-6714: a process kept after a refused end stays when its agent starts again; the same pid noted again is one row; the tick lets
+    /// the earlier one go once its process is gone.
+    #[test]
+    fn a_row_kept_after_a_refused_end_stays_when_its_agent_starts_again() {
+        let r = SpawnRecord::in_memory();
+        let a = AgentId::new("agent-1");
+        r.note(&a, proc(10, "fake"), 1);
+        let left = r.take_all();
+        r.keep(left);
+        r.note(&a, proc(11, "fake"), 2);
+        let pids = |r: &SpawnRecord| {
+            r.rows_now()
+                .iter()
+                .map(|s| s.process.pid)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            pids(&r),
+            [10, 11],
+            "the kept row is not dropped by the new start"
+        );
+        r.note(&a, proc(11, "fake"), 3);
+        assert_eq!(pids(&r), [10, 11], "the same pid is one row");
+        // The ledger holds the new process and the old one still runs: it stays (the next start's to end); once gone, the tick drops it.
+        let recorded = [(a.clone(), 11)].into_iter().collect();
+        r.settle(&recorded, &[], |p| p.pid == 10);
+        assert_eq!(pids(&r), [10]);
+        r.settle(&recorded, &[], |_| false);
+        assert!(r.is_empty());
     }
 
     #[test]
