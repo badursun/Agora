@@ -638,6 +638,19 @@ suspend, and golden fixtures for every new field and message. The real-machine c
 
 **Build status (2026-12-13, t-6778).** S1 to S6b are on main (`e58c98118`, `b6f726dcf`, `7a94ff0a7`, `26d5fbfb9`, `d4aee8f77`, `07bc420dc`, `a18c64988`, `9cce5b8ac`, `62b6251c7`, `12119e003`), with the owner's switch in the web window (`apps/web/src/components/AutoTakeover.tsx`). S6c waits for the drill. The drill file `crates/agora/tests/takeover_auto_drill.rs` exists since `d9f3c72ff` (S8, t-6793), with A1 (a killed hub is taken over by exactly one standby); A2 to A7 are not written yet.
 
+**Drills on real processes (S8, 2026-12-13, t-6793).** `crates/agora/tests/takeover_auto_drill.rs` runs a hub, three nodes and two
+standbys as real processes on loopback, and `vote_port_os.rs` checks the operating system's side of UDP 7446. The drills run on a standby
+that states the capability **by a test seam** (`--features test-seams`: the vote port, where a candidate asks, the standby's clock
+speed, and the capability word; a default build has none of them, which `strings` on the binary and two tests show), at a standby clock
+30 times faster, so **they are not evidence for S6c**. **A1 is built**: the hub killed, the first standby on the owner's list takes
+over within seconds and the other does not, and the new hub's audit holds `hub.takeover[epoch=2]` and
+`hub.takeover_auto[epoch=2,voters=desk+laptop]`. A3, A4, A6 and A7 are proved where their rules live (`agora_core::auto_takeover`'s
+tests, the vote book, the every-assignment majority test, and `standbyrun`'s `a_candidate_asks_only_when_its_takeover_would_pass`), and the
+file's header says so. **A5 and A2 are not built**: they need the hub's lease clock scaled (a seam in `lease_watch`) and, for A2, a way
+to cut one process from the others without root; they stay open on the card. After an automatic takeover only the winner's node is
+connected to the new hub: the others follow the record by the owner's `agora node follow` with the fingerprint check (runbook 3.4), as
+after a manual takeover; the real run showed blackview's and desk's nodes staying down for 30 s.
+
 ## 9. Open questions, with the proposed answer
 1. **Automatic or manual takeover first?** Manual first (steps 1 to 4); automatic (step 5) only after the manual path has run for a release and only with three machines.
 2. **Who may promote?** An owner, signing from a device already trusted on that machine; never a member or viewer.
