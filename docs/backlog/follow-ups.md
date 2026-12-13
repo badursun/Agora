@@ -250,10 +250,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   revision, so Check on GitHub cannot attribute it and it still blocks its item. The prepared record that held the text expires, so
   it cannot be filled in later. An owner's way to set such an attempt aside after looking at GitHub (a signed "I checked" decision)
   would close it.
-- **Old project ids that held a remote's query** (G008, t-575, 2026-12-01): until 26e6aa54's release, a remote with a token in its query
-  (`?private_token=…`) made it part of the project id, which reached the hub, its append-only event log and every window. Entries
-  written before keep the old id and there is no scrub; the changelog tells the owner to revoke such a token. Whether the hub should
-  offer a way to rewrite those entries is open.
 - **Input behind other panes' output** (ADR-0022 "input beats output", `scripts/perf-panes.mjs` with `PERF_SPLIT`, design/performance.md
   "One key's way, timed at each point"): with a release build and five panes of one window flooding at 58 MB/s, a key's echo in a sixth
   pane is p50 24–31 ms, p95 60–83 ms in headless Chromium (t-567; the 42–59 ms of t-562 was mostly the debug build). Left: wire spikes of
