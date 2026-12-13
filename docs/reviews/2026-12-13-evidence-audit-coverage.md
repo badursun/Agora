@@ -63,7 +63,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T42 | The owner turns the proxy on and the hostname is open to the world, or the hub stays reach | adjacent | 2026-12-03-t832, 2026-12-05-office |
 | T43 | The `remote-proxy` file is damaged or hand-edited into trusting more | audited | 2026-12-13-evidence-audit-untrusted-input |
 | T44 | A card that opens over the window ("Needs you") is a click-jacking surface: it can appear  | audited | 2026-12-05-office, 2026-12-06-office-phone, 2026-12-08-desktop-trust-path (+1) |
-| T45 | Argument injection through a batch file on Windows (CVE-2024-24576, "BatBadBut"): an argum | **none** |  |
+| T45 | Argument injection through a batch file on Windows (CVE-2024-24576, "BatBadBut"): an argum | **none** | not run: Windows only (`conpty.rs` quoting), needs WHITE |
 | T46 | A program's output or a paste uses the terminal client's pane to act for the person (`crat | audited | 2026-12-09-terminal-escap, 2026-12-09-untrusted-text |
 | T47 | The terminal holder's endpoint (ADR-0079 decision 6, `docs/specs/holder-link.md`) is reach | audited | 2026-12-03-t832, 2026-12-09-holder-link, 2026-12-09-second-user |
 | T48 | A preview forward (ADR-0088, `docs/specs/preview.md`) is turned against the machine or the | audited | 2026-12-09-untrusted-text |
@@ -101,13 +101,13 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T80 | A terminal agent's own state reports (ADR-0118): a neighbour agent, a stale hook of an ear | audited | 2026-12-03-t832, 2026-12-12-hook-mail |
 | T81 | The bridge to a shared MCP server at a URL with secret headers (ADR-0133 decision 4): the  | audited | 2026-12-09-shared-items.m |
 | T82 | A plugin's actions (ADR-0114 Amendment B, P1 and P2: `pane.open`, `agent.focus`, `prompt.p | audited | 2026-12-09-plugins |
-| T83 | A stop request on Windows is forged or swallowed (M2.6). A supervisor, a node and the hold | **none** |  |
+| T83 | A stop request on Windows is forged or swallowed (M2.6). A supervisor, a node and the hold | **none** | not run: Windows only, needs WHITE |
 | T84 | The dispatcher's notice (ADR-0130 Amendment B): someone gets told of, or claims credit for | **none** |  |
 | T85 | A person adds the hub's own certificate authority to a device's trusted certificates to si | **none** |  |
 | T86 | A confined agent's hooks file (ADR-0118 decision 8, Linux and macOS): the agent rewrites t | adjacent | 2026-12-03-t832, 2026-12-12-hook-mail |
 | T88 | Confinement per project and per kind (ADR-0047 decision 1): a confined agent shares a node | adjacent | 2026-12-09-macos-confinement |
 | T87 | macOS: the node's own files for a confined agent are reopened below its closed home (`Sand | **none** |  |
-| T89 | A ready agent ("Helper", ADR-0096) naming a hostile or wrong agent kind: a changed bundled | **none** |  |
+| T89 | A ready agent ("Helper", ADR-0096) naming a hostile or wrong agent kind: a changed bundled | **none** | read, no proof (agent-42, 2026-12-13): `cleanPreset`, `kindOk`, `plainValue` against the node's `valid_setting_value`: no gap found |
 | T90 | The Helper as a confused deputy (ADR-0096): it reads task text and repository content (T4, | adjacent | 2026-12-03-t832, 2026-12-05-office |
 | T91 | Credential exposure through the Helper (ADR-0096) | tested | `crates/agora/tests/helper_signin.rs` |
 | T92 | A session taken from another device, or left signed in somewhere forgotten, keeps acting f | adjacent | 2026-12-03-t832, 2026-12-05-office |
@@ -147,7 +147,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T126 | The desktop app's window frame on Windows (ADR-0048 Amendment E, t-4082): the hub's page c | audited | 2026-12-08-desktop-trust-path |
 | T127 | The desktop app's installers as the install scripts fetch them (ADR-0048 Amendment G, `ins | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
 | T128 | The node's own git writes a file an agent chose through a link in the shared Git folder (t | adjacent | 2026-12-13-evidence-audit-node-file-writes |
-| T129 | An agent's own updater run by the node (ADR-0166, `AgentSelfUpdatePlan`, `AgentSelfUpdate` | **none** |  |
+| T129 | An agent's own updater run by the node (ADR-0166, `AgentSelfUpdatePlan`, `AgentSelfUpdate` | **none** | read, no proof (agent-42, 2026-12-13): `UpdateSpec::valid` and `update_arg_ok`; the planted-manifest case rests on the owner-signed plan, not exercised |
 | T130 | Agents start agents with no card under a machine's start grant (ADR-0170, t-5861, schema s | audited | 2026-12-11-agents-start-a |
 | T131 | Automatic hub takeover's votes (ADR-0086 Amendment E, `AGORA-VOTE1`, t-3558 S5a, the voter | adjacent | 2026-12-03-t832, 2026-12-04-chain |
 | T132 | A terminal agent's session file read for its Chat view (ADR-0168, t-5520 S2b): someone out | adjacent | 2026-12-03-t832, 2026-12-04-adr0150 |
