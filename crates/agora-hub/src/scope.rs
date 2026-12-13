@@ -245,6 +245,14 @@ fn path_parts(path: &str, unix: bool) -> Option<Vec<&str>> {
     parts.iter().enumerate().all(fine).then_some(parts)
 }
 
+/// Whether two path parts name the same entry on a case-insensitive file system (NTFS, APFS): compared letter by letter after a simple
+/// lower-casing, so `É` and `é` are one name. Not a full fold: `ß` stays `ß` (NTFS does not make it `SS`), which is what those systems do.
+fn same_name_ignoring_case(a: &str, b: &str) -> bool {
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .eq(b.chars().flat_map(char::to_lowercase))
+}
+
 impl Scope {
     /// The scope of `projects` over what the hub already knows.
     pub fn from_view(projects: BTreeSet<String>, view: &View) -> Self {
@@ -544,11 +552,19 @@ impl Scope {
             .values()
             .filter(|f| f.node == node)
             .filter_map(|f| {
-                let unix = f.path.starts_with('/');
+                let unix = f.path.starts_with('/') && !f.path.starts_with("//");
                 let root = path_parts(&f.path, unix)?;
                 let at = path_parts(path, unix)?;
-                (!root.is_empty() && at.starts_with(&root))
-                    .then_some((root.len(), f.project.as_str()))
+                let holds = !root.is_empty()
+                    && at.len() >= root.len()
+                    && at[..root.len()].iter().zip(root.iter()).all(|(a, b)| {
+                        if unix {
+                            a == b
+                        } else {
+                            same_name_ignoring_case(a, b)
+                        }
+                    });
+                holds.then_some((root.len(), f.project.as_str()))
             })
             .collect();
         let nearest = holding.iter().map(|(depth, _)| *depth).max()?;
@@ -4140,5 +4156,79 @@ mod tests {
             panic!("not a team change");
         };
         assert!(shown.actor_person_id.is_empty());
+    }
+
+    #[test]
+    fn windows_nested_ungranted_project_cannot_be_bypassed_by_case_f2749() {
+        let mut s = Scope::from_view(BTreeSet::from(["w1/outer".into()]), &View::default());
+        let co = |project: &str, path: &str| Event {
+            producer_id: "w1".into(),
+            body: Some(Body::CheckoutDiscovered(v1::CheckoutDiscovered {
+                node_id: "w1".into(),
+                project_id: project.into(),
+                checkout_id: path.into(),
+                path: path.into(),
+            })),
+            ..Default::default()
+        };
+        s.admit(&co("outer", r"C:\Users\eda\outer"));
+        s.admit(&co("secret", r"C:\Users\eda\outer\Secret"));
+        assert!(!s.command_allowed(
+            "w1",
+            &C::DirectoryList(v1::DirectoryList {
+                path: r"C:\Users\eda\outer\secret".into(),
+                ..Default::default()
+            })
+        ));
+        assert!(s.command_allowed(
+            "w1",
+            &C::DirectoryList(v1::DirectoryList {
+                path: r"C:\Users\eda\OUTER\sub".into(),
+                ..Default::default()
+            })
+        ));
+    }
+
+    /// F2749, review: NTFS and APFS also fold letters outside ASCII, so a nested ungranted project whose folder holds `É` is reached by
+    /// writing it `é` or `ÉCLAIR` as well; `ß` is not made `SS` by them, and a path that only looks alike is not the project.
+    #[test]
+    fn windows_nested_ungranted_project_cannot_be_bypassed_by_a_non_ascii_letters_case() {
+        let mut s = Scope::from_view(BTreeSet::from(["w1/outer".into()]), &View::default());
+        let co = |project: &str, path: &str| Event {
+            producer_id: "w1".into(),
+            body: Some(Body::CheckoutDiscovered(v1::CheckoutDiscovered {
+                node_id: "w1".into(),
+                project_id: project.into(),
+                checkout_id: path.into(),
+                path: path.into(),
+            })),
+            ..Default::default()
+        };
+        s.admit(&co("outer", r"C:\Users\eda\outer"));
+        s.admit(&co("secret", "C:\\Users\\eda\\outer\\Éclair"));
+        s.admit(&co("strasse", "C:\\Users\\eda\\outer\\Straße"));
+        let list = |path: &str| {
+            s.command_allowed(
+                "w1",
+                &C::DirectoryList(v1::DirectoryList {
+                    path: path.into(),
+                    ..Default::default()
+                }),
+            )
+        };
+        assert!(!list("C:\\Users\\eda\\outer\\éclair"), "É written é");
+        assert!(
+            !list("C:\\Users\\eda\\outer\\ÉCLAIR\\deep"),
+            "all upper case, below it"
+        );
+        assert!(
+            !list("C:\\Users\\eda\\outer\\straße"),
+            "the project that holds ß"
+        );
+        assert!(
+            list("C:\\Users\\eda\\outer\\STRASSE"),
+            "ß is not SS: another folder"
+        );
+        assert!(list("C:\\Users\\eda\\outer\\Eclair"), "E is not É");
     }
 }
