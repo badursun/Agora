@@ -84,6 +84,7 @@ export function markRanges(html: string, ranges: { start: number; end: number; c
   const closeMark = () => { out += '</mark>'; marking = false; };
   let i = 0;
   while (i < html.length) {
+    while (r < ranges.length && (ranges[r]!.end <= ranges[r]!.start || pos >= ranges[r]!.end)) r++;
     if (html[i] === '<') {
       const end = html.indexOf('>', i);
       if (end < 0) {
