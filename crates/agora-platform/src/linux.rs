@@ -6541,7 +6541,9 @@ mod namespace_profile_tests {
         let parser = dir.join("parser");
         fs::write(&parser, format!("#!/bin/sh\nenv > '{}'\n", seen.display())).unwrap();
         fs::set_permissions(&parser, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        assert!(run_parser(&parser, "-r", &file).unwrap().success());
+        assert!(crate::busy::retry(|| run_parser(&parser, "-r", &file))
+            .unwrap()
+            .success());
         let env = fs::read_to_string(&seen).unwrap();
         assert!(
             env.lines()
@@ -7219,11 +7221,13 @@ mod program_replaced_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let prog = dir.join("prog");
         std::fs::copy("/bin/sh", &prog).unwrap();
-        let mut child = std::process::Command::new(&prog)
-            .args(["-c", "read x"])
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = crate::busy::retry(|| {
+            std::process::Command::new(&prog)
+                .args(["-c", "read x"])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+        })
+        .unwrap();
         let pid = child.id();
         // Its exe link can lag the exec for an instant.
         let wait = std::time::Instant::now() + std::time::Duration::from_secs(5);

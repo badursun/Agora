@@ -6453,6 +6453,81 @@ mod small_file_tests {
     }
 }
 
+/// Test support: running a program a test has just written.
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+pub(crate) mod busy {
+    use std::io;
+    use std::time::{Duration, Instant};
+
+    /// A script or program a test has just written can still be open for writing in a sibling test thread's forked child, until that child
+    /// execs; running it then fails with ETXTBSY (`ExecutableFileBusy`, "Text file busy") for an instant. `run` is tried again for up to
+    /// two seconds while it fails that way, as `agora-node`'s `doctor.rs` and `agora-adapters`' `agent_install.rs` do; any other result,
+    /// and a busy one past the limit, is returned as it is.
+    pub(crate) fn retry<T>(mut run: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+        let limit = Instant::now() + Duration::from_secs(2);
+        loop {
+            match run() {
+                Err(e)
+                    if e.kind() == io::ErrorKind::ExecutableFileBusy && Instant::now() < limit =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                other => return other,
+            }
+        }
+    }
+
+    /// The kernel's rule, held open on purpose: a script open for writing cannot be run, and `retry` waits until it is let go. (The
+    /// flake this closes: three tests that wrote a script and ran it at once failed one run in four on a loaded machine.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_script_open_for_writing_is_run_once_it_is_let_go() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("agora-busy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("run.sh");
+        std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&script)
+            .unwrap();
+        // Control: while it is open for writing, running it is refused ("Text file busy").
+        let refused = std::process::Command::new(&script).status().unwrap_err();
+        assert_eq!(
+            refused.kind(),
+            io::ErrorKind::ExecutableFileBusy,
+            "{refused}"
+        );
+        // Let go after a moment; the retry runs it as soon as it can.
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        let started = Instant::now();
+        let status = retry(|| std::process::Command::new(&script).status()).unwrap();
+        assert!(status.success());
+        assert!(
+            started.elapsed() >= Duration::from_millis(200),
+            "it waited for the release"
+        );
+        release.join().unwrap();
+        // A busy file that is never let go is returned as busy, once the two seconds are out.
+        let held = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&script)
+            .unwrap();
+        let limit = Instant::now();
+        let e = retry(|| std::process::Command::new(&script).status()).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::ExecutableFileBusy);
+        assert!(limit.elapsed() >= Duration::from_secs(2));
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[cfg(test)]
 mod program_name_tests {
     use super::same_program_name;
@@ -6618,6 +6693,7 @@ mod copy_to_new_file_tests {
     #[test]
     fn with_no_cp_the_copy_goes_through_the_copy_step() {
         use std::os::unix::fs::PermissionsExt;
+        const MARKER: &str = "AGORA_COPY_STEP_TEST_MARKER";
         let d = std::env::temp_dir().join(format!("agora-copy-step-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -6628,32 +6704,55 @@ mod copy_to_new_file_tests {
         let dst = d.join("a");
         let e = super::unix::copy_in_child_with(&none, None, &src, &dst).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
-        // An image that records how it was run, and copies as the copy step does.
+        // An image that records how it was run and its environment, and copies as the copy step does.
         let image = d.join("image.sh");
         std::fs::write(
             &image,
-            "#!/bin/sh\n{ echo \"$1\"; echo \"$2\"; env | grep -v '^PWD=' | wc -l; } > \"$(dirname \"$0\")/ran\"\n/bin/cat \"$3\" > \"$4\"\n",
+            "#!/bin/sh\n{ echo \"$1\"; echo \"$2\"; env; } > \"$(dirname \"$0\")/ran\"\n/bin/cat \"$3\" > \"$4\"\n",
         )
         .unwrap();
+        // A variable only this test's own environment holds: it must never reach the child (a shell adds a few of its own, which differ by
+        // system: PWD, and on macOS SHLVL, `_` and others, so the child's variables are not counted, they are named).
+        std::env::set_var(MARKER, "leaked");
         std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).unwrap();
         let dst = d.join("b");
-        super::unix::copy_in_child_with(&none, Some(&image), &src, &dst).unwrap();
+        crate::busy::retry(|| super::unix::copy_in_child_with(&none, Some(&image), &src, &dst))
+            .unwrap();
         assert_eq!(std::fs::read(&dst).unwrap(), b"bytes");
         let ran = std::fs::read_to_string(d.join("ran")).unwrap();
         let lines: Vec<&str> = ran.lines().collect();
         assert_eq!(lines[0], super::COPY_STEP_ARG);
         assert_eq!(lines[1], "--");
-        assert_eq!(
-            lines[2].trim(),
-            "0",
-            "an empty environment (the shell adds its own PWD)"
+        // The child's environment is its shell's own and nothing of the parent's: neither the marker nor any other variable the parent
+        // holds (HOME, PATH, the marker's neighbours...) reaches it, whatever else the system's shell adds.
+        let shells_own = ["PWD", "OLDPWD", "SHLVL", "_"];
+        let child: Vec<&str> = lines[2..]
+            .iter()
+            .filter_map(|l| l.split_once('=').map(|(name, _)| name))
+            .collect();
+        assert!(
+            !child.contains(&MARKER),
+            "the marker reached the child: {child:?}"
         );
+        for (name, _) in std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v))) {
+            assert!(
+                shells_own.contains(&name.as_str()) || !child.contains(&name.as_str()),
+                "{name} reached the child: {child:?}"
+            );
+        }
+        std::env::remove_var(MARKER);
         // An image that fails: an error, and nothing left at `dst`.
         let failing = d.join("failing.sh");
         std::fs::write(&failing, "#!/bin/sh\necho x > \"$4\"\nexit 1\n").unwrap();
         std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
         let dst = d.join("c");
-        assert!(super::unix::copy_in_child_with(&none, Some(&failing), &src, &dst).is_err());
+        assert!(crate::busy::retry(|| super::unix::copy_in_child_with(
+            &none,
+            Some(&failing),
+            &src,
+            &dst
+        ))
+        .is_err());
         assert!(!dst.exists());
         let _ = std::fs::remove_dir_all(&d);
     }

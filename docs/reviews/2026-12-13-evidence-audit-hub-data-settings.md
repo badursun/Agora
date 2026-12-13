@@ -78,6 +78,20 @@ policy.
 
 **Not done.** macOS's `proc_name` may also cut long names (its limit differs); not checked, a follow-up line.
 
+## Found on the way: agora-platform's lib tests flaked one run in four
+
+Not a finding of the rows above, but it blocked a clean gate for F2, so it was measured and closed (test-only). On an unchanged main, the
+lib test binary failed 6 runs of 25 on blackview, each time with "Text file busy" (ETXTBSY) in one of three tests
+(`with_no_cp_the_copy_goes_through_the_copy_step`, `a_running_copy_is_replaced_once_a_new_file_is_renamed_over_its_path`,
+`the_profile_folder_keeps_what_is_not_ours_and_what_the_kernel_still_has`): each writes a script or copies a program and runs it at once,
+while a fork in a sibling test thread still holds the new file's write descriptor until it execs (the kernel refuses to run a file open for
+writing). Fix: `busy::retry`, the retry `doctor.rs` and `agent_install.rs` already use, at the three sites and in the new T70 test. A held-
+write-descriptor test is the gated red: the kernel refuses the run (control), the retry waits for the release, and a file never released
+still comes back busy after two seconds. After it, a second flake showed (2 runs of 60):
+`a_hang_up_is_seen_only_once_the_connection_is_shut` asserts a closed peer at once, but a sibling's forked child holds a copy of the
+descriptor until it execs; it now waits up to two seconds for it, and `a_peer_another_process_still_holds_is_no_hang_up_until_it_lets_go`
+holds the peer with a real child to show the cause. Result: **0 failures in 60 runs** (and 0 in 25 on two CPUs), from 24 %.
+
 ## Observations (not defects)
 
 - `share` (`sharedClipboard.ts`) puts with `directory.membershipRevision` read after the sealing await, while the recipients come from the

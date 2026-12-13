@@ -1250,18 +1250,24 @@ mod tests {
         use std::io::Write;
         use std::os::fd::AsRawFd;
         use std::os::unix::net::UnixStream;
+        // A sibling test's forked child holds a copy of every descriptor open at the fork until it execs, so a peer this test closed can
+        // still look open for an instant: what a closed peer shows is waited for (two seconds), never asserted at once.
+        let eventually = |fd: i32, what: &str| {
+            let limit = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while !hung_up(fd).unwrap() {
+                assert!(std::time::Instant::now() < limit, "{what}");
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
         let (a, mut b) = UnixStream::pair().unwrap();
         assert!(!hung_up(a.as_raw_fd()).unwrap(), "open and idle");
         b.write_all(b"buffered").unwrap();
         assert!(!hung_up(a.as_raw_fd()).unwrap(), "open with bytes to read");
         drop(b);
-        assert!(
-            hung_up(a.as_raw_fd()).unwrap(),
-            "the peer closed, bytes still to read"
-        );
+        eventually(a.as_raw_fd(), "the peer closed, bytes still to read");
         let (c, d) = UnixStream::pair().unwrap();
         drop(d);
-        assert!(hung_up(c.as_raw_fd()).unwrap(), "the peer closed");
+        eventually(c.as_raw_fd(), "the peer closed");
         let (e, _f) = UnixStream::pair().unwrap();
         e.shutdown(std::net::Shutdown::Write).unwrap();
         assert!(
@@ -1272,6 +1278,26 @@ mod tests {
         let (g, _h) = UnixStream::pair().unwrap();
         g.shutdown(std::net::Shutdown::Both).unwrap();
         assert!(hung_up(g.as_raw_fd()).unwrap(), "this end shut both ways");
+    }
+
+    /// Why `a_hang_up_is_seen_only_once_the_connection_is_shut` waits: a peer another process still holds open (a forked child, until it
+    /// execs) is not a hang-up, and is one the moment that process lets go. Held here on purpose by a child that keeps the socket as its
+    /// standard input for a moment.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_peer_another_process_still_holds_is_no_hang_up_until_it_lets_go() {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::net::UnixStream;
+        let (c, d) = UnixStream::pair().unwrap();
+        let mut holder = std::process::Command::new("sleep")
+            .arg("0.4")
+            .stdin(std::process::Stdio::from(std::os::fd::OwnedFd::from(d)))
+            .spawn()
+            .unwrap();
+        // This end's copy is closed (the `Stdio` took it); the child's is not.
+        assert!(!hung_up(c.as_raw_fd()).unwrap(), "held open by the child");
+        holder.wait().unwrap();
+        assert!(hung_up(c.as_raw_fd()).unwrap(), "the child let go");
     }
 
     #[test]
