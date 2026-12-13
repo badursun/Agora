@@ -1,0 +1,1 @@
+- Settings → Shared no longer says a shared server at an address that needs a secret "is not given yet": the note now says each machine fills the secret in when it starts the server, and that its policy must allow the address. A machine on an older version still shows that it needs an update.

@@ -3409,7 +3409,7 @@ shared-refused-count = { $count ->
    *[other] { $count } makinede reddedildi
 }
 shared-refused-on = { $machine }: { $reason }
-shared-refused-secret-needs-launcher = gizli değer isteyen adresli bir sunucu ajanlara henüz verilmiyor
+shared-refused-secret-needs-launcher = bu makine, gizli değer isteyen adresli bir sunucuyu ajanlarına vermeyen eski bir sürümde çalışıyor; güncelleyin
 shared-refused-secret-url-not-allowed = bu makine o adrese gizli değer göndermiyor (politikadaki share.secret_urls)
 shared-refused-bridge-unavailable = bu makine ajanlarını ağdan uzak tutuyor; gizli değer isteyen adresli bir sunucu onlara ulaşamaz
 shared-refused-env-not-allowed = bir programın hangi kodu çalıştıracağını değiştiren bir değişken (PATH ya da LD_PRELOAD gibi) ayarlıyor; hiçbir paylaşılan sunucu bunu ayarlayamaz
@@ -3453,7 +3453,7 @@ shared-scope = Kapsam
 shared-url-warning-title = Ajanlar kodunuzu oraya gönderebilir
 shared-url-warning = Bir ajan projelerinizde okuduklarını bu adrese gönderebilir. Yalnızca buna güvendiğiniz bir sunucuyu paylaşın.
 shared-secret-title = Gizli değere her makine kendisi karar verir
-shared-secret = Bir makine bu sunucuyu ajanlarına yalnızca kendi politikası o gizli değerin paylaşılan sunuculara gitmesine izin veriyorsa (share.secrets) ve gizli değer makinede varsa verir. Gizli değer, sunucu başlarken makinede doldurulur ve hiçbir dosyaya yazılmaz. Gizli değer isteyen adresli sunucular henüz verilmiyor.
+shared-secret = Bir makine bu sunucuyu ajanlarına yalnızca kendi politikası o gizli değerin paylaşılan sunuculara gitmesine izin veriyorsa (share.secrets) ve gizli değer makinede varsa verir. Gizli değer, sunucu başlarken makinede doldurulur ve hiçbir dosyaya yazılmaz. Adresli bir sunucu için makinenin politikası o adrese de izin vermelidir (share.secret_urls).
 shared-publish = İmzala ve paylaş
 shared-publish-change = Değişikliği imzala ve paylaş
 shared-cancel = Vazgeç

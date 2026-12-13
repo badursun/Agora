@@ -77,8 +77,8 @@ const usesSecret = (d: Draft) => (d.runs === 'program' ? namesSecret(d.env) : d.
 // Settings → Shared (ADR-0122): the MCP servers and skills the owner gives every agent at its start, on every machine that trusts the
 // device that published them. Each publish and each removal is signed here, with this device's key; a machine checks the signature and
 // its own policy, and what a machine refused is shown on the item in words. A server whose environment names a secret gets it through
-// the machine's launcher, where that machine's policy lets it go (Amendment A); one at an address whose headers name a secret is not
-// given yet, and the form says so before it is published. A skill reaches the kinds that say how they load one (Claude Code).
+// the machine's launcher, where that machine's policy lets it go (Amendment A); one at an address whose headers name a secret goes through
+// the node's bridge (ADR-0133), which fills the secret in when it starts the server, where `share.secret_urls` lets that address have it. A skill reaches the kinds that say how they load one (Claude Code).
 export function SharedSettings({ source, machineName, projects, canSign }: {
   source: SharedSource; machineName: (id: string) => string; projects: readonly SharedProject[];
   // Whether this browser has a device key to sign with; without one the list is shown and nothing can be published.

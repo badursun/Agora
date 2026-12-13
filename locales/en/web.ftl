@@ -3553,7 +3553,7 @@ shared-refused-count = { $count ->
    *[other] Refused on { $count } machines
 }
 shared-refused-on = { $machine }: { $reason }
-shared-refused-secret-needs-launcher = a server at an address that needs a secret is not given to agents yet
+shared-refused-secret-needs-launcher = this machine runs an older version that does not give a server at an address that needs a secret to its agents; update it
 shared-refused-secret-url-not-allowed = this machine does not send secrets to that address (its policy's share.secret_urls)
 shared-refused-bridge-unavailable = this machine keeps its agents off the network, so a server at an address that needs a secret cannot reach them
 shared-refused-env-not-allowed = it sets a variable that changes which code a program runs (such as PATH or LD_PRELOAD), which no shared server may set
@@ -3594,7 +3594,7 @@ shared-scope = For
 shared-url-warning-title = Agents may send your code there
 shared-url-warning = An agent can send what it reads in your projects to this address. Share only a server you trust with that.
 shared-secret-title = Each machine decides about the secret
-shared-secret = A machine gives this server to its agents only when its own policy lets that secret go to shared servers (share.secrets) and it holds the secret. The secret is filled in on the machine when the server starts and never written to a file. A server at an address that needs a secret is not given yet.
+shared-secret = A machine gives this server to its agents only when its own policy lets that secret go to shared servers (share.secrets) and it holds the secret. The secret is filled in on the machine when the server starts and never written to a file. For a server at an address, the machine's policy must also allow that address (share.secret_urls).
 shared-publish = Sign and share
 shared-publish-change = Sign and share the change
 shared-cancel = Cancel
