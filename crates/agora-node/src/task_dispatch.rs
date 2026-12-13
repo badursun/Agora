@@ -301,6 +301,23 @@ impl Dispatches {
         self.take_untyped(|g| g.leader.as_ref().is_some_and(&ended))
     }
 
+    /// t-6653 (ADR-0169 decision 7): the prompts of the flow `sha256`'s gives of task `task_id` of `project` on this node's own board
+    /// that have not reached their agents, taken as [`Self::take_leader_gives`] takes them: the owner stopped that task's run.
+    pub(crate) fn take_flow_task_gives(
+        &self,
+        project: &str,
+        sha256: &[u8],
+        task_id: &str,
+    ) -> (Vec<Given>, Vec<(u64, Given)>) {
+        self.take_untyped(|g| {
+            !g.shared
+                && g.task_id == task_id
+                && g.leader.as_ref().is_some_and(|t| {
+                    t.project == project && t.flow.is_some_and(|f| f.as_slice() == sha256)
+                })
+        })
+    }
+
     /// ADR-0156 slice 3 (t-3205 S6, agora-ac F1): the prompts for task `task_id` that have not reached `agent`, of the hub's shared
     /// board when `shared` and of a node's own board otherwise, taken as [`Self::take_leader_gives`] takes them: the agent no longer
     /// holds the task (the owner took it back, or it was handed on), so none may be typed into it.

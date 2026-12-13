@@ -38,6 +38,9 @@ pub(super) struct StoredFlow {
     given_agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     review_task: Option<String>,
+    /// t-6653: the tasks whose run the owner stopped (written only once there is one).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    stopped: Vec<String>,
 }
 
 fn state_word(state: FlowState) -> &'static str {
@@ -89,6 +92,7 @@ pub(super) fn store(flows: &BTreeMap<String, FlowRuntime>) -> Vec<StoredFlow> {
             run: f.run.as_ref().map(agora_mesh::flow_store::store),
             given_agent: f.given_agent.clone(),
             review_task: f.review_task.clone(),
+            stopped: f.stopped.clone(),
         })
         .collect()
 }
@@ -113,6 +117,8 @@ pub(super) fn restore(
                 .as_ref()
                 .is_some_and(|a| a.is_empty() || a.len() > 256)
             || (f.run.is_some() && f.task.is_none())
+            || f.stopped.len() > agora_mesh::flow_drive::MAX_STOPPED
+            || f.stopped.iter().any(|t| task_number(t).is_none())
             || flows.contains_key(&f.project)
         {
             return Err(invalid());
@@ -141,6 +147,7 @@ pub(super) fn restore(
                 run,
                 given_agent: f.given_agent,
                 review_task: f.review_task,
+                stopped: f.stopped,
             },
         );
     }
@@ -305,6 +312,31 @@ impl LocalBoards {
         }
         self.tell_flow(flow_changed(project, &kept, state));
         Ok(true)
+    }
+}
+
+impl LocalBoards {
+    /// t-6653 (ADR-0169 decision 7): the owner's Stop of one task's run of the flow `sha256` in force for `project`, written durably
+    /// before it is answered. `flow.not_enabled` when that flow is not the one kept, not enabled, or holds no run of `task`. The cards
+    /// are not touched here: the caller takes back the gives not typed yet and ends a check out for the task.
+    pub(in crate::mesh_server) fn stop_flow_run(
+        &mut self,
+        mesh: &Mutex<Mesh>,
+        project: &str,
+        sha256: &[u8],
+        task: &str,
+    ) -> Result<agora_mesh::flow_drive::StoppedRun, agora_protocol::Error> {
+        let not_enabled = || agora_protocol::Error::new(agora_protocol::ErrorCode::FlowNotEnabled);
+        let Some(before) = self.flows.get(project) else {
+            return Err(not_enabled());
+        };
+        if before.sha256.as_slice() != sha256 || before.state != FlowState::Enabled {
+            return Err(not_enabled());
+        }
+        let mut next = before.clone();
+        let stopped = next.stop_task(task).ok_or_else(not_enabled)?;
+        self.write_flow(mesh, project, next, None)?;
+        Ok(stopped)
     }
 }
 

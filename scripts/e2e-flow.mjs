@@ -12,6 +12,7 @@
 //   and its details (read from desk) show the edge's note and the check's output; the back edge to a reported task waits for the owner
 //   (t-6003 Q7(b) is off).
 // - The Flow page, opened afresh, shows the two checks of this hour as desk's board counted them (ADR-0176's `FlowInForce.use`).
+// - Stop for this task on task 2's card (t-6653): its run ends with no refusal, and the flow goes on with task 3.
 // - Stop from the window: the flow is stopped.
 // - Each check prints `ok` or `FAIL`. Exits 1 if any check failed.
 // Needs the normal browser-harness prerequisites. AGORA_TEST_WEB names a built web folder (else apps/web/dist). Uses the window shell.
@@ -295,6 +296,30 @@ try {
   check(!!paused && /tests failed/i.test(paused), 'with the edge\'s note');
   check(!!paused && /did not match|pass/.test(paused), 'and the check\'s output');
   check((await holder(t2)) !== r, 'no review task is given for a failed check');
+
+  // ---- Stop for this task (t-6653): task 2's run ends alone; the flow goes on and gives the next task.
+  // It sits in the card's Details, in its Flow section.
+  await openBoard();
+  await card2.first().getByRole('button', { name: /^Details for / }).first().click();
+  const dialog = page.getByRole('dialog').first();
+  const stopTask = dialog.locator('[data-flow-stop="task"]');
+  const stopOffered = await until(async () => (await stopTask.count()) > 0, 15000);
+  check(!!stopOffered, 'task 2\'s details offer Stop for this task');
+  if (stopOffered) {
+    await stopTask.first().click();
+    const confirmTask = page.getByRole('dialog').getByRole('button', { name: /^Stop/ }).last();
+    await confirmTask.waitFor();
+    await confirmTask.click();
+    await sleep(1500);
+    const stopAlert = await dialog.locator('[role=alert]').innerText().catch(() => '');
+    check(!stopAlert, `Stop for this task is taken, with no refusal (${flat(stopAlert) || 'no alert'})`);
+    await page.keyboard.press('Escape');
+    const runGone = await until(async () => (await card2.first().locator('[data-flow-run]').count()) === 0, 30000);
+    check(!!runGone, 'task 2\'s card no longer shows a flow run');
+  }
+  const t3 = (await ml.tool('task_create', { title: 'e2e flow: third' }))?.task_id;
+  const given3 = await until(async () => (await holder(t3)) === d, 30000);
+  check(!!t3 && !!given3, `the flow, still running, takes task 3 and gives it to D (${said(await task(ml, t3))})`);
 
   // ---- Stop, from the window.
   flowPage = await openFlow();

@@ -490,9 +490,6 @@ impl Hub {
         if stop.flow_sha256.len() != 32 {
             return Err(invalid("flow_sha256"));
         }
-        if !stop.task_id.is_empty() {
-            return Err(not_enabled());
-        }
         if self.superseded().is_some() {
             return Err(Error::new(ErrorCode::BoardUnavailable).with("project_id", project));
         }
@@ -509,6 +506,39 @@ impl Hub {
             return Err(not_enabled());
         }
         let checkpoint = self.boards.checkpoint(project);
+        if !stop.task_id.is_empty() {
+            // t-6653 (ADR-0169 decision 7): one task's run ends; the flow goes on and its next take passes over the task. The machines
+            // are not told: today's nodes read a relayed stop as the whole flow's (Amendment A decision 1). A check out for the task
+            // is answered into a run that no longer waits for it, so its answer is dropped; a give already carried stays with its agent.
+            let Some(ended) = flow.run.stop_task(&stop.task_id) else {
+                return Err(not_enabled());
+            };
+            let step_id = <v1::FlowStatement as prost::Message>::decode(kept.statement.as_slice())
+                .ok()
+                .and_then(|s| agora_core::flow::parse(&s.flow).ok())
+                .and_then(|f| f.steps.get(ended.step).map(|s| s.id.clone()))
+                .unwrap_or_default();
+            let name = <v1::FlowStatement as prost::Message>::decode(kept.statement.as_slice())
+                .map(|s| s.name)
+                .unwrap_or_default();
+            let taken: Vec<agora_mesh::flow_drive::Taken> = std::iter::once(ended.task.clone())
+                .chain(ended.review_task.clone())
+                .map(|task| agora_mesh::flow_drive::Taken {
+                    task,
+                    step_id: step_id.clone(),
+                    why: "stopped",
+                    went_back: ended.went_back,
+                })
+                .collect();
+            let bodies = flow_step_bodies(project, &name, &flow.by, &taken, now_ms);
+            self.boards.set_flow(project, Some(flow));
+            if let Err(e) = self.store_board(g, project, &key, bodies, (&[], None), now_ms) {
+                self.boards.restore(project, checkpoint);
+                crate::log_line!("flow: shared board {project} not stored: {e:?}");
+                return Err(Error::new(ErrorCode::Internal).with("incident_id", "board.store"));
+            }
+            return Ok(flow_info(project, &kept, FlowState::Enabled));
+        }
         // Its run waits where it stands; the same flow enabled again goes on with it (t-6003 Q4).
         flow.run.move_to(FlowState::Stopped);
         self.boards.set_flow(project, Some(flow));

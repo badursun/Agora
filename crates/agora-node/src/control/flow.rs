@@ -217,9 +217,22 @@ fn flow_stop(
     if stop.flow_sha256.len() != 32 {
         return Err(invalid("flow_sha256"));
     }
-    // One task's run is stopped by the runner (t-6003 S3b-3); until then there is none to stop.
+    // t-6653 (ADR-0169 decision 7): one task's run. The run is ended first, so the flow no longer holds the task and its next take
+    // passes over it; then its gives not typed yet are taken back and a check out for it is ended. One typed stays with its agent.
     if !stop.task_id.is_empty() {
-        return Err(Error::new(ErrorCode::FlowNotEnabled));
+        let ended = mesh.stop_flow_run(&stop.project_id, &stop.flow_sha256, &stop.task_id)?;
+        for task in std::iter::once(&ended.task).chain(ended.review_task.as_ref()) {
+            let taken =
+                mesh.dispatches()
+                    .take_flow_task_gives(&stop.project_id, &stop.flow_sha256, task);
+            super::team::give_back_untyped(ctx, mesh, taken, "flow: a task's run stopped");
+            if let Some(checks) = mesh.flow_checks() {
+                checks.end(&stop.project_id, &stop.flow_sha256, Some(task.as_str()));
+            }
+        }
+        return mesh
+            .flow_info(&stop.project_id)
+            .ok_or_else(|| Error::new(ErrorCode::FlowNotEnabled));
     }
     let stopped = mesh.stop_flow(&stop.project_id, &stop.flow_sha256)?;
     // ADR-0169 decision 7: no new step starts, and its gives not yet typed are taken back; one typed stays with its agent.
@@ -842,6 +855,65 @@ next = "take"
         assert_eq!(
             n.mesh.flow_info(P).unwrap().state,
             FlowState::Expired as i32
+        );
+    }
+
+    /// t-6653 (ADR-0169 decision 7): the owner's Stop of one task's run ends that run only. The flow stays in force, the run is ended
+    /// as stopped, and the card is not taken again by the flow's next take; another task is.
+    #[test]
+    fn a_stop_of_one_tasks_run_ends_that_run_and_the_flow_goes_on() {
+        let n = led("flow-stop-task");
+        guarded(&n);
+        let first = agent_task(&n, "work");
+        let flow = info(
+            &n,
+            statement(&n.owner, "dev-1", template(false), bound(), 1),
+        )
+        .unwrap();
+        let mut cache = crate::mesh_server::flow_driver::FlowCache::default();
+        let now = crate::grants::now_ms();
+        n.mesh.drive_flows(now, &mut cache);
+        let stored = |n: &Node| -> serde_json::Value {
+            serde_json::from_slice(&n.store().unwrap()).unwrap()
+        };
+        assert_eq!(stored(&n)["flows"][0]["task"], first.as_str());
+        let stopped = info(
+            &n,
+            Cmd::FlowStop(v1::FlowStop {
+                project_id: P.into(),
+                flow_sha256: flow.flow_sha256.clone(),
+                task_id: first.as_str().into(),
+            }),
+        )
+        .unwrap();
+        assert_eq!(stopped.state, FlowState::Enabled as i32, "the flow goes on");
+        assert_eq!(
+            n.mesh.flow_info(P).unwrap().state,
+            FlowState::Enabled as i32
+        );
+        let s = stored(&n);
+        assert!(
+            s["flows"][0].get("task").is_none() || s["flows"][0]["run"]["phase"]["kind"] == "ended",
+            "the task's run is over: {s}"
+        );
+        // Another task is taken next, never the stopped one again.
+        let second = agent_task(&n, "more");
+        n.mesh.drive_flows(now + 1000, &mut cache);
+        n.mesh.drive_flows(now + 2000, &mut cache);
+        assert_eq!(stored(&n)["flows"][0]["task"], second.as_str());
+        // A stop naming a task the flow does not hold is refused.
+        assert_eq!(
+            info(
+                &n,
+                Cmd::FlowStop(v1::FlowStop {
+                    project_id: P.into(),
+                    flow_sha256: flow.flow_sha256.clone(),
+                    task_id: "t-nope".into(),
+                }),
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::FlowNotEnabled
         );
     }
 

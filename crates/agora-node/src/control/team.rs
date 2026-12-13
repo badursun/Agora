@@ -281,7 +281,21 @@ pub(crate) fn withdraw_leader_gives(
     let Some(mesh) = ctx.mesh.as_ref() else {
         return 0;
     };
-    let (held, queued) = mesh.dispatches().take_leader_gives(ended);
+    let taken = mesh.dispatches().take_leader_gives(ended);
+    give_back_untyped(ctx, mesh, taken, "team: leader changed")
+}
+
+/// The gives `taken` (held, and queued with their tags) given back: out of each agent's queue first, then their cards released. Returns
+/// how many. `why` heads the log line.
+pub(crate) fn give_back_untyped(
+    ctx: &ControlContext,
+    mesh: &crate::mesh_server::MeshServer,
+    (held, queued): (
+        Vec<crate::task_dispatch::Given>,
+        Vec<(u64, crate::task_dispatch::Given)>,
+    ),
+    why: &str,
+) -> usize {
     let now = crate::grants::now_ms();
     let mut back: Vec<crate::task_dispatch::Given> = held;
     for (tag, given) in queued {
@@ -293,7 +307,7 @@ pub(crate) fn withdraw_leader_gives(
     }
     for given in &back {
         crate::log_line!(
-            "team: leader changed: task {} given back from {}",
+            "{why}: task {} given back from {}",
             given.task_id,
             given.agent.as_str()
         );

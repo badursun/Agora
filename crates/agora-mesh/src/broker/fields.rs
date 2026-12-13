@@ -790,9 +790,21 @@ impl Mesh {
         given_back: bool,
         label: Option<&str>,
     ) -> Option<TaskId> {
+        self.flow_next_task_but(project, given_back, label, &[])
+    }
+
+    /// [`Self::flow_next_task`], passing over the tasks in `skip` (t-6653: those whose run the owner stopped under the flow in force).
+    pub fn flow_next_task_but(
+        &self,
+        project: &str,
+        given_back: bool,
+        label: Option<&str>,
+        skip: &[String],
+    ) -> Option<TaskId> {
         let label = label.map(|l| l.trim().to_lowercase());
         self.tasks
             .iter()
+            .filter(|(id, _)| !skip.iter().any(|s| s == id.as_str()))
             .filter(|(_, row)| {
                 row.project == project
                     && !row.is_archived()

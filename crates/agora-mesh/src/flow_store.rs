@@ -256,6 +256,9 @@ pub struct StoredRuntime {
     given_agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     review_task: Option<String>,
+    /// t-6653: the tasks whose run the owner stopped (written only once there is one, so a store without any reads as before).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    stopped: Vec<String>,
 }
 
 /// A board's task id (`t-<n>`, n > 0, as the board writes it).
@@ -275,6 +278,7 @@ pub fn store_runtime(rt: &crate::flow_drive::FlowRuntime) -> StoredRuntime {
         run: rt.run.as_ref().map(store),
         given_agent: rt.given_agent.clone(),
         review_task: rt.review_task.clone(),
+        stopped: rt.stopped.clone(),
     }
 }
 
@@ -293,6 +297,8 @@ pub fn restore_runtime(
             .as_ref()
             .is_some_and(|a| a.is_empty() || a.len() > 256)
         || (s.run.is_some() && s.task.is_none())
+        || s.stopped.len() > crate::flow_drive::MAX_STOPPED
+        || s.stopped.iter().any(|t| !task_id_ok(t))
     {
         return None;
     }
@@ -316,6 +322,7 @@ pub fn restore_runtime(
         run,
         given_agent: s.given_agent,
         review_task: s.review_task,
+        stopped: s.stopped,
     })
 }
 
@@ -413,6 +420,7 @@ mod tests {
         rt.task = Some("t-4".into());
         rt.given_agent = Some("n2/dev".into());
         rt.review_task = Some("t-9".into());
+        rt.stopped = vec!["t-2".into(), "t-3".into()];
         rt.run = Some(RunState {
             step: 2,
             phase: Phase::Given { claim_revision: 3 },
@@ -455,6 +463,7 @@ mod tests {
             r#"{"review_task":"t-04"}"#,
             r#"{"given_agent":""}"#,
             r#"{"next_take":64}"#,
+            r#"{"stopped":["t-01"]}"#,
         ] {
             let s: StoredRuntime = serde_json::from_str(broken).unwrap();
             assert_eq!(

@@ -86,6 +86,21 @@ impl MeshServer {
         info.ok_or_else(|| Error::new(ErrorCode::FlowNotEnabled))
     }
 
+    /// t-6653 (ADR-0169 decision 7): the owner's Stop of the run of `task` under the flow `sha256` in force on this node's board for
+    /// `project`; the flow goes on. `flow.not_enabled` when it holds no such run.
+    pub(crate) fn stop_flow_run(
+        &self,
+        project: &str,
+        sha256: &[u8],
+        task: &str,
+    ) -> Result<agora_mesh::flow_drive::StoppedRun, Error> {
+        let mut boards = self.local_boards.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(board) = boards.as_mut().filter(|b| b.has_project(project)) else {
+            return Err(Error::new(ErrorCode::FlowNotEnabled));
+        };
+        board.stop_flow_run(&self.mesh, project, sha256, task)
+    }
+
     /// The flow kept for `project` as the window reads it, if one is.
     #[allow(dead_code)] // The runner (S3b-3) and the snapshot read it.
     pub(crate) fn flow_info(&self, project: &str) -> Option<v1::FlowInfo> {

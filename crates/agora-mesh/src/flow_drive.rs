@@ -46,6 +46,24 @@ pub struct FlowRuntime {
     pub given_agent: Option<String>,
     /// t-6003 Q7(a): the review task the flow made for the task in hand.
     pub review_task: Option<String>,
+    /// t-6653 (ADR-0169 decision 7): the tasks whose run the owner stopped under this flow, newest last, at most [`MAX_STOPPED`]. A
+    /// `take` passes over them, so a card stopped while still open is never taken again by the same flow.
+    pub stopped: Vec<String>,
+}
+
+/// The most stopped tasks a flow's run keeps ([`FlowRuntime::stopped`]); the oldest goes first.
+pub const MAX_STOPPED: usize = 64;
+
+/// What the owner's Stop of one task's run ended ([`FlowRuntime::stop_task`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoppedRun {
+    /// The task in hand.
+    pub task: String,
+    /// The review task the flow made for it, if any.
+    pub review_task: Option<String>,
+    /// The step the run stood at, and how many times it went back.
+    pub step: usize,
+    pub went_back: u32,
 }
 
 impl FlowRuntime {
@@ -59,7 +77,37 @@ impl FlowRuntime {
             run: None,
             given_agent: None,
             review_task: None,
+            stopped: Vec::new(),
         }
+    }
+
+    /// t-6653 (ADR-0169 decision 7): the owner's Stop of the run of `task`, the task in hand or the review task the flow made for it.
+    /// The run ends: the flow holds no task, and both are kept in [`Self::stopped`] so its next `take` passes over them. `None` when
+    /// the flow holds no such run. The cards are left as they stand (one given stays with its agent); the writer takes back the gives not
+    /// typed yet and ends a check out for it.
+    pub fn stop_task(&mut self, task: &str) -> Option<StoppedRun> {
+        let held = self.task.clone()?;
+        if held != task && self.review_task.as_deref() != Some(task) {
+            return None;
+        }
+        let run = self.run.take();
+        let review_task = self.review_task.take();
+        self.task = None;
+        self.given_agent = None;
+        for id in std::iter::once(held.clone()).chain(review_task.clone()) {
+            if !self.stopped.contains(&id) {
+                if self.stopped.len() == MAX_STOPPED {
+                    self.stopped.remove(0);
+                }
+                self.stopped.push(id);
+            }
+        }
+        Some(StoppedRun {
+            task: held,
+            review_task,
+            step: run.as_ref().map_or(0, |r| r.step),
+            went_back: run.as_ref().map_or(0, |r| r.loop_count),
+        })
     }
 }
 
@@ -77,6 +125,7 @@ impl FlowRuntime {
             });
             runtime.given_agent = old.given_agent.clone();
             runtime.review_task = old.review_task.clone();
+            runtime.stopped = old.stopped.clone();
         }
         runtime
     }
@@ -547,8 +596,12 @@ fn decide_step(
                 log.push(format!("flow: {project} {name}: paused ({p:?})"));
             }
             Idle::Take { column, label } => {
-                let found =
-                    mesh.flow_next_task(project, column == TakeColumn::Blocked, label.as_deref())?;
+                let found = mesh.flow_next_task_but(
+                    project,
+                    column == TakeColumn::Blocked,
+                    label.as_deref(),
+                    &rt.stopped,
+                )?;
                 log.push(format!(
                     "flow: {project} {name}: took task {}",
                     found.as_str()
@@ -985,5 +1038,49 @@ mod use_told_tests {
         assert!(told.due("p", [2; 32], counts(0, 0), 31_001).is_some());
         // A clock that went back does not hold a change for good.
         assert!(told.due("p", [2; 32], counts(1, 0), 1_000).is_some());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod stop_tests {
+    use super::*;
+
+    /// t-6653: the owner's Stop of one task's run ends that run, by the task or by the review task the flow made for it; both are kept
+    /// for the next take to pass over, at most [`MAX_STOPPED`], the oldest first out; a task the flow does not hold stops nothing.
+    #[test]
+    fn a_stop_of_one_tasks_run_ends_it_and_keeps_the_task_out_of_the_next_take() {
+        let mut rt = FlowRuntime::enabled([3; 32]);
+        assert_eq!(rt.stop_task("t-1"), None, "nothing in hand");
+        rt.task = Some("t-1".into());
+        rt.review_task = Some("t-2".into());
+        rt.given_agent = Some("dev".into());
+        assert_eq!(rt.stop_task("t-9"), None, "not this flow's run");
+        let stopped = rt.stop_task("t-2").unwrap();
+        assert_eq!(
+            (stopped.task.as_str(), stopped.review_task.as_deref()),
+            ("t-1", Some("t-2"))
+        );
+        assert_eq!(
+            (rt.task.clone(), rt.run.clone(), rt.review_task.clone()),
+            (None, None, None)
+        );
+        assert_eq!(rt.given_agent, None);
+        assert_eq!(rt.stopped, vec!["t-1".to_string(), "t-2".to_string()]);
+        // The same flow enabled again keeps them; another flow starts without.
+        assert_eq!(
+            FlowRuntime::enabled_again([3; 32], Some(&rt)).stopped,
+            rt.stopped
+        );
+        assert!(FlowRuntime::enabled_again([4; 32], None).stopped.is_empty());
+        for n in 3..(3 + MAX_STOPPED) {
+            rt.task = Some(format!("t-{n}"));
+            rt.stop_task(&format!("t-{n}")).unwrap();
+        }
+        assert_eq!(rt.stopped.len(), MAX_STOPPED);
+        assert!(
+            !rt.stopped.contains(&"t-1".to_string()),
+            "the oldest went first"
+        );
     }
 }

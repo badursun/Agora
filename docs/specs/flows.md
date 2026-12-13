@@ -124,8 +124,11 @@ drop a flow it cannot read) with what it has done since it was enabled: its stat
 with the statement. Enabling the very same flow again (at the next version) goes on with its task in hand; another one starts afresh.
 
 `FlowStop` names the flow in force by its `flow_sha256`; it is written durably before it is answered, and the flow is no longer in
-force (`flow.not_enabled` when it is not the flow kept or it is not enabled). Stopping one task's run (`task_id`) comes with the runner.
-It checks no caller, because only the node's own control socket brings it; when a hub relays a `FlowStop` (S3d), the node takes it
+force (`flow.not_enabled` when it is not the flow kept or it is not enabled). With `task_id` it stops one task's run instead (t-6653,
+decision 7): that of the task in hand, or of the review task the flow made for it (`flow.not_enabled` when the flow holds no such run).
+The flow stays enabled, the run ends and is written durably first, and both tasks are kept with the flow (at most 64, the oldest first
+out) so its next `take` passes over them; then the gives of that task not typed yet are taken back and a check out for it is ended.
+A card already given stays with its agent, and the flow goes on with its next task. It checks no caller, because only the node's own control socket brings it; when a hub relays a `FlowStop` (S3d), the node takes it
 only from the owner's devices or under the project leader's grant (ADR-0169), never from any window.
 
 ## Running a flow on a node's board
@@ -232,6 +235,11 @@ by the check's own time and a minute more, a link gone, or a hub restart with th
 by itself, and the owner enabling the flow again resumes it. A shared card shows its run as a machine's card does: the hub states it
 with each change of the card it stores (`TaskChanged.flow_run`), and again, the card otherwise as it stands, when only the run moved
 (a give answered, a check sent, a pause), a restatement that moves no claim revision, so the holder's checkpoint stays.
+The owner's Stop of one task's run (`FlowStop.task_id`, t-6653) ends it here as on a machine's board: the run ends, the history entry
+is `<step> · stopped · went back <n>` on the task (and the review task the flow made for it), and the next `take` passes over both.
+The machines are not told, because a node of today reads a relayed `FlowStop` as the whole flow's (Amendment A decision 1): a give
+already on its way is refused at its claim (its run is gone), one already claimed stays with its agent, and a check out for the task
+runs to its end on its machine, its answer dropped.
 
 ## How a node runs a check
 

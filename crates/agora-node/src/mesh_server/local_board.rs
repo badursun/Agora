@@ -3394,6 +3394,7 @@ mod tests {
                 run: None,
                 given_agent: None,
                 review_task: Some(ids[1].as_str().to_owned()),
+                stopped: Vec::new(),
             },
         );
         one_more(&mut board, &mesh);

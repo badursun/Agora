@@ -2589,6 +2589,58 @@ mod hub_tests {
         drop(hub);
         let _ = std::fs::remove_dir_all(dir);
 
+        // t-6653: the owner's Stop of that task's run while its give is on the way: the flow stays enabled, the claim moves nothing,
+        // the step is in the task's history, and the next take passes over the card. A task the flow does not hold stops nothing.
+        let (hub, _link, mut rx, dir) = open("stopped-task", shared.clone());
+        assert_eq!(hub.drive_shared_flows(now), 1);
+        let d = gives(&mut rx).remove(0);
+        let stop_task = |task: &str| v::CommandRequest {
+            command: Some(Cmd::FlowStop(v::FlowStop {
+                project_id: "p".into(),
+                flow_sha256: sha.clone(),
+                task_id: task.into(),
+            })),
+            ..Default::default()
+        };
+        assert_eq!(
+            hub.shared_flow_command(&stop_task("t-9"), "owner", now)
+                .unwrap()
+                .unwrap_err()
+                .code,
+            agora_protocol::ErrorCode::FlowNotEnabled
+        );
+        let info = hub
+            .shared_flow_command(&stop_task("t-1"), "owner", now)
+            .unwrap()
+            .unwrap();
+        assert_eq!(info.state, v::FlowState::Enabled as i32, "the flow goes on");
+        let run = hub.boards.flow("p").unwrap().1.run;
+        assert_eq!(
+            (run.task, run.run, run.stopped),
+            (None, None, vec!["t-1".to_string()])
+        );
+        assert!(!ok(&claim(&hub, &d)), "the give's claim moves nothing");
+        assert_eq!(
+            hub.boards.board_task("p", "t-1").unwrap().status,
+            TaskStatus::Open
+        );
+        assert!(
+            given_steps(&hub)
+                .last()
+                .is_some_and(|s| s.ends_with(" · stopped · went back 0")),
+            "{:?}",
+            given_steps(&hub)
+        );
+        assert_eq!(
+            hub.drive_shared_flows(now + 1_000),
+            0,
+            "nothing else to take"
+        );
+        assert!(gives(&mut rx).is_empty());
+        assert!(hub.boards.flow("p").unwrap().1.run.task.is_none());
+        drop(hub);
+        let _ = std::fs::remove_dir_all(dir);
+
         // S3d-4b: once the developer reported the task, the check is stored as sent and goes to its machine; its answer, taken once,
         // moves the run on with the check's history. A refusal pauses the run (refused), a lost answer and a hub restart pause it as lost.
         let reported = |tag: &str| {
