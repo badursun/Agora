@@ -1,1 +1,1 @@
-- Mark a plan limit as exhausted only when the reported usage reaches 100% (F2735).
+- A plan limit is marked as used up only when the reported usage reaches 100%; 99.6% no longer shows as used up.

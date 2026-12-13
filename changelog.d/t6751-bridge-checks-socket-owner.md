@@ -1,1 +1,1 @@
-- `agora mesh stdio` checks that the node's socket is served by you before it sends anything, on its first connection and on every reconnect; a socket served by another user is refused and retried (ADR-0075, t-6751).
+- Local agent connections now check that the local Agora service belongs to your own user account before sending anything, and refuse another user's socket (ADR-0075).

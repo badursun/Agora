@@ -1,1 +1,1 @@
-- Prevent forgetting an agent while it is still stopping or resuming (F2732).
+- You can no longer forget an agent while it is still stopping or resuming; doing so used to leave it stuck.

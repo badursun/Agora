@@ -1,1 +1,2 @@
-- Reaching the hub through `tailscale serve` and a reverse proxy together now works without naming the tailnet address twice: the names its certificate carries and the host of `public-url` answer too, and notices link to the way in that is on when `public-url` says nothing. With `tailscale serve` alone, a request that came through it with a Host or Origin that is not the hub's name is now refused (ADR-0067 Amendment A).
+- Reaching your Agora through `tailscale serve` and a reverse proxy together now works without naming your Tailscale address twice, and notices link to the address that is on when `public-url` says nothing.
+- With `tailscale serve` alone, a request that came through it for an address that is not your Agora's own is now refused (ADR-0067).

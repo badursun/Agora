@@ -1,1 +1,1 @@
-- With automatic resume on, the structured agents (WrongStack, opencode, Antigravity over ACP) now come back after a restart without you listing their kinds; the folders you listed still decide where, and a `resume.kinds` line of yours is still exactly your list (ADR-0093).
+- With automatic resume on, chat agents (WrongStack, opencode, Antigravity) now resume after a restart without listing their kinds; a custom `resume.kinds` list still applies (ADR-0093).

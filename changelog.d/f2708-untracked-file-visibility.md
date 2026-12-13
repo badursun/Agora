@@ -1,1 +1,1 @@
-- Apply file visibility rules when preparing a diff for an untracked symbolic link (F2708).
+- Diffs and Changes now apply your file visibility rules to untracked symbolic links, so excluded targets are not shown.

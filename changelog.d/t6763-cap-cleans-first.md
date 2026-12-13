@@ -1,2 +1,1 @@
-- A start over the cap on the node's worktree folder now lets the node's clean-up run first, for up to 20 seconds, and is refused only
-  if that did not free enough, instead of being refused at once (ADR-0064 decision 6, t-6763).
+- Starting an agent when a machine's workspaces folder has reached its size limit now runs a clean-up first (up to 20 seconds) instead of failing at once (ADR-0064).

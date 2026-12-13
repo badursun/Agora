@@ -1,1 +1,1 @@
-- A comment or review that Agora sends to GitHub ends with a hidden marker naming only its own action, so a reply lost on the way is matched to the one comment it wrote, even when another says the same words (ADR-0146, t-6185).
+- Comments and reviews Agora posts to GitHub now carry a hidden marker, so a retry after a dropped connection finds the original comment instead of posting a duplicate (ADR-0146).

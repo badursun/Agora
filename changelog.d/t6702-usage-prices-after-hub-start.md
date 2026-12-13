@@ -1,2 +1,1 @@
-- `agora usage` prices a model id that only its provider's prefix makes unambiguous right after your hub starts: the hub now asks each
-  machine for its agent kinds as it connects, instead of waiting for a window to (ADR-0033, t-6702).
+- Cost totals in `agora usage` now price models correctly right after Agora starts, without waiting for a window to open first (ADR-0033).

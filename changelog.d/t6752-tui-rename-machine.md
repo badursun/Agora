@@ -1,1 +1,1 @@
-- The terminal client can name a machine (the owner's: **Name this machine** in the palette, or `machines.rename`), and shows a machine's display name first, with its host name and id beside it in the Machines list (ADR-0073 Amendment A, t-6752).
+- You can now rename a machine from the terminal client's command palette (**Name this machine**), and the Machines list shows its chosen name first beside its host name (ADR-0073).
