@@ -820,6 +820,7 @@ impl LocalBoards {
             })
             .collect();
         let mut reasons = reasons;
+        let present: BTreeSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
         // A link must name a card that opens, of the same project and made before it; setting one aside may take others with it.
         loop {
             let open: BTreeMap<&str, &str> = rows
@@ -835,6 +836,14 @@ impl LocalBoards {
                 }
                 let own = task_number(&row.id).ok_or_else(invalid)?;
                 if row.parents.iter().chain(&row.dependencies).any(|linked| {
+                    // A done card waits on nothing: the card it names may be one retention removed (the older done cards go once a
+                    // project has more than `KEEP_DONE`), so a link to an id the store does not hold at all is kept for a done row, as
+                    // the board kept it in memory; the id must still be an earlier one. A link to a card the store holds but sets aside
+                    // is still a reason to set the row aside.
+                    let removed = row.state == State::Done && !present.contains(linked.as_str());
+                    if removed {
+                        return task_number(linked).is_none_or(|id| id >= own);
+                    }
                     open.get(linked.as_str()) != Some(&row.project.as_str())
                         || task_number(linked).is_none_or(|id| id >= own)
                 }) {
@@ -2224,6 +2233,42 @@ mod tests {
     }
 
     /// t-6454: the card an agent held claimed is said with its holder, whose claim ends with it.
+    /// t-6718: a done row's link to a card the store no longer holds is kept (retention removed it), but one to a card the store holds
+    /// and sets aside still sets the done row aside: only a card that is gone, not a damaged one, is a link a done card may lose.
+    #[test]
+    fn a_done_card_linked_to_a_card_set_aside_is_set_aside_with_it() {
+        let dir = fresh_dir("rows-aside-done-link");
+        let ids = board_of(
+            &dir,
+            &[("kept", None), ("broken", None), ("done after it", None)],
+            2,
+        );
+        // A card that says claimed with no owner is unreadable; the claimed card is finished by its holder.
+        spoil(&dir, &ids[1], |row| row["state"] = json!("claimed"));
+        let broken = ids[1].as_str().to_owned();
+        spoil(&dir, &ids[2], |row| {
+            row["state"] = json!("done");
+            row["dependencies"] = json!([broken]);
+        });
+        let mut m = Mesh::new(Limits::default());
+        let mut board = LocalBoards::open(&dir, "n", &["p".into()].into(), &mut m)
+            .unwrap()
+            .unwrap();
+        assert_eq!(titles(&m), ["kept"]);
+        let aside: Vec<(String, &str)> = board
+            .take_set_aside()
+            .into_iter()
+            .map(|a| (a.id, a.reason))
+            .collect();
+        assert_eq!(
+            aside,
+            [
+                (ids[1].as_str().to_owned(), "entry"),
+                (ids[2].as_str().to_owned(), "link")
+            ]
+        );
+    }
+
     #[test]
     fn a_claimed_card_set_aside_names_its_holder() {
         let dir = fresh_dir("rows-aside-claimed");
@@ -3431,6 +3476,174 @@ mod tests {
         let (_, mesh) = reopen(&dir);
         assert_eq!(done(&mesh), KEEP_DONE, "gone through a restart");
         assert!(!mesh.lock().unwrap().has_task(gone[0]));
+    }
+
+    /// t-6718 (review card): the trim and a finished child's parent. A removed card's done children keep the parent id (both are done,
+    /// so nothing waits on it; `docs/specs/mesh-tools.md`), the board and its store go on loading with a parent that is gone, and a
+    /// parent that a card not done still points at is not trimmed.
+    #[test]
+    fn a_trimmed_done_parent_leaves_its_done_child_whole_and_one_with_an_open_child_stays() {
+        let dir = fresh_dir("retention-parent");
+        let limits = Limits {
+            tasks_per_window: 100_000,
+            ..Limits::default()
+        };
+        let mut active = Mesh::new(limits);
+        let mut board = LocalBoards::open_with(&dir, "n", &["p".into()].into(), &mut active, true)
+            .unwrap()
+            .unwrap();
+        let mesh = Mutex::new(active);
+        let a = AgentId::new("a");
+        mesh.lock().unwrap().register(agent_in("a", "p"));
+        let finish = |m: &mut Mesh, id: &TaskId| -> Result<(), agora_protocol::Error> {
+            m.task_claim(&a, id.as_str())
+                .map_err(|e| e.to_error(&m.limits()))?;
+            m.task_complete(&a, id.as_str(), "ok")
+                .map_err(|e| e.to_error(&m.limits()))?;
+            if m.review_enabled("p") {
+                m.review_decide("p", id.as_str(), 1, "owner", true, 1)
+                    .map_err(|e| e.to_error(&m.limits()))?;
+            }
+            Ok(())
+        };
+        let (done_parent, done_child, held_parent, open_child) = board
+            .mutate(&mesh, "p", |m| {
+                m.enable_review("p");
+                let lim = |m: &Mesh| m.limits();
+                let done_parent = m
+                    .task_create(&a, "done parent", "", &[])
+                    .map_err(|e| e.to_error(&lim(m)))?;
+                let done_child = m
+                    .task_create_subtask(&a, "done child", "", &[], done_parent.as_str())
+                    .map_err(|e| e.to_error(&lim(m)))?;
+                let held_parent = m
+                    .task_create(&a, "held parent", "", &[])
+                    .map_err(|e| e.to_error(&lim(m)))?;
+                let open_child = m
+                    .task_create_subtask(&a, "open child", "", &[], held_parent.as_str())
+                    .map_err(|e| e.to_error(&lim(m)))?;
+                // Done, oldest first: the parent an open child points at, the other parent, its child; then fillers up to one card
+                // past the kept ones, so the trim has one card to take: the oldest it may, which is not the held parent.
+                finish(m, &held_parent)?;
+                finish(m, &done_parent)?;
+                finish(m, &done_child)?;
+                for i in 0..KEEP_DONE - 2 {
+                    let id = m
+                        .task_create(&a, &format!("filler {i}"), "", &[])
+                        .map_err(|e| e.to_error(&lim(m)))?;
+                    finish(m, &id)?;
+                }
+                Ok((done_parent, done_child, held_parent, open_child))
+            })
+            .unwrap();
+        // The next change trims the oldest done cards past the kept ones.
+        board
+            .mutate(&mesh, "p", |m| {
+                m.task_create(&a, "next", "", &[])
+                    .map_err(|e| e.to_error(&m.limits()))?;
+                Ok(())
+            })
+            .unwrap();
+        let state = |mesh: &Mutex<Mesh>| {
+            let rows = mesh.lock().unwrap().export_tasks().1;
+            let find = |id: &TaskId| rows.iter().find(|r| r.id == *id).cloned();
+            (
+                find(&done_parent),
+                find(&done_child),
+                find(&held_parent),
+                find(&open_child),
+            )
+        };
+        let check = |mesh: &Mutex<Mesh>, when: &str| {
+            let (dp, dc, hp, oc) = state(mesh);
+            assert!(dp.is_none(), "{when}: the done parent was trimmed");
+            let dc = dc.unwrap_or_else(|| panic!("{when}: the done child went with its parent"));
+            assert_eq!(
+                dc.parent_task_id.as_ref(),
+                Some(&done_parent),
+                "{when}: the child keeps the parent id"
+            );
+            assert_eq!(dc.status, TaskStatus::Done, "{when}");
+            assert!(
+                hp.is_some(),
+                "{when}: a parent an open child points at stays"
+            );
+            assert_eq!(
+                oc.unwrap().parent_task_id.as_ref(),
+                Some(&held_parent),
+                "{when}"
+            );
+        };
+        check(&mesh, "after the trim");
+        drop(board);
+        let (_, mesh) = reopen(&dir);
+        check(&mesh, "after a restart");
+    }
+
+    /// t-6718 (review card): the same for a dependency. A done card waits on nothing, so the trim may take a done card a newer done card
+    /// depended on; that newer card must still be on the board after a restart, as it was before it.
+    #[test]
+    fn a_done_card_whose_dependency_was_trimmed_is_still_there_after_a_restart() {
+        let dir = fresh_dir("retention-dependency");
+        let limits = Limits {
+            tasks_per_window: 100_000,
+            ..Limits::default()
+        };
+        let mut active = Mesh::new(limits);
+        let mut board = LocalBoards::open_with(&dir, "n", &["p".into()].into(), &mut active, true)
+            .unwrap()
+            .unwrap();
+        let mesh = Mutex::new(active);
+        let a = AgentId::new("a");
+        mesh.lock().unwrap().register(agent_in("a", "p"));
+        let (first, second) = board
+            .mutate(&mesh, "p", |m| {
+                let lim = |m: &Mesh| m.limits();
+                let first = m
+                    .task_create(&a, "first", "", &[])
+                    .map_err(|e| e.to_error(&lim(m)))?;
+                let second = m
+                    .task_create(&a, "second", "", &[first.as_str().to_owned()])
+                    .map_err(|e| e.to_error(&lim(m)))?;
+                let finish = |m: &mut Mesh, id: &TaskId| -> Result<(), agora_protocol::Error> {
+                    m.task_claim(&a, id.as_str())
+                        .map_err(|e| e.to_error(&lim(m)))?;
+                    m.task_complete(&a, id.as_str(), "ok")
+                        .map_err(|e| e.to_error(&lim(m)))?;
+                    if m.review_enabled("p") {
+                        m.review_decide("p", id.as_str(), 1, "owner", true, 1)
+                            .map_err(|e| e.to_error(&lim(m)))?;
+                    }
+                    Ok(())
+                };
+                finish(m, &first)?;
+                finish(m, &second)?;
+                for i in 0..KEEP_DONE - 1 {
+                    let id = m
+                        .task_create(&a, &format!("filler {i}"), "", &[])
+                        .map_err(|e| e.to_error(&lim(m)))?;
+                    finish(m, &id)?;
+                }
+                Ok((first, second))
+            })
+            .unwrap();
+        board
+            .mutate(&mesh, "p", |m| {
+                m.task_create(&a, "next", "", &[])
+                    .map_err(|e| e.to_error(&m.limits()))?;
+                Ok(())
+            })
+            .unwrap();
+        let has = |mesh: &Mutex<Mesh>, id: &TaskId| mesh.lock().unwrap().has_task(id.as_str());
+        assert!(!has(&mesh, &first), "the oldest done card was trimmed");
+        assert!(has(&mesh, &second), "its dependent stays");
+        drop(board);
+        let (_, mesh) = reopen(&dir);
+        assert!(!has(&mesh, &first));
+        assert!(
+            has(&mesh, &second),
+            "after a restart the dependent card was set aside"
+        );
     }
 
     /// t-6162: at the store's bound a change does not fail while the project has done cards to spare; they are trimmed to

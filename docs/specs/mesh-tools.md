@@ -526,7 +526,8 @@ promotion of the project waits for its outcome it removes nothing. Cards that ar
 trimmed to 100, then to 0, before `board.full` is said; if it would still refuse, each other project's done cards are trimmed to 100
 (never to 0: that is the maintainer's to decide, decisions.md item 42), by the same rules (t-6718; in a commit of its own for each
 project, none for a project whose promotion waits), and the change is checked again; if it would still refuse, `board.full` is said.
-A removed card's done children keep the parent id (both are done, so nothing waits on it). The hub is told each
+A removed card's done children keep the parent id, and a done card keeps a dependency on a removed card (both are done, so nothing waits
+on it), in the store too: a restart reads such a card back as it was, while a link to a card the store holds but sets aside still sets it aside. The hub is told each
 removal (`LocalTaskBoardChanged.remove_task_id`), so the window drops the card too. A removed card is gone with its history.
 
 
