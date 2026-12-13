@@ -634,6 +634,13 @@ fn main() -> ExitCode {
     {
         return agora_platform::start_step();
     }
+    // F2451: the copy a download install makes where there is no `cp` (NixOS); it prints nothing.
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new(agora_platform::COPY_STEP_ARG))
+    {
+        let rest: Vec<std::ffi::OsString> = std::env::args_os().skip(2).collect();
+        return agora_platform::copy_step(&rest);
+    }
     // A role started by its supervisor ends with it (ADR-0062 item 8); first, before any thread exists, as it changes the environment.
     agora_platform::end_with_supervisor();
     if std::env::args().nth(1).as_deref() == Some("acp-bridge") {

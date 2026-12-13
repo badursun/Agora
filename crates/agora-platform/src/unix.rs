@@ -763,16 +763,54 @@ pub(crate) fn disk_space(path: &std::path::Path) -> io::Result<(u64, u64)> {
     Ok((blocks.saturating_mul(size), avail.saturating_mul(size)))
 }
 
+/// Where `cp` is looked for, by absolute path, as on Linux and macOS.
+const CP_PATHS: [&str; 2] = ["/bin/cp", "/usr/bin/cp"];
+
 /// See [`crate::copy_to_new_file_in_child`]: `cp -- SRC DST`, with `cp` by absolute path (`/bin/cp`, else `/usr/bin/cp`, as on Linux
-/// and macOS), an empty environment and no input or output. A failed copy leaves no `dst` behind.
+/// and macOS), an empty environment and no input or output. A failed copy leaves no `dst` behind. On a system with neither (NixOS), on
+/// Linux, the copy goes through this process's own image, `agora copy-step` ([`copy_step`]), which the agora binary answers first thing
+/// in `main`: the same child, the same empty environment.
 pub(crate) fn copy_in_child(src: &std::path::Path, dst: &std::path::Path) -> io::Result<()> {
-    let cp = ["/bin/cp", "/usr/bin/cp"]
-        .into_iter()
+    copy_in_child_with(&CP_PATHS, own_image(), src, dst)
+}
+
+/// This process's own image where it can run a copy step: Linux's `/proc/self/exe`.
+fn own_image() -> Option<&'static std::path::Path> {
+    #[cfg(target_os = "linux")]
+    {
+        Some(std::path::Path::new(OWN_IMAGE))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// [`copy_in_child`] with the places `cp` may be and the image of the copy step given (a test names a root with no `cp`).
+pub(crate) fn copy_in_child_with(
+    cp_paths: &[&str],
+    image: Option<&std::path::Path>,
+    src: &std::path::Path,
+    dst: &std::path::Path,
+) -> io::Result<()> {
+    let mut cmd = match cp_paths
+        .iter()
         .map(std::path::Path::new)
         .find(|p| p.is_file())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "cp"))?;
-    let status = Command::new(cp)
-        .arg("--")
+    {
+        Some(cp) => {
+            let mut c = Command::new(cp);
+            c.arg("--");
+            c
+        }
+        None => {
+            let image = image.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "cp"))?;
+            let mut c = Command::new(image);
+            c.arg(crate::COPY_STEP_ARG).arg("--");
+            c
+        }
+    };
+    let status = cmd
         .arg(src)
         .arg(dst)
         .env_clear()
@@ -780,12 +818,37 @@ pub(crate) fn copy_in_child(src: &std::path::Path, dst: &std::path::Path) -> io:
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        let _ = std::fs::remove_file(dst);
-        Err(io::Error::other("cp failed"))
+    match status.code() {
+        Some(0) => Ok(()),
+        // The step is not there (the image says so): no copier here, as when there was no `cp`.
+        Some(c) if c == i32::from(crate::COPY_STEP_UNSUPPORTED) => {
+            let _ = std::fs::remove_file(dst);
+            Err(io::Error::new(io::ErrorKind::NotFound, "cp"))
+        }
+        _ => {
+            let _ = std::fs::remove_file(dst);
+            Err(io::Error::other("cp failed"))
+        }
     }
+}
+
+/// See [`crate::copy_step`]: the child's side of the copy, with a new file only (`O_EXCL`, so an existing file or link is never written
+/// through) and its permissions as the source has them, as `cp` makes it.
+pub(crate) fn copy_step(src: &std::path::Path, dst: &std::path::Path) -> io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut from = std::fs::File::open(src)?;
+    let mode = from.metadata()?.permissions().mode() & 0o777;
+    let mut to = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(dst)?;
+    let copied = std::io::copy(&mut from, &mut to).and_then(|_| to.sync_all());
+    if copied.is_err() {
+        drop(to);
+        let _ = std::fs::remove_file(dst);
+    }
+    copied
 }
 
 #[cfg(test)]

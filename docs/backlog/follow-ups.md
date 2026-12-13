@@ -386,8 +386,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   seen is the hook review's detail screen (`hook_review_detail`), where `t` trusts a hook, which can then run outside the sandbox, and
   any prompt holds a `t`. Whether any dialog can appear after the empty composer at Codex's start needs a real Codex startup (the
   maintainer can run one; tests stay synthetic). If one can, one remedy is for the node to check the screen again while it types.
-- A download install needs `/bin/cp` or `/usr/bin/cp` (`agora-platform` `unix.rs` `copy_in_child`, F2451). A system with neither
-  (NixOS) fails with NotFound. Fallback: `posix_spawn` of the node's own copier. Low; no fix now (agent-113, 2026-12-04).
 - **A machine whose update was refused as divergent has no way out** (agent-224's review of t-6238 step B, 2026-12-11,
   **decision**). Since t-6238 the hub tells such a machine which update it refused (`EventRefused`, `hub.event_divergent`). The machine
   says so in `agora status` and `agora doctor` (`hub-event-refused`) and holds off, waiting 10 minutes and doubling up to an hour. But

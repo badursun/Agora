@@ -821,8 +821,14 @@ pub fn replace_executable(new: &std::path::Path, target: &std::path::Path) -> io
 /// never holds a descriptor open for writing on `dst`. Any thread of this process that forks while a file is open for writing gives the
 /// child a copy of that descriptor until the child execs, and a program that is open for writing anywhere cannot be run ("text file
 /// busy"); a program written here and then run (an agent install's verify, a kind started right after it) failed that way under load.
-/// On Unix the copy is made by a child process (`cp`, found by absolute path, with an empty environment), whose descriptor ends with it;
+/// On Unix the copy is made by a child process (`cp`, found by absolute path, with an empty environment; on Linux, where there is no `cp` (NixOS),
+/// this program's own image run as `agora copy-step`, [`copy_step`]), whose descriptor ends with it;
 /// on Windows, which has no such failure, it is made here. `dst` is checked to be a plain file afterwards.
+///
+/// **A failed copy removes `dst`** (the parent does, after the child failed), as it did with `cp`: so a caller names a fresh temporary
+/// file, never one that matters. A `dst` that is there before the call is refused at once as `AlreadyExists` and left as it was (the
+/// child is not even started); the one case where a file that was not this call's is removed is a file made at `dst` by someone else in
+/// the moment between that check and the child's `O_EXCL` refusal, which no caller's temporary name meets.
 pub fn copy_to_new_file_in_child(src: &std::path::Path, dst: &std::path::Path) -> io::Result<()> {
     if std::fs::symlink_metadata(dst).is_ok() {
         return Err(io::ErrorKind::AlreadyExists.into());
@@ -848,6 +854,38 @@ pub fn copy_to_new_file_in_child(src: &std::path::Path, dst: &std::path::Path) -
         ));
     }
     Ok(())
+}
+
+/// The agora binary's first argument that makes it the copy step (`agora copy-step -- SRC DST`), run by [`copy_to_new_file_in_child`] on a
+/// system with no `cp` (NixOS), never typed by a person.
+pub const COPY_STEP_ARG: &str = "copy-step";
+
+/// The exit code the agora binary gives as `copy-step` where there is no such step (not on Unix): the copy then reports that there is
+/// no copier, as when there was no `cp`. A program that is not the agora binary does not know the argument and fails in its own way,
+/// which the copy reports as a failed copy.
+pub const COPY_STEP_UNSUPPORTED: u8 = 125;
+
+/// `agora copy-step -- SRC DST`, called first thing in the agora binary's `main`: copies `SRC` to the new file `DST` (an existing file
+/// or link is never written through), prints nothing, and ends with 0 or 1. Not on Windows, which makes the copy in its own process.
+pub fn copy_step(args: &[std::ffi::OsString]) -> std::process::ExitCode {
+    #[cfg(unix)]
+    {
+        // `copy-step -- SRC DST`: exactly these, so a stray argument is refused, never copied.
+        if let [dashes, src, dst] = args {
+            if dashes == "--" {
+                return match unix::copy_step(std::path::Path::new(src), std::path::Path::new(dst)) {
+                    Ok(()) => std::process::ExitCode::SUCCESS,
+                    Err(_) => std::process::ExitCode::from(1),
+                };
+            }
+        }
+        std::process::ExitCode::from(2)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = args;
+        std::process::ExitCode::from(COPY_STEP_UNSUPPORTED)
+    }
 }
 
 /// Sets or clears the execute bits of an unpacked file (`agora adapter install`). Elsewhere than Unix a file runs by its name, so this does nothing.
@@ -6544,6 +6582,52 @@ mod rename_replace_tests {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod copy_to_new_file_tests {
+    /// t-6733: on a system with no `cp` (NixOS) the copy runs through the image of the copy step, as `<image> copy-step -- SRC DST`, in
+    /// an empty environment; with no `cp` and no image it is `NotFound`, as it always was; and an image that fails leaves no `dst`.
+    #[cfg(unix)]
+    #[test]
+    fn with_no_cp_the_copy_goes_through_the_copy_step() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("agora-copy-step-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let src = d.join("program.part");
+        std::fs::write(&src, b"bytes").unwrap();
+        let none = ["/nonexistent-dir/cp", "/nonexistent-dir-2/cp"];
+        // No cp and no image: NotFound.
+        let dst = d.join("a");
+        let e = super::unix::copy_in_child_with(&none, None, &src, &dst).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
+        // An image that records how it was run, and copies as the copy step does.
+        let image = d.join("image.sh");
+        std::fs::write(
+            &image,
+            "#!/bin/sh\n{ echo \"$1\"; echo \"$2\"; env | grep -v '^PWD=' | wc -l; } > \"$(dirname \"$0\")/ran\"\n/bin/cat \"$3\" > \"$4\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dst = d.join("b");
+        super::unix::copy_in_child_with(&none, Some(&image), &src, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"bytes");
+        let ran = std::fs::read_to_string(d.join("ran")).unwrap();
+        let lines: Vec<&str> = ran.lines().collect();
+        assert_eq!(lines[0], super::COPY_STEP_ARG);
+        assert_eq!(lines[1], "--");
+        assert_eq!(
+            lines[2].trim(),
+            "0",
+            "an empty environment (the shell adds its own PWD)"
+        );
+        // An image that fails: an error, and nothing left at `dst`.
+        let failing = d.join("failing.sh");
+        std::fs::write(&failing, "#!/bin/sh\necho x > \"$4\"\nexit 1\n").unwrap();
+        std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dst = d.join("c");
+        assert!(super::unix::copy_in_child_with(&none, Some(&failing), &src, &dst).is_err());
+        assert!(!dst.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// F2451: the copy makes a new plain file with the same bytes, and refuses a `dst` that is already there, a file or a link (which
     /// it leaves as it was), without writing through it.
     #[test]
