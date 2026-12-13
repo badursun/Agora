@@ -271,7 +271,7 @@ pub(crate) fn release_command(
     };
     let result = if !req.target_node.is_empty() {
         Err(Error::new(ErrorCode::ProtocolInvalidMessage).with("field", "target_node"))
-    } else if who.role != crate::users::Role::Owner {
+    } else if who.role != crate::users::Role::Owner || who.projects.is_some() {
         Err(Error::new(ErrorCode::AuthForbidden).with("action", "release.list"))
     } else {
         // ADR-0019 Amendment C, C1 ("Check now", t-5509): the owner looking wakes the hub's own check when its last one is older than

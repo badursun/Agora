@@ -6333,4 +6333,91 @@ mod clone_progress_tests {
         );
         drop(own);
     }
+
+    #[tokio::test]
+    async fn f2717_scoped_owner_cannot_list_releases() {
+        use crate::users::{Access, Role};
+        let hub = Arc::new(Hub::open(SqliteStore::open_in_memory().unwrap()).unwrap());
+        let scoped = Access {
+            role: Role::Owner,
+            user: "scoped-owner".into(),
+            projects: Some(vec!["p1".into()].into_iter().collect()),
+            session: "s-scoped".into(),
+        };
+        let unscoped = Access {
+            role: Role::Owner,
+            user: "owner".into(),
+            projects: None,
+            session: "s-owner".into(),
+        };
+
+        let send_release_list = |access: Access| {
+            let hub = Arc::clone(&hub);
+            async move {
+                let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+                let srv = tokio::spawn(async move {
+                    let mut conn = agora_protocol::ws::accept(server_io).await.unwrap();
+                    let first = conn.recv().await.unwrap().unwrap();
+                    let _ = serve_client_as(conn, &hub, first, &|| Some(access.clone())).await;
+                });
+                let mut cli =
+                    agora_protocol::ws::connect_with_token(client_io, "ws://localhost/", "t")
+                        .await
+                        .unwrap();
+                cli.send(&Frame {
+                    stream_id: STREAM_EVENTS,
+                    kind: kinds::SUBSCRIBE,
+                    seq: None,
+                    payload: v1::Subscribe::default().encode_to_vec(),
+                })
+                .await
+                .unwrap();
+                cli.send(&Frame {
+                    stream_id: STREAM_COMMANDS,
+                    kind: 0,
+                    seq: None,
+                    payload: v1::CommandRequest {
+                        request_id: "r1".into(),
+                        command: Some(command_request::Command::ReleaseList(
+                            v1::ReleaseList::default(),
+                        )),
+                        ..Default::default()
+                    }
+                    .encode_to_vec(),
+                })
+                .await
+                .unwrap();
+                let mut code = None;
+                for _ in 0..20 {
+                    let Ok(Some(frame)) = cli.recv().await else {
+                        break;
+                    };
+                    if frame.stream_id == STREAM_COMMANDS {
+                        if let Ok(resp) = v1::CommandResponse::decode(frame.payload.as_slice()) {
+                            if resp.request_id == "r1" {
+                                code = match resp.result {
+                                    Some(command_response::Result::Err(e)) => Some(e.code),
+                                    Some(command_response::Result::Ok(_)) => Some("ok".into()),
+                                    None => None,
+                                };
+                                break;
+                            }
+                        }
+                    }
+                }
+                drop(cli);
+                srv.abort();
+                code
+            }
+        };
+
+        assert_eq!(
+            send_release_list(scoped).await.as_deref(),
+            Some("auth.forbidden")
+        );
+        assert_ne!(
+            send_release_list(unscoped).await.as_deref(),
+            Some("auth.forbidden")
+        );
+    }
 }

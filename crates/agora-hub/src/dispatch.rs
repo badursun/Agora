@@ -126,7 +126,7 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
     let may = req.command.as_ref().is_some_and(|c| {
         // ADR-0109: only the hub can issue a durable handoff delivery.
         !matches!(c, C::DeliverTaskHandoff(_) | C::DeliverTaskAcceptanceNotice(_) | C::GithubPollNow(_) | C::BoardJoinV2(_) | C::BoardJoinCommit(_))
-            && (!matches!(c, C::AcknowledgeTaskHandoff(_)) || who.role == Role::Owner)
+            && (!matches!(c, C::AcknowledgeTaskHandoff(_)) || unscoped_owner)
             // ADR-0153: only the unscoped owner may submit or look up reviewed feedback.
             && (!matches!(c, C::AgentPromptBound(_) | C::AgentPromptBoundStatus(_)) || unscoped_owner)
             // ADR-0155: setting a project role is reserved for the owner.
@@ -167,7 +167,7 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
                 C::TaskPickupSettingsSet(_) | C::TaskPickupSettingsGet(_) | C::TaskPickupEligibleSet(_)
             ) || unscoped_owner)
             // ADR-0122: a shared item reaches every agent on every machine: the owner's alone (a node asks on its own connection).
-            && (!matches!(c, C::ShareItemPublish(_) | C::ShareItemRemove(_) | C::ShareItemList(_)) || who.role == Role::Owner)
+            && (!matches!(c, C::ShareItemPublish(_) | C::ShareItemRemove(_) | C::ShareItemList(_)) || unscoped_owner)
             && !matches!(c, C::ShareItemGet(_))
             // ADR-0148: people edit the shared board through an unscoped owner session.
             && (!matches!(c, C::BoardEdit(_) | C::TaskTakeBack(_)) || unscoped_owner)
@@ -281,7 +281,7 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
         },
         // Machines belong to the owner, not to a project; the command names the machine, not a target.
         Some(C::NodeForget(_)) if names_a_node => Route::TargetNotAllowed,
-        Some(C::NodeForget(f)) if who.role != Role::Owner => Route::ForgetNodeForbidden {
+        Some(C::NodeForget(f)) if !unscoped_owner => Route::ForgetNodeForbidden {
             node_id: f.node_id.clone(),
         },
         Some(C::NodeForget(f)) => Route::ForgetNode {
@@ -291,7 +291,7 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
         // ADR-0157 Amendment B (t-6195): the hub's own record of a machine's folder, the owner's to change; the command names the
         // machine, not a target, and is never forwarded.
         Some(C::KnownFolderForget(_)) if names_a_node => Route::TargetNotAllowed,
-        Some(C::KnownFolderForget(_)) if who.role != Role::Owner => Route::Forbidden {
+        Some(C::KnownFolderForget(_)) if !unscoped_owner => Route::Forbidden {
             action: command_name(req),
         },
         Some(C::KnownFolderForget(f)) => Route::ForgetKnownFolder {
@@ -717,6 +717,108 @@ mod tests {
             projects: None,
             session: String::new(),
         }
+    }
+
+    /// M1.5 pile replay (hub scope): an owner limited to some projects (`Access.projects` is set) is not the hub's unscoped owner, so the
+    /// hub-wide commands (forget a machine or one of its folders, a shared item, a task handoff's acknowledgement) are refused to it as they are
+    /// to a member; the unscoped owner is not refused. Before, they checked only `role == Owner`.
+    #[test]
+    fn a_scoped_owner_cannot_use_the_hub_wide_owner_commands() {
+        let scoped = Access {
+            role: Role::Owner,
+            user: "scoped".into(),
+            projects: Some(["p1".to_string()].into_iter().collect()),
+            session: String::new(),
+        };
+        let unscoped = who(Role::Owner);
+        let scope = Scope::from_view(
+            ["n1/p1".to_string()].into_iter().collect(),
+            &crate::projection::View::default(),
+        );
+        let refused = |r: &Route| {
+            matches!(
+                r,
+                Route::Forbidden { .. } | Route::ForgetNodeForbidden { .. }
+            )
+        };
+        for command in [
+            C::NodeForget(v1::NodeForget {
+                node_id: "laptop".into(),
+                ..Default::default()
+            }),
+            C::KnownFolderForget(v1::KnownFolderForget::default()),
+            C::ShareItemPublish(v1::ShareItemPublish::default()),
+            C::ShareItemRemove(v1::ShareItemRemove::default()),
+            C::ShareItemList(v1::ShareItemList::default()),
+            C::AcknowledgeTaskHandoff(v1::AcknowledgeTaskHandoff::default()),
+        ] {
+            let name = format!("{command:?}");
+            let req = CommandRequest {
+                command: Some(command),
+                ..Default::default()
+            };
+            assert!(
+                refused(&route(&scoped, None, &req)),
+                "a scoped owner: {name}"
+            );
+            // The same through the connection's own scope (what a scoped owner's connection carries): a handoff's acknowledgement
+            // and the rest are the unscoped owner's, since the hub-wide history they act on is the owner's alone (ADR-0121, T74).
+            assert!(
+                refused(&route(&scoped, Some(&scope), &req)),
+                "a scoped owner with its scope: {name}"
+            );
+            assert!(
+                !refused(&route(&unscoped, None, &req)),
+                "the unscoped owner: {name}"
+            );
+        }
+    }
+
+    /// Review of the first change: the two owner reads that stayed `role == Owner || scope.is_some()` are held to the person's projects by
+    /// the scope itself, so a scoped owner reaches its own project's review board and no other's.
+    #[test]
+    fn a_scoped_owner_is_held_to_its_projects_on_the_review_and_anchor_reads() {
+        let scoped = Access {
+            role: Role::Owner,
+            user: "scoped".into(),
+            projects: Some(["n1/p1".to_string()].into_iter().collect()),
+            session: String::new(),
+        };
+        let scope = Scope::from_view(
+            ["n1/p1".to_string()].into_iter().collect(),
+            &crate::projection::View::default(),
+        );
+        let forbidden = |r: &Route| matches!(r, Route::Forbidden { .. });
+        let review = |project: &str| CommandRequest {
+            target_node: "n1".into(),
+            command: Some(C::LocalTaskReviewRead(v1::LocalTaskReviewRead {
+                project_id: project.into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        assert!(
+            !forbidden(&route(&scoped, Some(&scope), &review("p1"))),
+            "its own project"
+        );
+        assert!(
+            forbidden(&route(&scoped, Some(&scope), &review("p2"))),
+            "another project"
+        );
+        let anchor = CommandRequest {
+            target_node: "n1".into(),
+            command: Some(C::TaskAnchorConversationRead(
+                v1::TaskAnchorConversationRead {
+                    agent_id: "n1/someone-else".into(),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        };
+        assert!(
+            forbidden(&route(&scoped, Some(&scope), &anchor)),
+            "an agent it was not granted"
+        );
     }
 
     /// ADR-0155 (t-2125 slice 2b-1): team commands are the unscoped owner's and go to a machine; [`team_target`] says which.
