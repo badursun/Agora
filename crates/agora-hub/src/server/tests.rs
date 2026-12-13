@@ -5992,6 +5992,162 @@ mod clone_progress_tests {
         (window, accepting.await.unwrap())
     }
 
+    /// F2783: a window that leaves while its `RepoClone` is still with the node: the node's answer, a moment later, still makes the hub follow the
+    /// clone for the asker, so the asker's other windows get its lines and may stop it. Through `serve_client`, with a node link that answers last.
+    #[tokio::test]
+    async fn a_clone_answered_after_its_window_left_is_still_followed_by_the_askers_other_windows()
+    {
+        use crate::router::ToNode;
+        let hub =
+            Arc::new(Hub::open(crate::store::SqliteStore::open_in_memory().unwrap()).unwrap());
+        let (_registration, mut routed) = hub.router().register_with_capabilities(
+            "laptop",
+            vec![agora_protocol::handshake::GIT_CLONE_V1.into()],
+        );
+        // The machine is known to the hub the way a real one is: its own event session says it is online.
+        let support = Support {
+            generations: vec![1],
+            capabilities: vec![],
+            required: vec![],
+        };
+        let mut session = crate::session::NodeSession::new(hub.store(), "laptop", &support);
+        session
+            .hello(
+                &v1::Hello {
+                    role: v1::Role::Node.into(),
+                    protocol_generations: vec![1],
+                    ..Default::default()
+                },
+                0,
+            )
+            .unwrap();
+        session.resume(&v1::Resume::default()).unwrap();
+        hub.ingest(
+            &mut session,
+            &v1::Event {
+                producer_id: "laptop".into(),
+                seq: 1,
+                body: Some(v1::event::Body::NodeOnline(v1::NodeOnline {
+                    node_id: "laptop".into(),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+        .unwrap();
+        let mut other_window = hub.clone_watch().open("owner");
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let serve_hub = Arc::clone(&hub);
+        let serving = tokio::spawn(async move {
+            let (conn, _) = agora_protocol::ws::accept_with_token(server).await.unwrap();
+            serve_client(
+                conn,
+                &serve_hub,
+                frame(
+                    STREAM_EVENTS,
+                    kinds::SUBSCRIBE,
+                    v1::Subscribe::default().encode_to_vec(),
+                ),
+            )
+            .await
+        });
+        let mut window = agora_protocol::ws::connect(client, "ws://localhost/")
+            .await
+            .unwrap();
+        let ask = v1::CommandRequest {
+            request_id: "clone".into(),
+            target_node: "laptop".into(),
+            command: Some(command_request::Command::RepoClone(v1::RepoClone {
+                address: "owner/repo".into(),
+                parent: "/work".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        window
+            .send(&frame(STREAM_COMMANDS, 0, ask.encode_to_vec()))
+            .await
+            .unwrap();
+        let routed_command = tokio::time::timeout(Duration::from_secs(10), routed.recv())
+            .await
+            .expect("the command reached the node link");
+        let Some(ToNode::Command { reply, .. }) = routed_command else {
+            panic!("expected the clone command on the node link")
+        };
+        // The window leaves before the node answers; the hub is still waiting for the answer.
+        drop(window);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !serving.is_finished(),
+            "the hub still waits for the node's answer"
+        );
+        assert_eq!(hub.clone_watch().watched(), 0);
+        assert!(reply.send(started("cl-9-0")).is_ok());
+        let _ = tokio::time::timeout(Duration::from_secs(10), serving)
+            .await
+            .expect("the serve ends once the answer is in");
+        assert_eq!(hub.clone_watch().watched(), 1, "the clone is followed");
+        // The asker's other window now gets the clone's lines.
+        assert!(hub
+            .clone_watch()
+            .deliver("laptop", line("cl-9-0"), std::time::Instant::now()));
+        assert!(other_window.try_next().is_some());
+    }
+
+    /// F2783 at the settle level: a window that left still gets the clone followed, the starter noted, the owner's word taken and the dispatch settled
+    /// from the node's late answer.
+    #[tokio::test]
+    async fn finish_unanswered_applies_what_a_late_answer_means_beyond_the_reply() {
+        let hub =
+            Arc::new(Hub::open(crate::store::SqliteStore::open_in_memory().unwrap()).unwrap());
+        let inbox = hub.clone_watch().open("owner");
+        let (tx_clone, rx_clone) = tokio::sync::oneshot::channel();
+        let (tx_launch, rx_launch) = tokio::sync::oneshot::channel();
+        assert!(tx_clone.send(started("cl-7-0")).is_ok());
+        assert!(tx_launch
+            .send(v1::CommandResponse {
+                result: Some(command_response::Result::Ok(v1::CommandOk {
+                    result: Some(command_ok::Result::AgentLaunch(v1::AgentLaunchResult {
+                        agent_id: "a-1".into(),
+                        ..Default::default()
+                    })),
+                })),
+                ..Default::default()
+            })
+            .is_ok());
+        let item = |id: &str, reply, clone_session, starter| Inflight {
+            client_request_id: id.into(),
+            node: "laptop".into(),
+            relay: None,
+            audit: None,
+            fresh_command: true,
+            approval_decision: None,
+            reply,
+            answered: None,
+            deadline: tokio::time::Instant::now() + Duration::from_secs(5),
+            confined: None,
+            dispatch_ref: None,
+            starter,
+            clone_session,
+            quota_word: None,
+            github_prepare: None,
+            rollup: None,
+            grant_check: None,
+        };
+        finish_unanswered(
+            &hub,
+            vec![
+                item("clone", rx_clone, Some(inbox.key()), None),
+                item("launch", rx_launch, None, Some("owner".into())),
+            ],
+        )
+        .await;
+        assert_eq!(hub.clone_watch().watched(), 1);
+        assert_eq!(hub.started_by("laptop", "a-1").as_deref(), Some("owner"));
+        drop(inbox);
+    }
+
     /// The node's answer to a session's `RepoClone` makes that session follow the clone; its lines go there, named as the link's node.
     #[tokio::test]
     async fn the_session_that_started_a_clone_follows_it_until_it_ends() {

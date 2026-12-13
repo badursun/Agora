@@ -1521,12 +1521,16 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let mut inflight: Vec<Inflight> = Vec::new();
+    // F2783: the session's clone inbox outlives the loop until the unanswered commands are settled, so a clone the node answers after this
+    // window left is still kept for its asker's other windows.
+    let mut clone_inbox: Option<crate::clone_watch::Inbox<'_>> = None;
     // The connection is moved in, so it is closed when the client's part ends, whichever way it ends.
     let result = tokio::select! {
-        r = serve_client_loop(conn, hub, first, access, &mut inflight) => r,
+        r = serve_client_loop_with_clone_inbox(conn, hub, first, access, &mut inflight, &mut clone_inbox) => r,
         () = still(valid) => Err(ServeError::Refused),
     };
     finish_unanswered(hub, inflight).await;
+    drop(clone_inbox);
     result
 }
 
@@ -1538,51 +1542,105 @@ pub(super) async fn finish_unanswered(hub: &Hub, mut inflight: Vec<Inflight>) {
     // an older request's late reply queue up and beat its expired timeout when we finally poll it. Visit the earliest deadline first.
     inflight.sort_unstable_by_key(|item| item.deadline);
     for item in inflight {
+        // F2783: the live path applies what an answer means beyond the window's reply (the dispatch settled, the agent's starter, the clone
+        // followed, the owner's group word taken); a window that left must not lose them, so they are applied here from the answer.
+        let needs_wait = item.audit.is_some()
+            || item.rollup.is_some()
+            || item.dispatch_ref.is_some()
+            || item.starter.is_some()
+            || item.clone_session.is_some()
+            || item.quota_word.is_some();
+        if !needs_wait {
+            continue;
+        }
+        let outcome = match item.answered {
+            Some(Ok(r)) => Ok(r),
+            Some(Err(_)) => Err(ErrorCode::NodeOffline),
+            None => match tokio::time::timeout_at(item.deadline, item.reply).await {
+                Ok(Ok(r)) => Ok(r),
+                Ok(Err(_)) => Err(ErrorCode::NodeOffline),
+                Err(_) => Err(ErrorCode::NodeTimeout),
+            },
+        };
+        if let Some(reference) = &item.dispatch_ref {
+            let dispatched = matches!(
+                &outcome,
+                Ok(v1::CommandResponse {
+                    result: Some(v1::command_response::Result::Ok(v1::CommandOk {
+                        result: Some(v1::command_ok::Result::TaskDispatch(_))
+                    })),
+                    ..
+                })
+            );
+            hub.dispatch_answered(reference, dispatched);
+        }
+        if let Ok(r) = &outcome {
+            if let (Some(user), Some(v1::command_response::Result::Ok(ok))) =
+                (&item.starter, &r.result)
+            {
+                if let Some(v1::command_ok::Result::AgentLaunch(l)) = &ok.result {
+                    hub.note_starter(&item.node, &l.agent_id, user);
+                }
+            }
+            if let (Some(session), Some(v1::command_response::Result::Ok(ok))) =
+                (item.clone_session, &r.result)
+            {
+                if let Some(v1::command_ok::Result::RepoCloneStarted(s)) = &ok.result {
+                    hub.clone_watch().watch(
+                        &item.node,
+                        &s.clone_id,
+                        session,
+                        std::time::Instant::now(),
+                    );
+                }
+            }
+            if let (Some(word), Some(v1::command_response::Result::Ok(_))) =
+                (&item.quota_word, &r.result)
+            {
+                hub.quota_word_taken(&item.node, word.clone(), now_ms());
+            }
+        }
         // K14: terminal input that may roll up has no row yet; how it ended counts it or writes it.
         if let (None, Some(key)) = (item.audit, item.rollup.clone()) {
-            let outcome = match item.answered {
-                Some(Ok(r)) => Ok(r),
-                Some(Err(_)) => Err(ErrorCode::NodeOffline),
-                None => match tokio::time::timeout_at(item.deadline, item.reply).await {
-                    Ok(Ok(r)) => Ok(r),
-                    Ok(Err(_)) => Err(ErrorCode::NodeOffline),
-                    Err(_) => Err(ErrorCode::NodeTimeout),
-                },
-            };
-            match outcome {
-                Ok(r) => hub.audit_rollup_answered(key, Ok(&r), now_ms()),
+            match &outcome {
+                Ok(r) => hub.audit_rollup_answered(key, Ok(r), now_ms()),
                 Err(code) => hub.audit_rollup_answered(key, Err(code.as_str()), now_ms()),
             }
             continue;
         }
         let Some(id) = item.audit else { continue };
         let audit = crate::audit::Audit::new(hub.store());
-        let _ = match item.answered {
-            Some(Ok(r)) => {
-                audit.finish_response(id, &r, item.fresh_command, item.approval_decision, now_ms())
+        let _ = match &outcome {
+            Ok(r) => {
+                audit.finish_response(id, r, item.fresh_command, item.approval_decision, now_ms())
             }
-            Some(Err(_)) => audit.finish(id, ErrorCode::NodeOffline.as_str()),
-            None => match tokio::time::timeout_at(item.deadline, item.reply).await {
-                Ok(Ok(r)) => audit.finish_response(
-                    id,
-                    &r,
-                    item.fresh_command,
-                    item.approval_decision,
-                    now_ms(),
-                ),
-                Ok(Err(_)) => audit.finish(id, ErrorCode::NodeOffline.as_str()),
-                Err(_) => audit.finish(id, ErrorCode::NodeTimeout.as_str()),
-            },
+            Err(code) => audit.finish(id, code.as_str()),
         };
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) async fn serve_client_loop<S>(
-    mut conn: Conn<S>,
+    conn: Conn<S>,
     hub: &Hub,
     first: Frame,
     access: &(dyn Fn() -> Option<crate::users::Access> + Sync),
     inflight: &mut Vec<Inflight>,
+) -> Result<(), ServeError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut clone_inbox = None;
+    serve_client_loop_with_clone_inbox(conn, hub, first, access, inflight, &mut clone_inbox).await
+}
+
+async fn serve_client_loop_with_clone_inbox<'h, S>(
+    mut conn: Conn<S>,
+    hub: &'h Hub,
+    first: Frame,
+    access: &(dyn Fn() -> Option<crate::users::Access> + Sync),
+    inflight: &mut Vec<Inflight>,
+    clone_inbox: &mut Option<crate::clone_watch::Inbox<'h>>,
 ) -> Result<(), ServeError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -1652,8 +1710,8 @@ where
     // ADR-0161: what this window was sent of the agents' activity lines: those of its snapshot's view, or none it can rely on.
     let mut activity_feed = crate::activity::Feed::default();
     // ADR-0171 (t-5890 step 2b, t-6143): this session's inbox for the progress lines of the clones its person starts here or in
-    // another of their windows; closed with the session.
-    let mut clone_inbox = hub.clone_watch().open(&current.user);
+    // another of their windows; kept open through `finish_unanswered` so a clone answered right after disconnect is still recorded.
+    let clone_inbox = clone_inbox.insert(hub.clone_watch().open(&current.user));
     if let Some((view, pos)) = snapshot {
         activity_feed = crate::activity::Feed::after_snapshot(view.activity_version);
         let view = with_live_facts(view, hub);
