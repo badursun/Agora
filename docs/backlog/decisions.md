@@ -272,6 +272,14 @@ GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has
 - **A Codex dialog after the empty composer?** ([the audit](../reviews/2026-12-04-codex-framed-composer-audit.md), O3): one real Codex
   start, to see whether any dialog can appear while the node types (the hook review's detail screen takes `t` as trust). Unblocks:
   knowing whether the node must check the screen again while it types.
+- **Antigravity's plan windows against a real `agy usage --json`** (M2.8, ADR-0091 Amendment A, t-6636; the mapping is built and tested
+  on a fixture, never run against the tool). It is a request for the person's own Antigravity account, so an agent does not make it
+  (agent-224, 2026-12-13). The person's three steps: (1) run `agy usage --json` once, by hand, in a terminal; (2) save the output and
+  black out anything that names the account (an email, an account id) before it goes anywhere; (3) compare it with the shipped fixture
+  `manifests/agents/fixtures/antigravity/quota-command.json` for the keys the manifest reads (`command.data.groups[].buckets[]`, each
+  with `remaining_fraction`, `window` and `reset_time`, `manifests/agents/antigravity.toml` `[quota.command]`): the same names and
+  types, and the window names the manifest comment lists (`weekly` and `5h`, `remaining_fraction` between 0 and 1, `reset_time` as RFC 3339). If a key differs, send
+  the redacted output to an agent: the fixture and the mapping are fixed red first. Unblocks: ticking M2.8's Antigravity line.
 - **GitHub receipts against the real service** (ADR-0143, t-3217): lose a comment's and a review's response with a real App
   installation, then Check on GitHub (`viewerDidAuthor`, `createdAt`, the exact `body`).
 - **A real log-off / `shutdown /r` on Windows** (#1231's session-end window; on hold until the maintainer says go).
