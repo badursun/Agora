@@ -1,4 +1,4 @@
-# Roadmap (from 2026-11-21, updated 2026-12-11)
+# Roadmap (from 2026-11-21, updated 2026-12-13)
 
 The order the work is done in. One milestone at a time, top to bottom; inside a milestone, the tasks in their order unless a task waits
 on a gate. From 2026-11-26 work lands straight on `main` after local tests (fmt, clippy, the affected tests, the web checks, docs
@@ -16,6 +16,10 @@ Gates, written in the task:
 Every open **decision** and **human** item, with the Proposed ADRs and amendments, is gathered on one page for the maintainer:
 [decisions](decisions.md) (options, recommendation, and what each unblocks).
 
+**Waiting on the maintainer (2026-12-13):** the items on [decisions](decisions.md), most of them in its
+[seventh round](decisions.md#seventh-round-2026-12-13-the-decisions-the-plan-1212-sweep-found) (what the plan-1212 sweep found). A card
+that waits on one carries the label `decision`; nothing below is built on a Proposed ADR.
+
 Owner: the merger session (Claude, Linux) builds unless the task says otherwise.
 
 Where things stand (2026-11-26, evening): 0.3.40 is released (the theme catalog, hub-stored plugins with grants, theme packs, themes
@@ -28,6 +32,24 @@ are cited in the tasks.
 
 Where things stand (2026-12-11): v0.3.67 is tagged at `a2f802fbf` and runs on all four machines (Blackview, gmktec-ubuntu,
 macOS and WHITE). Both desktop apps run 0.3.67.
+
+Where things stand (2026-12-13): v0.3.70 is tagged at `d1293078c`; all four machines (Blackview, gmktec-ubuntu, the Mac and WHITE) run it; WHITE's desktop app is on it
+too, the Mac's stays on 0.3.68 until a person installs the DMG. Landed on `main` since the tag:
+- Codex's archive-tree install, the second signed agent list (ADR-0142 Amendment C S4 to S5b, t-6554: 557a77d86, e8137d0f1, 47c98b548);
+- a person's Helper presets follow them to their other devices, the `ready_presets` settings key (ADR-0096, t-6771: 8dc5780eb,
+  dfbe60b62, a2a30f5f3);
+- `hub.releases.fetch = auto` (t-6746, c0b6ac20d);
+- `agora mesh stdio` checks that the node's socket is served by this user (ADR-0075 decision 6, t-6751, bb8659485);
+- WebSocket upgrades limited per address and for the whole hub (ADR-0067 rung 5, t-6753, 2d4c808de);
+- the first takeover drills on real processes, behind `--features test-seams` (ADR-0086 Amendment E, t-6793: 74ee42fae, 6e59ca6a1,
+  d9f3c72ff; not evidence for S6c);
+- the ADR sweeps: a dated build-status note on ADR-0100 to 0176 (t-6792: 52a2880bc, f791fb19b, a624896c8), and agent-75's sweep of
+  0001 to 0099 (a8d75123d);
+- the CI flake sweep (t-6640: 415e2a08c, 187ee885e, c2fe0bc33) and the browser job running the flow scripts (c4d0e5302);
+- flows: a card's Stop ends that task's run only (t-6653, 6f047e351), a shared flow's give tries the agents that hold no card first
+  (t-6624, 035a0cff6), ADR-0169 Amendment C (Proposed, 884cef6a9), and the Team chat's notice rows (t-6613, 1b51090b6);
+- WrongStack's earlier sessions at start (`[sessions] id_after`, engine 36, t-6786, b7bab5b4b); the terminal client's model and provider
+  line (ADR-0123, t-6779, bdfb9826a); the private clipboard's refusals tested (t-6788, 7c18aa609).
 
 UI rounds 3 and 4: the window shell is brought to the t-3703 frames ([round 3's opening audit](../reviews/2026-12-08-ui-round3-gaps.md),
 [its close](../reviews/2026-12-08-ui-round3-close.md)).
@@ -319,7 +341,7 @@ checkpoint and retention decision.
 - [ ] **M2.4 Team mode** (ADR-0049, [P7-09](phase-7.md)): per-user devices and members' shared-board access are built.
   A two-person run on the LAN (**human**) remains open. Postgres (T3) is deferred on measurement: it starts when a real hub meets one of
   ADR-0049 Amendment C's triggers (Proposed; [the plan](../reviews/2026-12-12-postgres-store-plan.md)).
-- [ ] **M2.5 Desktop app** (ADR-0048, P7-06): the remaining steps; signed and notarized builds wait on M4.2. Built for 0.3.61 (ADR-0048
+- [ ] **M2.5 Desktop app** (ADR-0048, P7-06): the remaining steps; signed and notarized builds wait on M2.12 (t-6637), and M4.2 follows it. Built for 0.3.61 (ADR-0048
   Amendment F): `agora desktop` / `agora --ui desktop` opens the installed app with the machine's hub filled in (t-4246, 245cb8e54), and
   every release publishes the NSIS, DMG, AppImage and `.deb` with `.sha256` and the release key's `.sig` (t-4247, ee28131d2).
   - [ ] the desktop stays the Tauri shell, held to native-app quality (ADR-0099 closed 2026-11-22): a terminal that feels native, the
@@ -339,8 +361,10 @@ checkpoint and retention decision.
     chained. A real Claude Code reply on WHITE reported both plan windows through Git Bash
     ([live check](../reviews/2026-12-04-audit-t823-windows-status-line.md), `386bbfa96`).
   - [x] Codex's windows checked on a real rollout (codex-cli 0.175.0, 2026-12-12): the shipped mapping reads them.
-  - [ ] Antigravity's windows, which it gives only through `agy usage --json`: ADR-0091 Amendment A (Proposed), waits for the
-    maintainer. WrongStack and OpenCode have no plan windows to read (tokens only; provider API keys).
+  - [x] Antigravity's windows, which it gives only through `agy usage --json`: ADR-0091 Amendment A, Accepted 2026-12-12 and built
+    (t-6515, a794a61ac): a manifest's `[quota.command]` (engine 35), and the shipped antigravity manifest names the command.
+  - [ ] Left: a check against a real `agy usage --json` on a machine with a signed-in agy (t-6636); the remaining kinds (t-6707).
+    WrongStack and OpenCode have no plan windows to read (tokens only; provider API keys).
 - [x] **M2.9 ACP registry** (ADR-0092): the reviewed registry feeds the release-signed first-party list used by "Add an agent".
   `scripts/update-acp-registry.sh` updates the registry and `scripts/build-agent-list.sh` assembles the reviewed entries
   (`manifests/agents/list/`) into the same bytes every run. ADR-0142 Amendment B is Accepted and built: the release signs the list
@@ -413,12 +437,19 @@ checkpoint and retention decision.
   - [ ] automatic takeover (3+ machines, t-3558): ADR-0086 Amendment E steps S1–S6b are on main, through the standby's vote and
     takeover path (`9cce5b8ac`, `62b6251c7`). Automatic takeover requires the owner's signed grant. On 2026-12-10 the maintainer
     dropped the real manual takeover as a build gate and kept it as a recommendation before signing the first grant. S6c waits
-    for the drill ([live takeover checklist](../reviews/2026-12-07-live-takeover-checklist.md)).
+    for the drill. The runbook for the first manual takeover on the real machines, blackview to gmktec-ubuntu and back, is
+    [2026-12-10](../reviews/2026-12-10-takeover-drill-runbook.md) (it replaces the [2026-12-07 checklist](../reviews/2026-12-07-live-takeover-checklist.md));
+    the drill is t-6638 and S6c, the hub stating the word, is t-6639. S8's drills on real processes have started
+    (`crates/agora/tests/takeover_auto_drill.rs`, t-6793: a hub, three nodes and two standbys on loopback; A1, a killed hub taken over
+    by exactly one standby, d9f3c72ff, behind `--features test-seams`); they are not evidence for S6c. A3, A5, A2 and the UDP 7446
+    checks on WHITE and the Mac are still to come.
 - [ ] **M3.10 Agent login and accounts**. [ADR-0134](../adr/0134-agent-accounts-are-configured-on-the-node.md)
-  - [x] Show the default Claude Code subscription login per machine to the owner ([ADR-0149](../adr/0149-show-the-default-subscription-account-on-its-machine.md)).
   (Accepted) starts with node-local account management (built 2026-11-30: `agora node account`). Built since: a confined agent's own
   account folder (Amendment A), and choosing the account from the window (decision 4: schema f5620d92c, node and hub 3797c66d1, web
-  06c5bb71a, 2026-12-02). Left: `config_dir_env` in shipped manifests after a **human** check per kind.
+  06c5bb71a, 2026-12-02).
+  - [x] Show the default Claude Code subscription login per machine to the owner ([ADR-0149](../adr/0149-show-the-default-subscription-account-on-its-machine.md)).
+  - [ ] `config_dir_env` in shipped manifests after a **human** check per kind (t-6641).
+  - [ ] The terminal client's start asks which account, as the window's does (t-6790).
 - [x] **M3.11 A structured agent can be allowed always** (ADR-0101, Accepted 2026-11-22; the agent decides how long it keeps the answer)
   - [x] part A, steps 1 to 3 (**schema**, bridge and node, hub): #1007, merged
   - [x] part B, steps 4 to 6 (the window, the terminal client, docs): #1012
@@ -541,15 +572,24 @@ Items already in M2 and M3 are not repeated here.
   t-645: the window (one machine, then the fleet, the hub's own machine last) and `update.auto`. Rehearsed green on Linux, macOS and
   Windows on 2026-12-02 (`scripts/e2e-node-update.mjs`, [review](../reviews/2026-12-02-node-update-rehearsal.md)); the first real
   update of each OS from a published release is in follow-ups.
-- [ ] **M7.9 Install channels** (G7, **decision**): a signature-checking install script, a Homebrew tap, a preview channel
+- [ ] **M7.9 Install channels** (G7, **decision**):
+  - [x] a signature-checking install script: `install.sh` and `install.ps1` install the newest release, checked against its `.sha256`
+    and the release key's `.sig` (92c534de3, 2026-11-27); `--desktop` / `-Desktop` install the desktop app the same way (95cb737b8,
+    d3c0b3983, ADR-0048 Amendment G); CI installs the newest release with both and verifies it (463abbdfd)
+  - [ ] a Homebrew tap and a preview channel: a **decision** (t-6644)
 - [x] **M7.10 Terminal repaint leftovers** (ADR-0100): origin mode and scroll region restored
-- [ ] **M7.11 QUIC and the direct path** (ADR-0011, ADR-0023): **deferred** (2026-12-03). Measured first (M3.8): through the hub relay a
+- [ ] **M7.11 QUIC and the direct path** (ADR-0011, ADR-0023): **deferred** (2026-12-03). Order with M3.8's follow-up, which the board
+  cannot hold: the WAN measurement (t-6740) comes first, and the watch card (t-6649) closes or opens on its number. Measured first (M3.8): through the hub relay a
   key's echo is back in 1.1 ms p95 on one machine and about 3.7 ms over a LAN, output drains at about 29 MB/s a pane, and the hub spends
   about 30 ms of CPU per MB it sends, all within ADR-0022; so neither a direct path nor QUIC buys a budget today. Reopens when a hub
   is used across a WAN with window and node together and that hairpin's measured echo passes 16 ms (follow-ups; the estimate
   `2 × RTT + ~1 ms` does beyond about 7 ms of round trip; `docs/design/performance.md`, "Through the hub relay")
 - [ ] **M7.12 A documentation site** (G14, Q15, **decision**)
 - [ ] **M7.13 Update installed coding agents from the window**
-  ([ADR-0166](../adr/0166-self-update-installed-coding-agents.md), Accepted, in progress, t-5518). The node plans and runs its
-  manifest-declared updater with the owner's signed approval, then reports the installed version.
+  ([ADR-0166](../adr/0166-self-update-installed-coding-agents.md), Accepted, t-5518). The node plans and runs its
+  manifest-declared updater with the owner's signed approval, then reports the installed version. Built: the manifest's `[update]`
+  (a487b0b2c), the plan and the signed run on the node (b226d84ad, bd76d4c1d), the updater's output live in the window (43fc16e14),
+  Update from Settings → Agents (6e326d691), Update all agents on one machine or every machine (086679ac6, 796715e6b), and Amendment A:
+  each kind says whether it updates itself and whether it can check (6d5fcf743, f65472903, t-6441). Left: each agent's installed version
+  and its last update in the list (t-6651); the run on macOS and Windows, recorded (t-6789).
 

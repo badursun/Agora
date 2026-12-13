@@ -126,6 +126,8 @@ ADRs whose unbuilt parts should be amended away:
     owner can recover it. STATUS answers them with existence only (`board.unavailable` or `board.recover_not_needed`, never the size
     or hash) for a project in their grant, under a new capability word `board.recover.notice.v1`; EXPORT and RESET stay the owner's.
     No proto change; it changes Amendment E's "anyone else gets `auth.forbidden`" for STATUS inside a grant. Recommendation: accept.
+    Its new word, if the hub publishes it to windows, takes a slot of `PUBLISHED_CAPABILITIES`: ADR-0132 notes 30 of its compile-time
+    cap of 32 (`projection.rs`), so two are free and Amendment F would leave one.
 37. **t-6768** ADR-0089 Amendment B (Proposed): a person downloads a conversation as Markdown. (a) The window writes the file from the
     redacted history pages it already reads, with its own en/tr labels and a window-side bound (4 MiB or 4000 entries, and it says so in
     the file): no schema, no node or hub change, and no text made in Rust. (b) A node-made file, as ADR-0089's accepted wording says:
