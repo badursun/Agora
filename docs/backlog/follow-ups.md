@@ -750,3 +750,8 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 - Phone touch targets under 44 px, found by the visual pass's audit (t-6672, 2026-12-13, demo data): the Terminal / Conversation switch on an agent's
   screen is 38 px high, the four frame-colour dots on a Machines card are 16 × 16, "Leave safe mode" is 16 px high and a Settings "Off" button is
   39 px wide. Each is a layout decision for its screen; remove the line when the last is fixed. Re-run `scripts/screenshots-visual-pass.mjs --audit`.
+- The visual-pass script (`scripts/screenshots-visual-pass.mjs`) cannot yet take the Theme editor and import or the plugin panel on a desktop: their entries
+  open the old layout's panes, and the shell reaches Theme and plugins another way (t-6672, 2026-12-13). Find that way, update the three entries
+  (`theme-editor`, `theme-import`, `plugin-panel`), and remove this line; the phone's Theme shots already work.
+- The terminal client's layouts have not been read against the UI vocabulary or in Turkish (t-6672; its text has): run
+  `cargo run -p agora-tui --example app_demo` on mac or WHITE, in English and with `AGORA_LANG=tr`, read every screen, remove this line.
