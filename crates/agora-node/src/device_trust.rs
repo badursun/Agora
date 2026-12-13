@@ -584,6 +584,21 @@ pub fn untrust(file: &Path, id: &str, now_ms: u64) -> Result<bool, String> {
     Ok(was)
 }
 
+/// A revocation that applies: the device is removed and its owner mark goes with it (ADR-0086 step 2, same as `untrust`). `clear_mark`
+/// is the mark's removal, a parameter so a test can make it fail. The caller holds the file's lock.
+fn apply_revocation(
+    file: &Path,
+    id: &str,
+    entries: &[Entry],
+    clear_mark: impl FnOnce(&Path, &str) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    read_text_for_write(&owners_path(file))?;
+    // The mark first: a failure here leaves the device listed, so a retry finds it and clears the mark again. Removed first, a retry
+    // would see no device, skip the cleanup, and a later endorsement of the same id would come back as an owner's.
+    clear_mark(file, id)?;
+    write_entries(file, &without(entries, id))
+}
+
 fn read_revocations(path: &Path) -> std::io::Result<Vec<(String, u64)>> {
     Ok(read_text_for_write(path)?
         .lines()
@@ -1251,10 +1266,10 @@ impl DeviceTrust {
             .iter()
             .any(|e| e.id == r.device_id && e.since.unwrap_or(0) <= r.issued_at_ms);
         if applies {
-            read_text_for_write(&owners_path(&self.file)).map_err(Self::io)?;
-            write_entries(&self.file, &without(&entries, &r.device_id)).map_err(Self::io)?;
-            // ADR-0086 step 2: its owner mark goes with it (same as `untrust`).
-            set_owner(&self.file, &r.device_id, &[], false).map_err(Self::io)?;
+            apply_revocation(&self.file, &r.device_id, &entries, |file, id| {
+                set_owner(file, id, &[], false)
+            })
+            .map_err(Self::io)?;
             return Ok(Revoked::Applied);
         }
         Ok(Revoked::Remembered)
@@ -2337,6 +2352,37 @@ mod tests {
         assert!(trust.owner_signer("dev-owner", t0 + 2).is_err());
         assert!(untrust(&file, "dev-other", t0 + 2).is_err());
         assert_eq!(std::fs::read(&rev_path).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_revoke_whose_mark_removal_fails_can_be_retried_and_still_clears_the_mark() {
+        let d = dir("revoke-mark-retry");
+        let file = d.join(crate::approvals::TRUSTED_DEVICES_FILE);
+        let a = Key::new();
+        let b = Key::new();
+        confirm(&file, "dev-a", &a.public(), true).unwrap();
+        confirm(&file, "dev-b", &b.public(), false).unwrap();
+        let (entries, _) = read_entries(&file);
+        let entry_a = entries.iter().find(|x| x.id == "dev-a").unwrap().clone();
+        assert!(is_owner(&file, &entry_a));
+
+        // The mark cannot be removed this time: the revoke reports it, and the device is still there to be revoked again.
+        let failed = apply_revocation(&file, "dev-a", &entries, |_, _| {
+            Err(std::io::Error::other("injected"))
+        });
+        assert!(failed.is_err());
+        let (after, _) = read_entries(&file);
+        assert!(
+            after.iter().any(|x| x.id == "dev-a"),
+            "the device was removed although its owner mark was not cleared, so a retry skips the cleanup"
+        );
+
+        // The retry (as `revoke` does it) clears both.
+        apply_revocation(&file, "dev-a", &after, |f, i| set_owner(f, i, &[], false)).unwrap();
+        let (done, _) = read_entries(&file);
+        assert!(!done.iter().any(|x| x.id == "dev-a"));
+        assert!(!is_owner(&file, &entry_a));
         let _ = std::fs::remove_dir_all(&d);
     }
 }
