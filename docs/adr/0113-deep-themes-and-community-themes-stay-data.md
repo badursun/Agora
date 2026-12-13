@@ -199,10 +199,10 @@ with agent-113):
 2026-12-01 (the maintainer's "evet hepsine evet" of 2026-12-01, to agent-113's recommendation list): a frame colour chosen on one device is synced to the person's other devices as a third UserSettings key,
 later (schema and a short ADR when it is built).
 
-## Amendment: a second icon set, and a closed list gains a value (Proposed 2026-12-13, t-6699)
+## Amendment: a second icon set, and a closed list gains a value (Accepted 2026-12-13, t-6699)
 
-**Status: Proposed.** The maintainer decides (`docs/backlog/decisions.md`, item 38); nothing below is built on main. The code is drafted
-and gated in agent-226's export `~/.cache/agt-tests-226/x-6699` and waits for this decision.
+Status: Accepted 2026-12-13 (the maintainer: "hepsi önerdiğin gibi, 39 ve 47 hariç", [seventh round, item 38](../backlog/decisions.md#decided-waiting-on-the-build), option (a)).
+The code is drafted and checked in agent-226's export `~/.cache/agt-tests-226/x-6699`. It is still to land on main.
 
 Roadmap M5.8 ("more than one icon set") and decision 2 above ("chrome includes one of the built-in icon sets"): today `chrome.icons` has
 one word, `lines`. This amendment adds a second, **`rounded`**.
@@ -220,7 +220,7 @@ one word, `lines`. This amendment adds a second, **`rounded`**.
 - **The terminal client** draws no icons. Its theme reader accepts the word (so it does not refuse such a theme) and ignores it.
 - **The hub** holds a person's themes as opaque values (`agora.themes.sync.v1`) and checks none of it, so nothing changes there.
 
-**The consequence this amendment asks the maintainer to accept.** This is the first value added to a closed list after format 2
+**Compatibility with older clients.** This is the first value added to a closed list after format 2
 shipped, and the format number stays 2 (the file's shape does not change; a list's values are the reader's). A reader older than this
 change (a window, or a terminal client, from before it) does not know the word, and reads a theme that names it as it reads any bad
 value (`docs/ux/themes.md`, "A theme with any problem ... is refused as a whole"): the theme is not applied, **nothing is guessed, and

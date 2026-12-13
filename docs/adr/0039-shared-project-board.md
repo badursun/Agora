@@ -233,7 +233,9 @@ Tasks tab. "Start a new board…" stays disabled until a checked download in tha
 member, a viewer or a scoped owner sees no notice: STATUS is the owner's alone, so their windows cannot tell a refused board from an
 empty one (point 6's "everyone else sees the first sentence" is not built).
 
-## Amendment F (Proposed 2026-12-12, t-6750) — A member or a viewer sees that a board could not be read
+## Amendment F (Accepted 2026-12-13, t-6750) — A member or a viewer sees that a board could not be read
+
+Status: Accepted 2026-12-13 (the maintainer: "hepsi önerdiğin gibi, 39 ve 47 hariç", [seventh round, item 36](../backlog/decisions.md#decided-waiting-on-the-build), option (a)).
 
 **Why.** Amendment E's point 6 promised everyone who can see a refused board the sentence "the board's saved copy could not be read and
 nothing on it was changed", and that the owner can recover it. Its Built note says that part is not built: the window of a member, a

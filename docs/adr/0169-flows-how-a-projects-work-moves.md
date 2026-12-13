@@ -400,10 +400,10 @@ by its step; the hub takes the text and the recipient from the owner's signed st
   is enough, because the hub holds the signed statement.
 - **A mesh post to the project's channel.** Rejected: the owner's words would reach the agents as a channel message.
 
-## Amendment C (Proposed 2026-12-12): a shared flow's give carries its note (t-6624)
+## Amendment C (Accepted 2026-12-13): a shared flow's give carries its note (t-6624)
 
-Status: Proposed by agent-225 at agent-224's request, for the follow-up "A shared flow's give carries no step note" (t-6269 S3d-3b). It
-is a schema change, so nothing is built until the maintainer's OK.
+Status: Accepted 2026-12-13 (the maintainer: "hepsi önerdiğin gibi, 39 ve 47 hariç", [seventh round, item 35](../backlog/decisions.md#decided-waiting-on-the-build), option (a)).
+The maintainer approved the additive schema below for t-6269 S3d-3b.
 
 On a machine's own board the node gives a card with the note of the edge that led to the give (`note`, fixed text the owner signed)
 and, where that edge keeps it, the failing check's output tail (`tail = true`, at most 4 KiB, untrusted data), each in a block of its
@@ -434,7 +434,7 @@ output.
 3. **Older nodes.** The fields ride the existing `flow.shared.v1` give. An older node ignores them, so its agent gets the card as
    today, without the note. No new capability is needed: nothing an older node does with the give changes.
 
-### Schema (for the maintainer's OK)
+### Approved schema
 
 | Item | Where | Checked free on `main` |
 |---|---|---|

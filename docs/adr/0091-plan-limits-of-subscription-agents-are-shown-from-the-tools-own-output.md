@@ -164,11 +164,10 @@ it would at the agent's start); the tool's service learns of the polls, as of th
 `a_kinds_usage_command_reaches_the_event_log_as_numbers_only_once_for_the_kind`. Not run against a real agy here: the key paths are the
 amendment's reading on blackview.
 
-## Amendment B (Proposed 2026-12-13): a structured kind's own program is the one its adapter runs (t-6707)
+## Amendment B (Accepted 2026-12-13): a structured kind's own program is the one its adapter runs (t-6707)
 
-Status: Proposed by agent-225 at agent-224's request (t-6707, roadmap M8.6). It names which field of a manifest holds a kind's own
-program, for the one rule of Amendment A decision 1 ("`argv` is the kind's own program"), so it widens what that rule means for kinds
-that are not terminal programs. Nothing is built before the maintainer's answer.
+Status: Accepted 2026-12-13 (the maintainer: "hepsi önerdiğin gibi, 39 ve 47 hariç", [seventh round, item 40](../backlog/decisions.md#decided-waiting-on-the-build), option (a)).
+The amendment names the manifest field that supplies the kind's own program for Amendment A's rule.
 
 ### Context
 
@@ -181,7 +180,7 @@ nothing:
   (`agora-adapters` `manifest::validate`, `quota`), and a structured kind has no `[process] launch` (red: `Invalid { field: "quota" }`).
 - **The node would not run it.** `Supervisor::quota_commands` takes the agents that have a terminal; an adapter agent has none.
 
-### Decision (proposed)
+### Decision
 
 1. **The kind's own program** is, in this order, the first word of `[process] launch`, else of `[structured] acp.argv`, else of
    `[adapter] command`: the program the kind starts for its agents. A `[quota.command]`'s `argv[0]` must be that word. Everything else

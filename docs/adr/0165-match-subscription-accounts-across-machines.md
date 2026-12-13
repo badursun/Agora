@@ -3,7 +3,9 @@ Status: Proposed
 Date: 2026-12-10
 Board: t-5514
 
-Not accepted. Nothing here may be built until the maintainer accepts the design and explicitly approves the additive schema.
+Deferred 2026-12-13 (the maintainer: "hepsi önerdiğin gibi, 39 ve 47 hariç",
+[seventh round, item 8](../backlog/decisions.md#decided-waiting-on-the-build), option (a)). Owner-named groups stay in use.
+Revisit when a provider exposes a supported, stable account id tied to the run. The matching design and its schema await approval.
 
 ## Context
 

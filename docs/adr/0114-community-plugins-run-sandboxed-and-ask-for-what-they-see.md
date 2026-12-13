@@ -679,11 +679,10 @@ and notices drawn by the window under C2 to C4".
   Proposed: no in P3.
 - Should a person be able to mute one plugin's notices without taking away `notice.show`? Proposed: yes, a switch in the Plugins list.
 
-## Amendment D (Proposed 2026-12-13, t-6663): P4, link handlers: a pattern a plugin declares opens its panel with the text the person clicked
+## Amendment D (Accepted 2026-12-13, t-6663): P4, link handlers: a pattern a plugin declares opens its panel with the text the person clicked
 
-Proposed by agent-227 for agent-224 (t-6663, parent t-6655). Decisions.md 2026-12-11, third round, item 14 (accepted as recommended): "P4
-next". Nothing here is built until the maintainer accepts it. Roadmap M5.4, step P4; it is Amendment B's "Still not added" list minus
-what Amendment C took, so this one adds terminal reading of a narrow kind and nothing else.
+Status: Accepted 2026-12-13 (the maintainer: "hepsi önerdiğin gibi, 39 ve 47 hariç", [seventh round, item 43](../backlog/decisions.md#decided-waiting-on-the-build), option (a)).
+This is roadmap M5.4 step P4 (t-6663, parent t-6655). Step 3's terminal benchmark is the gate.
 
 ### Context
 
@@ -828,7 +827,7 @@ A red test for each rule, seen failing before the code is written (the pattern a
 
 ### Build order
 
-1. This amendment (Proposed), then the maintainer's decision. Nothing below before it is Accepted.
+1. Record this amendment and the maintainer's decision (2026-12-13).
 2. **The manifest's `links` and its checks** (t-6655 step 2): the matcher and vectors, `package.ts`, the hub's port and `agora plugin check`,
    the capability name in the hub's list, no terminal change yet. Risky: the hub's plugin checks; agent-224 reviews.
 3. **Terminal panes offer a plugin's links** (step 3): the link provider, the grant and its install words, `link`, the hover and
@@ -850,15 +849,14 @@ No `schema/` change: the plugin messages are `postMessage` types and the hub's l
   reading"; the pattern keeps the plugin blind to everything the person did not click.
 - **Only a URL scheme (`agora-plugin://...`) that tools print:** rejected as the only way. It needs the tool's cooperation; ticket ids
   and build names are printed as they are.
-- **A menu when two plugins match:** kept as Open question 1; the first version has none.
+- **A menu when two plugins match:** defer it until people ask. The first granted plugin wins.
 
-### Open questions (the proposed answer stands until the maintainer says otherwise)
+### Choices for the first version
 
-1. **Two plugins matching the same text: first granted wins, or a small menu?** Proposed: first granted wins; a menu if people ask.
-2. **Non-ASCII in a pattern** (a name in another script)? Proposed: no, ASCII only in the first version; it would let a match hold a
-   hidden or look-alike character and needs its own review.
-3. **A limit on how many plugins may hold `links.handle` at once?** Proposed: none beyond the 32-pattern window total (D1).
-4. **Links in the conversation view** (a later amendment) and **in the TUI** (it has no plugins). Proposed: not now.
+1. **Two plugins matching the same text:** the first granted wins. Revisit a menu if people ask.
+2. **Pattern alphabet:** printable ASCII in the first version. Supporting other scripts needs its own review of hidden and look-alike characters.
+3. **Grant count:** the 32-pattern window total (D1) is the cap.
+4. **Conversation links** wait for a later amendment. The terminal client has no plugins.
 
 ## Status of the build (2026-12-13, t-6792)
 
