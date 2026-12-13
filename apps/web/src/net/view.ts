@@ -893,7 +893,7 @@ function applyAt(v: View, pos: number, ev: Ev): void {
       const was = v.nodes.get(b.nodeId);
       // The start says which program it is (`build`) and, ADR-0069, where it runs from when that folder is not on the PATH. The last
       // resources it reported stay until it reports new ones, as on the hub.
-      v.nodes.set(b.nodeId, { hostname: b.hostname ?? '', os: b.os ?? '', online: true, lastEventMs: Math.max(at, was?.lastEventMs ?? 0), agentsRunning: was?.agentsRunning ?? 0, memoryBytes: was?.memoryBytes ?? 0, terminalsOpen: was?.terminalsOpen ?? 0, linkGen: was?.linkGen, build: b.build ?? '', binary: b.binary ?? '', machine: was?.machine, ...(was?.forgotten ? { forgotten: true } : {}),
+      v.nodes.set(b.nodeId, { hostname: b.hostname ?? '', ...(was?.displayName ? { displayName: was.displayName } : {}), os: b.os ?? '', online: true, lastEventMs: Math.max(at, was?.lastEventMs ?? 0), agentsRunning: was?.agentsRunning ?? 0, memoryBytes: was?.memoryBytes ?? 0, terminalsOpen: was?.terminalsOpen ?? 0, linkGen: was?.linkGen, build: b.build ?? '', binary: b.binary ?? '', machine: was?.machine, ...(was?.forgotten ? { forgotten: true } : {}),
         releaseTarget: b.releaseTarget ?? '', updateChannel: b.updateChannel ?? '', ...(was?.update ? { update: was.update } : {}),
         ...(autoWord(b.updateAuto, AUTO_WORDS) ? { updateAuto: autoWord(b.updateAuto, AUTO_WORDS) } : {}),
         ...(autoWord(b.updateAutoOff, AUTO_OFF_WORDS) ? { updateAutoOff: autoWord(b.updateAutoOff, AUTO_OFF_WORDS) } : {}),
