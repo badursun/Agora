@@ -32,12 +32,12 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Pipes::{CreatePipe, PeekNamedPipe};
 use windows_sys::Win32::System::Threading::{
     CreateProcessAsUserW, CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess,
-    GetExitCodeProcess, InitializeProcThreadAttributeList, ResumeThread, TerminateProcess,
-    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
-    EXTENDED_STARTUPINFO_PRESENT, INFINITE, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
-    STARTUPINFOEXW,
+    GetCurrentThread, GetExitCodeProcess, InitializeProcThreadAttributeList, ResumeThread,
+    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED,
+    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE, PROCESS_INFORMATION,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
-use windows_sys::Win32::System::IO::CancelIoEx;
+use windows_sys::Win32::System::IO::{CancelIoEx, CancelSynchronousIo};
 
 use crate::winconfine::Confinement;
 use crate::{ExitStatus, Pty, PtyConfig, PtyControl, PtyControlOps};
@@ -249,6 +249,8 @@ struct Inner {
     process: Handle,
     job: Option<Handle>,
     pid: u32,
+    /// t-6640: what the waiter and the readers of this terminal's output share (see [`OutputGate`]). The readers must not hold `Inner`.
+    output_gone: Arc<OutputGate>,
     /// Last, so the process and job are closed before the folder permissions are taken back.
     _confinement: Option<Confinement>,
 }
@@ -450,14 +452,21 @@ struct ConPty {
 pub(crate) fn spawn(config: &PtyConfig) -> io::Result<Box<dyn Pty>> {
     let (inner, out_read) = start_terminal(config, false)?;
     let (tx, output) = sync_channel::<Vec<u8>>(QUEUE);
-    let read_handle = out_read;
+    let (read_handle, gone) = (out_read, Arc::clone(&inner.output_gone));
     std::thread::Builder::new()
         .name("agora-pty-reader".into())
         .spawn(move || {
             // Captures the whole handle (which is `Send`), not just its raw pointer field.
             let read_handle = read_handle;
+            let _seat = ReaderSeat::take(&gone);
             let mut buf = vec![0u8; CHUNK];
             loop {
+                // t-6640: a terminal that is over (`gone`) is never read with a blocking read again: a reader that was away from its
+                // read when the waiter cancelled (the queue full, say) would wait for a pipe that never closes.
+                if gone.gone.load(Ordering::Acquire) {
+                    send_dry(&gone, read_handle.0, &tx);
+                    break;
+                }
                 let mut n = 0u32;
                 // SAFETY: `buf` is valid for CHUNK bytes; a synchronous pipe handle.
                 let ok = unsafe {
@@ -469,12 +478,24 @@ pub(crate) fn spawn(config: &PtyConfig) -> io::Result<Box<dyn Pty>> {
                         null_mut(),
                     )
                 };
+                // t-6640: the waiter cancelled this read because the terminal is over (see `watch_exit`): what is left in the pipe, then
+                // the end, though a copy of the pipe some other child holds keeps it from closing.
+                if ok == 0 && unsafe { GetLastError() } == ERROR_OPERATION_ABORTED {
+                    // A read that completes as it is cancelled may have taken bytes: they go first.
+                    if n > 0 && tx.send(buf[..n as usize].to_vec()).is_err() {
+                        break;
+                    }
+                    if send_dry(&gone, read_handle.0, &tx) {
+                        break;
+                    }
+                    continue;
+                }
                 if ok == 0 || n == 0 || tx.send(buf[..n as usize].to_vec()).is_err() {
                     break;
                 }
             }
         })?;
-    watch_exit(&inner)?;
+    watch_exit(&inner, true)?;
     Ok(Box::new(ConPty { inner, output }))
 }
 
@@ -551,6 +572,7 @@ fn start_terminal(config: &PtyConfig, clear_env: bool) -> io::Result<(Arc<Inner>
         process,
         job,
         pid,
+        output_gone: Arc::new(OutputGate::default()),
         _confinement: confinement,
     });
     Ok((inner, out_read))
@@ -562,17 +584,158 @@ thread_local! {
     static JOB_DELAY: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::ZERO) };
 }
 
+/// What one terminal's waiter and the readers of its output share (t-6640).
+#[derive(Default)]
+struct OutputGate {
+    /// Set once the process is over, its console closed and [`OUTPUT_GRACE`] passed: from then on the output pipe is over when it is
+    /// empty, whether or not every write end closed (see [`take_dry`]).
+    gone: AtomicBool,
+    /// The threads of this crate that read the output with a blocking read, as handles of their own that stay open while they are
+    /// listed here ([`ReaderSeat`]). Their reads, and no one else's, are cancelled when the output is over: another handle of the same
+    /// pipe in this process (a node that is this process, in a test) is no reader of ours, and a cancel by handle would abort its read too.
+    readers: Mutex<Vec<usize>>,
+}
+
+/// The calling thread, listed in a gate while it reads (so the waiter can cancel its read); unlisted and closed on drop.
+struct ReaderSeat {
+    gate: Arc<OutputGate>,
+    me: Handle,
+}
+
+impl ReaderSeat {
+    fn take(gate: &Arc<OutputGate>) -> Option<Self> {
+        // SAFETY: the pseudo-handle of the calling thread, duplicated into a real one of this process (same access).
+        let me = duplicate_here(unsafe { GetCurrentThread() }).ok()?;
+        gate.readers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(me.0 as usize);
+        Some(Self {
+            gate: Arc::clone(gate),
+            me,
+        })
+    }
+}
+
+impl Drop for ReaderSeat {
+    fn drop(&mut self) {
+        // Unlisted before the handle closes (the field drops after this), so the waiter never uses a closed one.
+        self.gate
+            .readers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|h| *h != self.me.0 as usize);
+    }
+}
+
+/// How long after the console is closed the output of a terminal may still be on its way (t-6640). Past it, an empty output pipe is the
+/// terminal's end even if the pipe never closes.
+///
+/// The guarantee that no last bytes are lost is measured, not proven: `ClosePseudoConsole` is not documented to return only after
+/// conhost wrote everything into the pipe, so 250 ms is a margin. On Windows 11 (WHITE, 26300) 400 rounds of a 300-line tail, half of them
+/// with children starting meanwhile, lost no byte (`a_terminals_last_line_is_read_in_every_round*`). A machine slower than that could
+/// cut a tail that conhost writes later than this. A pipe that closes within this time (the usual case: tens of milliseconds) never
+/// reaches the rule.
+const OUTPUT_GRACE: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// When the process is over, close the console: that is what ends the output pipe, so the reader sees the end.
-fn watch_exit(inner: &Arc<Inner>) -> io::Result<()> {
+///
+/// t-6640: but a child another thread of this process starts while `CreatePseudoConsole` makes the console inherits the console's
+/// short-lived inheritable copies of the pipe ends (they are made inside that call, and `std::process::Command` inherits every
+/// inheritable handle), and the pipe then stays open until that child ends: the reader never sees the end. So with `watch_output`
+/// (the output is read by this crate's reader threads, with a blocking read) the waiter also ends the output: [`OUTPUT_GRACE`] after the
+/// console closed, the terminal's output is declared over (`output_gone`) and the reads of this crate's reader threads are cancelled (a
+/// few times: a read may not have started yet), and each reader then takes what is left and ends ([`take_dry`]). A pipe that does close
+/// sends its end long before; this only ends what would otherwise never end.
+fn watch_exit(inner: &Arc<Inner>, watch_output: bool) -> io::Result<()> {
     let waiter = Arc::clone(inner);
+    let gate = Arc::clone(&inner.output_gone);
     std::thread::Builder::new()
         .name("agora-pty-waiter".into())
         .spawn(move || {
             // SAFETY: a live process handle (the Arc keeps it open).
             unsafe { WaitForSingleObject(waiter.process.0, INFINITE) };
             waiter.close_console();
+            // Let go of the terminal now, as this thread did before the output was watched: what it holds (the process, the job, the
+            // folder permissions of a confined agent, which are taken back when the last holder lets go) must not outlive the agent by
+            // the grace below.
+            drop(waiter);
+            if !watch_output {
+                return;
+            }
+            std::thread::sleep(OUTPUT_GRACE);
+            gate.gone.store(true, Ordering::Release);
+            for pause_ms in [0u64, 20, 100, 400] {
+                std::thread::sleep(std::time::Duration::from_millis(pause_ms));
+                let readers = gate
+                    .readers
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                for h in readers.iter() {
+                    // SAFETY: a thread handle that stays open while it is listed (`ReaderSeat`, whose drop unlists it under this lock
+                    // first); cancels that thread's synchronous read, if one is in flight.
+                    unsafe { CancelSynchronousIo(*h as HANDLE) };
+                }
+            }
         })?;
     Ok(())
+}
+
+/// The one rule for the end of a terminal's output when its pipe does not close (t-6640): reads what is waiting in `pipe`, never
+/// blocking, and gives each piece to `sink` (`false` from it stops: the receiver is gone). `Ok(true)`: the output is over, either the pipe
+/// broke (every write end closed) or it is empty and `gone` says nothing more can come. `Ok(false)`: empty for now.
+fn take_dry(
+    gate: &OutputGate,
+    pipe: HANDLE,
+    mut sink: impl FnMut(&[u8]) -> bool,
+) -> io::Result<bool> {
+    let mut chunk = vec![0u8; CHUNK];
+    loop {
+        let mut waiting = 0u32;
+        // SAFETY: a live pipe handle; only the count of waiting bytes is asked for.
+        let peeked =
+            unsafe { PeekNamedPipe(pipe, null_mut(), 0, null_mut(), &mut waiting, null_mut()) };
+        if peeked == 0 {
+            let error = unsafe { GetLastError() };
+            // The waiter's cancel may land on this very call: try again.
+            if error == ERROR_OPERATION_ABORTED {
+                continue;
+            }
+            return broken_is_end(error);
+        }
+        if waiting == 0 {
+            return Ok(gate.gone.load(Ordering::Acquire));
+        }
+        let want = (waiting as usize).min(CHUNK) as u32;
+        let mut n = 0u32;
+        // SAFETY: `chunk` is valid for CHUNK bytes; at most what is waiting is read, so the call does not block.
+        let ok = unsafe { ReadFile(pipe, chunk.as_mut_ptr().cast(), want, &mut n, null_mut()) };
+        // A read that completes as it is cancelled may have taken bytes: they are out of the pipe, so they go to the sink first.
+        let error = if ok == 0 {
+            unsafe { GetLastError() }
+        } else {
+            0
+        };
+        if n > 0 && !sink(&chunk[..n as usize]) {
+            return Ok(true);
+        }
+        if ok == 0 {
+            if error == ERROR_OPERATION_ABORTED {
+                continue;
+            }
+            return broken_is_end(error);
+        }
+    }
+}
+
+/// [`take_dry`] into the channel of a [`spawn`]ed terminal. `true`: stop reading (the output is over, or the receiver is gone).
+fn send_dry(gate: &OutputGate, pipe: HANDLE, tx: &std::sync::mpsc::SyncSender<Vec<u8>>) -> bool {
+    let mut open = true;
+    let over = take_dry(gate, pipe, |bytes| {
+        open = tx.send(bytes.to_vec()).is_ok();
+        open
+    });
+    !open || over.unwrap_or(true)
 }
 
 // ----- ADR-0079 M2.6: the holder's terminals, in the shape of the Unix holder's (`unixhold.rs`) -----
@@ -767,7 +930,7 @@ impl HeldTerminal {
     /// environment.
     pub fn start(config: &PtyConfig) -> io::Result<Self> {
         let (inner, output) = start_terminal(config, true)?;
-        watch_exit(&inner)?;
+        watch_exit(&inner, true)?;
         Ok(Self {
             inner,
             output: Arc::new(output),
@@ -840,49 +1003,19 @@ impl HeldTerminal {
 
     /// Starts reading this terminal into a bounded buffer (ADR-0079 decision 4).
     pub fn start_reader(&self) -> io::Result<TerminalReader> {
-        TerminalReader::start(Arc::clone(&self.output))
+        TerminalReader::start(
+            Arc::clone(&self.output),
+            Arc::clone(&self.inner.output_gone),
+        )
     }
 
     /// Reads what is waiting now into `buf`, never blocking. `true` at the end of the terminal (every write end of its output closed,
     /// which the pseudo-console does once its program ended). Only with no reader running.
     pub fn drain(&self, buf: &mut crate::held::HeldBuffer) -> io::Result<bool> {
-        let mut chunk = vec![0u8; CHUNK];
-        loop {
-            let mut waiting = 0u32;
-            // SAFETY: a live pipe handle; only the count of waiting bytes is asked for.
-            let peeked = unsafe {
-                PeekNamedPipe(
-                    self.output.0,
-                    null_mut(),
-                    0,
-                    null_mut(),
-                    &mut waiting,
-                    null_mut(),
-                )
-            };
-            if peeked == 0 {
-                return broken_is_end(unsafe { GetLastError() });
-            }
-            if waiting == 0 {
-                return Ok(false);
-            }
-            let want = (waiting as usize).min(CHUNK) as u32;
-            let mut n = 0u32;
-            // SAFETY: `chunk` is valid for CHUNK bytes; at most what is waiting is read, so the call does not block.
-            let ok = unsafe {
-                ReadFile(
-                    self.output.0,
-                    chunk.as_mut_ptr().cast(),
-                    want,
-                    &mut n,
-                    null_mut(),
-                )
-            };
-            if ok == 0 {
-                return broken_is_end(unsafe { GetLastError() });
-            }
-            buf.push(&chunk[..n as usize]);
-        }
+        take_dry(&self.inner.output_gone, self.output.0, |bytes| {
+            buf.push(bytes);
+            true
+        })
     }
 
     #[allow(dead_code)] // Types into the terminal without a node; the tests do.
@@ -917,7 +1050,7 @@ pub struct TerminalReader {
 }
 
 impl TerminalReader {
-    fn start(output: Arc<Handle>) -> io::Result<Self> {
+    fn start(output: Arc<Handle>, gone: Arc<OutputGate>) -> io::Result<Self> {
         use crate::held::{Collected, HeldBuffer};
         let stop = Arc::new(AtomicBool::new(false));
         let shared = Arc::new(Mutex::new(Collected {
@@ -929,7 +1062,14 @@ impl TerminalReader {
             .name("agora-held-reader".into())
             .spawn(move || {
                 let mut buf = vec![0u8; CHUNK];
+                // Listed while this thread reads, so the waiter can cancel the read when the terminal is over (t-6640).
+                let _seat = ReaderSeat::take(&gone);
                 while !halt.load(Ordering::Acquire) {
+                    // A terminal that is over (`gone`) is never read with a blocking read again: what is left and the end. A reader
+                    // that was away from its read when the waiter cancelled (a slow lock, say) would else wait for a pipe that never closes.
+                    if gone.gone.load(Ordering::Acquire) && Self::dry(&pipe, &gone, &kept) {
+                        return;
+                    }
                     let mut n = 0u32;
                     // SAFETY: `buf` is valid for CHUNK bytes; a synchronous pipe handle the Arc keeps open.
                     let ok = unsafe {
@@ -949,6 +1089,15 @@ impl TerminalReader {
                     let Ok(mut held) = kept.lock() else { break };
                     // Kept even when the read completed as it was being cancelled: those bytes are out of the pipe now.
                     held.buffer.push(&buf[..n as usize]);
+                    // t-6640: cancelled by the terminal's waiter, not by `end` (see `watch_exit`): the terminal is over, so what is left
+                    // and the end.
+                    if error == ERROR_OPERATION_ABORTED && !halt.load(Ordering::Acquire) {
+                        drop(held);
+                        if Self::dry(&pipe, &gone, &kept) {
+                            return;
+                        }
+                        continue;
+                    }
                     if ok == 0 || n == 0 {
                         // A cancel (`end`) is not the terminal's end; anything else is (the pipe broken: its writers closed).
                         held.ended |= error != ERROR_OPERATION_ABORTED;
@@ -962,6 +1111,21 @@ impl TerminalReader {
             thread: Some(thread),
             shared,
         })
+    }
+
+    /// Takes what is left in the pipe of a terminal that is over and says the end (`true`), or says `false` where more may still come.
+    fn dry(pipe: &Handle, gone: &OutputGate, kept: &Mutex<crate::held::Collected>) -> bool {
+        let over = take_dry(gone, pipe.0, |bytes| {
+            kept.lock().map(|mut c| c.buffer.push(bytes)).is_ok()
+        });
+        // An error of the pipe is the end too (the same as a failed read).
+        let over = over.unwrap_or(true);
+        if over {
+            if let Ok(mut c) = kept.lock() {
+                c.ended = true;
+            }
+        }
+        over
     }
 
     /// Whether the reader saw the terminal's end.
@@ -2434,6 +2598,207 @@ mod held_tests {
         assert!(c.ended);
         let text = String::from_utf8_lossy(&c.buffer.into_vec()).into_owned();
         assert!(text.contains("last-Windows_NT"), "{text:?}");
+    }
+
+    /// t-6640 (the 16-thread flake): a thread that starts children with `std::process::Command`, which inherits every inheritable
+    /// handle, while another thread makes pseudo-consoles. Five `ping`s a second, each living about 2 s: enough that a start meets one
+    /// now and then, few enough that the machine keeps up (a 5 ms rate with 5 s pings, a thousand live processes, starved a test of
+    /// its own wait on WHITE; ten a second still slowed another module's kill-and-wait test past its 10 s now and then).
+    ///
+    /// One at a time: five tests use it, and their pings together slowed other tests' process walks past their waits.
+    struct Noise {
+        _one_at_a_time: std::sync::MutexGuard<'static, ()>,
+        stop: Arc<AtomicBool>,
+        kept: Arc<Mutex<Vec<std::process::Child>>>,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl Noise {
+        fn start() -> Self {
+            static ONE: Mutex<()> = Mutex::new(());
+            let one = ONE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let stop = Arc::new(AtomicBool::new(false));
+            let kept: Arc<Mutex<Vec<std::process::Child>>> = Arc::new(Mutex::new(Vec::new()));
+            let (halt, mine) = (Arc::clone(&stop), Arc::clone(&kept));
+            let thread = std::thread::spawn(move || {
+                while !halt.load(Ordering::Acquire) {
+                    if let Ok(c) = std::process::Command::new("ping")
+                        .args(["-n", "3", "127.0.0.1"])
+                        .stdout(std::process::Stdio::null())
+                        .spawn()
+                    {
+                        let mut live = mine.lock().unwrap();
+                        // A ping that has ended is let go of now: its handle would else stay open (and its entry in the process list
+                        // with it) for the whole test.
+                        live.retain_mut(|c| matches!(c.try_wait(), Ok(None)));
+                        live.push(c);
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            });
+            Self {
+                _one_at_a_time: one,
+                stop,
+                kept,
+                thread: Some(thread),
+            }
+        }
+    }
+
+    impl Drop for Noise {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
+            for mut c in self.kept.lock().unwrap().drain(..) {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
+        }
+    }
+
+    /// t-6640: each terminal's end must be seen at once, though a child another thread starts at the moment the console is made can hold
+    /// a copy of its pipe (then the pipe closes only when that child ends: a `ping` lives about 2 s here).
+    #[test]
+    fn a_terminals_end_is_seen_at_once_though_another_thread_starts_children() {
+        let _noise = Noise::start();
+        let mut slowest = Duration::ZERO;
+        for _ in 0..30 {
+            let mut term = HeldTerminal::start(&config(&["cmd.exe", "/c", "exit"])).unwrap();
+            let reader = term.start_reader().unwrap();
+            assert!(ended(&mut term).is_some());
+            let began = Instant::now();
+            while !reader.ended() && began.elapsed() < Duration::from_secs(15) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            slowest = slowest.max(began.elapsed());
+            let _ = reader.end();
+        }
+        assert!(
+            slowest < Duration::from_secs(2),
+            "a terminal's end was seen only after {slowest:?}"
+        );
+    }
+
+    /// t-6640: the end that comes without the pipe closing must not cost the agent's last bytes: 300 numbered lines, then the exit; every
+    /// round the last line has to be there. `noise` starts children meanwhile, as above.
+    fn tails_are_whole(noise: bool, rounds: usize) {
+        let _noise = noise.then(Noise::start);
+        let mut slowest = Duration::ZERO;
+        for round in 0..rounds {
+            let mut term = HeldTerminal::start(&config(&[
+                "cmd.exe",
+                "/c",
+                "for /l %i in (1,1,300) do @echo tail-%i",
+            ]))
+            .unwrap();
+            let reader = term.start_reader().unwrap();
+            assert!(ended(&mut term).is_some());
+            let began = Instant::now();
+            while !reader.ended() && began.elapsed() < Duration::from_secs(15) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            slowest = slowest.max(began.elapsed());
+            let got = reader.end();
+            assert!(got.ended, "round {round}: no end seen");
+            let text = String::from_utf8_lossy(&got.buffer.into_vec()).into_owned();
+            assert!(
+                text.contains("tail-300"),
+                "round {round}: the last line is missing: {text:?}"
+            );
+        }
+        assert!(
+            slowest < Duration::from_secs(2),
+            "an end was seen only after {slowest:?}"
+        );
+    }
+
+    /// Rounds of the tail tests: 50, as a loaded CI runner keeps up with; `AGORA_TAIL_ROUNDS=200` for the long run by hand.
+    fn tail_rounds() -> usize {
+        std::env::var("AGORA_TAIL_ROUNDS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(50)
+    }
+
+    #[test]
+    fn a_terminals_last_line_is_read_in_every_round() {
+        tails_are_whole(false, tail_rounds());
+    }
+
+    #[test]
+    fn a_terminals_last_line_is_read_in_every_round_though_children_start() {
+        tails_are_whole(true, tail_rounds());
+    }
+
+    /// t-6640: the reader of a terminal started with [`spawn`] (not held) ends its channel the same way, and has the last line too.
+    #[test]
+    fn a_spawned_terminals_end_and_last_line_come_though_another_thread_starts_children() {
+        let _noise = Noise::start();
+        for round in 0..30 {
+            let mut pty = spawn(&config(&[
+                "cmd.exe",
+                "/c",
+                "for /l %i in (1,1,300) do @echo tail-%i",
+            ]))
+            .unwrap();
+            // From the process's end, as the held tests do: how long it took to start and run is the machine's load, not this rule's.
+            pty.wait().unwrap();
+            let over = Instant::now();
+            let mut text = Vec::new();
+            loop {
+                match pty.output().recv_timeout(Duration::from_secs(15)) {
+                    Ok(bytes) => text.extend(bytes),
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        panic!("round {round}: no end after 15 s")
+                    }
+                }
+            }
+            assert!(
+                over.elapsed() < Duration::from_secs(2),
+                "round {round}: the end was seen only after {:?}",
+                over.elapsed()
+            );
+            let text = String::from_utf8_lossy(&text).into_owned();
+            assert!(
+                text.contains("tail-300"),
+                "round {round}: the last line is missing: {text:?}"
+            );
+        }
+    }
+
+    /// t-6640: `drain` (the holder with no reader running) takes the same end.
+    #[test]
+    fn drain_sees_the_end_though_another_thread_starts_children() {
+        let _noise = Noise::start();
+        for round in 0..30 {
+            let mut term = HeldTerminal::start(&config(&[
+                "cmd.exe",
+                "/c",
+                "for /l %i in (1,1,300) do @echo tail-%i",
+            ]))
+            .unwrap();
+            assert!(ended(&mut term).is_some());
+            let mut buf = HeldBuffer::default();
+            let began = Instant::now();
+            while !term.drain(&mut buf).unwrap() && began.elapsed() < Duration::from_secs(15) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(
+                began.elapsed() < Duration::from_secs(2),
+                "round {round}: the end was seen only after {:?}",
+                began.elapsed()
+            );
+            let text = String::from_utf8_lossy(&buf.into_vec()).into_owned();
+            assert!(
+                text.contains("tail-300"),
+                "round {round}: the last line is missing: {text:?}"
+            );
+        }
     }
 
     #[test]
