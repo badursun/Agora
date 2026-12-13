@@ -865,8 +865,22 @@ impl Renewer {
                 read(&self.dir, "cert.pem").unwrap_or_default(),
                 read(&self.dir, "key.pem").unwrap_or_default(),
             );
-            if cert != snap.link.cert_pem {
-                self.ops.remove(&self.dir.join(PENDING))?;
+            // The same for the CA it was checked against and the node id it was checked for (F2759): a machine that pinned another CA or
+            // took another id meanwhile is not given a certificate for the old ones.
+            let ca = read(&self.dir, "ca.pem").unwrap_or_default();
+            let node_id = read(&self.dir, "node-id").unwrap_or_default();
+            if cert != snap.link.cert_pem
+                || ca != snap.link.ca_pem
+                || node_id.trim() != snap.node_id
+            {
+                // Only the request this renewal made goes: a newer renewal's own pending file is not this answer's to remove.
+                let ours = read(&self.dir, PENDING)
+                    .and_then(|t| Pending::decode(&t))
+                    .as_ref()
+                    == Some(pending);
+                if ours {
+                    self.ops.remove(&self.dir.join(PENDING))?;
+                }
                 return Ok(false);
             }
             install(
@@ -1984,6 +1998,75 @@ mod tests {
         assert_ne!(read_file(&j.dir, "cert.pem"), j.cert);
         assert!(!pending_exists(&j.dir));
         assert!(!j.dir.join(PREVIOUS).exists());
+        let _ = std::fs::remove_dir_all(&j.dir);
+    }
+
+    /// F2759: an answer that comes back after the machine pinned another CA, or took another node id, is not written either: the pair in
+    /// the folder is then for another link than the one the request was made for, and what the later join wrote stays as it left it.
+    #[test]
+    fn an_answer_after_the_ca_or_the_node_id_changed_is_dropped_and_nothing_is_written() {
+        for (name, change) in [("ca", 0), ("node-id", 1)] {
+            let j = joined(&format!("moved-{name}"));
+            let dir = j.dir.clone();
+            let other = ca().pem;
+            let ca = ca_of(&j);
+            let r = renewer(
+                &j,
+                DUE,
+                Box::new(move |_, csr| {
+                    // While the hub is asked, the folder is joined again with the same pair but another CA or node id.
+                    if change == 0 {
+                        std::fs::write(dir.join("ca.pem"), &other).unwrap();
+                    } else {
+                        std::fs::write(dir.join("node-id"), "another-node\n").unwrap();
+                    }
+                    Ok(issue(&ca, csr, "m", 90 * DAY))
+                }),
+                Arc::new(Real),
+            );
+            assert_eq!(r.tick().0, Outcome::Idle, "{name}");
+            assert_eq!(
+                read_file(&j.dir, "cert.pem"),
+                j.cert,
+                "{name}: the answer was written"
+            );
+            assert!(same_pair(&j.dir), "{name}");
+            assert!(!j.dir.join(PREVIOUS).exists(), "{name}");
+            let _ = std::fs::remove_dir_all(&j.dir);
+        }
+    }
+
+    /// F2759: a stale answer removes only the request it was made for: a newer one on disk (a later renewal's) stays.
+    #[test]
+    fn a_stale_answer_does_not_remove_a_newer_renewals_pending_request() {
+        let j = joined("newer-pending");
+        let dir = j.dir.clone();
+        let ca = ca_of(&j);
+        let newer = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let seen = Arc::clone(&newer);
+        let r = renewer(
+            &j,
+            DUE,
+            Box::new(move |_, csr| {
+                // The machine joined again, and its own renewal has already written its pending request.
+                let (key2, csr2) = request();
+                let (key3, csr3) = request();
+                std::fs::write(dir.join("cert.pem"), issue(&ca, &csr2, "m", 90 * DAY)).unwrap();
+                std::fs::write(dir.join("key.pem"), key2).unwrap();
+                let pending = crate::cert_renew::Pending::new(&key3, &csr3)
+                    .bound(&read_file(&dir, "cert.pem"));
+                std::fs::write(dir.join(PENDING), pending.encode()).unwrap();
+                *seen.lock().unwrap() = pending.encode();
+                Ok(issue(&ca, csr, "m", 90 * DAY))
+            }),
+            Arc::new(Real),
+        );
+        assert_eq!(r.tick().0, Outcome::Idle);
+        assert_eq!(
+            std::fs::read_to_string(j.dir.join(PENDING)).ok().as_deref(),
+            Some(newer.lock().unwrap().as_str()),
+            "the newer request was removed"
+        );
         let _ = std::fs::remove_dir_all(&j.dir);
     }
 
