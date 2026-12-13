@@ -693,3 +693,82 @@ fn a_confined_agent_gets_its_own_account_folder_and_nothing_else_of_the_accounts
     remove_all(dir2);
     remove_all(home);
 }
+
+/// T94 (M1.5 audit, round 5): an account's folder that is a link to another account's folder is never granted, and a node with no home of
+/// its own refuses a confined launch with an account. A fake `sh` agent; skipped where confinement or the account-folder grant is absent.
+#[test]
+fn a_linked_account_folder_and_a_node_without_a_home_are_refused_when_confined() {
+    if !agora_platform::sandbox_supported()
+        || !agora_platform::ACCOUNT_FOLDER_GRANT
+        || !agora_platform::SHELL_SCRIPTS_RUN
+    {
+        eprintln!("skipped: no confinement, or account folders are not granted here yet");
+        return;
+    }
+    let home =
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("sbx-link-{}", std::process::id()));
+    remove_all(&home);
+    let data = home.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let worktrees = home.join("worktrees");
+    let manifest = "kind = \"acct\"\ndisplay_name = \"Acct\"\nversion = \"1\"\nmin_engine = 4\n[process]\nlaunch = [\"/bin/sh\", \"-c\", \"sleep 30\"]\n[accounts]\nconfig_dir_env = \"RM_ACCT\"\n";
+
+    // A folder that is a link to another account's folder.
+    let store = agora_node::accounts::AccountStore::in_node(&data, Some(&home));
+    let (a, b) = (
+        store.add("acct", "A").unwrap(),
+        store.add("acct", "B").unwrap(),
+    );
+    let (a_root, b_root) = (
+        store.ready_root(&a.id).unwrap(),
+        store.ready_root(&b.id).unwrap(),
+    );
+    std::fs::write(b_root.join("secret-b"), "other-login").unwrap();
+    std::fs::remove_dir_all(&a_root).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&b_root, &a_root).unwrap();
+    assert!(
+        store.ready_root(&a.id).is_none(),
+        "a link is not a ready folder"
+    );
+    store.choose("acct", Some(&a.id)).unwrap();
+    let (mut sup, mut req, dir) = setup_with(
+        "account-link",
+        "sleep 30",
+        protected_policy(&data, &home, &worktrees),
+    );
+    sup.register(Manifest::parse(manifest).unwrap());
+    sup.set_accounts(store.clone());
+    req.kind = "acct".into();
+    req.worktree_root = worktrees.clone();
+    let err = sup.start(&req, Instant::now());
+    assert!(
+        matches!(err, Err(SupervisorError::AccountUnavailable(..))),
+        "a linked account folder was granted: {err:?}"
+    );
+    drop(sup);
+    remove_all(dir);
+
+    // No home of its own: the same kind of launch is refused as `confined`.
+    let data2 = home.join("data2");
+    std::fs::create_dir_all(&data2).unwrap();
+    let store2 = agora_node::accounts::AccountStore::in_node(&data2, None);
+    let c = store2.add("acct", "C").unwrap();
+    store2.choose("acct", Some(&c.id)).unwrap();
+    let (mut sup, mut req, dir) = setup_with(
+        "account-nohome",
+        "sleep 30",
+        protected_policy(&data2, &home, &worktrees),
+    );
+    sup.register(Manifest::parse(manifest).unwrap());
+    sup.set_accounts(store2.clone());
+    req.kind = "acct".into();
+    req.worktree_root = worktrees.clone();
+    assert_eq!(
+        sup.start(&req, Instant::now()).unwrap_err(),
+        SupervisorError::AccountUnavailable("acct".into(), "confined")
+    );
+    drop(sup);
+    remove_all(dir);
+    remove_all(home);
+}
