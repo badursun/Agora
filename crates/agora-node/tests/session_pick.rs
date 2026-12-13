@@ -258,6 +258,42 @@ fn a_picked_conversation_resumes_in_its_own_account_and_folder_and_is_then_held(
     }
 }
 
+/// #1289: only an agent that is live (running, restarting, starting or ending) holds its conversation: a stopped one does not, so
+/// its conversation can be continued from the Agents list.
+#[test]
+fn a_stopped_agent_no_longer_holds_its_conversation() {
+    let e = Env::new("ended-holds");
+    let work = e.store.add("k", "Work").unwrap();
+    let work_root = e.store.ready_root(&work.id).unwrap();
+    e.conversation(&work_root, SID, &e.repo);
+    let mut sup = e.supervisor();
+    let project = agora_node::git::discover_checkout(&e.repo).unwrap().project;
+    sup.account_for_next_start(AccountChoice::Requested(work.id.clone()));
+    sup.session_for_next_start(SID.into());
+    let id = sup
+        .start_in_directory(&e.request("a"), project, Instant::now())
+        .unwrap();
+    sup.forget_next_session();
+    sup.forget_next_account();
+    e.wait_for(&mut sup, 1);
+    assert_eq!(
+        sup.running_sessions(),
+        [(id.as_str().to_string(), SID.to_string())],
+        "a live agent holds its conversation"
+    );
+    sup.stop(&id).unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while !sup.running_sessions().is_empty() && Instant::now() < end {
+        sup.tick(Instant::now());
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert!(
+        sup.running_sessions().is_empty(),
+        "a stopped agent still holds its conversation: {:?}",
+        sup.running_sessions()
+    );
+}
+
 /// ADR-0154 decision 3: a picked conversation exists, so when its resume fails at once its restarts resume it again (or give up);
 /// never `[resume] fresh_argv`, which would start a conversation from nothing under the picked id.
 #[test]

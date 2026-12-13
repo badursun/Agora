@@ -1494,10 +1494,13 @@ impl Supervisor {
         Ok(Some((id, root)))
     }
 
-    /// ADR-0154: the conversations the node's terminal agents have now, `(agent, session)`.
+    /// ADR-0154: the conversations the node's terminal agents have now, `(agent, session)`: those of agents that are live (running,
+    /// waiting to restart, between the steps of a start or a stop). An agent that has ended keeps its entry but no longer holds its
+    /// conversation: it can be continued (#1289).
     pub fn running_sessions(&self) -> Vec<(String, String)> {
         self.agents
             .iter()
+            .filter(|(id, _)| self.live(id))
             .filter_map(|(id, e)| Some((id.as_str().to_string(), e.agent.session.clone()?)))
             .collect()
     }

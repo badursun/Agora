@@ -1,0 +1,1 @@
+- A closed agent's conversation can be continued from the Agents list again: an agent that has ended no longer counts as holding it, so "Continue" starts it instead of saying it is open in Agora.
