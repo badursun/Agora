@@ -97,6 +97,8 @@ export function handOnError(error: unknown): { key: string; args?: Record<string
   if (code === 'task.checkpoint_ref_locked') return { key: 'handon-ref-locked', args: { path: params?.path ?? '' } };
   if (code === 'task.leases_held') return { key: 'handon-leases-held', args: { paths: params?.paths ?? '' } };
   if (code === 'task.transfer_reused') return { key: 'handon-reused' };
+  // M1.5 audit (T58): a hand-on is a task given to an agent, so it counts against the same limit as a dispatch, in the same words.
+  if (code === 'task.dispatch_limited') return { key: 'give-refused-limited', args: { limit: params?.limit || '8' } };
   if (code === 'auth.forbidden') return { key: 'board-task-forbidden' };
   return { key: (code && refusalKey(code)) || 'board-task-request-failed' };
 }

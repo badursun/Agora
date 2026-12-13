@@ -1,0 +1,1 @@
+- Handing a shared-board task on (the owner's Transfer) now counts against the same limit as giving a task to an agent, 8 tries a minute per person (a retry counts too), so a script can no longer make the hub send an agent's machine hundreds of hand-ons of one task.

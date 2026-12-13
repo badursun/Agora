@@ -473,7 +473,7 @@ pub struct DispatchRates(std::sync::Mutex<HashMap<String, VecDeque<Instant>>>);
 
 impl DispatchRates {
     /// Counts one dispatch of `user` at `now`; false when [`MAX_DISPATCHES`] were already counted in the last [`DISPATCH_WINDOW`].
-    fn admit(&self, user: &str, now: Instant) -> bool {
+    pub(crate) fn admit(&self, user: &str, now: Instant) -> bool {
         let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
         g.retain(|_, recent| {
             while recent

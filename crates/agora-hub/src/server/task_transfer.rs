@@ -18,6 +18,16 @@ pub(super) const ANSWER_WAIT: Duration = Duration::from_secs(40);
 /// The unscoped owner's `TaskTransfer` of the shared board: answered now (a refusal or a replay), or later, once the transfer ran.
 pub(super) fn start(hub: &Hub, user: &str, t: &v1::TaskTransfer) -> super::replica::Answer {
     use super::replica::Answer;
+    // M1.5 audit (T58): a transfer is the person giving a task to an agent, so it counts against the same limit as a dispatch, every try
+    // (a retry too). Before, the owner could make the hub send a node a probe and a replacing dispatch for the same task at the same
+    // revision as often as the connection's 256 requests allowed, each with a reference waiting two minutes.
+    if !hub.dispatches().admit(user, std::time::Instant::now()) {
+        return Answer::Now(Box::new(error_response(
+            "",
+            &Error::new(ErrorCode::TaskDispatchLimited)
+                .with("limit", crate::dispatch::MAX_DISPATCHES as i64),
+        )));
+    }
     match hub.shared_transfer_start(user, t, now_ms()) {
         Err(error) => Answer::Now(Box::new(error_response("", &error))),
         Ok(TransferStart::Replayed(claim_revision)) => {
@@ -178,6 +188,73 @@ mod tests {
                 result: Some(result),
             })),
         }
+    }
+
+    /// M1.5 audit, T58/T119: the owner makes 300 transfers of ONE task at one claim revision, each with its own transfer id, to a target
+    /// that never claims. Before the person's dispatch limit counted transfers, the hub sent the node 300 probes and 300 replacing
+    /// dispatches; now it sends at most the limit (8 a minute), and refuses the rest with `task.dispatch_limited`.
+    #[tokio::test]
+    async fn a_flood_of_transfers_of_one_task_is_limited_like_dispatches() {
+        let (hub, task) = held();
+        checkpoint(&hub, &task, 30);
+        let revision = row(&hub, &task).board_revision.unwrap();
+        let (_beta, mut beta) = hub.router().register_with_capabilities(
+            "beta",
+            [
+                "task.dispatch",
+                agora_protocol::handshake::TASK_TRANSFER_TARGET_V1,
+                agora_protocol::handshake::TASK_DISPATCH_REF_V1,
+                agora_protocol::handshake::BOARD_HISTORY_V1,
+            ]
+            .map(String::from)
+            .to_vec(),
+        );
+        let (_alpha, _alpha_rx) = hub.router().register("alpha");
+        const TRIES: u128 = 300;
+        let (mut later, mut refused) = (Vec::new(), 0);
+        for i in 0..TRIES {
+            let mut t = transfer(&task, revision);
+            t.transfer_id = (i + 1).to_be_bytes().to_vec();
+            match start(&hub, "owner", &t) {
+                super::super::replica::Answer::Later(rx) => later.push(rx),
+                super::super::replica::Answer::Now(_) => refused += 1,
+            }
+        }
+        let (mut probes, mut dispatches) = (0, 0);
+        let mut replies = Vec::new();
+        while let Ok(Some(ToNode::Command { request, reply, .. })) =
+            tokio::time::timeout(Duration::from_millis(300), beta.recv()).await
+        {
+            match request.command {
+                Some(command_request::Command::TaskCheckpointProbe(_)) => {
+                    probes += 1;
+                    let check = v1::TaskCheckpointCheck {
+                        node_id: "beta".into(),
+                        checked_at_ms: 35,
+                        reach: v1::TaskCheckpointReach::Reachable as i32,
+                        missing: String::new(),
+                    };
+                    let _ = reply.send(ok(command_ok::Result::TaskCheckpointCheck(check)));
+                }
+                Some(command_request::Command::TaskDispatch(_)) => {
+                    dispatches += 1;
+                    replies.push(reply);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        let limit = crate::dispatch::MAX_DISPATCHES;
+        assert_eq!(
+            later.len(),
+            limit,
+            "the first {limit} are accepted ({refused} refused of {TRIES})"
+        );
+        assert_eq!(refused, TRIES as usize - limit);
+        assert_eq!(
+            (probes, dispatches),
+            (limit, limit),
+            "the node is sent no more than the limit"
+        );
     }
 
     /// t-3205 S8b, end to end with a fake target node: the owner's transfer probes the target's checkout, routes a replacing dispatch

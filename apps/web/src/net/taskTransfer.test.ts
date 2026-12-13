@@ -66,6 +66,8 @@ describe('handing a task on at its checkpoint', () => {
     expect(e('task.leases_held', { paths: 'src/a.rs' })).toEqual({ key: 'handon-leases-held', args: { paths: 'src/a.rs' } });
     expect(e('task.checkpoint_missing').key).toBe('handon-no-checkpoint');
     expect(e('task.transfer_reused').key).toBe('handon-reused');
+    expect(e('task.dispatch_limited', { limit: '8' })).toEqual({ key: 'give-refused-limited', args: { limit: '8' } });
+    expect(e('task.dispatch_limited')).toEqual({ key: 'give-refused-limited', args: { limit: '8' } });
     // An older hub names the transfer's own capability; the hub of S8b names what the target's machine lacks.
     expect(e('protocol.capability_missing', { capability: 'task.transfer.v1' }).key).toBe('handon-not-yet');
     expect(e('protocol.capability_missing', { capability: 'task.dispatch_ref.v1' }).key).toBe('handon-machine-old');

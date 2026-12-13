@@ -2354,7 +2354,7 @@ passes it (`hubcli.rs`). To an older node without the capability the hub refuses
   A flow's give on a node's own board names `flow:<name>` in `by_user` (ADR-0169, `docs/specs/flows.md`).
 - **Limits:** at most 8 tries per minute per person, counted by the hub across all that person's windows and connections, every try that
   passed the access check, also one the node then refuses (`task.dispatch_limited`, `limit`); one dispatch per task at a time follows from
-  the claim. A command sent on a node's own control socket is not counted (it never reaches the hub).
+  the claim. The owner's `TaskTransfer` of the shared board counts against the same limit (M1.5 audit, T58): it is a task given to an agent, and each one makes the hub send the target's node a probe and a replacing dispatch. A command sent on a node's own control socket is not counted (it never reaches the hub).
 - Golden fixtures: `schema/fixtures/v1/agora.v1.TaskDispatch*.*`, `agora.v1.TaskDispatched.*`, `schema/fixtures/task-dispatch/` and
   `schema/fixtures/task-dispatch-local/`.
 
