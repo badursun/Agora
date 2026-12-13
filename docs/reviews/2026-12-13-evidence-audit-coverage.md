@@ -13,7 +13,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 
 ## Result
 
-146 rows: **54 audited**, 6 tested only, 60 adjacent only, **26 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds, and by agent-227 after the dispatch, handoff-store and account-choice round, read only).
+146 rows: **55 audited**, 6 tested only, 59 adjacent only, **26 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds, and by agent-227 after the dispatch, handoff-store, account-choice and session-reader round, read only).
 
 ## Threat-model rows
 
@@ -131,7 +131,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T110 | A person or a machine changes someone else's shared task, hides a held claim, or fills the | adjacent | 2026-12-04-adr0148-ordering-giveback, 2026-12-04-archived-tasks |
 | T111 | A flood of connections that never finish opening holds the hub's port (t-832 HTTP audit):  | audited | 2026-12-04-k16-k18-k17-k1 |
 | T112 | A member or viewer who holds a project on one machine learns, through the shared board, wh | audited | 2026-12-04-t945-scoped-board |
-| T113 | A kind's earlier conversations (ADR-0154): the list shows conversation titles (the person' | adjacent | 2026-12-05-adr0154-session-reader |
+| T113 | A kind's earlier conversations (ADR-0154): the list shows conversation titles (the person' | audited | 2026-12-13-evidence-audit-dispatch-handoff-accounts |
 | T114 | The desktop app's browser command (ADR-0048 Amendment B, Accepted), the hub page's second  | audited | 2026-12-08-desktop-trust-path |
 | T115 | Status and notices from plugins (ADR-0114 Amendment C, P3): a plugin poses as the window,  | audited | 2026-12-09-plugins |
 | T116 | Another process of the same user speaks as an agent on its mesh socket (ADR-0158, t-2445): | adjacent | 2026-12-09-mesh-tools |

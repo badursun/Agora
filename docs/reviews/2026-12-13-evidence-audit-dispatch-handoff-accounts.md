@@ -1,4 +1,4 @@
-# Evidence audit, M1.5: dispatch spam (T58), the node's handoff store (T62) and a window's account choice (T101) (2026-12-13)
+# Evidence audit, M1.5: dispatch spam (T58), the node's handoff store (T62), a window's account choice (T101) and a kind's earlier conversations (T113) (2026-12-13)
 
 Round by agent-227, from the coverage table's `none` and `adjacent` rows ([coverage](2026-12-13-evidence-audit-coverage.md)). **Result: no finding.**
 This round only **read** the code against each row's claims and ran **no new proof**: nothing here was reproduced, and nothing is "fixed". Each
@@ -53,6 +53,25 @@ board's own limits.
 - **Not looked at:** the signed `directory-action-v5` check of the launch (the client-chain rounds), and the probe that reads an account's login
   status (`accounts::status`, `probe_default_login`).
 
+## T113, a kind's earlier conversations (ADR-0154): the session reader and the hidden-character list
+
+- **Reading.** `read_head` (`crates/agora-node/src/session_list.rs`) opens a file with `open_read_no_follow`, refuses anything that is not a regular
+  file (a FIFO or a device never blocks it), reads at most `HEAD_BYTES` (64 KiB) in whole lines (a line cut by the head's end is not judged, a
+  line that is not UTF-8 ends the read), takes the id and the folder from the file only to compare (the folder is compared as written, never
+  looked up) and refuses an id that is not `argv_safe`. `expand_no_follow` follows no link below the store's fixed folder, with at most 5,000
+  entries and 5,000 files. Held by tests in the same file: `links_out_of_the_store_fifos_and_hidden_characters_are_kept_out`,
+  `an_id_that_could_be_read_as_an_option_is_left_out`, `read_head_never_waits_on_a_fifo`, `a_deadline_ends_the_list`, `titles_are_cleaned_and_cut`,
+  `a_pick_is_started_only_when_listed_here_now_and_held_by_no_agent`.
+- **Titles.** `clean_title` splits on whitespace, control characters and `agora_core::text::is_hidden`, joins with one space and cuts at the
+  title limit; so a title holds none of them. That is only as good as the list, so the list was compared with Unicode 16.0.0 (python3's
+  `unicodedata`, no code of the repository run): **every code point of the categories Cf, Zl, Zp and Co is in `HIDDEN`**, and so is every
+  Default_Ignorable_Code_Point range (the standard's list written out by hand: U+00AD, U+034F, U+061C, U+115F-1160, U+17B4-17B5, U+180B-180F,
+  U+200B-200F, U+202A-202E, U+2060-206F, U+3164, U+FE00-FE0F, U+FEFF, U+FFA0, U+FFF0-FFF8, U+1BCA0-1BCA3, U+1D173-1D17A, U+E0000-E0FFF). No code point of those
+  sets is missing. The list is pinned to `hidden-characters.txt`, which the web client is tested against too; a newer Unicode version must be
+  compared again when the repository moves to it.
+- **Not looked at:** T132's reader of a terminal agent's session file (`session_files.rs`, 2,483 lines: the cost bounds and the check before and
+  after every open), and the signed start with a picked id (`directory-action-v6`).
+
 ## Coverage
 
-T58, T62 and T101 are audited (read) by this note; the header counts of the coverage file are 54 audited, 6 tested only, 60 adjacent only, 26 none.
+T58, T62, T101 and T113 are audited (read, with the Unicode comparison above for T113's titles) by this note; the header counts of the coverage file are 55 audited, 6 tested only, 59 adjacent only, 26 none.
