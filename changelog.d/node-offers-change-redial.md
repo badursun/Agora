@@ -1,0 +1,1 @@
+- A policy line changed on a machine (such as `flow`) reaches the hub within a minute, without restarting the node; the node's link briefly drops and returns.

@@ -42,6 +42,14 @@ the posts it wrote on this connection are its own).
 Roles: `node`, `client`, `adapter`. Capability names are lowercase dotted strings (`terminal.raw`,
 `terminal.cells`, `acp`, `mesh`, `files.watch`, `debug.json`). Unknown capabilities are ignored.
 
+**A policy offer changes while a link is up (node → hub, no wire change).** A node's `Hello` says what its policy offers at that dial
+(installs, an agent's own updater, new folders, clones, `flow`, GitHub reads, a restart from the window), and the hub treats that
+as what the node offers until the next `Hello`. So a node that sees one of those offers differ from the one it dialled with, on a
+link the hub took and that has been up 30 s, ends it and dials again at once; the new `Hello` says the new offers. Nothing is
+sent on the old link, nothing waits for the backoff, and a change made while a handshake is in flight is seen after it. The wait
+bounds the redials to one per 30 s however often the policy file flips. A write that changes nothing offered costs nothing. Agents,
+terminals and buffered events are untouched (the node runs on, and resumes by the usual `Resume`).
+
 ## 2. Envelope and streams
 
 Every frame: `{ stream_id, kind, seq?, payload }`.

@@ -1092,6 +1092,9 @@ pub enum LinkError {
     /// The node's process was suspended (the machine slept, the process was stopped) for longer than [`PING_EVERY`]: the link is
     /// given up and dialled again at once, without waiting for the silence deadline or the backoff (ADR-0070).
     Suspended,
+    /// What this machine's policy offers changed while the link was up: it is given up and dialled again at once, so the hub's
+    /// next `Hello` has the new offers.
+    OffersChanged,
     /// The hub answered with this error code (for enrollment: a wrong, expired or used code is `auth.unauthenticated`).
     Refused(String),
     /// t-6238: the hub holds another event at this node's `seq` and refused this one (`EventRefused`, `hub.event_divergent`), then
@@ -1111,7 +1114,9 @@ impl LinkError {
             Self::EventRefused { seq } => {
                 LinkState::down(crate::link_state::EVENT_REFUSED, &seq.to_string())
             }
-            Self::Closed | Self::Silent | Self::Suspended => LinkState::down(CLOSED, ""),
+            Self::Closed | Self::Silent | Self::Suspended | Self::OffersChanged => {
+                LinkState::down(CLOSED, "")
+            }
             Self::Uplink(e) => LinkState::down(OTHER, &format!("{e:?}")),
         }
     }
@@ -1243,7 +1248,8 @@ pub async fn run_once(
     sink: &Arc<EventSink>,
     stop: &AtomicBool,
 ) -> Result<(), LinkError> {
-    run_once_noting(link, sink, stop, &AtomicBool::new(false)).await
+    let offers = offers_for(link.state_dir.as_deref());
+    run_once_noting(link, sink, stop, &AtomicBool::new(false), offers).await
 }
 
 /// [`run_once`], and sets `accepted` once the hub has taken this connection (its `ResumeOk` arrived).
@@ -1252,6 +1258,7 @@ async fn run_once_noting(
     sink: &Arc<EventSink>,
     stop: &AtomicBool,
     accepted: &AtomicBool,
+    offers: PolicyOffers,
 ) -> Result<(), LinkError> {
     // ADR-0086 step 2: the link's own address first, then the addresses of the hub record this node keeps; the first that answers
     // with the pinned CA's certificate for its name is used. A node without a record dials as before.
@@ -1266,7 +1273,9 @@ async fn run_once_noting(
         accepted,
         async |urls: &[String]| dial_first(link, urls).await,
         async |url: &str| dial_hub(link, url).await,
-        async |url: &str, stream: Dialled| talk_at(link, sink, stop, accepted, url, stream).await,
+        async |url: &str, stream: Dialled| {
+            talk_at(link, sink, stop, accepted, offers, url, stream).await
+        },
     )
     .await
 }
@@ -1327,6 +1336,7 @@ async fn talk_at(
     sink: &Arc<EventSink>,
     stop: &AtomicBool,
     accepted: &AtomicBool,
+    offers: PolicyOffers,
     url: &str,
     stream: Dialled,
 ) -> Result<(), LinkError> {
@@ -1348,15 +1358,7 @@ async fn talk_at(
                 link.devices.clone(),
                 accepted,
                 link.certs.as_ref(),
-                PolicyOffers {
-                    installs: crate::agent_installs::offered_for(link.state_dir.as_deref()),
-                    self_updates: crate::self_updates::offered_for(link.state_dir.as_deref()),
-                    folders: crate::clones::folders_offered_for(link.state_dir.as_deref()),
-                    clones: crate::clones::clones_offered_for(link.state_dir.as_deref()),
-                    flow: crate::daemon::flow_policy_for(link.state_dir.as_deref()),
-                    gh_read: crate::github::connect::gh_read_offered_for(link.state_dir.as_deref()),
-                    restart: crate::updates::restart_offered_for(link.state_dir.as_deref()),
-                },
+                offers,
                 link.state_dir.as_ref().map(|dir| crate::hub_record::Place {
                     dir: dir.clone(),
                     ca_pem: link.ca_pem.clone(),
@@ -1534,7 +1536,7 @@ where
 
 /// What this machine's policy lets a link offer, read at each dial: installs from the owner's list (ADR-0142) and an agent's own
 /// updater (ADR-0166). A plain `bool` is installs alone.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PolicyOffers {
     pub installs: bool,
     pub self_updates: bool,
@@ -1548,6 +1550,81 @@ pub struct PolicyOffers {
     pub gh_read: bool,
     /// ADR-0019 Amendment D: a restart from the window (`node.restart`), under a supervisor that restarts this node.
     pub restart: bool,
+}
+
+/// What this machine's policy lets a link offer now: read at each dial, and again while a link is up ([`offers_changed`]).
+fn offers_for(state_dir: Option<&std::path::Path>) -> PolicyOffers {
+    PolicyOffers {
+        installs: crate::agent_installs::offered_for(state_dir),
+        self_updates: crate::self_updates::offered_for(state_dir),
+        folders: crate::clones::folders_offered_for(state_dir),
+        clones: crate::clones::clones_offered_for(state_dir),
+        flow: crate::daemon::flow_policy_for(state_dir),
+        gh_read: crate::github::connect::gh_read_offered_for(state_dir),
+        restart: crate::updates::restart_offered_for(state_dir),
+    }
+}
+
+/// Resolves once the connection the hub took has been up for [`OFFERS_STEADY`] and the machine's policy now offers something
+/// other than `dialled`, the offers that dial read. Never during a handshake (it waits for `accepted`), and one redial per steady
+/// period at most (the next link starts its clock at its own acceptance), so a policy file that flips back and forth cannot make the
+/// node dial in a loop. The hub treats a node's offers as what its last `Hello` said, so without this a policy line changed after
+/// the dial (turning `flow` on, say) is refused by the hub as a missing capability until the next link.
+async fn offers_changed(
+    state_dir: Option<std::path::PathBuf>,
+    dialled: PolicyOffers,
+    accepted: &AtomicBool,
+) {
+    while !accepted.load(Ordering::Acquire) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let steady = offers_steady();
+    let up_at = tokio::time::Instant::now();
+    let every = steady.clamp(Duration::from_millis(200), Duration::from_secs(5));
+    loop {
+        tokio::time::sleep(every).await;
+        if up_at.elapsed() < steady {
+            continue;
+        }
+        let dir = state_dir.clone();
+        let now = tokio::task::spawn_blocking(move || offers_for(dir.as_deref()))
+            .await
+            .unwrap_or(dialled);
+        if now != dialled {
+            return;
+        }
+    }
+}
+
+/// How long a connection has been up before a changed offer may end it, so that a policy file that flaps cannot make the node
+/// dial in a loop: one redial per this long at most.
+const OFFERS_STEADY: Duration = Duration::from_secs(30);
+
+/// The end-to-end check's own wait (0: [`OFFERS_STEADY`]), so it waits a second, not half a minute. Built only for this crate's own
+/// integration tests (the `test-clock` feature, turned on by the dev-dependency on itself); no program has it.
+#[cfg(feature = "test-clock")]
+static OFFERS_STEADY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How long a link must have been up before a changed offer may end it.
+fn offers_steady() -> Duration {
+    #[cfg(feature = "test-clock")]
+    {
+        let ms = OFFERS_STEADY_MS.load(Ordering::Relaxed);
+        if ms != 0 {
+            return Duration::from_millis(ms);
+        }
+    }
+    OFFERS_STEADY
+}
+
+/// For a test in its own process: shortens the wait above.
+#[doc(hidden)]
+#[cfg(feature = "test-clock")]
+pub fn set_offers_steady_for_test(steady: Duration) {
+    OFFERS_STEADY_MS.store(
+        u64::try_from(steady.as_millis()).unwrap_or(u64::MAX),
+        Ordering::Relaxed,
+    );
 }
 
 /// ADR-0169 (t-6003 S3b-3c): the flow words a node offers. `flow.v1` while its mesh writes teams (a flow is kept with its board's
@@ -4093,7 +4170,11 @@ pub fn spawn(sink: Arc<EventSink>, link: HubLink) -> std::io::Result<UplinkHandl
                         };
                         // `up` is written as soon as the hub has taken the connection, not when it ends.
                         let r = {
-                            let run = run_once_noting(&dialled, &sink, &stop, &accepted);
+                            // The offers this dial says, read once: the `Hello` carries this value and the watcher compares against it,
+                            // so a change at any moment after it is seen.
+                            let dialled_offers = offers_for(dialled.state_dir.as_deref());
+                            let run =
+                                run_once_noting(&dialled, &sink, &stop, &accepted, dialled_offers);
                             let up = async {
                                 while !accepted.load(Ordering::Acquire) {
                                     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -4107,7 +4188,16 @@ pub fn spawn(sink: Arc<EventSink>, link: HubLink) -> std::io::Result<UplinkHandl
                                 }
                                 std::future::pending::<()>().await;
                             };
-                            tokio::select! { r = run => r, () = up => Ok(()) }
+                            let changed = offers_changed(
+                                dialled.state_dir.clone(),
+                                dialled_offers,
+                                &accepted,
+                            );
+                            tokio::select! {
+                                r = run => r,
+                                () = up => Ok(()),
+                                () = changed => Err(LinkError::OffersChanged),
+                            }
                         };
                         if stop.load(Ordering::Acquire) {
                             break;
@@ -4174,6 +4264,11 @@ pub fn spawn(sink: Arc<EventSink>, link: HubLink) -> std::io::Result<UplinkHandl
                         }
                         // A process that was suspended dials again at once (ADR-0070): the hub is likely fine, the node was not running.
                         if matches!(r, Err(LinkError::Suspended)) {
+                            redial = Redial::default();
+                            continue;
+                        }
+                        // The hub is fine and so is the node: it only has new offers to say, so it dials at once.
+                        if matches!(r, Err(LinkError::OffersChanged)) {
                             redial = Redial::default();
                             continue;
                         }
