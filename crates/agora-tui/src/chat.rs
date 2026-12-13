@@ -247,6 +247,19 @@ pub fn slash_matches<'a>(commands: &'a [AgentCommand], typed: &str) -> Vec<&'a A
     starts.chain(rest).copied().take(MAX_SLASH_SHOWN).collect()
 }
 
+/// ADR-0090: the line after Tab on a `/word` line: the first command [`slash_matches`] lists, as `/name ` (the window's `applyCommand`
+/// with the caret at the end). `None` when no command matches, when the line is not a bare `/word`, or when the agent's name holds a
+/// character that is not plain text (a control character, any white space): the name is the agent's, untrusted, and goes into the line
+/// the person sends, so a name that is more than one plain word is not put there.
+pub fn complete_slash(commands: &[AgentCommand], typed: &str) -> Option<String> {
+    let first = *slash_matches(commands, typed).first()?;
+    let name = first.name.trim_start_matches('/');
+    if name.is_empty() || name.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    Some(format!("/{name} "))
+}
+
 /// How the conversation is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct View {

@@ -495,6 +495,16 @@ pub(super) fn chat_input(
     }
     // A paste is one chunk of several bytes: its line breaks are spaces, it is sent with Enter like typed text.
     let paste = bytes.len() > 1 && std::str::from_utf8(bytes).is_ok_and(|t| t.chars().count() > 1);
+    // ADR-0090: Tab on a `/word` line puts the first matching command of the agent in the line, `/name `, and sends nothing; with no
+    // match (or in a paste, whose tabs were never kept) it is as it was: ignored.
+    if bytes == b"\t" {
+        if let Some(line) =
+            agora_tui::chat::complete_slash(&pane.commands, &String::from_utf8_lossy(&pane.typed))
+        {
+            pane.typed = line.into_bytes();
+        }
+        return;
+    }
     for &b in bytes {
         match b {
             b'\r' | b'\n' if paste => pane.typed.push(b' '),

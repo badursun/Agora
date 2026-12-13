@@ -3272,6 +3272,52 @@ mod viewer_console_tests {
         assert!(c.notice.is_empty());
     }
 
+    /// ADR-0090 TUI slice 3: Tab in the chat tab puts the first command the agent offers that matches the `/word` in the line (`/name `)
+    /// and sends nothing; with no match, on another line, in a paste or in a viewer's tab it is ignored as before.
+    #[test]
+    fn tab_in_the_chat_tab_completes_a_slash_command_and_sends_nothing() {
+        use agora_protocol::v1::AgentCommand;
+        let h = hub(PersonRoleOnHub::Member);
+        let say = Say(agora_i18n::Catalog::english());
+        let mut session = Session::connect(&h.hub, "token").unwrap();
+        let mut c = console();
+        connected_role(&mut session, &mut c);
+        let (_tx, rx) = mpsc::channel::<u8>();
+        let mut pane = chat_pane(&c);
+        pane.commands = ["compact", "review"]
+            .map(|n| AgentCommand {
+                name: n.into(),
+                description: format!("{n} it"),
+                input_hint: String::new(),
+            })
+            .into();
+        let mut tab = |pane: &mut ChatPane, c: &mut Console, bytes: &[u8]| {
+            chat_input(&say, &mut session, &rx, c, pane, bytes);
+        };
+        // `/re` has one match: the line becomes `/review ` and nothing was sent (no note, the line stays for the person to finish).
+        pane.typed = b"/re".to_vec();
+        tab(&mut pane, &mut c, b"\t");
+        assert_eq!(pane.typed, b"/review ");
+        assert!(c.notice.is_empty() && pane.note.is_empty());
+        // A second Tab is past the word: the line stays.
+        tab(&mut pane, &mut c, b"\t");
+        assert_eq!(pane.typed, b"/review ");
+        // No match, a plain line, and an empty line: ignored, as Tab was.
+        for (typed, same) in [
+            (&b"/zzz"[..], &b"/zzz"[..]),
+            (b"hello", b"hello"),
+            (b"", b""),
+        ] {
+            pane.typed = typed.to_vec();
+            tab(&mut pane, &mut c, b"\t");
+            assert_eq!(pane.typed, same, "{typed:?}");
+        }
+        // A paste that holds a tab is not Tab: its tab is dropped as before and the rest is typed.
+        pane.typed = b"/re".to_vec();
+        tab(&mut pane, &mut c, b"a\tb");
+        assert_eq!(pane.typed, b"/reab");
+    }
+
     /// ADR-0090 step 7 in the chat tab: `/thinking` shows and hides the thinking, `/effort` and `/set` are read against the agent's
     /// settings (one that acts without asking is typed twice), and the line above the conversation says the effort; nothing of this is
     /// sent as a request.

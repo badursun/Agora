@@ -715,4 +715,35 @@ mod slash {
         let many: Vec<AgentCommand> = (0..20).map(|i| cmd(&format!("c{i}"), "")).collect();
         assert_eq!(slash_matches(&many, "/c").len(), 8);
     }
+
+    /// Tab: the first of those matches, as `/name `, whatever the agent's own spelling of the slash; nothing when nothing matches or the
+    /// line is not a bare `/word`; and never a name that is not one plain word (the agent's text goes into the line that is sent).
+    #[test]
+    fn tab_completes_to_the_first_matching_command_and_never_to_odd_text() {
+        use super::super::complete_slash;
+        let list = vec![
+            cmd("recompact", "contains the word"),
+            cmd("/compact", "shrink the conversation"),
+            cmd("clear", "compact the screen"),
+        ];
+        // The names that start with the word come first: `/compact` before `recompact`, and its own slash is not doubled.
+        assert_eq!(complete_slash(&list, "/comp").as_deref(), Some("/compact "));
+        assert_eq!(complete_slash(&list, "/COMP").as_deref(), Some("/compact "));
+        // A description is a match too, after the names.
+        assert_eq!(complete_slash(&list, "/screen").as_deref(), Some("/clear "));
+        // `/` alone takes the agent's first.
+        assert_eq!(complete_slash(&list, "/").as_deref(), Some("/recompact "));
+        // No match, not a command line, or already past the word: nothing to complete.
+        assert_eq!(complete_slash(&list, "/zzz"), None);
+        assert_eq!(complete_slash(&list, "comp"), None);
+        assert_eq!(complete_slash(&list, ""), None);
+        assert_eq!(complete_slash(&list, "/compact now"), None);
+        assert_eq!(complete_slash(&[], "/c"), None);
+        // An agent's name with a control character or white space is not put in the line (it would send more than a word).
+        for odd in ["a\u{1b}[31mb", "a\nb", "a b", "a\tb", "x\u{7f}"] {
+            let bad = vec![cmd(odd, "")];
+            assert_eq!(complete_slash(&bad, "/a"), None, "{odd:?}");
+            assert_eq!(complete_slash(&bad, "/"), None, "{odd:?}");
+        }
+    }
 }
