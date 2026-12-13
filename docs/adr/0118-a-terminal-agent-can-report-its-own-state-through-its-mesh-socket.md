@@ -60,9 +60,9 @@ Constraints:
 
 2. **A per-run token in the agent's environment.** The node sets `AGORA_AGENT_SOCKET` (the endpoint's path) and
    `AGORA_REPORT_TOKEN` (32 random bytes, hex) for a terminal agent with verified, configured hooks. A replacement process
-   receives a fresh token. A holder-backed process keeps its environment on reattachment. The node restores its token and
-   report sequence only after proving the same run and endpoint ownership. Otherwise that process uses screen detection
-   until its next launch. A report must carry the token of the agent's current run.
+   receives a fresh token. A node taking up a holder-backed terminal process uses screen detection until its next launch.
+   The node does not persist or restore the reporting token or sequence on reattachment. A report must carry the token of the
+   agent's current run. [Seventh-round decision 19](../backlog/decisions.md#decided-waiting-on-the-build), option (a), accepted 2026-12-13 by the maintainer (t-6784).
    - What the token does: a report from an earlier run (a hook still running after a restart) is refused; a report sent to another
      agent's endpoint without that agent's token is refused. That protects where an agent can connect to a neighbour's socket but
      cannot read the neighbour's environment: a confined agent on a Linux kernel without pathname-socket control (ADR-0083), when its
@@ -233,7 +233,7 @@ Ship each step in its own commit.
   - a report with the right token sets the state with `reported: true`; the wrong token, another agent's endpoint, and a token of the
     previous run (after a restart) are refused with their reasons and change nothing;
   - out-of-order `seq` is dropped and the 21st report in one second is refused with `rate`;
-  - a verified holder reattachment keeps the last accepted sequence. An unverified reattachment falls back to screen detection;
+  - a terminal process taken up from the holder uses screen detection until its next launch. Its old reporting token is not restored;
   - two `blocked` reports and a screen `blocked` for one dialog produce exactly one `AgentStateChanged` in the event log;
   - a report naming another session id for an `id_args` kind is dropped whole;
   - a reported `idle` does not let the node type a helper's first prompt while the screen shows a dialog;
@@ -354,9 +354,8 @@ The maintainer resolved these questions on 2026-11-27.
    reported `idle` types no helper prompt while the live screen shows a question above an empty box
    (`a_reported_idle_types_no_prompt_while_the_screen_shows_a_question`). `agora agent report` prints nothing and exits 0 with no
    socket, with a socket nobody serves, and on a refusal (`crates/agora/tests/self_report.rs`
-   `the_report_command_is_silent_and_succeeds_on_no_socket_a_dead_one_and_a_refusal`). "A verified holder reattachment keeps the last
-   accepted sequence" is not built as written: a process taken up from the holder gets no token and stays on screen detection until
-   its next launch (step 2).
+   `the_report_command_is_silent_and_succeeds_on_no_socket_a_dead_one_and_a_refusal`). A process taken up from the holder
+   uses screen detection until its next launch (decision 2).
 9. Step 5 on Windows, Claude Code (t-5183, 2026-12-09, `docs/reviews/2026-12-09-claude-code-hooks-windows.md`). Claude Code 2.1.340
    runs a command hook on Windows in Git Bash, the same shell the node already finds for its status line (t-823); checked with no
    account against a fake endpoint, the POSIX-quoted `/` path ran from a folder named `Program O'Brien ü`. Manifest engine 26:
