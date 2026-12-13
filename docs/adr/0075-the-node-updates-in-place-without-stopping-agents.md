@@ -7,7 +7,7 @@ Closed 2026-11-30 (the maintainer, in the merger chat: "evet", answering the rec
 terminal holder (ADR-0079) is the one mechanism that keeps agents through an update, a stop and a crash, on every system. Decision 6
 (the bridge reconnect) stays built.
 
-Built so far: decision 6, the bridge reconnect (step 1; see `docs/specs/mesh-tools.md`). The exec and the handoff file are not built. Known gap: the bridge does not check the socket owner's identity when it reconnects (no client-side peer-credential check exists today, on first connect either); the socket is owner-only and a same-user attacker can already ptrace the agent, and mesh results stay untrusted data. Follow-up: a peer-credential check in `agora-platform`.
+Built so far: decision 6, the bridge reconnect (step 1; see `docs/specs/mesh-tools.md`). The exec and the handoff file are not built. The bridge checks who serves the node's socket on its first connection and on every reconnect (t-6751): `LocalStream::server` (Unix peer credentials; on Windows the pipe's server process and its token's user), and a server that is not this user's, or whose credentials cannot be read, is refused as a failed try, with nothing sent to it. The socket is still owner-only, and a same-user attacker can already ptrace the agent; mesh results stay untrusted data.
 
 Refines the live handoff of ADR-0019 (Accepted), which is not built yet. It changes only the mechanism on Unix; the rest of 0019 stands.
 

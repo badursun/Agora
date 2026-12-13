@@ -282,6 +282,27 @@ impl Shared {
     }
 }
 
+/// The one way the bridge reaches the node's socket (ADR-0075 decision 6, t-6751): a socket or pipe at this path that another user
+/// serves is not the node, so nothing is sent to it. Unix reads the kernel's peer credentials; Windows asks which process serves the
+/// pipe and whose token it runs under (a pipe name is global, so another user could have made it first). A peer that cannot be read
+/// is refused too. The first connection reports the refusal as any failure; a reconnect counts it as a failed try, as it counts any.
+fn connect_to_node(path: &Path) -> std::io::Result<LocalStream> {
+    let stream = agora_platform::local_connect(path)?;
+    trust_server(stream.server())?;
+    Ok(stream)
+}
+
+/// Whether the serving process, as read, is this user's.
+fn trust_server(peer: std::io::Result<agora_platform::Peer>) -> std::io::Result<()> {
+    match peer {
+        Ok(p) if p.same_user => Ok(()),
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "mesh.socket_not_this_users",
+        )),
+    }
+}
+
 /// Connects to `path` and does what the client did at the start. `Err` is any failure (or the client ending): the caller waits
 /// and tries again. The bytes the peer sent after its answer are returned with the stream, so none is lost. The answer is waited for
 /// at most [`HANDSHAKE_WAIT`] and read up to [`HANDSHAKE_MAX`], however the peer sends it, and the wait ends when the client does.
@@ -290,7 +311,7 @@ fn connect(
     hello: &Mutex<Hello>,
     closed: &AtomicBool,
 ) -> std::io::Result<(LocalStream, Vec<u8>)> {
-    let mut stream = agora_platform::local_connect(path)?;
+    let mut stream = connect_to_node(path)?;
     let (init, ready) = {
         let h = lock(hello);
         (h.initialize.clone(), h.initialized.clone())
@@ -626,7 +647,7 @@ fn run(
 
 /// `agora mesh stdio`: `Err` is the failure of the first connection, which the caller reports as for any command.
 pub fn mesh_stdio(path: &Path) -> Result<ExitCode, std::io::Error> {
-    let first = agora_platform::local_connect(path)?;
+    let first = connect_to_node(path)?;
     Ok(run(
         first,
         path,
@@ -639,6 +660,29 @@ pub fn mesh_stdio(path: &Path) -> Result<ExitCode, std::io::Error> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    /// ADR-0075 decision 6: a socket another user serves is not the node. The refusal is a failed try, never a connection.
+    #[test]
+    fn a_server_that_is_not_this_user_is_refused_and_this_user_is_taken() {
+        let peer = |same_user| Ok(agora_platform::Peer { pid: 1, same_user });
+        assert!(trust_server(peer(true)).is_ok());
+        let refused = trust_server(peer(false)).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(refused.to_string(), "mesh.socket_not_this_users");
+        // Credentials that cannot be read are no proof either.
+        let unread = trust_server(Err(std::io::Error::other("no credentials"))).unwrap_err();
+        assert_eq!(unread.kind(), std::io::ErrorKind::PermissionDenied);
+    }
+
+    /// The real path: a node of this user (a listener in this process) is connected to, through the check the bridge uses.
+    #[test]
+    fn the_bridge_connects_to_a_socket_this_user_serves() {
+        let path = Sock::new(format!("agora-bridge-own-{}.sock", std::process::id()));
+        let listener = agora_platform::local_listen(&path).unwrap();
+        let client = connect_to_node(&path).unwrap();
+        let _node = listener.accept().unwrap();
+        drop(client);
+    }
 
     #[test]
     fn the_waits_double_and_stop_at_the_cap() {
