@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 mod checkpoints;
 pub(super) mod flows;
+pub(super) mod history;
 mod promotion;
 pub(crate) mod rows_aside;
 mod task_transfers;
@@ -93,6 +94,8 @@ pub(super) struct LocalBoards {
     flows: BTreeMap<String, flows::FlowRuntime>,
     /// t-6003 S3b-3c: what each card in a flow shows (`LocalTaskBoardRow.flow_run`), by task id, as of the last commit.
     flow_runs: BTreeMap<String, agora_protocol::v1::TaskFlowRun>,
+    /// t-6661: the steps a flow took on each card, by task id ([`history`]), as last written.
+    history: history::History,
     /// ADR-0155: [`TEAM_WRITER`] as this board was opened with it.
     team_writer: bool,
     /// ADR-0155 (t-2125 slice 2b-3a): each team change written since the hub was last told, as the delta it states (in order, one
@@ -571,6 +574,7 @@ impl LocalBoards {
             teams: BTreeMap::new(),
             flows: BTreeMap::new(),
             flow_runs: BTreeMap::new(),
+            history: history::History::new(),
             team_writer: TEAM_WRITER,
             team_events: Vec::new(),
             team_restate: false,
@@ -680,6 +684,8 @@ impl LocalBoards {
                     }
                 }
                 boards.committed_rows = kept.into_iter().map(|row| (row.id.clone(), row)).collect();
+                // A flow's steps in a card's history are in a file beside the store (t-6661), read only for a card that opened.
+                boards.history = history::read(&boards.path, &boards.committed_rows);
                 boards.committed = Some(ring::digest::digest(&ring::digest::SHA256, &bytes));
                 boards.revision = stored.revision;
                 boards.projects.extend(stored.projects);
@@ -1538,6 +1544,8 @@ impl LocalBoards {
             .into_iter()
             .map(|row| (row.id.clone(), row))
             .collect();
+        // The lines of a card that is gone (retention removed it) go with it; the file beside the store follows, best effort.
+        history::keep(&self.path, &mut self.history, &self.committed_rows);
         Ok(())
     }
 }
@@ -1871,7 +1879,7 @@ mod tests {
         // What an older node does with it: refuse, set it aside, and from then on write no board.
         let later = String::from_utf8(v2.clone())
             .unwrap()
-            .replace("\"version\":2", "\"version\":7");
+            .replace("\"version\":2", "\"version\":8");
         std::fs::write(&file, &later).unwrap();
         let mut m = Mesh::new(Limits::default());
         let refused = LocalBoards::open(&dir, "n", &["p".into()].into(), &mut m)
@@ -1927,6 +1935,68 @@ mod tests {
             .unwrap();
         board.commit(&active).unwrap();
         ids
+    }
+
+    /// t-6661: the lines of a flow's steps are kept in a file beside the store and never in it, so a node before this release reads the
+    /// store as it always did (it holds no field to refuse); they come back through a restart for a card that is still there, a file
+    /// that is not ours is no history and no reason to refuse the board, and a card's lines go with the card.
+    #[test]
+    fn a_cards_flow_steps_live_beside_the_store_and_never_in_it() {
+        use history::{StepsTaken, FILE as HISTORY};
+        let dir = fresh_dir("history-file");
+        let ids = board_of(&dir, &[("one", None), ("two", None)], 0);
+        let step = |task: &TaskId| {
+            [agora_mesh::flow_drive::Taken {
+                task: task.as_str().to_owned(),
+                step_id: "take".into(),
+                why: "taken",
+                went_back: 0,
+            }]
+        };
+        let open = || {
+            let mut m = Mesh::new(Limits::default());
+            let board = LocalBoards::open(&dir, "n", &["p".into()].into(), &mut m)
+                .unwrap()
+                .unwrap();
+            (board, m)
+        };
+        let (mut board, mesh) = open();
+        for id in &ids {
+            let taken = step(id);
+            board.record_steps(&StepsTaken {
+                flow: "triage",
+                taken: &taken,
+                now_ms: 7,
+            });
+        }
+        board.commit(&mesh).unwrap();
+        let store: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join(FILE)).unwrap()).unwrap();
+        assert!(store.get("history").is_none(), "{store}");
+        let file = dir.join(HISTORY);
+        assert!(file.exists());
+        drop(board);
+        let (board, _) = open();
+        assert_eq!(board.history_of(ids[0].as_str()).len(), 1);
+        assert_eq!(board.history_of(ids[1].as_str()).len(), 1);
+        drop(board);
+        // A file that is not ours, or a later shape of it, is no history; the board opens.
+        std::fs::write(&file, b"{\"history\":[],\"later\":1}").unwrap();
+        let (mut board, _) = open();
+        assert!(board.history_of(ids[0].as_str()).is_empty());
+        // A card that is gone takes its lines; with none left the file goes.
+        let taken = step(&ids[0]);
+        board.record_steps(&StepsTaken {
+            flow: "triage",
+            taken: &taken,
+            now_ms: 8,
+        });
+        history::keep(&board.path, &mut board.history, &board.committed_rows);
+        assert!(file.exists());
+        let mut gone = board.committed_rows.clone();
+        gone.clear();
+        history::keep(&board.path, &mut board.history, &gone);
+        assert!(!file.exists() && board.history.is_empty());
     }
 
     /// t-6454: `change` applied to the stored row of card `id`.

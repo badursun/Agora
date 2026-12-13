@@ -28,6 +28,7 @@ use agora_mesh::flow_drive::{self, waits_on_check, Decision, Notice, Reach, Step
 use agora_protocol::v1::{self, FlowState};
 
 use super::local_board::flows::{BoardChange, FlowRuntime};
+use super::local_board::history::StepsTaken;
 use super::{DispatchClaim, MeshServer};
 
 /// How often the driver looks at the flows with nothing to wake it: a wait's `seconds`, the expiry, a card that became ready.
@@ -125,6 +126,9 @@ struct PendingCheck {
     /// The flow's runtime as it was read, and with the check recorded as sent.
     before: FlowRuntime,
     after: FlowRuntime,
+    /// The steps the run passed on its way to the check, for the cards' histories (t-6661), and when.
+    taken: Vec<flow_drive::Taken>,
+    now_ms: u64,
 }
 
 /// A check's answer, for the flow of `project` whose run waits on `run_id`.
@@ -146,6 +150,9 @@ struct PendingGive {
     /// The flow's runtime as it was read, and as it is with the give recorded (its claim revision and agent filled in at the commit).
     before: FlowRuntime,
     after: FlowRuntime,
+    /// The steps the run passed on its way to the give, for the cards' histories (t-6661), and when.
+    taken: Vec<flow_drive::Taken>,
+    now_ms: u64,
 }
 
 impl MeshServer {
@@ -325,6 +332,8 @@ impl MeshServer {
                 note: g.note,
                 before,
                 after: g.after,
+                taken: g.taken,
+                now_ms,
             }))),
             Decision::Check(c) => Some(Step::Check(Box::new(PendingCheck {
                 project: project.to_string(),
@@ -333,6 +342,8 @@ impl MeshServer {
                 request: c.request,
                 before,
                 after: c.after,
+                taken: c.taken,
+                now_ms,
             }))),
             // t-6003 Q7(a): the review task is made first, alone in its commit with the run that names it.
             Decision::MakeReview {
@@ -356,18 +367,25 @@ impl MeshServer {
                 let rt = w.runtime;
                 let moved = w.set_aside.is_some();
                 let mesh = &self.mesh;
+                // The steps the run took go into their cards' histories in the same commit (t-6661).
+                let steps = StepsTaken {
+                    flow: name,
+                    taken: &w.taken,
+                    now_ms,
+                };
                 let written = match w.set_aside {
                     Some((task, reason)) => {
                         let p = project.to_string();
                         let mut change = move |m: &mut Mesh| m.flow_set_aside(&p, &task, reason);
-                        board.write_flow(
+                        board.write_flow_taken(
                             mesh,
                             project,
                             rt.clone(),
                             Some(&mut change as &mut BoardChange<'_>),
+                            Some(&steps),
                         )
                     }
-                    None => board.write_flow(mesh, project, rt.clone(), None),
+                    None => board.write_flow_taken(mesh, project, rt.clone(), None, Some(&steps)),
                 };
                 match written {
                     Ok(()) => {
@@ -430,9 +448,14 @@ impl MeshServer {
             let Some(board) = boards.as_mut().filter(|b| b.has_project(project)) else {
                 return false;
             };
+            let steps = StepsTaken {
+                flow: name,
+                taken: &c.taken,
+                now_ms: c.now_ms,
+            };
             if board.flow(project).map(|(_, rt)| rt) != Some(c.before)
                 || board
-                    .write_flow(&self.mesh, project, c.after, None)
+                    .write_flow_taken(&self.mesh, project, c.after, None, Some(&steps))
                     .is_err()
             {
                 return false;
@@ -505,9 +528,9 @@ impl MeshServer {
                         a.run_id,
                         answer,
                     )
-                    .map(|_| statement.name)
+                    .map(|taken| (statement.name, taken))
                 });
-            let Some(name) = answered else {
+            let Some((name, taken)) = answered else {
                 crate::log_line!("flow: {project}: a check's answer no run waits on, dropped");
                 continue;
             };
@@ -523,7 +546,15 @@ impl MeshServer {
                     error.params
                 ),
             }
-            if board.write_flow(&self.mesh, project, rt, None).is_ok() {
+            let steps = StepsTaken {
+                flow: &name,
+                taken: &taken,
+                now_ms: super::now_ms(),
+            };
+            if board
+                .write_flow_taken(&self.mesh, project, rt, None, Some(&steps))
+                .is_ok()
+            {
                 written += 1;
             }
         }
@@ -700,11 +731,23 @@ impl MeshServer {
         after.given_agent = Some(agent.as_str().to_string());
         let note = g.note.as_ref().and_then(|n| n.text.as_deref());
         let tail = g.note.as_ref().and_then(|n| n.tail.as_deref());
-        let prompt =
-            boards.give_flow_claim(&self.mesh, project, &g.before, after, Some(&edit), |m| {
+        let steps = StepsTaken {
+            flow: &g.statement.name,
+            taken: &g.taken,
+            now_ms: g.now_ms,
+        };
+        let prompt = boards.give_flow_claim(
+            &self.mesh,
+            project,
+            &g.before,
+            after,
+            Some(&edit),
+            Some(&steps),
+            |m| {
                 m.flow_dispatch(project, agent, task, note, tail)
                     .map_err(|e| e.to_error(&limits))
-            })?;
+            },
+        )?;
         Ok(DispatchClaim {
             prompt,
             shared: false,

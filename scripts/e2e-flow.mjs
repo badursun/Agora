@@ -253,6 +253,12 @@ try {
       return /tests failed/i.test(text) ? text : '';
     }, 30000) || flat(await section.first().innerText().catch(() => ''));
     await shoot('check-failed', page.getByRole('dialog').first());
+    // t-6661: the card's History lists each step its flow took (a machine's own board records them, as the hub does).
+    const historyText = await until(async () => {
+      const text = flat(await page.getByRole('dialog').first().innerText().catch(() => ''));
+      return /Flow step/.test(text) && / · failed · went back \d+/.test(text) ? text : '';
+    }, 15000);
+    check(!!historyText, `task 2's details list the flow's steps in its History (${historyText ? 'Flow step lines, the failed check among them' : flat(await page.getByRole('dialog').first().innerText().catch(() => '')).slice(-300)})`);
     await page.keyboard.press('Escape');
   } else if (await fold.count()) {
     await fold.locator('summary').click();

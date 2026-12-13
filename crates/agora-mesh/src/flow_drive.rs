@@ -326,6 +326,17 @@ pub struct Taken {
     pub went_back: u32,
 }
 
+impl Taken {
+    /// The text of the task's `FLOW_STEP` history line: `<step> · <why> · went back <n>`. The hub's runner and a machine's own board
+    /// both write it from here, so the two cannot drift.
+    pub fn history_text(&self) -> String {
+        format!(
+            "{} · {} · went back {}",
+            self.step_id, self.why, self.went_back
+        )
+    }
+}
+
 /// The word a history entry says for a fact the run read.
 fn fact_word(fact: TaskFact) -> &'static str {
     match fact {
@@ -348,7 +359,7 @@ pub struct Write {
     pub set_aside: Option<(String, Option<&'static str>)>,
     /// Sent only after the commit.
     pub notices: Vec<Notice>,
-    /// The steps taken, for the task's history (a node's own board does not record them yet).
+    /// The steps taken, for the task's history (a machine's own board records them with the run, as the hub does).
     pub taken: Vec<Taken>,
     /// ADR-0169 Amendment B: the `message` steps to the person taken, in order, for the board's writer to tell the person who signed
     /// the statement (a machine names each by its step, the hub writes its row). Sent only after the commit.
@@ -670,7 +681,7 @@ fn decide_step(
                     after.run = Some(given);
                     let mut candidates = slot_agents(s.team, statement, &slot, s.reach);
                     candidates.sort_by_key(|i| mesh.claimed_task(&s.reach.board_id(i)).is_some());
-                    // Recorded with the claim that makes the give (the hub's history; a node's own board writes none yet).
+                    // Recorded with the claim that makes the give (the hub's and a machine's own board's history, t-6661).
                     taken.push(acted("given", &run));
                     return Some(Decision::Give(Box::new(Give {
                         task,

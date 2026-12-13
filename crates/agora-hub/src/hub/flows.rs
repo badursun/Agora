@@ -189,7 +189,7 @@ pub(crate) fn flow_step_bodies(
                     actor_user_id: by.to_string(),
                     actor_agent_id: format!("flow:{name}"),
                     assignee_agent_id: String::new(),
-                    text: format!("{} · {} · went back {}", t.step_id, t.why, t.went_back),
+                    text: t.history_text(),
                 }),
             })
         })

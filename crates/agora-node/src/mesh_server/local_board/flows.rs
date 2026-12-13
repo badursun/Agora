@@ -8,6 +8,7 @@ use agora_core::flow_run::FlowUse;
 use agora_core::team::{KeptFlow, TeamChange, TeamError};
 use agora_protocol::v1::{self, FlowState, LocalTaskBoardRow};
 
+use super::history::StepsTaken;
 use super::teams::TeamWrite;
 
 /// The most checks of the last hour a store keeps (the most a statement may allow).
@@ -335,7 +336,35 @@ impl LocalBoards {
         }
         let mut next = before.clone();
         let stopped = next.stop_task(task).ok_or_else(not_enabled)?;
-        self.write_flow(mesh, project, next, None)?;
+        // The hub's runner writes the same lines for a shared project: one for the task, one for its review task (t-6661).
+        let statement = self
+            .teams
+            .get(project)
+            .and_then(|t| t.flow())
+            .and_then(|kept| {
+                <v1::FlowStatement as prost::Message>::decode(kept.statement.as_slice()).ok()
+            });
+        let step_id = statement
+            .as_ref()
+            .and_then(|s| agora_core::flow::parse(&s.flow).ok())
+            .and_then(|f| f.steps.get(stopped.step).map(|s| s.id.clone()))
+            .unwrap_or_default();
+        let name = statement.map(|s| s.name).unwrap_or_default();
+        let taken: Vec<agora_mesh::flow_drive::Taken> = std::iter::once(stopped.task.clone())
+            .chain(stopped.review_task.clone())
+            .map(|task| agora_mesh::flow_drive::Taken {
+                task,
+                step_id: step_id.clone(),
+                why: "stopped",
+                went_back: stopped.went_back,
+            })
+            .collect();
+        let steps = StepsTaken {
+            flow: &name,
+            taken: &taken,
+            now_ms: super::super::now_ms(),
+        };
+        self.write_flow_taken(mesh, project, next, None, Some(&steps))?;
         Ok(stopped)
     }
 }
@@ -354,6 +383,18 @@ impl LocalBoards {
         project: &str,
         runtime: FlowRuntime,
         change: Option<&mut BoardChange<'_>>,
+    ) -> Result<(), agora_protocol::Error> {
+        self.write_flow_taken(mesh, project, runtime, change, None)
+    }
+
+    /// [`Self::write_flow`] with the steps the run took, which go into their cards' histories in the same commit (t-6661).
+    pub(in crate::mesh_server) fn write_flow_taken(
+        &mut self,
+        mesh: &Mutex<Mesh>,
+        project: &str,
+        runtime: FlowRuntime,
+        change: Option<&mut BoardChange<'_>>,
+        steps: Option<&StepsTaken<'_>>,
     ) -> Result<(), agora_protocol::Error> {
         let unavailable = || super::super::board_unavailable(project);
         let Some(kept) = self.teams.get(project).and_then(|t| t.flow()).cloned() else {
@@ -376,6 +417,7 @@ impl LocalBoards {
         }
         let moved = previous.state != runtime.state;
         self.flows.insert(project.to_string(), runtime);
+        let undo = steps.map(|steps| self.record_steps(steps));
         let revision = self.revision;
         let written = match change {
             Some(change) => self.mutate(mesh, project, |m| change(m)).and_then(|()| {
@@ -390,6 +432,9 @@ impl LocalBoards {
         };
         if let Err(e) = written {
             self.flows.insert(project.to_string(), previous);
+            if let Some(undo) = undo {
+                self.undo_history(undo);
+            }
             return Err(e);
         }
         if moved {
@@ -406,6 +451,7 @@ impl LocalBoards {
     /// records the give, in one durable commit, and only while the flow kept for `project` is still `before` (`flow.not_enabled`
     /// otherwise: stopped, replaced or moved on meanwhile). `after`'s give takes that commit's revision as its claim revision. Nothing
     /// changes on an error: the give is never recorded without its claim, nor the other way round.
+    #[allow(clippy::too_many_arguments)] // the run's two states, the claim's anchor and its history lines, and the claim itself
     pub(in crate::mesh_server) fn give_flow_claim<T>(
         &mut self,
         mesh: &Mutex<Mesh>,
@@ -413,6 +459,7 @@ impl LocalBoards {
         before: &FlowRuntime,
         mut after: FlowRuntime,
         anchor: Option<&AnchorEdit>,
+        steps: Option<&StepsTaken<'_>>,
         claim: impl FnOnce(&mut Mesh) -> Result<T, agora_protocol::Error>,
     ) -> Result<T, agora_protocol::Error> {
         let kept = self
@@ -436,6 +483,7 @@ impl LocalBoards {
         }
         let revision = self.revision;
         let previous = self.flows.insert(project.to_string(), after);
+        let undo = steps.map(|steps| self.record_steps(steps));
         let written = self.mutate_with_anchor(mesh, project, anchor, claim);
         let written = match written {
             // A claim always changes the board; one that did not leaves nothing to record.
@@ -445,6 +493,9 @@ impl LocalBoards {
         if written.is_err() {
             if let Some(previous) = previous {
                 self.flows.insert(project.to_string(), previous);
+            }
+            if let Some(undo) = undo {
+                self.undo_history(undo);
             }
         }
         written

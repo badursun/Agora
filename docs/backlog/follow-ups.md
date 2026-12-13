@@ -9,8 +9,9 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 ## Bugs and design gaps
 
 - **A machine-board card read's history keeps its rows' `text` for a scoped window** (t-6485, 2026-12-12; latent): `scope.rs`
-  `confine_answer` clears a `TaskRead` history row's actors but not its `text`. No machine sends history today (t-6381); before one
-  does, clear the text of a row whose actor the window may not see, as the hub's own read does.
+  `confine_answer` clears a `TaskRead` history row's actors but not its `text`. A machine sends only flow-step lines since t-6661, whose
+  text (step, why, loop count) names no one; before it sends any other kind, clear the text of a row whose actor the window may not see,
+  as the hub's own read does.
 - **F2691's Windows variant needs a Windows run** (t-6472, 2026-12-12): std's `Instant` on Windows cannot go back past the machine's
   start, so a resume older than the uptime could not be placed. The fix counts it as now; prove on WHITE that a reboot within the hour
   after resumes keeps the bounds.
@@ -45,9 +46,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 - **A shared flow's give carries no step note** (t-6269 S3d-3b, ADR-0169 Amendment A, 2026-12-12). On a machine's own board the node
   puts the give step's `note` (and a check's tail when the edge keeps it) into the agent's prompt; `TaskDispatch` has no field for it,
   so the hub's give of a shared card goes without it. Carrying it needs a schema field: proposed in ADR-0169 Amendment C (t-6624).
-- **A machine's own board records no history of its flow's steps** (t-6269 S3d-2b, ADR-0169 Amendment A decision 5, 2026-12-12). The
-  hub writes `FLOW_STEP` for each step of a shared project's flow (`docs/specs/flows.md` "The hub's runner of a shared project"); the
-  node's driver gets the same steps from `agora_mesh::flow_drive::decide` (`Write.taken`) and drops them for now.
 - **Claude Code's todo tool is not yet a plan in its Chat view** (t-5520, ADR-0168, 2026-12-11). Its edit hunks are read (from
   `toolUseResult.structuredPatch`), but no session on gmktec uses a todo tool: Claude Code 2.1.345 offers none outside team mode, so
   its keys are unknown and a todo call shows as a plain step. When a Claude Code writes one again, capture one session's keys only (as

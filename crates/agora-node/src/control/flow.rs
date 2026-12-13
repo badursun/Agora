@@ -661,6 +661,78 @@ next = "take"
         assert_eq!(again.flow_info(P), Some(paused));
     }
 
+    /// t-6661 (ADR-0169 Amendment A decision 5): a machine's own board records each step the flow took on a card in the card's history,
+    /// as the hub's runner does for a shared project: `FLOW_STEP`, the agent `flow:<name>`, the text `<step> · <why> · went back <n>`. A
+    /// pass that takes no step writes none; a restart reads the lines back; a window's `TaskRead` of the card carries them.
+    #[test]
+    fn a_machines_own_board_records_each_flow_step_in_the_cards_history() {
+        let n = led("flow-history");
+        guarded(&n);
+        let first = agent_task(&n, "first");
+        let enable = signed(&n.owner, "dev-1", TRIAGE.into(), Vec::new(), 1, |s| {
+            s.name = "triage".into();
+            s.budget = Some(v1::FlowBudget {
+                tasks: 1,
+                ..Default::default()
+            });
+        });
+        info(&n, enable).unwrap();
+        let lines = |m: &crate::mesh_server::MeshServer| -> Vec<(i32, String, String)> {
+            m.read_own_board(P, &first)
+                .unwrap()
+                .history
+                .iter()
+                .map(|e| (e.kind, e.actor_agent_id.clone(), e.text.clone()))
+                .collect()
+        };
+        assert!(lines(&n.mesh).is_empty(), "nothing taken yet");
+        let mut cache = crate::mesh_server::flow_driver::FlowCache::default();
+        let now = crate::grants::now_ms();
+        n.mesh.drive_flows(now, &mut cache);
+        let step = |text: &str| {
+            (
+                v1::TaskHistoryKind::FlowStep as i32,
+                "flow:triage".to_string(),
+                text.to_string(),
+            )
+        };
+        let want = vec![
+            step("take · taken · went back 0"),
+            step("tell · messaged · went back 0"),
+            step("park · moved · went back 0"),
+            // The run's last step, how it ended (a flow of one task: the budget is spent at the next take).
+            step("park · next · went back 0"),
+        ];
+        assert_eq!(lines(&n.mesh), want);
+        // A pass that takes no step writes none.
+        n.mesh.drive_flows(now + 1000, &mut cache);
+        assert_eq!(lines(&n.mesh), want);
+        // They are in a file beside the store, never in the store: a node before this release reads the store as it always did.
+        let stored: serde_json::Value = serde_json::from_slice(&n.store().unwrap()).unwrap();
+        assert_eq!(stored["version"], 5, "the store's version is untouched");
+        assert!(
+            stored.get("history").is_none(),
+            "no field an older node refuses"
+        );
+        let file: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(n.dir.join("data").join("local-task-board-history.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(file["history"][0]["task"], first.as_str());
+        assert_eq!(file["history"][0]["lines"].as_array().unwrap().len(), 4);
+        // A restart reads the lines back.
+        let again = Arc::new(
+            crate::mesh_server::MeshServer::new(
+                &n.dir.join("m3"),
+                agora_mesh::broker::Limits::default(),
+            )
+            .unwrap(),
+        );
+        again.open_local_boards(&n.dir.join("data"), "n", &BTreeSet::from([P.to_string()]));
+        again.set_team_writer(true);
+        assert_eq!(lines(&again), want);
+    }
+
     /// ADR-0176 (t-6467 step 3): a restate says a flow's use right after the flow, zero before anything is counted; the driver tells it
     /// after its steps, at most every 5 s, then nothing while it stays the same; out of force, nothing is told or said again.
     #[test]

@@ -196,7 +196,14 @@ A `message` reaches this machine's agents only: the project's leader, or the age
 (`[flow <name>] <text>`). A message to the person has no inbox on a machine's own board yet: the node's log keeps it. Each step is a
 line in the node's log (the task, the step and what was done); the board's audit is `FlowChanged`, and the card in hand (and its review
 task) shows its run as `LocalTaskBoardRow.flow_run` (S3b-3c): the flow, the step, its loops, the last note and whether it runs, waits or
-is paused. A machine's own board records no history of the flow's steps yet (the hub does, below; a follow-up).
+is paused. Each step it took on a card is also that card's history, as the hub records it below (t-6661): kind `FLOW_STEP`, the agent
+`flow:<name>`, the text `<step> · <why> · went back <n>` (`agora_mesh::flow_drive::Taken::history_text`, one text for both), recorded
+with the run that took the step and kept in a file beside the board's store (`local-task-board-history.json`), never in the store: a node
+before this release reads the store as it always did, so going back to it needs no backup and refuses nothing. The file is written right
+after the store's commit, best effort (history is advisory): a crash in between, or a failed write, loses lines and never doubles or
+invents one; a line this release would not have written is dropped when the file is read, never the board. A window's `TaskRead` of the
+card carries them, oldest first, at most 32 a card and 4096 in all, and they go with their card. The person who enabled the flow is not
+named: the node knows the signing device, not the person. The owner's Stop of one task's run (`FlowStop.task_id`) writes its `stopped` line here too.
 
 ## The hub's runner of a shared project
 

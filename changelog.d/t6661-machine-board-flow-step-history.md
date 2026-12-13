@@ -1,0 +1,1 @@
+- A card on a machine's own board now shows the steps its flow took on it in the card's history ("Flow step" lines: the step, why, and how many times it went back), as a shared project's card already did (ADR-0169).

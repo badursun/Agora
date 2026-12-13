@@ -1,0 +1,300 @@
+//! t-6661 (ADR-0169 Amendment A decision 5): the history of a card on this node's own board. It holds one thing: the steps a flow took on
+//! the card, as the hub's runner records them for a shared project (`FLOW_STEP`, the agent `flow:<name>`, the text
+//! `<step> · <why> · went back <n>`, shared through [`agora_mesh::flow_drive::Taken::history_text`] so the two cannot drift).
+//!
+//! Kept in a file beside the board's store, [`FILE`], never in the store: a node before this release reads the store as it always did and
+//! never opens the file, so going back to one needs no backup and refuses nothing (a store with an extra field would be refused whole).
+//! The file is written after the store's commit that made the steps, best effort: history is advisory, so a crash between the two (or
+//! a failed write, retried at the next commit) loses lines and never doubles or invents one. A line this release would not have written
+//! is dropped when the file is read, never a board. The person who enabled the flow is not named: this node knows the signing device,
+//! not the person, so the line says the flow only.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use agora_mesh::flow_drive::Taken;
+use agora_protocol::v1;
+use serde::{Deserialize, Serialize};
+
+use super::{LocalBoards, Row};
+
+/// The newest lines a card keeps; the oldest go first.
+pub(super) const MAX_LINES: usize = 32;
+/// A line's text is cut at a character boundary to this many bytes (a step id is at most 64 bytes, so it is never cut in practice).
+const MAX_TEXT: usize = 160;
+/// A flow's name: 1 to 64 bytes (`FlowStatement.name`).
+const MAX_FLOW: usize = 64;
+/// The lines the file holds in all: past this the oldest of every card go first (the board holds at most 4096 cards).
+const MAX_TOTAL_LINES: usize = 4096;
+/// The file's name, beside the board's store.
+pub(super) const FILE: &str = "local-task-board-history.json";
+/// The file is read up to this many bytes; a larger one is no file of ours.
+const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::mesh_server) struct Line {
+    at_ms: u64,
+    flow: String,
+    text: String,
+}
+
+/// One card's lines, oldest first, in the store.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StoredHistory {
+    task: String,
+    lines: Vec<Line>,
+}
+
+/// Each card's lines, by task id.
+pub(super) type History = BTreeMap<String, Vec<Line>>;
+
+/// What a write replaces, to put back when it fails: each task it touched, with the lines it had (none if it had none).
+pub(in crate::mesh_server) type Undo = Vec<(String, Option<Vec<Line>>)>;
+
+/// The steps a flow's run took in one write, for the cards' histories.
+pub(in crate::mesh_server) struct StepsTaken<'a> {
+    pub(in crate::mesh_server) flow: &'a str,
+    pub(in crate::mesh_server) taken: &'a [Taken],
+    pub(in crate::mesh_server) now_ms: u64,
+}
+
+/// What the file holds: one entry per card.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    history: Vec<StoredHistory>,
+}
+
+/// The file's form of the lines of the cards in `rows` (a card that is gone has none), cards in id order, at most [`MAX_TOTAL_LINES`]
+/// lines: the oldest of all go first.
+fn store(history: &History, on_board: impl Fn(&str) -> bool) -> Vec<StoredHistory> {
+    let mut kept: BTreeMap<&String, &[Line]> = history
+        .iter()
+        .filter(|(task, lines)| !lines.is_empty() && on_board(task))
+        .map(|(task, lines)| (task, lines.as_slice()))
+        .collect();
+    let mut total: usize = kept.values().map(|lines| lines.len()).sum();
+    while total > MAX_TOTAL_LINES {
+        let Some(oldest) = kept
+            .iter()
+            .min_by_key(|(_, lines)| lines.first().map_or(u64::MAX, |l| l.at_ms))
+            .map(|(task, _)| *task)
+        else {
+            break;
+        };
+        if let Some(lines) = kept.get_mut(oldest) {
+            *lines = &lines[1..];
+        }
+        kept.retain(|_, lines| !lines.is_empty());
+        total -= 1;
+    }
+    kept.into_iter()
+        .map(|(task, lines)| StoredHistory {
+            task: task.clone(),
+            lines: lines.to_vec(),
+        })
+        .collect()
+}
+
+/// The lines a file holds, for the cards in `rows`; a card whose lines this release would not have written (a card twice, a card not
+/// on the board, too many lines, a text or a flow name out of bounds) is left out.
+fn restore(stored: Vec<StoredHistory>, on_board: impl Fn(&str) -> bool) -> History {
+    let mut history = History::new();
+    for card in stored {
+        let fits = !card.lines.is_empty()
+            && card.lines.len() <= MAX_LINES
+            && on_board(&card.task)
+            && !history.contains_key(&card.task)
+            && card.lines.iter().all(|l| {
+                (1..=MAX_FLOW).contains(&l.flow.len())
+                    && (1..=MAX_TEXT).contains(&l.text.len())
+                    && !l.flow.chars().any(char::is_control)
+                    && !l.text.chars().any(char::is_control)
+            });
+        if fits {
+            history.insert(card.task, card.lines);
+        }
+    }
+    history
+}
+
+/// The file beside the board's store at `store`.
+fn file_of(store: &Path) -> std::path::PathBuf {
+    store.with_file_name(FILE)
+}
+
+/// The lines in the file beside `store` for the cards in `rows`. No file, or one that is not ours, is no history.
+pub(super) fn read(board: &Path, rows: &BTreeMap<String, Row>) -> History {
+    agora_platform::read_small_regular_file_no_follow(&file_of(board), MAX_FILE_BYTES)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<File>(&bytes).ok())
+        .map(|file| restore(file.history, |task| rows.contains_key(task)))
+        .unwrap_or_default()
+}
+
+/// After the store's commit: the lines of a card that is gone go, and the file beside `store` is written to say what is left (removed
+/// when nothing is). Best effort: a write that fails is logged, and the next commit writes again.
+pub(super) fn keep(board: &Path, history: &mut History, rows: &BTreeMap<String, Row>) {
+    history.retain(|task, _| rows.contains_key(task));
+    let file = file_of(board);
+    let stored = store(history, |task| rows.contains_key(task));
+    if stored.is_empty() {
+        if let Err(error) = std::fs::remove_file(&file) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                crate::log_line!("local board: history file not removed: {error}");
+            }
+        }
+        return;
+    }
+    let written = serde_json::to_vec(&File { history: stored })
+        .map_err(std::io::Error::other)
+        .and_then(|bytes| agora_platform::write_private_durable(&file, &bytes));
+    if let Err(error) = written {
+        crate::log_line!("local board: history not written: {error}");
+    }
+}
+
+impl LocalBoards {
+    /// Adds the lines of `steps` to the cards' histories, before the commit that writes them with their run. Returns what to put back
+    /// ([`Self::undo_history`]) if that commit fails.
+    pub(in crate::mesh_server) fn record_steps(&mut self, steps: &StepsTaken<'_>) -> Undo {
+        let mut undo = Undo::new();
+        for taken in steps.taken {
+            if !undo.iter().any(|(task, _)| *task == taken.task) {
+                undo.push((taken.task.clone(), self.history.get(&taken.task).cloned()));
+            }
+            let mut text = taken.history_text();
+            text.truncate(text.floor_char_boundary(MAX_TEXT));
+            let lines = self.history.entry(taken.task.clone()).or_default();
+            lines.push(Line {
+                at_ms: steps.now_ms,
+                flow: steps.flow.to_string(),
+                text,
+            });
+            if lines.len() > MAX_LINES {
+                lines.drain(..lines.len() - MAX_LINES);
+            }
+        }
+        undo
+    }
+
+    /// Puts back what [`Self::record_steps`] replaced.
+    pub(in crate::mesh_server) fn undo_history(&mut self, undo: Undo) {
+        for (task, lines) in undo {
+            match lines {
+                Some(lines) => self.history.insert(task, lines),
+                None => self.history.remove(&task),
+            };
+        }
+    }
+
+    /// A card's history as a window's `TaskRead` reads it: the flow's steps, oldest first.
+    pub(in crate::mesh_server) fn history_of(&self, task: &str) -> Vec<v1::TaskHistoryEntry> {
+        self.history
+            .get(task)
+            .map(|lines| {
+                lines
+                    .iter()
+                    .map(|l| v1::TaskHistoryEntry {
+                        kind: v1::TaskHistoryKind::FlowStep as i32,
+                        at_ms: l.at_ms,
+                        actor_user_id: String::new(),
+                        actor_agent_id: format!("flow:{}", l.flow),
+                        assignee_agent_id: String::new(),
+                        text: l.text.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+
+    fn taken(task: &str, step: &str, back: u32) -> Taken {
+        Taken {
+            task: task.to_string(),
+            step_id: step.to_string(),
+            why: "taken",
+            went_back: back,
+        }
+    }
+
+    fn boards() -> LocalBoards {
+        LocalBoards::empty(PathBuf::from("unused.json"), "n", BTreeSet::new())
+    }
+
+    fn line(text: &str) -> Line {
+        Line {
+            at_ms: 1,
+            flow: "triage".into(),
+            text: text.into(),
+        }
+    }
+
+    /// A card keeps its newest [`MAX_LINES`] lines, oldest first, each with the hub's text; a write that fails puts the lines back.
+    #[test]
+    fn a_card_keeps_its_newest_lines_and_a_failed_write_puts_them_back() {
+        let mut b = boards();
+        let one = [taken("t-1", "take", 0)];
+        let before = b.record_steps(&StepsTaken {
+            flow: "triage",
+            taken: &one,
+            now_ms: 5,
+        });
+        assert_eq!(before, vec![("t-1".to_string(), None)]);
+        assert_eq!(b.history_of("t-1")[0].text, "take · taken · went back 0");
+        assert_eq!(b.history_of("t-1")[0].actor_agent_id, "flow:triage");
+        assert_eq!(b.history_of("t-1")[0].at_ms, 5);
+        let many: Vec<Taken> = (0..MAX_LINES as u32 + 3)
+            .map(|i| taken("t-1", "back", i))
+            .collect();
+        let undo = b.record_steps(&StepsTaken {
+            flow: "triage",
+            taken: &many,
+            now_ms: 6,
+        });
+        let kept = b.history_of("t-1");
+        assert_eq!(kept.len(), MAX_LINES);
+        assert_eq!(kept.last().unwrap().text, "back · taken · went back 34");
+        assert_eq!(
+            kept[0].text, "back · taken · went back 3",
+            "the oldest four went"
+        );
+        b.undo_history(undo);
+        assert_eq!(b.history_of("t-1").len(), 1);
+        b.undo_history(before);
+        assert!(b.history_of("t-1").is_empty());
+    }
+
+    /// A store's lines are read back only for a card that opened, once, within the bounds; the rest of a card's lines go with a bad one.
+    #[test]
+    fn a_line_this_release_would_not_have_written_is_left_out_when_the_store_is_read() {
+        let rows = BTreeSet::from(["t-1", "t-2", "t-3", "t-4"]);
+        let on_board = |task: &str| rows.contains(task);
+        let card = |task: &str, lines: Vec<Line>| StoredHistory {
+            task: task.to_string(),
+            lines,
+        };
+        let history = restore(
+            vec![
+                card("t-1", vec![line("take · taken · went back 0")]),
+                card("t-9", vec![line("a card that is not on the board")]),
+                card("t-1", vec![line("the same card twice")]),
+                card("t-2", vec![line("")]),
+                card("t-3", (0..=MAX_LINES).map(|_| line("x")).collect()),
+                card("t-4", vec![line("fine"), line("bad\u{7}text")]),
+            ],
+            on_board,
+        );
+        assert_eq!(history.keys().collect::<Vec<_>>(), vec!["t-1"]);
+        assert_eq!(history["t-1"], vec![line("take · taken · went back 0")]);
+    }
+}

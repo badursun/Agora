@@ -189,7 +189,8 @@ pub(in crate::mesh_server) struct TransferView {
 impl LocalBoards {
     /// ADR-0163 (t-6381, #1279): card `task` of `project` as a window's `TaskRead` reads it, as the hub answers one on its shared board:
     /// its detail (as plain text, at most 16 KiB), its dependencies, and while it is claimed the claim's revision (its
-    /// `assignment_revision`, which the owner's Take back names). This board keeps no history per card, so none is sent. Refused
+    /// `assignment_revision`, which the owner's Take back names). The history is the flow's steps on the card ([`super::history`]); this
+    /// board keeps nothing else per card. Refused
     /// (`board.unavailable`) unless this board holds the project; `task.not_found` for a card it does not hold. A board that cannot be
     /// written now is still read.
     pub(in crate::mesh_server) fn own_task_read(
@@ -210,7 +211,7 @@ impl LocalBoards {
         Ok(agora_protocol::v1::TaskReadResult {
             detail,
             depends_on: row.dependencies.clone(),
-            history: Vec::new(),
+            history: self.history_of(task),
             claim_revision: if row.state == State::Claimed {
                 row.assignment_revision.unwrap_or(0)
             } else {
