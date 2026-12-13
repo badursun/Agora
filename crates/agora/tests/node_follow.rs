@@ -121,6 +121,63 @@ fn unchanged(m: &Machine) {
     assert!(!m.home.join("link").join("ca.pem.before-2").exists());
 }
 
+/// A fingerprint of the same form that is **not** `fp`: its last hex digit changed (`0` becomes `1`, anything else `0`). Never `fp` itself,
+/// whatever `fp` is: the test's "wrong fingerprint" used to be the first 62 digits and `00`, which is the right one whenever the real
+/// fingerprint ends in `00`, one run in 256 (CI run on 020c3b2e1, `node_follow.rs`: left 0, right 1).
+fn other_than(fp: &str) -> String {
+    let (head, last) = fp.split_at(fp.len() - 1);
+    let other = if last == "0" { "1" } else { "0" };
+    format!("{head}{other}")
+}
+
+/// The old way of making a wrong fingerprint is the right one for a fingerprint ending in `00`; `other_than` never is, for any last digit.
+#[test]
+fn a_wrong_fingerprint_is_never_the_right_one() {
+    let ends_in_00 = format!("{}00", "ab".repeat(31));
+    assert_eq!(ends_in_00.len(), 64);
+    assert_eq!(
+        format!("{}00", &ends_in_00[..62]),
+        ends_in_00,
+        "the old construction: the same fingerprint"
+    );
+    for last in "0123456789abcdef".chars() {
+        for second in ["0", "7", "f"] {
+            let fp = format!("{}{second}{last}", "cd".repeat(31));
+            let wrong = other_than(&fp);
+            assert_ne!(wrong, fp, "{fp}");
+            assert_eq!(wrong.len(), fp.len());
+            assert!(
+                wrong
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+                "{wrong}: the same form as a fingerprint"
+            );
+        }
+    }
+}
+
+/// The flake itself, made certain: a record whose CA's fingerprint ends in `00` (about 1 CA in 256; they are made until one does). The
+/// wrong fingerprint of [`other_than`] is refused by the real `agora node follow`, and nothing is kept; the old construction, the first 62
+/// digits and `00`, is that very fingerprint and would be followed.
+#[test]
+fn a_fingerprint_ending_in_00_is_still_not_confirmed_by_a_wrong_one() {
+    let m = machine("ends-in-00");
+    let f = |p: &PathBuf| p.to_str().unwrap().to_string();
+    let (record, file) = loop {
+        let (r, file) = takeover(&m, &m.owner, "web-owner");
+        if r.ca_fingerprint.ends_with("00") {
+            break (r, file);
+        }
+    };
+    let old_way = format!("{}00", &record.ca_fingerprint[..62]);
+    assert_eq!(old_way, record.ca_fingerprint, "the old way was right here");
+    let wrong = other_than(&record.ca_fingerprint);
+    let (code, out) = follow(&m, &[&f(&file), "--yes", "--fingerprint", &wrong]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("is not this record's"), "{out}");
+    unchanged(&m);
+}
+
 #[test]
 fn a_record_is_followed_only_with_its_fingerprint_confirmed() {
     let m = machine("flags");
@@ -142,7 +199,7 @@ fn a_record_is_followed_only_with_its_fingerprint_confirmed() {
     assert_eq!(follow(&m, &[f, "--fingerprint", &r.ca_fingerprint]).0, 2);
     unchanged(&m);
     // A wrong fingerprint: refused.
-    let wrong = format!("{}00", &r.ca_fingerprint[..62]);
+    let wrong = other_than(&r.ca_fingerprint);
     let (code, out) = follow(&m, &[f, "--yes", "--fingerprint", &wrong]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("is not this record's"), "{out}");
