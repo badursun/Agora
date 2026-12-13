@@ -163,3 +163,52 @@ it would at the agent's start); the tool's service learns of the polls, as of th
 `agora-node` `quota_command` unit tests and `tests/quota_command.rs`
 `a_kinds_usage_command_reaches_the_event_log_as_numbers_only_once_for_the_kind`. Not run against a real agy here: the key paths are the
 amendment's reading on blackview.
+
+## Amendment B (Proposed 2026-12-13): a structured kind's own program is the one its adapter runs (t-6707)
+
+Status: Proposed by agent-225 at agent-224's request (t-6707, roadmap M8.6). It names which field of a manifest holds a kind's own
+program, for the one rule of Amendment A decision 1 ("`argv` is the kind's own program"), so it widens what that rule means for kinds
+that are not terminal programs. Nothing is built before the maintainer's answer.
+
+### Context
+
+Amendment A made `agy usage --json` the source of Antigravity's plan windows, for the `antigravity` kind, whose program is its terminal
+`[process] launch = ["agy"]`. The same `agy` and the same account also serve `antigravity-acp`, the structured kind (`[structured] acp =
+{ argv = ["agy", "acp"] }`, no terminal), whose agents show no plan limits today. Copying the `[quota.command]` into that manifest does
+nothing:
+
+- **The manifest check refuses it.** The check that "the command is the kind's own program" is `process.launch[0] == argv[0]`
+  (`agora-adapters` `manifest::validate`, `quota`), and a structured kind has no `[process] launch` (red: `Invalid { field: "quota" }`).
+- **The node would not run it.** `Supervisor::quota_commands` takes the agents that have a terminal; an adapter agent has none.
+
+### Decision (proposed)
+
+1. **The kind's own program** is, in this order, the first word of `[process] launch`, else of `[structured] acp.argv`, else of
+   `[adapter] command`: the program the kind starts for its agents. A `[quota.command]`'s `argv[0]` must be that word. Everything else
+   of decision 1 holds: the command comes from the manifest only, never from a setting, a repository or the hub, and a folder manifest
+   that replaces a built-in kind is said at start as before.
+2. **The node's run filter** takes the kind of every running agent that has a program of its own to ask: a terminal agent and an adapter
+   (or structured) agent alike. Dead or given-up agents do not count, as before.
+3. **One call per program.** Two kinds that name the same command (`antigravity` and `antigravity-acp`: `agy usage --json`) run it once
+   per 5 minutes, not once each: the node keys the run by the resolved `argv`, and each kind that has an agent running gets the reading
+   under its own name. It is the person's own account, so the polls are never doubled by a second kind.
+4. **`antigravity-acp` first.** Its manifest gets agy's `[quota.command]` (the same map), at engine 35, with a fixture test; an older
+   node ignores it. OpenCode and WrongStack still have no plan windows (Amendment A's Context).
+
+### Threat model (the line for T50 gains the field)
+
+The command is still the kind's own program, named by the manifest only: for a terminal kind `[process] launch[0]`, for an ACP kind
+`[structured] acp.argv[0]`, for an adapter kind `[adapter] command[0]`. It cannot be another program than the one the kind already
+starts for its agents; bounds, output rules and the allow-listed numbers are Amendment A's. **Residual:** as before, and one more
+manifest field is trusted to name the program; a folder manifest could set it, which is already the case for `launch`.
+
+### Open questions for the maintainer
+
+- Accept this reading of "the kind's own program" for structured and adapter kinds (recommended: it keeps the invariant and only
+  names its field), or keep `[quota.command]` to terminal kinds (then `antigravity-acp` shows no plan limits).
+
+### Build, when accepted (t-6707, one step, a diff to agent-224)
+
+The validator, the node's run filter and the per-program dedup; the manifest line and fixture of `antigravity-acp`; T50's wording. The
+red tests are written: a structured kind's quota command is accepted when its program is the ACP program and refused for another, and
+the node reads it for a running adapter agent, once per program (`adapter_agents.rs`, `a_kinds_usage_command_is_read_for_a_running_adapter_agent_once_per_kind`).

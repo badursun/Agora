@@ -171,6 +171,13 @@ ADRs whose unbuilt parts should be amended away:
     (c) means: an amendment to ADR-0169 decision 7 strikes the `agora flow stop` sentence and says "Stop in the window, on the card or
     the flow". agent-41 recommends (a); the two views differ only on timing.
 
+40. **t-6707** ADR-0091 Amendment B (Proposed): "the kind's own program", which a `[quota.command]`'s `argv[0]` must be (Amendment A
+    decision 1), is `process.launch[0]`, else `structured.acp.argv[0]`, else `adapter.command[0]`; the node's run filter takes a
+    running adapter agent too; one call per program, so `antigravity` and `antigravity-acp` ask `agy usage --json` once, not twice.
+    Without it `antigravity-acp` shows no plan limits (the manifest check refuses the command, and the node would not run it).
+    Recommendation: accept: it keeps the invariant (the command is the kind's own program, from the manifest only) and only names
+    the field per kind. The tests and code are written in agent-225's export; the build is one step after the answer.
+
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
 GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has no recommendation.
