@@ -46,9 +46,9 @@ export interface ProjectFlow {
 
 /** The team as Set up a flow offers it: who has each role now, and the agents a part may be given to one by one. */
 export interface FlowTeam {
-  roles: readonly { role: TeamRoleName; agent?: { node?: string; name: string; machine: string; running: boolean } }[];
+  roles: readonly { role: TeamRoleName; agent?: { node?: string; name: string; machine: string; running: boolean; actsFreely?: boolean } }[];
   /** `firstRun`: the agent's first run (hex), which a part given to it names (ADR-0169); absent where the window does not know it. */
-  agents: readonly { node: string; agent: string; firstRun?: string; name: string; machine: string; running: boolean }[];
+  agents: readonly { node: string; agent: string; firstRun?: string; name: string; machine: string; running: boolean; actsFreely?: boolean }[];
 }
 
 /** What Set up a flow sends: the exact text the steps were drawn from, and the owner's choices. */

@@ -96,6 +96,22 @@ function inputs(over: Partial<LiveFlowInputs<{ id: string; name: string; machine
 describe('the live flow source (t-6005 S5b)', () => {
   const alpha = teamKey(P, 'alpha');
 
+  it('marks a team agent that acts without asking, from its launch option or its current mode (t-6990)', () => {
+    const run = new Uint8Array(16).fill(7);
+    const hex = '07'.repeat(16);
+    const member = (agent: string, role: 'developer' | 'reviewer') => ({ identity: { node: 'alpha', agent, firstRun: hex }, role, boundRun: hex });
+    const tile = (local: string, over: object) => ({ id: `alpha/${local}`, name: local, machine: 'Laptop', runId: run, firstRunId: hex, ...over });
+    const src = liveFlowSource(inputs({
+      teams: new Map([[alpha, { projectId: P, writer: 'alpha', version: '3', members: [member('dev', 'developer'), member('rev', 'reviewer')] }]]),
+      agents: [tile('dev', { skipsPermissions: true }), tile('rev', {})],
+    }));
+    const team = src.team!(alpha);
+    expect(team.agents.find((a) => a.agent === 'dev')?.actsFreely).toBe(true);
+    expect(team.agents.find((a) => a.agent === 'rev')?.actsFreely).toBeUndefined();
+    expect(team.roles.find((r) => r.role === 'developer')?.agent?.actsFreely).toBe(true);
+    expect(team.roles.find((r) => r.role === 'reviewer')?.agent?.actsFreely).toBeUndefined();
+  });
+
   it('offers flows where the board\'s writer offers flow.v1, and says each machine\'s own choice', () => {
     const src = liveFlowSource(inputs());
     expect(src.offered(alpha)).toBe(true);

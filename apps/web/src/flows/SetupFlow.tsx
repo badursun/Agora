@@ -112,6 +112,13 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 }
 
 /** All holders covered by a part's binding (running or not), for the signing confirmation summary. */
+/** t-6990: whether the part's running agent acts without asking, which the writer refuses a give to unless "also give tasks to agents that act without asking" is ticked. */
+function partActsFreely(binding: FlowBinding | undefined, team: FlowTeam | undefined): boolean {
+  if (!binding) return false;
+  if ('role' in binding) return !!team?.roles.some((r) => r.role === binding.role && r.agent?.running && r.agent.actsFreely);
+  return !!team?.agents.find((a) => a.node === binding.agent.node && a.agent === binding.agent.agent)?.actsFreely;
+}
+
 function partHolders(binding: FlowBinding | undefined, team: FlowTeam | undefined): { who: string; running: boolean }[] {
   if (!binding) return [];
   if ('role' in binding) {
@@ -265,6 +272,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   });
   const parts = slots.map((slot) => ({ slot, binding: bindings.find((b) => b.slot === slot), ...partRuns(bindings.find((b) => b.slot === slot), team) }));
   const idle = parts.find((p) => !p.runs);
+  const givenSlots = new Set(flow?.steps.flatMap((s) => (s.kind === 'give' ? [s.slot] : [])) ?? partsFlow?.steps.flatMap((s) => (s.kind === 'give' ? [s.slot] : [])));
   const checks = flow ? flow.steps.flatMap((s, i) => (s.kind === 'check' ? [i + 1] : [])) : [];
   const machineWarning = computeMachineWarning(flow, bindings, team, machines);
   const machineWarnKind = machineWarning?.kind;
@@ -445,6 +453,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
                     </select>
                     <span className="flow-part__who" data-flow-part-running={p.runningCount}>
                       {p.who && <span className="truncate" title={p.whoTitle}>{p.who}</span>}
+                      {!skip && p.runs && givenSlots.has(p.slot) && partActsFreely(p.binding, team) && <span className="text-caption text-danger" data-flow-part-refused={p.slot}>{t('flow-part-refused-skip')}</span>}
                       {!p.runs && <span className="flow-part__idle">
                         <span className="font-medium text-needs-you">{t(p.binding ? (p.who ? 'flow-part-not-running' : 'flow-part-nobody') : 'flow-part-choose-one', { part: word })}</span>
                         {p.role && <PartRoleStart flowKey={flowKey} role={p.role} demo={source.startRole ? () => source.startRole?.(flowKey, p.role as TeamRoleName) : undefined} />}

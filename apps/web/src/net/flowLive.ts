@@ -10,6 +10,8 @@ import { readFlow } from '../flows/flowRead';
 import { DEFAULT_LIMITS, flowKey, flowKeyParts, type FlowEnableRequest, type FlowSource, type FlowTeam, type MachineFlowChoice, type ProjectFlow } from '../flows/flowSource';
 import type { FlowChangedV } from './flowRun';
 import { FLOW_CAPABILITY, FLOW_CHECK_CAPABILITY, FLOW_GIVE_CAPABILITY, flowStop, type FlowBindingFields, type FlowEnableRequestFields } from './flowEnable';
+import { actsFreely } from '../components/sessionChoice';
+import type { SessionModel } from '../model';
 import { refusalKey } from './refusal';
 import { teamKey, teamRows, type TeamAgentLike, type TeamRoleName, type TeamV } from './team';
 
@@ -68,7 +70,7 @@ export function flowRefusal(error: unknown): string {
   return (code && refusalKey(code)) || 'flow-setup-failed';
 }
 
-export interface LiveFlowInputs<A extends TeamAgentLike & { name: string; machine: string }> {
+export interface LiveFlowInputs<A extends TeamAgentLike & { name: string; machine: string; skipsPermissions?: boolean; session?: SessionModel }> {
   changes?: ReadonlyMap<string, FlowChangedV>;
   boards: readonly { projectId: string; project?: string; writer?: { id: string }; teamWriter?: string | null; folders: readonly { nodeId: string }[];
     reviewEnabled?: boolean;
@@ -101,7 +103,10 @@ const choiceOf = (caps: readonly string[] | undefined): MachineFlowChoice =>
   caps?.includes(FLOW_CHECK_CAPABILITY) ? 'give_and_check' : caps?.includes(FLOW_GIVE_CAPABILITY) ? 'give' : 'off';
 
 /** The window's flow source on a live link. Nothing is offered until the board's writer offers `flow.v1`. */
-export function liveFlowSource<A extends TeamAgentLike & { name: string; machine: string }>(o: LiveFlowInputs<A>): FlowSource {
+/** ADR-0059 / ADR-0058: started with a launch option that skips permissions, or its current mode is one that does (the same test as the Give window). */
+const actsFreelyNow = (a: { skipsPermissions?: boolean; session?: SessionModel }): boolean => !!a.skipsPermissions || actsFreely(a.session);
+
+export function liveFlowSource<A extends TeamAgentLike & { name: string; machine: string; skipsPermissions?: boolean; session?: SessionModel }>(o: LiveFlowInputs<A>): FlowSource {
   const boardOf = (key: string) => o.boards.find((b) => flowKey(b) === key);
   const writerOf = (key: string) => flowKeyParts(key).writer;
   const online = new Set(o.machines.filter((m) => m.online).map((m) => m.id));
@@ -159,9 +164,9 @@ export function liveFlowSource<A extends TeamAgentLike & { name: string; machine
       const rows = teamRows(team(key), o.agents, online);
       return {
         roles: rows.map((r) => ({ role: r.member.role,
-          ...(r.agent ? { agent: { node: r.member.identity.node, name: r.agent.name, machine: r.agent.machine, running: r.state === 'live' } } : {}) })),
+          ...(r.agent ? { agent: { node: r.member.identity.node, name: r.agent.name, machine: r.agent.machine, running: r.state === 'live', ...(actsFreelyNow(r.agent) ? { actsFreely: true } : {}) } } : {}) })),
         agents: rows.map((r) => ({ node: r.member.identity.node, agent: r.member.identity.agent, ...(r.member.identity.firstRun ? { firstRun: r.member.identity.firstRun } : {}),
-          name: r.agent?.name ?? r.member.identity.agent, machine: r.agent?.machine ?? r.member.identity.node, running: r.state === 'live' })),
+          name: r.agent?.name ?? r.member.identity.agent, machine: r.agent?.machine ?? r.member.identity.node, running: r.state === 'live', ...(r.agent && actsFreelyNow(r.agent) ? { actsFreely: true } : {}) })),
       };
     },
     ...(o.startRole ? { startRole: o.startRole } : {}),

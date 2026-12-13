@@ -463,4 +463,18 @@ describe('Set up a flow (t-6005)', () => {
     await openConfirm();
     expect(q('[data-flow-sign-take-any]')?.textContent).toContain('Takes ANY card in To do');
   });
+
+  it('warns that a give will be refused when a bound agent acts without asking and the box is not ticked (t-6990)', () => {
+    const team = {
+      ...DEMO_TEAM,
+      roles: DEMO_TEAM.roles.map((r) => (r.agent ? { ...r, agent: { ...r.agent, running: true, ...(r.role === 'developer' ? { actsFreely: true } : {}) } } : r)),
+    };
+    mount({ ...fixedFlowSource('p', AT), team: () => team });
+    expect(q('[data-flow-part-refused="developer"]')?.textContent).toContain('giving tasks to it will be refused');
+    expect(q('[data-flow-part-refused="reviewer"]')).toBeNull();
+    act(() => q<HTMLInputElement>('[data-flow-skip]')!.click());
+    expect(q('[data-flow-part-refused]')).toBeNull();
+    act(() => q<HTMLInputElement>('[data-flow-skip]')!.click());
+    expect(q('[data-flow-part-refused="developer"]')).not.toBeNull();
+  });
 });

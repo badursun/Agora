@@ -5368,6 +5368,7 @@ flow-part-roles = Roller
 flow-part-agents = Tek bir ajan
 flow-part-not-running = çalışmıyor
 flow-part-nobody = bu rol kimsede yok
+flow-part-refused-skip = Bu ajan sormadan çalışıyor: ona görev vermek reddedilir. Aşağıdaki “İzin sormadan çalışan ajanlara da görev verebilsin” kutusunu işaretleyin ya da başka bir ajan seçin.
 flow-part-choose-one = kimin yapacağını seç
 flow-part-start = Başlat
 flow-part-other = Başkasını seç

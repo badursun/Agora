@@ -5619,6 +5619,7 @@ flow-part-roles = Roles
 flow-part-agents = One agent
 flow-part-not-running = not running
 flow-part-nobody = nobody has this role
+flow-part-refused-skip = This agent acts without asking: giving tasks to it will be refused. Tick “Also give tasks to agents that act without asking” below, or choose another agent.
 flow-part-choose-one = choose who does it
 flow-part-start = Start
 flow-part-other = Choose another
