@@ -80,10 +80,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   through held folders (once the checkout holds the checkpoint, or after 14 days), but never touches `packed-refs`, so a checkpoint
   ref a `git pack-refs` or gc packed keeps its objects until the person deletes `refs/agora` (`git update-ref -d`, by hand). Hand-
   writing the person's packed refs is the one place a mistake corrupts them; the gain is a few objects.
-- **`BoardCall.from_run_id`'s schema comment is stale** (t-2128 S8 plan, agora-ac, 2026-12-07): `schema/agora/v1/commands.proto` says
-  it is read for `task_take_next` only ("ignored for every other tool"), but `task_claim` (ADR-0130 Amendment B), `task_checkpoint`
-  (ADR-0156 slice 3 S8a) and, from t-2128 S7c, `task_give` read it too, each as the calling run its node stamps. Reword the comment in the
-  next schema step (a comment-only change still needs the maintainer's schema OK).
 - **A refused carried give does not reach the owner's window** (t-2128 window step, agent-191, 2026-12-07; needs schema, checked by
   agent-197 on 2026-12-08): a gated machine's `approval.grant_required` stays at the leader, which says in Team chat that the person must
   allow typing on that machine. The hub's `carry_leader_give` (`server/node_calls.rs`) only returns the target's answer as the leader's
@@ -254,10 +250,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   revision, so Check on GitHub cannot attribute it and it still blocks its item. The prepared record that held the text expires, so
   it cannot be filled in later. An owner's way to set such an attempt aside after looking at GitHub (a signed "I checked" decision)
   would close it.
-- **GitHub check comments in the schema** (ADR-0143, t-3217, next schema slot, comment-only): `github.proto` still describes
-  `GIT_HUB_DELIVERY_STATE_OBSERVED` as "the requested issue state was observed" and `check_action_id` as "for one unknown issue
-  transition". Since 19829557b both also cover a comment or review attributed to its attempt (protocol.md has the text). agora-ac:
-  same meaning widened, no new capability; correct the two comments.
 - **Old project ids that held a remote's query** (G008, t-575, 2026-12-01): until 26e6aa54's release, a remote with a token in its query
   (`?private_token=…`) made it part of the project id, which reached the hub, its append-only event log and every window. Entries
   written before keep the old id and there is no scrub; the changelog tells the owner to revoke such a token. Whether the hub should

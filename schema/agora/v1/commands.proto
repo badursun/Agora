@@ -910,7 +910,8 @@ message BoardCall {
   // The calling run's 16-byte id. Set by the node, never from the agent's arguments; the hub keys it by the node of the link, so a node
   // speaks only for its own runs. Read for `task_take_next` (ADR-0131: with `request_seq`, which only it reads), `task_claim` (a claim
   // of a dispatch or a replacement, and the claim's bound run), `task_checkpoint` (the holder's run, ADR-0156 S8), `task_give` (the
-  // leader's bound run, ADR-0155) and `task_transfer` (the leader's hand-on, ADR-0156 slice 3); ignored for every other tool.
+  // leader's bound run, ADR-0155), `task_transfer` (the leader's hand-on, ADR-0156 slice 3) and `project_notices` (the run whose
+  // project's channel notices are read, ADR-0130 Amendment C); ignored for every other tool.
   bytes from_run_id = 6;
   // ADR-0131, `task_take_next` only: the node's request sequence for the run `from_run_id` (from 1; 0 asks only for the hub's
   // committed sequence and outcome).
