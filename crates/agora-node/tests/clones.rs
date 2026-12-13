@@ -472,6 +472,17 @@ fn a_folder_named_for_gits_own_directory_is_refused_typed_or_from_the_address() 
         ".git-keep",
         "git~2",
     ] {
+        // On Windows the confined name check refuses every `<name>~<digit>` on purpose (8.3 short names, `valid_component`), so `git~2` is
+        // refused there like `GIT~1`; everywhere else it is an ordinary name.
+        if cfg!(windows) && name == "git~2" {
+            let made = b.clone("owner/repo", name);
+            assert_eq!(
+                code(&made.unwrap_err()),
+                ErrorCode::FilesFolderName,
+                "{name:?}"
+            );
+            continue;
+        }
         let started = b.clone("owner/repo", name).unwrap();
         assert!(b.work.join(name).is_dir(), "{name}");
         assert!(b

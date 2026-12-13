@@ -230,11 +230,19 @@ fn an_edit_git_status_cannot_see_is_never_removed() {
         let rig = Rig::new(name);
         fs::write(rig.work.join("a.txt"), "edited\n").unwrap();
         run_git(&rig.work, &["update-index", flag, "a.txt"]);
+        // The flag is set (`h`: assume-unchanged, `S`: skip-worktree, in `ls-files -v`), and git status sees nothing of this file. Asked of
+        // the file itself: on Windows a status of the whole folder can show other things (line-ending notes, untracked files) that
+        // are not what this test is about.
+        let listed = run_git(&rig.work, &["ls-files", "-v", "--", "a.txt"]);
         assert!(
-            run_git(&rig.work, &["status", "--porcelain"])
+            listed.starts_with('h') || listed.starts_with('S'),
+            "{flag}: the flag is set: {listed:?}"
+        );
+        assert!(
+            run_git(&rig.work, &["status", "--porcelain", "--", "a.txt"])
                 .trim()
                 .is_empty(),
-            "{flag}: git status sees nothing"
+            "{flag}: git status sees nothing of the edit"
         );
         let users = rig.ended(T0);
         for by_node in [false, true] {
