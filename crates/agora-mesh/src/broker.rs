@@ -1950,6 +1950,10 @@ impl Mesh {
     ) -> Result<(Message, Vec<AgentId>), MeshError> {
         let info = self.caller(from)?.clone();
         self.check_content(body, refs)?;
+        // The reply a message names is an id, kept with the message and sent on to its recipient: never longer than an id may be.
+        if reply_to.is_some_and(|r| r.len() > agora_protocol::MAX_MESH_MESSAGE_ID_BYTES) {
+            return Err(MeshError::BodyTooLarge);
+        }
         if !self.message_ids_open() {
             return Err(MeshError::IdsUnreserved);
         }
@@ -5660,6 +5664,26 @@ mod tests {
             )
             .is_err());
         assert_eq!(m.task_holder("p", t2.as_str()), Some(&reviewer));
+    }
+
+    /// The reply a message names is an id: the longest id the protocol knows is its limit, so a post cannot carry a megabyte there.
+    #[test]
+    fn a_reply_id_over_the_id_limit_is_refused_and_the_limit_itself_is_kept() {
+        let mut m = mesh();
+        let max = agora_protocol::MAX_MESH_MESSAGE_ID_BYTES;
+        let long = "r".repeat(max + 1);
+        assert_eq!(
+            m.send_message(&id("a"), "b", "x", &[], Some(&long), 1),
+            Err(MeshError::BodyTooLarge)
+        );
+        assert!(m
+            .send_message(&id("a"), "b", "x", &[], Some(&"r".repeat(max)), 2)
+            .is_ok());
+        let huge = "r".repeat(1 << 20);
+        assert_eq!(
+            m.send_message(&id("a"), "b", "x", &[], Some(&huge), 3),
+            Err(MeshError::BodyTooLarge)
+        );
     }
 
     #[test]
