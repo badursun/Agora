@@ -189,7 +189,9 @@ export function SelfUpdateDialog({ machine, kind, check, actions, log, finished,
               {done ? (
                 <div className="grid gap-2" data-done role="status">
                   <p className={`m-0 text-sm ${done.code ? 'text-danger' : ''}`}>{ended}</p>
-                  {done.code && (done.exitCode !== 0 || (done.detail && done.detail !== 'no_longer_starts')) && <p className="m-0"><Tag mono>{done.exitCode !== 0 ? t('self-update-exit', { code: done.exitCode }) : done.detail}</Tag></p>}
+                  {/* t-6694: only what a person can read: the updater's exit code. The node's `detail` words (`agents`, `interrupted`, `limit`,
+                      `exit_status`) are internal: the sentence above already says each in words, so none is shown as a tag. */}
+                  {done.code && done.exitCode !== 0 && <p className="m-0"><Tag mono>{t('self-update-exit', { code: done.exitCode })}</Tag></p>}
                 </div>
               ) : <p className="m-0 text-sm" role="status">{t('self-update-working', { name: isolated(machine.name) })}</p>}
               <div className="flex justify-end"><Button data-keep onClick={onClose}>{t('self-update-close')}</Button></div>

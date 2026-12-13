@@ -1,0 +1,1 @@
+- A failed or refused agent update no longer shows the node's internal word (`agents`, `interrupted`) as a tag under its sentence; only the updater's exit code is shown. (ADR-0166, t-6694)

@@ -123,8 +123,17 @@ describe('updating an agent from the window', () => {
     act(() => draw({ ...base, code: 'agent.update.failed', detail: 'exit_status', exitCode: 2 }));
     expect(text()).toContain('The updater ended with an error.');
     expect(text()).toContain('exit code 2');
+    expect(text()).not.toContain('exit_status');
     act(() => draw({ ...base, code: 'agent.update.failed', detail: 'interrupted', exitCode: 0 }));
     expect(text()).toContain('The machine stopped while the updater ran.');
+    expect(text()).not.toContain('interrupted');
+    // t-6694: the refusal because agents of the kind run says it in words, and its detail word `agents` is not shown as a tag.
+    act(() => draw({ ...base, code: 'agent.update.running', detail: 'agents', exitCode: 0 }));
+    expect(text()).toContain('Agents of this kind are running.');
+    const done = [...document.querySelectorAll('[data-done] *')];
+    expect(done.some((e) => e.textContent?.trim() === 'agents')).toBe(false);
+    // The only tag a failed update can have is the exit code.
+    expect(done.filter((e) => e.children.length === 0).map((e) => e.textContent)).toEqual(['Agents of this kind are running. Stop them first, or choose to update even while they run.']);
     // t-6307: a program that does not start after its update is said so, never "updated", and no internal word is shown.
     act(() => draw({ ...base, code: 'agent.update.probe_failed', detail: 'no_longer_starts', exitCode: 0 }));
     expect(text()).toContain('Claude Code no longer starts after its update.');
