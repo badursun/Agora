@@ -330,8 +330,10 @@ New threat-model rows (numbers are the next free ones when built):
 3. **The hub:** route the four requests, write `origin`/`from_node`, apply the limits and the solo-hub rule, and audit.
 4. **The asking node:** `agent_start` with `node`, the wait, `agent_wait`/`agent_output` in slices, and `HelperRelease` on
    cancel, exit and stop.
-5. **The web window and the terminal client:** the card with v4 signing and its grant choices, the live-grant indicator with
-   Revoke, and the tree with the machine tag. Screenshots in both themes.
+5. **The web window and the terminal client:** both show the card with v4 signing. The terminal client signs one start at a time.
+   The web window also offers standing grants and a live-grant indicator with Revoke. Both show the tree with the machine tag.
+   Check screenshots in both themes.
+   [Seventh-round decision 6](../backlog/decisions.md#decided-waiting-on-the-build), option (a), accepted 2026-12-13 by the maintainer (t-6785). No additional terminal grant work is planned.
 6. A changelog fragment with each user-visible step.
 
 ## Status of the build
@@ -382,7 +384,7 @@ New threat-model rows (numbers are the next free ones when built):
    it asked (with the run it asked from). The target's results go out on the same link, offered again for 15 minutes when the hub
    cannot take them. The node offers `mesh.spawn.remote` while its policy allows. End to end through a real hub:
    `crates/agora/tests/hub_dial.rs` `an_agent_starts_a_helper_on_another_machine_with_the_persons_decision_there`.
-5. The window and the terminal client: in part. The web window reads `agent.start.remote` (`net/view.ts` `startRequest`), shows the
+5. The window and the terminal client: built to the accepted scope. The web window reads `agent.start.remote` (`net/view.ts` `startRequest`), shows the
    card with both machines and "More like this" as a standing grant (6 at a time; its helpers may ask too), signs v4
    (`net/approval.ts` `remoteStartSignedMessage`, checked against the shared vectors) and sends `remote_grant`; a helper from another
    machine hangs under its parent there in the agent tree (the hub fills `AgentSnapshot.parent_node_id` and
@@ -449,4 +451,4 @@ New threat-model rows (numbers are the next free ones when built):
 Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
 
 - The open questions' proposed answers were accepted with the ADR (2026-11-27, "Accept, with the defaults", Status above).
-- `crates/agora-hub/src/server.rs` is now the folder `crates/agora-hub/src/server/`. Step 5: the window is done; the terminal client still offers one start only (card t-6785 asks whether it should offer standing grants).
+- `crates/agora-hub/src/server.rs` is now the folder `crates/agora-hub/src/server/`. Step 5 is built to the scope recorded above: the terminal client signs one start and the window offers standing grants.
