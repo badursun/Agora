@@ -1023,6 +1023,26 @@ mod tests {
                 .last
     }
 
+    /// n1's number in a `producers` table frame, as the hub's table says it (before the copy's own cap on what it holds).
+    fn producers_n1(f: &Frame) -> Option<i64> {
+        if f.kind != kinds::REPLICA_TABLE {
+            return None;
+        }
+        let t = v1::ReplicaTable::decode(f.payload.as_slice()).unwrap();
+        if t.name != "producers" {
+            return None;
+        }
+        t.rows.iter().find_map(|r| {
+            match (
+                r.cells.first()?.value.as_ref()?,
+                r.cells.get(1)?.value.as_ref()?,
+            ) {
+                (Value::Text(p), Value::Integer(n)) if p == "n1" => Some(*n),
+                _ => None,
+            }
+        })
+    }
+
     fn producers_table(f: &Frame) -> bool {
         f.kind == kinds::REPLICA_TABLE
             && v1::ReplicaTable::decode(f.payload.as_slice()).unwrap().name == "producers"
@@ -1113,10 +1133,21 @@ mod tests {
                 Append::Applied { .. }
             ));
         }
-        until(&mut conn, "n1's events 1 to 4 and their round", |f| {
-            apply(&mut copy, f);
-            round_last(f) && copy_last_seq(&copy_dir) == Some(4)
-        })
+        // What the step waits for is the state, not a frame of one kind: the copy holds events 1 to 4 (its number for n1 never passes its
+        // own events), and the hub's table that says 4 has come. A round that read the producers table (n1 = 4) before event 4's frame was
+        // sent ends with that table, and event 4 then arrives alone, in a frame no table follows (a round reads no table when nothing
+        // was committed since): waiting for a `round_last` table on the frame that completes the copy waited for one that never came
+        // (t-6799, "got 3 frames" once on a busy machine).
+        let mut table_four = false;
+        until(
+            &mut conn,
+            "n1's events 1 to 4 and the table that says 4",
+            |f| {
+                apply(&mut copy, f);
+                table_four |= producers_n1(f) == Some(4);
+                table_four && copy_last_seq(&copy_dir) == Some(4)
+            },
+        )
         .await;
         assert_eq!(copy_last_seq(&copy_dir), Some(4));
         // n1's fifth event; the round's producers table is applied before the event's frame, the order the audit saw.
