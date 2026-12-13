@@ -297,6 +297,15 @@ jobs:
       - name: A project's team on one machine and on two, its roles, leader, give and review, and the window's Team tab (ADR-0155, t-6839)
         run: node scripts/e2e-team.mjs
         timeout-minutes: 10
+      - name: A flow on a machine's own board, set up and stopped from the window, one task's Stop included (ADR-0169, t-6003 S3b-3c-3, t-6653)
+        run: node scripts/e2e-flow.mjs
+        timeout-minutes: 10
+      - name: A shared project's flow, which the hub runs across two machines, set up and stopped from the window (ADR-0169 Amendment A, t-6476)
+        run: node scripts/e2e-flow-shared.mjs
+        timeout-minutes: 10
+      - name: The owner moves and adds cards on a machine's own board from the window (ADR-0163, t-6186)
+        run: node scripts/e2e-machine-board-edit.mjs
+        timeout-minutes: 10
       - name: Panes move by pointer events, so the desktop app's native file drop can stay on (t-3078)
         run: node scripts/e2e-pane-move.mjs
         timeout-minutes: 5

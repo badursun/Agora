@@ -44,6 +44,9 @@ in WebKit (`E2E_ENGINE=webkit`, the desktop app's engine on macOS) under both fr
 | Typing into a terminal under signed input (the terminal's own replies never ask) | `e2e-terminal-typing-grant` | default | yes |
 | Handing a task on at its holder's checkpoint, on a machine's board and on the shared board | `e2e-task-handon`, `e2e-task-handon-shared` | default | yes |
 | A project's team (ADR-0155): roles, leader, give and review on one machine's board and on the hub's board of two machines, the window's Team tab and its changes reaching the machine; a machine board that holds the team alone is the project's one board (t-6238) | `e2e-team` | default | yes |
+| A flow on a machine's own board, set up and stopped from the window: it gives, checks and reviews with fake agents; a card's Stop for one task ends that task's run only (ADR-0169, t-6653) | `e2e-flow` | default | yes |
+| A shared project's flow, which the hub runs across two machines: set up and stopped from the window (ADR-0169 Amendment A) | `e2e-flow-shared` | default | yes |
+| The owner moves and adds cards on a machine's own board from the window (ADR-0163) | `e2e-machine-board-edit` | default | yes |
 | Writing in Team chat (each agent gets it as a person's message) | `e2e-team-chat-post` | shell and old | WebKit only |
 | Team chat's composer in a room: a typed draft keeps its room when another is chosen, and only that room's agents get it | `e2e-live-controls` | shell | yes, and WebKit |
 | Team chat after a reload | `e2e-team-chat-reload` | default | yes |
