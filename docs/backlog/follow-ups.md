@@ -25,24 +25,23 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 - **Self-update window, from its Linux real run** (ADR-0166, t-5518, 2026-12-11; `docs/reviews/2026-12-11-agent-self-update-linux.md`).
   - *No version in the list* (t-5518 step 2): ADR-0166 item 6 has each agent's version now and its last from → to on the machine's
     page; the list there shows names only, and the version shows only in a plan and its result. No message carries a version for a
-    kind, so it is a schema step: [decisions](decisions.md) item 41 (t-6651).
+    kind. The build uses the separate machine-page query approved in [decision 41](decisions.md#decided-waiting-on-the-build) (t-6651).
 - **macOS may cut a program name too** (evidence audit T70, 2026-12-13). On Linux the system's short name is cut at 15 bytes and `same_program_name` now matches a longer listed name by its cut form. macOS's `proc_name` (`macos.rs`) has its own limit (MAXCOMLEN); a 16 or more byte program name (the registry kind `corust-agent-acp`) may not match there either. Needs a Mac: run a program with a long name and read `agora_platform::process_name`.
-- **A screen capture of a real Codex once updated a machine's global Codex** (t-6193, gmktec, 2026-12-11, **decision**). The capture
+- **A screen capture of a real Codex once updated a machine's global Codex** (t-6193, gmktec, 2026-12-11). The capture
   script typed its test text and Enter into Codex 0.176's update menu, which came up just after the input box, and chose "Update now"
   (`npm install -g @openai/codex`, 0.175.0 → 0.177.1, reverted at once). Captures now turn the update check off in their throwaway
-  config and send a key only on a settled screen with no menu. The node waits 1.5 s of an empty box for Codex (`[waits]`); whether it
-  should also start Codex with `-c check_for_update_on_startup=false`, leaving updates to ADR-0166's updater, is open.
+  config and send a key only on a settled screen with no menu. The node waits 1.5 s of an empty box for Codex (`[waits]`). The build is
+  to turn off Codex's own startup update check in the manifest and use ADR-0166's updater (t-6701, accepted 2026-12-13).
 - **The review task a flow makes waits in Review after its reviewer reports it** (t-6003 Q7(a), 2026-12-11). On a board with Review it
   waits for the owner like any task, while the flow's `ask` waits on the reviewed task's own Review, so the owner has a second card to
-  accept. Whether a flow's review task should go to Done when reported is a **decision**.
+  accept. The build is to have the person's Accept or Return of the reviewed work settle the linked review task too (t-6675).
 - **The Clipboard tab's Remove takes a shared item off this device's list only** (t-6188 step 4, Q4): the hub keeps it until it
   expires (15 minutes) or the person clears the shared clipboard, because ADR-0164's protocol has no per-item delete. Removing it for
-  every device needs a new clipboard command (schema: the maintainer's OK). After a reload, a copy this window sent is listed back
-  under "From your other devices" (the window remembers its own item ids in memory only); a source label naming the sending device
-  would need the device's own name in the sealed preview. **decision**
+  every device will use the approved per-item command. The device label will come from the sealed preview and survive reload
+  (t-6693, 2026-12-13).
 - **A shared flow's give carries no step note** (t-6269 S3d-3b, ADR-0169 Amendment A, 2026-12-12). On a machine's own board the node
   puts the give step's `note` (and a check's tail when the edge keeps it) into the agent's prompt; `TaskDispatch` has no field for it,
-  so the hub's give of a shared card goes without it. Carrying it needs a schema field: proposed in ADR-0169 Amendment C (t-6624).
+  so the hub's give of a shared card goes without it. The build uses the approved fields in ADR-0169 Amendment C (t-6624).
 - **Claude Code's todo tool is not yet a plan in its Chat view** (t-5520, ADR-0168, 2026-12-11). Its edit hunks are read (from
   `toolUseResult.structuredPatch`), but no session on gmktec uses a todo tool: Claude Code 2.1.345 offers none outside team mode, so
   its keys are unknown and a todo call shows as a plain step. When a Claude Code writes one again, capture one session's keys only (as
@@ -87,7 +86,7 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   tool result and writes no row, and no event the window gets carries it (`ProjectNotice` is for accepted tasks only). The need: a new
   `Event` arm, e.g. `TeamGiveRefused { project_id, task_id, node_id, agent_id, code }` after `AgentStartRefused` (events.proto field
   65), written by the hub when a carried give's answer is an error and sent only to the project owner's windows, so the window offers
-  the typing grant for that machine and agent. It needs an ADR-0155 amendment and the maintainer's OK.
+  the typing grant for that machine and agent. Record the approved design and schema in ADR-0155 before the build (t-6705).
 - **Measure antigravity-acp's MCP chain once a signed-in agy is available** (ADR-0158 step 2, t-2797). Adapter and ACP agents are
   rooted at their adapter process, so an agent's MCP server must start below it. wrongstack-acp (Linux, macOS: t-5277) and
   opencode-acp (macOS) were measured; `agy acp` answers `session/new` with "Authentication required" without a login, so its chain is
@@ -338,13 +337,13 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   (t-5274), WKWebView (t-5301) and WebView2 with the operating system's own input (t-5302, three runs), each with its red (the actions
   script with the window's activation check removed fails the expired case). Left, WebView2 only: the gesture script's "click
   elsewhere" check with native input on Windows, on a machine nobody is using (t-5302's runs had the person's clicks).
-- **A plugin's status segment shows only its marker** (t-2322 run, 2026-12-11, to decide). With three segments of plugins loaded
+- **A plugin's status segment shows only its marker** (t-2322 run, 2026-12-11). With three segments of plugins loaded
   from a file, the segments' room after the window's own items holds only each **Plugin · development** marker. The icon and text are
   cut to nothing at 1710 pt in the macOS desktop app and at 1000 px in Chromium and WebKit, so the person cannot read any segment.
-  This follows ADR-0114 C3 (segments are cut first, the marker always shows). Open choice: one segment fewer, or a shorter marker in
-  the segment, with the full one kept in its tooltip and accessible name.
+  This follows ADR-0114 C3 (segments are cut first, the marker always shows). If the change is cheap, use a shorter marker with its
+  full label in the tooltip and accessible name (t-6728, 2026-12-13).
 
-- Holder link v1/v2 on Unix (ADR-0137 decision 3): a v3 node still takes an older holder, until the release that drops the fallback.
+- Holder link v1/v2 on Unix (ADR-0137 decision 3): a v3 node still takes an older holder. Drop the fallback in the next minor release (t-6783, 2026-12-13).
   Holders can live for a long time: mac's holder from the 0.3.40 era is still running (agora-ac, 2026-11-28). After the drop, the node
   refuses such a holder, and its agents are lost. No path moves running agents from an old holder to a new one. `agora doctor` now
   gives the running holder's process ID and link version for v1/v2 (t-4583). The release that drops them still needs a release note
@@ -375,12 +374,11 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   seen is the hook review's detail screen (`hook_review_detail`), where `t` trusts a hook, which can then run outside the sandbox, and
   any prompt holds a `t`. Whether any dialog can appear after the empty composer at Codex's start needs a real Codex startup (the
   maintainer can run one; tests stay synthetic). If one can, one remedy is for the node to check the screen again while it types.
-- **A machine whose update was refused as divergent has no way out** (agent-224's review of t-6238 step B, 2026-12-11,
-  **decision**). Since t-6238 the hub tells such a machine which update it refused (`EventRefused`, `hub.event_divergent`). The machine
+- **A machine whose update was refused as divergent has no way out** (agent-224's review of t-6238 step B, 2026-12-11). Since t-6238 the hub tells such a machine which update it refused (`EventRefused`, `hub.event_divergent`). The machine
   says so in `agora status` and `agora doctor` (`hub-event-refused`) and holds off, waiting 10 minutes and doubling up to an hour. But
   nothing resolves the divergence: every try is refused again, and the machine stays disconnected until someone repairs the hub's log or
-  the machine's buffer by hand. Its agents keep running meanwhile. A way out needs a decision. One option is for the machine to set its
-  buffer aside and start over, as after `SnapshotRequired` (ADR-0054), at the owner's word. No path on `main` reaches a divergence today
+  the machine's buffer by hand. Its agents keep running meanwhile. The build is an owner-initiated reset that sets the buffer aside
+  before starting over, as after `SnapshotRequired` (ADR-0054, t-6727, accepted 2026-12-13). No path on `main` reaches a divergence today
   ([the event resend audit](../reviews/2026-12-04-event-resend-audit.md)'s R0).
 - **ADR-0155 point 11: a role preset does not pin the guide's version yet** (t-2126, 0a7a2f9b0 and 3f808eae9, 2026-12-05). The
   window's role presets (`apps/web/src/net/teamStart.ts`) and the Agora guide (`apps/web/src/net/guide.ts`) are built, but a preset does

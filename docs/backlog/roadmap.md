@@ -158,7 +158,7 @@ resume after a restart, Codex plan limits, the model in the agent snapshot, Shel
 - [ ] **M8.6 Everything about every agent is visible**. Built: provider, model and effort (ADR-0123) in the snapshot, pane, tile,
   lists and filters; each agent's worktree, files and changes; a machine's workspace sizes and free disk (M3.7, ADR-0136). Codex reports plan limits from
   its rollout file (`eef928c78`), and Claude Code reports them through its shipped status line (`30d86e98d`, `2d2df3f63`). Left:
-  plan limits for other tools wait on an ADR-0091 per-tool source **decision**.
+  add plan limits for structured Antigravity under ADR-0091 Amendment B (accepted, t-6707). Other tools still need a verified source.
 - [ ] **M8.7 Detection that never misses**. Shell detection passed on Linux, macOS and Windows (ADR-0094,
   `docs/reviews/2026-11-30-shell-detection-*.md`); opencode run in a Shell uses the opencode-acp rules (`e55c10832`, t-572).
   WrongStack's provider list and first-run setup read as blocked (`43546a30f`).
@@ -335,15 +335,17 @@ checkpoint and retention decision.
 - [ ] **M2.3 Confinement** (ADR-0047, ADR-0050, ADR-0083)
   - [x] per-project and per-kind choice of the level (decision 1): lines that only raise the default (2026-11-30)
   - [ ] **win**: the open Windows lines are t-6630 (libuv and Bun blockers), t-6742 (PowerShell 5.1 and 7), t-6743 (the Store
-    PowerShell's child), and the decisions t-6744 (the npm tree walk) and t-6791 (`worktree-offline` outside macOS). Measure the Windows sandbox on real agents, then on by default if it holds. Measured 2026-12-01: it does not hold (no
+    PowerShell's child). Keep the npm tree walk until a standing program-reader permission is ready before the default changes (t-6744).
+    Measure Windows confinement on real agents before changing the default. Measured 2026-12-01: it does not hold (no
     shipped real kind works confined; the Shell kind and git do), so it stays off; what is left is in follow-ups.md
+  - [ ] Linux `worktree-offline` uses Landlock TCP rules (decision t-6791). The named-host plan is dropped and Windows remains unsupported.
   - [ ] Linux pathname sockets (ADR-0083): waits on the kernel. Landlock has no right for pathname sockets up to ABI 8 (Linux 7.0, measured
     on blackview 2026-12-02; the abstract-socket and signal scopes are on); `agora doctor` says so (`sockets-abstract`). Built when a kernel offers one.
   - [x] the Windows socket rule (ADR-0083 Amendment A, accepted and built 2026-12-01): the confinement refuses pipes and sockets an agent
     was not given, and `sandbox.sockets` grants an AF_UNIX socket file
 - [ ] **M2.4 Team mode** (ADR-0049, [P7-09](phase-7.md)): per-user devices and members' shared-board access are built.
   A two-person run on the LAN (**human**, t-6632) remains open. Postgres (T3) is deferred on measurement: it starts when a real hub meets one of
-  ADR-0049 Amendment C's triggers (Proposed; decision card t-6633; [the plan](../reviews/2026-12-12-postgres-store-plan.md)).
+  ADR-0049 Amendment C's [measured triggers](../reviews/2026-12-12-postgres-store-plan.md) (accepted 2026-12-12 and confirmed in t-6633 on 2026-12-13).
 - [ ] **M2.5 Desktop app** (ADR-0048, P7-06): the remaining steps; signed and notarized builds wait on M2.12 (t-6637), and M4.2 follows it. Built for 0.3.61 (ADR-0048
   Amendment F): `agora desktop` / `agora --ui desktop` opens the installed app with the machine's hub filled in (t-4246, 245cb8e54), and
   every release publishes the NSIS, DMG, AppImage and `.deb` with `.sha256` and the release key's `.sig` (t-4247, ee28131d2).
@@ -495,7 +497,7 @@ frame with grants and safe mode (#1218, #1236, #1238), and its evidence audit (#
   - [ ] sync the machine colour across a person's devices (**decision**, an additional key in the hub's closed UserSettings set).
   - [x] per project, in the web window and the terminal client (t-571: the project's folder icon where it is named, changed from
     its Project heading's menu; the project heading's name in the terminal client; `e4f4adecf`, `605a3f7d9`)
-- [ ] **M5.4 Plugins can act** (ADR-0114 Amendment B covers P1 and P2, and Amendment C covers P3). Left: P4 and P5 await decisions.
+- [ ] **M5.4 Plugins can act** (ADR-0114 Amendment B covers P1 and P2, and Amendment C covers P3). P4 is accepted in Amendment D and awaits the build. P5 awaits its decision.
   - [x] the gesture proof (build step 1, B3), in all three desktop webviews too (the actions script there is in follow-ups):
     `scripts/e2e-plugin-gesture.mjs`, in CI under Chromium and WebKit. Under the hub's frame policy,
     a click or a key inside the opaque frame gives the window activation, and a message the frame sends from a timer finds none. A click
@@ -511,7 +513,7 @@ frame with grants and safe mode (#1218, #1236, #1238), and its evidence audit (#
   - [x] P2 palette commands and keybindings declared by a plugin (the safe-mode key stays unbindable): `commands` in the manifest with
     `commands.add`, listed under Plugins, keys the person gives, never the palette's or Needs you's ([keybindings](../ux/keybindings.md#plugins-commands-adr-0114-amendment-b-b6), T82)
   - [x] P3 a status-line segment and notices the window draws ([ADR-0114 Amendment C](../adr/0114-community-plugins-run-sandboxed-and-ask-for-what-they-see.md#amendment-c-accepted-2026-12-05-proposed-2026-12-04-p3-a-status-line-segment-and-notices-the-host-draws), `95e3d5d3d`)
-  - [ ] P4 link handlers (**decision**): a declared pattern in terminal output opens the plugin's panel.
+  - [ ] P4 link handlers (t-6655): a declared pattern in terminal output opens the plugin's panel. Gate the terminal step on the benchmark.
   - [ ] P5 read-only window-side events (**decision**). Node-side automations need their own ADR, with timing also to be decided.
 - [x] **M5.5 A gallery** for the theme and plugin catalogs (ADR-0120): previews, sort by popular, new, name or author, search, plugin
   screenshots, one-step theme install (a plugin is still installed by the hub's owner)
@@ -521,7 +523,7 @@ frame with grants and safe mode (#1218, #1236, #1238), and its evidence audit (#
   description of the bridge messages ([plugins](../ux/plugins.md#writing-a-plugin): `pack` byte for byte with the mjs, `check` with the
   hub's port of the window's checks, the types held to the window's by `tsc -p plugins`; reload on save where the browser can watch a
   file)
-- [ ] **M5.8 Chrome per layout block** and more than one icon set (ADR-0113 follow-ups)
+- [ ] **M5.8 A second icon set** (ADR-0113 amendment, accepted 2026-12-13, t-6699). The theme keeps one global set of pane styles (t-6697).
 
 ## M6. Agent coverage and detection (gap review section 2)
 
@@ -533,12 +535,12 @@ frame with grants and safe mode (#1218, #1236, #1238), and its evidence audit (#
   the shipped manifest values in steps 2 to 4, and the OSC 9;4 capture that gates step 5 (**human**).
   [Capture checklist](../reviews/2026-12-06-m6-2-detection-status.md)
 - [x] **M6.3 A plain terminal shows its agent** (G3): M3.4
-- [ ] **M6.4 A pushed event stream and a published API description** (G9, **decision**): `agora events` polls every 200 ms today
+- [ ] **M6.4 A pushed event stream and a published API description** (G9, t-6713): keep polling at 200 ms until work on the local stream and machine-readable description starts with one ADR.
 - [x] **M6.5 A manual written for agents** (G10, no protocol change): a command that prints how to drive and customize Agora, so an
   agent can write a theme, a layout or a plugin for its person
   - [x] `agora manual [TOPIC] [--json]`: `scripting`, `themes`, `layouts`, `keys`, `plugins`, `mesh`, `board`, `files`, `github` (`docs/manual/`); every
     command line, example and limit in it is checked against the product by tests
-- [ ] **M6.6 Images in terminals** (G11, **decision**): kitty graphics and sixel
+- [ ] **M6.6 Images in terminals** (G11, t-6720): measure first, then build opt-in sixel and iTerm2 images in the window with a memory cap.
 - [x] **M6.7 Notifications outside the web window** (G13): the terminal client's sounds and the desktop app's own notifications.
   Both halves are done ([main-window.md](../ux/main-window.md#sounds-and-a-finished-mark-that-lasts-until-seen)):
   - the terminal client: the bell, a desktop notification through the terminal, the finished mark;
@@ -560,8 +562,8 @@ Items already in M2 and M3 are not repeated here.
     2479ac310, the hub 43aadc5e4, the window and TUI after it).
 - [x] **M7.4 Where am I signed in** (ADR-0067 rung 5): the session list with revoke; the rung-4 banner (2026-12-01, `scripts/e2e-sessions.mjs`)
 - [x] **M7.5 Pairing leftovers** (ADR-0065): the owner's devices trusted in the same step, the push notice, discovery over IPv6
-  (**schema**): all three built 2026-12-02, Windows' IPv6 socket and index included (9586a7ba6). The typed number (decision 3b) waits
-  on the PAKE decision.
+  (**schema**): all three built 2026-12-02, Windows' IPv6 socket and index included (9586a7ba6). Approve on the hub remains the pairing
+  flow (t-6774, 2026-12-13).
 - [x] **M7.6 Prices and the panel** (ADR-0021, ADR-0056): periodic price-catalog fetch (off until `agora hub prices auto on`), owner
   overrides (`agora hub prices set|unset|show`), manifest `model_map`, `agora panel` and `agora web` opening the browser, an exclusive
   bind of the panel port. Plain `agora` opens the panel on a node-only machine when the browser is its chosen interface (done
@@ -580,12 +582,11 @@ Items already in M2 and M3 are not repeated here.
   t-645: the window (one machine, then the fleet, the hub's own machine last) and `update.auto`. Rehearsed green on Linux, macOS and
   Windows on 2026-12-02 (`scripts/e2e-node-update.mjs`, [review](../reviews/2026-12-02-node-update-rehearsal.md)); the first real
   update of each OS from a published release is in follow-ups.
-- [ ] **M7.9 Install channels** (G7, **decision**):
+- [ ] **M7.9 Install channels** (G7, t-6644):
   - [x] a signature-checking install script: `install.sh` and `install.ps1` install the newest release, checked against its `.sha256`
     and the release key's `.sig` (92c534de3, 2026-11-27); `--desktop` / `-Desktop` install the desktop app the same way (95cb737b8,
     d3c0b3983, ADR-0048 Amendment G); CI installs the newest release with both and verifies it (463abbdfd)
-  - [ ] a Homebrew tap and published preview releases (the hub already knows the preview channel, ADR-0019 Amendment A): a **decision**
-    (t-6644)
+  - [ ] publish preview releases on demand. Add the Homebrew tap with M4 once signed macOS builds are ready (t-6644, 2026-12-13).
   - [x] `bench.yml` started by hand builds the base too and fails on a regression over 10% (t-6745, c701b75a2)
 - [x] **M7.10 Terminal repaint leftovers** (ADR-0100): origin mode and scroll region restored
 - [ ] **M7.11 QUIC and the direct path** (ADR-0011, ADR-0023): **deferred** (2026-12-03). Order with M3.8's follow-up, which the board
@@ -594,7 +595,7 @@ Items already in M2 and M3 are not repeated here.
   about 30 ms of CPU per MB it sends, all within ADR-0022; so neither a direct path nor QUIC buys a budget today. Reopens when a hub
   is used across a WAN with window and node together and that hairpin's measured echo passes 16 ms (follow-ups; the estimate
   `2 × RTT + ~1 ms` does beyond about 7 ms of round trip; `docs/design/performance.md`, "Through the hub relay")
-- [ ] **M7.12 A documentation site** (G14, Q15, **decision**)
+- [ ] **M7.12 A documentation site** (G14, Q15, t-6650): publish the static manual per release and point Help at the hub's version.
 - [ ] **M7.13 Update installed coding agents from the window**
   ([ADR-0166](../adr/0166-self-update-installed-coding-agents.md), Accepted, t-5518). The node plans and runs its
   manifest-declared updater with the owner's signed approval, then reports the installed version. Built: the manifest's `[update]`
