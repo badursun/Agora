@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { npmAllowCommand, npmUpdateCommand, planHolds, selfUpdateErrorKey, type SelfUpdateFinished, type SelfUpdateLine, type SelfUpdatePlan } from '../net/agentSelfUpdate';
 import { plainText } from '../net/agentKinds';
+import { visible } from '../net/hidden';
 import { Icon } from './Icon';
 import { Button, CopyChip, KeyValue, Tag } from './kit';
 import { isolated } from './pairChoice';
@@ -182,7 +183,7 @@ export function SelfUpdateDialog({ machine, kind, check, actions, log, finished,
                 <div className="grid gap-1">
                   <p className="m-0 text-xs text-muted">{t('self-update-log')}</p>
                   <pre className="self-update-log m-0 max-h-60 overflow-auto rounded border border-line p-2 text-xs" aria-live="polite">
-                    {lines.map((l) => <span key={l.seq} className={`block whitespace-pre-wrap break-words${l.stderr ? ' text-muted' : ''}`}>{l.text}{l.cut && ` ${t('self-update-log-cut')}`}</span>)}
+                    {lines.map((l) => <span key={l.seq} className={`block whitespace-pre-wrap break-words${l.stderr ? ' text-muted' : ''}`}>{visible(l.text)}{l.cut && ` ${t('self-update-log-cut')}`}</span>)}
                   </pre>
                 </div>
               )}

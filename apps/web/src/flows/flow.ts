@@ -3,6 +3,7 @@
 // short phrase, and never shows the TOML names of role slots outside Edit as text (agent-224's review): a slot reads as the role or
 // agent it is bound to, or as its own name in plain words. Pure: no I/O.
 import { t } from '../i18n';
+import { visible } from '../net/hidden';
 import type { TeamRoleName } from '../net/team';
 
 export interface FlowEdge {
@@ -62,7 +63,7 @@ export function commandLine(argv: readonly string[]): string {
 export function edgePhrase(flow: Flow, from: number, edge: FlowEdge): string {
   const target = flow.steps[edge.to];
   let s = target?.kind === 'take' ? t('flow-edge-next-task') : t(isBackEdge(flow, from, edge) ? 'flow-edge-back' : 'flow-edge-on', { n: edge.to + 1 });
-  if (edge.note !== undefined) s = t(edge.tail ? 'flow-edge-with-note-output' : 'flow-edge-with-note', { then: s, note: edge.note });
+  if (edge.note !== undefined) s = t(edge.tail ? 'flow-edge-with-note-output' : 'flow-edge-with-note', { then: s, note: visible(edge.note) });
   else if (edge.tail) s = t('flow-edge-with-output', { then: s });
   return s;
 }
@@ -87,7 +88,9 @@ export interface StepSentence {
   then?: string;
 }
 
-/** A step of `flow` as the window says it. `bindings` turn slots into plain words. */
+/** A step of `flow` as the window says it. `bindings` turn slots into plain words. The flow's own words (a command, a folder, a label, a
+ *  message, an edge's note) come from a file and are the sentence the owner signs, so a hidden or direction-changing character in them shows
+ *  as its escape (`visible`). */
 export function stepSentence(flow: Flow, index: number, bindings: readonly FlowBinding[] = []): StepSentence {
   const step = flow.steps[index];
   if (!step) return { text: '' };
@@ -95,7 +98,7 @@ export function stepSentence(flow: Flow, index: number, bindings: readonly FlowB
   const then = (edge: FlowEdge): string | undefined => (edge.to === index + 1 ? undefined : t('flow-then', { then: edgePhrase(flow, index, edge) }));
   switch (step.kind) {
     case 'take':
-      return { text: step.label !== undefined ? t('flow-step-take-label', { column: column(step.column), label: step.label }) : t('flow-step-take', { column: column(step.column) }), sub: t('flow-step-take-sub'), then: then(step.next) };
+      return { text: step.label !== undefined ? t('flow-step-take-label', { column: column(step.column), label: visible(step.label) }) : t('flow-step-take', { column: column(step.column) }), sub: t('flow-step-take-sub'), then: then(step.next) };
     case 'give': {
       const reviewer = bindings.some((b) => b.slot === step.slot && 'role' in b && b.role === 'reviewer');
       return { text: t('flow-step-give', { who: who(step.slot) }), sub: reviewer ? t('flow-step-give-reviewer-sub') : undefined, then: then(step.next) };
@@ -107,10 +110,10 @@ export function stepSentence(flow: Flow, index: number, bindings: readonly FlowB
       return { text: t(`flow-step-wait-${step.on.replace('_', '-')}`), sub: subs.join(' · ') || undefined, then: then(step.next) };
     }
     case 'check': {
-      const where = step.dir === '.' ? t('flow-step-check-root') : step.dir;
+      const where = step.dir === '.' ? t('flow-step-check-root') : visible(step.dir);
       const parts = [t('flow-step-check-sub', { dir: where, minutes: Math.max(1, Math.round(step.timeoutS / 60)) })];
       if (step.metric) parts.push(t(step.metric.atLeast !== undefined ? 'flow-step-check-at-least' : 'flow-step-check-at-most', { after: step.metric.after, bound: step.metric.atLeast ?? step.metric.atMost ?? 0 }));
-      return { text: t('flow-step-check'), code: commandLine(step.argv), sub: parts.join(' · ') };
+      return { text: t('flow-step-check'), code: visible(commandLine(step.argv)), sub: parts.join(' · ') };
     }
     case 'branch':
       return { text: t('flow-step-branch'), arms: { passed: edgePhrase(flow, index, step.ifTrue), failed: edgePhrase(flow, index, step.ifFalse), loop: loopPhrase(flow, index, step.ifFalse) ?? loopPhrase(flow, index, step.ifTrue) } };
@@ -118,12 +121,12 @@ export function stepSentence(flow: Flow, index: number, bindings: readonly FlowB
       return { text: t('flow-step-move', { column: column(step.column) }), then: then(step.next) };
     case 'message': {
       const to = 'leader' in step.to ? t('flow-to-leader') : 'person' in step.to ? t('flow-to-you') : who(step.to.slot);
-      return { text: t('flow-step-message', { to, text: step.text }), then: then(step.next) };
+      return { text: t('flow-step-message', { to, text: visible(step.text) }), then: then(step.next) };
     }
     case 'ask':
       return step.on === 'review'
         ? { text: t('flow-step-ask-review'), sub: t('flow-step-ask-review-sub', { then: step.returned ? edgePhrase(flow, index, step.returned) : t('flow-edge-run-ends') }), then: then(step.next) }
-        : { text: t('flow-step-ask-go-on', { text: step.text ?? '' }), sub: t('flow-step-ask-go-on-sub', { then: step.returned ? edgePhrase(flow, index, step.returned) : t('flow-edge-run-ends') }), then: then(step.next) };
+        : { text: t('flow-step-ask-go-on', { text: visible(step.text ?? '') }), sub: t('flow-step-ask-go-on-sub', { then: step.returned ? edgePhrase(flow, index, step.returned) : t('flow-edge-run-ends') }), then: then(step.next) };
   }
 }
 

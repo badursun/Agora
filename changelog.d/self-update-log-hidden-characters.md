@@ -1,0 +1,1 @@
+- A hidden or direction-changing character in an updater's output (the "Update agents" log) or in a flow's own words (a check's command, a message, a label, a note) shows as its escape (`\u{202e}`) instead of being drawn, so what a person reads and signs is what runs.
