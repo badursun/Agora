@@ -6453,8 +6453,8 @@ mod small_file_tests {
     }
 }
 
-/// Test support: running a program a test has just written.
-#[cfg(test)]
+/// Test support: running a program a test has just written (its callers are the unix tests, so the module is unix only).
+#[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 pub(crate) mod busy {
     use std::io;
