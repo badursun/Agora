@@ -125,8 +125,10 @@ pub(crate) enum GiveAnswer {
     Done,
     /// Not taken yet, for a reason that may pass (the agent busy or gone, the machine behind on the team or the flow, no answer).
     Wait,
-    /// Refused for good there: the run waits for the owner.
-    Refused(ErrorCode),
+    /// Refused for good there: the run waits for the owner. The text is the machine's own reason (the `policy` parameter of its
+    /// refusal: `off`, or `skip_permissions` for an agent that acts without asking when the flow was not enabled for those), empty
+    /// when it gave none.
+    Refused(ErrorCode, String),
 }
 
 impl GiveAnswer {
@@ -145,7 +147,13 @@ impl GiveAnswer {
                     | ErrorCode::NodeOffline
                     | ErrorCode::BoardUnavailable
                     | ErrorCode::Internal => Self::Wait,
-                    code => Self::Refused(code),
+                    code => {
+                        let why = match info.params.get("policy").and_then(|p| p.value.as_ref()) {
+                            Some(v1::param_value::Value::Str(text)) => text.clone(),
+                            _ => String::new(),
+                        };
+                        Self::Refused(code, why)
+                    }
                 }
             }
             None => Self::Wait,
@@ -1353,7 +1361,7 @@ impl Hub {
                 }
             }
         }
-        let GiveAnswer::Refused(code) = answer.clone() else {
+        let GiveAnswer::Refused(code, why) = answer.clone() else {
             return;
         };
         if self.superseded().is_some() {
@@ -1377,7 +1385,12 @@ impl Hub {
         }
         let checkpoint = self.boards.checkpoint(project);
         crate::log_line!(
-            "flow: {project}: the give was refused there ({code:?}); the run waits for the owner"
+            "flow: {project}: the give was refused there ({code:?}{}); the run waits for the owner",
+            if why.is_empty() {
+                String::new()
+            } else {
+                format!(", policy {why}")
+            }
         );
         self.boards.set_flow(project, Some(flow));
         if let Err(e) = self.store_board(&mut g, project, &key, Vec::new(), (&[], None), now_ms) {

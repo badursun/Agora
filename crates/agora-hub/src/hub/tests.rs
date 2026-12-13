@@ -3206,7 +3206,7 @@ mod hub_tests {
             "p",
             &again[0].dispatch_ref,
             &before,
-            GiveAnswer::Refused(agora_protocol::ErrorCode::FlowPolicyOff),
+            GiveAnswer::Refused(agora_protocol::ErrorCode::FlowPolicyOff, "off".into()),
             now + 8_000,
         );
         assert_eq!(paused(&hub), Some(agora_core::flow_run::Pause::Refused));
@@ -3215,7 +3215,7 @@ mod hub_tests {
             "p",
             &again[0].dispatch_ref,
             &before,
-            GiveAnswer::Refused(agora_protocol::ErrorCode::FlowPolicyOff),
+            GiveAnswer::Refused(agora_protocol::ErrorCode::FlowPolicyOff, "off".into()),
             now + 9_000,
         );
         assert_eq!(hub.drive_shared_flows(now + 10_000), 0);
@@ -3234,6 +3234,44 @@ mod hub_tests {
     /// `FlowStop`, to a machine of the project that agreed `flow.shared.v1`, each after that machine answered the team statement (at a
     /// change, and again at its Welcome); a machine without the capability gets the statement alone, and one that never answered gets no
     /// flow.
+    /// t-6991 (first flow trial): a machine's refusal of a give says why (`policy`: `off`, or `skip_permissions` for an agent that acts
+    /// without asking when the flow was not enabled for those), and the hub keeps that reason for its log line.
+    #[test]
+    fn a_refused_give_keeps_the_machines_reason() {
+        use agora_protocol::v1;
+        let refusal = |policy: Option<&str>| {
+            let params = policy
+                .map(|text| {
+                    (
+                        "policy".to_string(),
+                        v1::ParamValue {
+                            value: Some(v1::param_value::Value::Str(text.to_string())),
+                        },
+                    )
+                })
+                .into_iter()
+                .collect();
+            v1::CommandResponse {
+                result: Some(v1::command_response::Result::Err(v1::ErrorInfo {
+                    code: "flow.policy_off".into(),
+                    params,
+                })),
+                ..Default::default()
+            }
+        };
+        assert_eq!(
+            GiveAnswer::of(Some(&refusal(Some("skip_permissions")))),
+            GiveAnswer::Refused(
+                agora_protocol::ErrorCode::FlowPolicyOff,
+                "skip_permissions".into()
+            )
+        );
+        assert_eq!(
+            GiveAnswer::of(Some(&refusal(None))),
+            GiveAnswer::Refused(agora_protocol::ErrorCode::FlowPolicyOff, String::new())
+        );
+    }
+
     #[test]
     fn the_hub_relays_a_shared_flow_after_the_team_statement_to_the_machines_that_agreed() {
         use agora_protocol::handshake::{FLOW_SHARED_V1, TEAM_LEADER_GIVE_V1};
