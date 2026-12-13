@@ -223,7 +223,7 @@ export function connectLive(o: LiveOptions): Live {
       for (const key of due) lapseAsked.add(key);
       synced = false;
       attempt = 0;
-      s.close();
+      abandon(s);
       return;
     }
     if (nextAt !== undefined) lapseTimer = later(Math.min(nextAt - now, LAPSE_WAIT_MAX_MS) + 1, checkLapse);
@@ -277,8 +277,10 @@ export function connectLive(o: LiveOptions): Live {
   const subscribeTerminal = (stream: number) => {
     const t = terminals.get(stream);
     if (!t) return;
+    const g = generation;
     t.pairing.reset();
     request(stream, t.node, { terminalSubscribe: { terminalId: t.terminalId, format: '', historyLines: historyToAsk(t) } }).catch(() => {
+      if (g !== generation || !isOpen) return;
       // The node may be away or the agent gone; try again a little later while someone is watching.
       resubscribe(terminals, stream, 2000, () => subscribeTerminal(stream));
     });
@@ -295,7 +297,9 @@ export function connectLive(o: LiveOptions): Live {
   const subscribeChat = (stream: number) => {
     const c = chats.get(stream);
     if (!c) return;
+    const g = generation;
     request(stream, c.node, { chatSubscribe: { agentId: c.agentId } }).catch(() => {
+      if (g !== generation || !isOpen) return;
       resubscribe(chats, stream, 2000, () => subscribeChat(stream));
     });
   };
@@ -328,6 +332,7 @@ export function connectLive(o: LiveOptions): Live {
   // up on it itself (silent, or never opened), which says nothing about the session.
   const lost = (s: Socket, mayBeRefusal: boolean) => {
     if (sock !== s) return; // already given up
+    generation++;
     sock = undefined;
     quiet();
     // Only a connection that opened and was dropped without a word counts: an unreachable hub is not a refusal.
@@ -456,10 +461,10 @@ export function connectLive(o: LiveOptions): Live {
       received++;
       // One WebSocket message is one binary protocol frame. Text (and any other browser value) is a protocol error, just like a
       // malformed binary envelope: close so the next connection starts from the last proven event position.
-      if (!(m.data instanceof ArrayBuffer || ArrayBuffer.isView(m.data))) { s.close(); return; }
+      if (!(m.data instanceof ArrayBuffer || ArrayBuffer.isView(m.data))) { abandon(s); return; }
       const bytes = m.data instanceof ArrayBuffer ? new Uint8Array(m.data) : new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength);
       const f = decodeFrame(bytes);
-      if (!f) { s.close(); return; }
+      if (!f) { abandon(s); return; }
       // ADR-0139: every relayed frame read is paid for, whether or not this window still shows its stream; a terminal's output once
       // the terminal has taken it (below), anything else now.
       const later = f.streamId >= 3 && f.kind === 0 && terminals.has(f.streamId) && !chats.has(f.streamId);
@@ -590,8 +595,8 @@ export function connectLive(o: LiveOptions): Live {
           return; // unknown kinds are ignored: a newer hub may add some
         }
       } catch {
-        s.close(); // undecodable payload: start over from a fresh snapshot
         synced = false;
+        abandon(s); // undecodable payload: detach immediately and start over from a fresh snapshot
         return;
       }
       attempt = 0;

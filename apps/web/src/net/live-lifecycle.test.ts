@@ -203,12 +203,15 @@ describe('live connection lifecycle', () => {
     s.onopen!();
     s.onmessage!({ data: 'not a binary frame' });
     expect(s.closes).toBe(1);
-    s.onclose!();
+    // The window gives the socket up at once (F2784): its handlers are detached, so a late close event of the browser reaches nothing.
+    expect(s.onclose).toBeNull();
+    s.onclose?.();
     t.live.retry();
     const next = t.sockets[1]!;
     next.onopen!();
     next.onmessage!({ data: 'still not binary' });
-    next.onclose!();
+    expect(next.closes).toBe(1);
+    next.onclose?.();
     expect(rejected).not.toHaveBeenCalled();
     t.live.close();
   });

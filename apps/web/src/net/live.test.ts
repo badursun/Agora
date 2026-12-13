@@ -1074,3 +1074,101 @@ it('folds handoff delivery status from snapshot and hub events without changing 
   expect(card()?.owner).toBe('current/a');
   expect(card()?.handoffs?.[0]).toMatchObject({ state: 'unresolved', acknowledged: true });
 });
+
+it('abandons socket on undecodable event so in-flight frames cannot defeat fresh snapshot (F2784)', async () => {
+  const { vi } = await import('vitest');
+  vi.useFakeTimers();
+  try {
+    const sockets: Array<Socket & { sent: Uint8Array[]; deliver: (d: Uint8Array) => void }> = [];
+    const live = connectLive({
+      url: 'ws://test',
+      token: '',
+      onView: () => {},
+      onState: () => {},
+      backoffMs: () => 50,
+      socket: () => {
+        const s: Socket & { sent: Uint8Array[]; deliver: (d: Uint8Array) => void } = {
+          binaryType: 'arraybuffer',
+          sent: [],
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          send(d) { this.sent.push(new Uint8Array(d)); },
+          close() {},
+          deliver(data) { this.onmessage?.({ data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) }); },
+        };
+        sockets.push(s);
+        return s;
+      },
+    });
+    const s1 = sockets[0]!;
+    s1.onopen?.();
+    s1.deliver(encodeFrame({ streamId: STREAM_EVENTS, kind: EVENT_KIND.SNAPSHOT, payload: v1.Snapshot.encode({ pos: 10 }).finish() }));
+    s1.deliver(encodeFrame({ streamId: STREAM_CONTROL, kind: CONTROL_KIND.PONG, payload: new Uint8Array() }));
+    s1.deliver(encodeFrame({ streamId: STREAM_EVENTS, kind: EVENT_KIND.POSITIONED_EVENT, payload: new Uint8Array([0x0a, 0xff]) }));
+    const pe12 = v1.PositionedEvent.encode({
+      pos: 12,
+      event: { producerId: 'n1', seq: 1, atMs: 1000, nodeOnline: { nodeId: 'n1', hostname: 'h1' } },
+    }).finish();
+    s1.deliver(encodeFrame({ streamId: STREAM_EVENTS, kind: EVENT_KIND.POSITIONED_EVENT, payload: pe12 }));
+    s1.onclose?.();
+    vi.advanceTimersByTime(60);
+    const s2 = sockets[1]!;
+    s2.onopen?.();
+    const subFrame = s2.sent.map(decodeFrame).find((f) => f && f.streamId === STREAM_EVENTS && f.kind === EVENT_KIND.SUBSCRIBE);
+    const sub = subFrame ? v1.Subscribe.decode(subFrame.payload) : undefined;
+    expect(Number(sub?.afterPos ?? 0)).toBe(0);
+    live.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('guards subscribeTerminal/subscribeChat retries against stale generations (F2785)', async () => {
+  const { vi } = await import('vitest');
+  vi.useFakeTimers();
+  try {
+    const sockets: Array<Socket & { sent: Uint8Array[] }> = [];
+    let liveRef: ReturnType<typeof connectLive> | undefined;
+    const live = connectLive({
+      url: 'ws://test',
+      token: '',
+      onView: () => {},
+      onState: (st) => {
+        if (st === 'offline' && sockets.length === 1) liveRef?.retry();
+      },
+      backoffMs: () => 5000,
+      socket: () => {
+        const s: Socket & { sent: Uint8Array[] } = {
+          binaryType: 'arraybuffer',
+          sent: [],
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          send(d) { this.sent.push(new Uint8Array(d)); },
+          close() {},
+        };
+        sockets.push(s);
+        return s;
+      },
+    });
+    liveRef = live;
+    const s1 = sockets[0]!;
+    s1.onopen?.();
+    live.terminal('n1', 't1').connect(() => {});
+    s1.onclose?.();
+    const s2 = sockets[1]!;
+    s2.onopen?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    vi.advanceTimersByTime(2100);
+    const subCount = s2.sent
+      .map(decodeFrame)
+      .filter((f) => f && f.streamId >= 3 && f.kind === 0 && v1.CommandRequest.decode(f.payload).terminalSubscribe)
+      .length;
+    expect(subCount).toBe(1);
+    live.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
