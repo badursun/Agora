@@ -458,12 +458,24 @@ struct Session {
 }
 
 /// What the machine's `PairRequest` carries.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Commit<'a> {
     pub commitment: &'a [u8],
     pub name: &'a str,
     pub os: &'a str,
     pub version: &'a str,
+}
+
+// The commitment is one of the pairing secrets of T32: it never prints, as the number and the nonces do not.
+impl fmt::Debug for Commit<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Commit")
+            .field("commitment", &"<hidden>")
+            .field("name", &self.name)
+            .field("os", &self.os)
+            .field("version", &self.version)
+            .finish()
+    }
 }
 
 /// What the machine's `PairReveal` carries, with what the caller worked out from the CSR: `csr_hash` is the SHA-256 of its DER (`None`
@@ -1162,6 +1174,23 @@ impl Pairing {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::too_many_arguments)]
 mod tests {
+    /// T32: the types that hold a pairing secret print without it. `Commit` derived `Debug` and printed the commitment.
+    #[test]
+    fn a_request_prints_without_its_commitment() {
+        let commitment = [0xABu8; 32];
+        let c = Commit {
+            commitment: &commitment,
+            name: "laptop",
+            os: "linux",
+            version: "0.3",
+        };
+        let text = format!("{c:?} {c:#?}");
+        // The commitment as a list of numbers (171 = 0xAB) and as hex must be absent; the control is a public field.
+        assert!(text.contains("laptop"), "control: {text}");
+        assert!(!text.contains("171"), "{text}");
+        assert!(!text.to_ascii_lowercase().contains("abab"), "{text}");
+    }
+
     use super::*;
 
     fn counter_entropy() -> Entropy {
