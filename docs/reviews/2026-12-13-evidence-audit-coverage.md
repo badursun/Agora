@@ -13,7 +13,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 
 ## Result
 
-146 rows: **55 audited**, 6 tested only, 59 adjacent only, **26 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds, and by agent-227 after the dispatch, handoff-store, account-choice and session-reader round, read only).
+146 rows: **56 audited**, 6 tested only, 59 adjacent only, **25 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds, and by agent-227 after the dispatch, handoff-store, account-choice and session-reader round, read only).
 
 ## Threat-model rows
 
@@ -147,7 +147,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T126 | The desktop app's window frame on Windows (ADR-0048 Amendment E, t-4082): the hub's page c | audited | 2026-12-08-desktop-trust-path |
 | T127 | The desktop app's installers as the install scripts fetch them (ADR-0048 Amendment G, `ins | adjacent | 2026-12-03-t832, 2026-12-04-t948 |
 | T128 | The node's own git writes a file an agent chose through a link in the shared Git folder (t | adjacent | 2026-12-13-evidence-audit-node-file-writes |
-| T129 | An agent's own updater run by the node (ADR-0166, `AgentSelfUpdatePlan`, `AgentSelfUpdate` | **none** | read, no proof (agent-42, 2026-12-13): `UpdateSpec::valid` and `update_arg_ok`; the planted-manifest case rests on the owner-signed plan, not exercised |
+| T129 | An agent's own updater run by the node (ADR-0166, `AgentSelfUpdatePlan`, `AgentSelfUpdate` | audited | 2026-12-13-evidence-audit-web-untrusted-text-round2 (the updater's output lines drawn raw, F1); read, no proof (agent-42, 2026-12-13): `UpdateSpec::valid` and `update_arg_ok`; the planted-manifest case rests on the owner-signed plan, not exercised |
 | T130 | Agents start agents with no card under a machine's start grant (ADR-0170, t-5861, schema s | audited | 2026-12-11-agents-start-a |
 | T131 | Automatic hub takeover's votes (ADR-0086 Amendment E, `AGORA-VOTE1`, t-3558 S5a, the voter | adjacent | 2026-12-03-t832, 2026-12-04-chain |
 | T132 | A terminal agent's session file read for its Chat view (ADR-0168, t-5520 S2b): someone out | adjacent | 2026-12-03-t832, 2026-12-04-adr0150 |

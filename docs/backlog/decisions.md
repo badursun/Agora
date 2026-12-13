@@ -240,6 +240,15 @@ ADRs whose unbuilt parts should be amended away:
     MiB), and a slow window never delays the others (t-5189). An age rule on the queue was rejected (it never fires on today's channel;
     with a longer one it drops phones and costs memory, t-5252). Recommendation: (a), in that order (measurement first), because the
     bound it gives is cheap and its cost lies past any link a window uses; (b) if no one is hurt by the staleness. Not schema. `hot path`.
+45. **Flows: refuse hidden characters when a flow is read?** (evidence audit, web round 2, F2, 2026-12-13; [the note](../reviews/2026-12-13-evidence-audit-web-untrusted-text-round2.md)).
+    `agora_core::flow::parse` and the window's `readFlow` accept format characters (U+202E, U+2066, U+200B, any Cf) in a flow's words: a
+    check's `argv` and `dir`, a message's text, a go-on text, an edge's note. The window now draws them as escapes, so the sentence the owner
+    signs shows them (the fix is pushed, with a proof that was red first), but the bytes the node runs are unchanged, and the flow editor's
+    own text area still shows the TOML as typed. Options: (a) **refuse them when the flow is read** (core and window), for every word; (b) keep
+    escaping only; (c) refuse them in a check's command words and folder only, where a hidden character can never be meant, and keep
+    message and label text free (a message may carry an emoji sequence, whose joiners are Cf). Recommendation (agent-224): (c). It lands in
+    `agora_core::flow::parse` with the window's reader kept equal, no schema, and a flow already enabled keeps running (it is read once more
+    only when replaced); a TOML that holds one is refused with the existing `invalid` code on that field. `flow format 1` stays.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendment E (t-6685) comes as its own proposal (Amendment D is item 43); t-6719 needs its check against
