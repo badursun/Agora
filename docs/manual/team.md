@@ -83,8 +83,8 @@ agora team grant github.com/acme/shop#9f1c2d end
 - In the window, the Team tab's **Allow the leader…** offers the same choices, on a project shared across machines too (signed with
   that window's device, which the leader's machine must trust). **Move a task when an agent's plan runs out**
   (`move_on_quota`) appears only where the machine that keeps the team acts on it, and is never chosen by default (ADR-0156).
-- A card the leader gave says so in its history: "By *leader*, with your permission". In the window it adds "(former leader)" when
-  another agent leads the project now, or none does (it compares with the team it holds); the terminal client says it without that.
+- A card the leader gave says "By *leader*, with your permission" in its history. The window and the terminal client add
+  "(former leader)" when their team information shows that another agent leads the project or that the project has no leader.
 
 ## When a machine refuses the hub's team
 

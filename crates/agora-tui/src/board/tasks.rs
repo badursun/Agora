@@ -3,8 +3,9 @@
 
 use agora_i18n::{key, Arg};
 use agora_protocol::v1::{
-    board_edit::Edit, command_request::Command, BoardEdit, BoardTaskCreate, PersonRole, TaskFields,
-    TaskHistoryKind, TaskPriority, TaskRead, TaskReadResult, TaskTakeBack,
+    board_edit::Edit, command_request::Command, BoardEdit, BoardTaskCreate, PersonRole,
+    ProjectTeam, TaskFields, TaskHistoryKind, TaskPriority, TaskRead, TaskReadResult, TaskTakeBack,
+    TeamRole,
 };
 
 use super::{one_line, Card, NAME_MAX, TITLE_MAX};
@@ -230,9 +231,27 @@ fn history_age(at: u64, now: u64, t: Text<'_>) -> String {
     )
 }
 
+fn is_former_leader(team: Option<&ProjectTeam>, key: &str) -> bool {
+    let (Some(team), Some((node, agent))) = (team, key.split_once('/')) else {
+        return false;
+    };
+    match team
+        .members
+        .iter()
+        .find(|member| member.role() == TeamRole::Leader)
+    {
+        Some(leader) => leader
+            .agent
+            .as_ref()
+            .is_some_and(|identity| identity.node_id != node || identity.agent_id != agent),
+        None => true,
+    }
+}
+
 pub fn detail_lines(
     card: Option<&Card>,
     result: &TaskReadResult,
+    team: Option<&ProjectTeam>,
     now: u64,
     name_of: &dyn Fn(&str) -> String,
     t: Text<'_>,
@@ -302,8 +321,7 @@ pub fn detail_lines(
             line.push_str(&history_age(entry.at_ms, now, t));
         }
         out.push(line);
-        // A leader's hand-on or give names the leader in its text (`leader:machine/agent`): said as the window says it, by name, never as
-        // the raw word. The window adds "(former leader)" by comparing with the team it holds; the terminal client holds no team.
+        // A leader's hand-on or give names the leader in its text (`leader:machine/agent`). Compare with the team in the snapshot.
         let leader = match entry.kind() {
             TaskHistoryKind::Transferred | TaskHistoryKind::Dispatched => {
                 leader_of_line(&entry.text)
@@ -315,7 +333,20 @@ pub fn detail_lines(
                 "  {}",
                 t(
                     key!("tui-task-history-by-leader"),
-                    &[("leader", Arg::Str(one_line(&name_of(leader), NAME_MAX)))],
+                    &[
+                        ("leader", Arg::Str(one_line(&name_of(leader), NAME_MAX))),
+                        (
+                            "former",
+                            Arg::Str(
+                                if is_former_leader(team, leader) {
+                                    "yes"
+                                } else {
+                                    "no"
+                                }
+                                .into()
+                            )
+                        ),
+                    ],
                 )
             )),
             None => out.extend(plain(&entry.text).lines().map(|line| format!("  {line}"))),
@@ -425,7 +456,7 @@ mod tests {
         };
         let catalog = agora_i18n::Catalog::english();
         let text = |id: &str, args: &[(&str, Arg)]| catalog.render(id, args).unwrap_or_default();
-        let lines = detail_lines(None, &result, 61_000, &|_| "Claude".into(), &text);
+        let lines = detail_lines(None, &result, None, 61_000, &|_| "Claude".into(), &text);
         assert_eq!(lines[0], "Line 1");
         assert!(!lines
             .iter()
@@ -453,7 +484,7 @@ mod tests {
                 history: entries,
                 ..Default::default()
             };
-            detail_lines(None, &result, 0, &|id| format!("<{id}>"), &text)
+            detail_lines(None, &result, None, 0, &|id| format!("<{id}>"), &text)
         };
         let said = rows(vec![
             line(TaskHistoryKind::Dispatched, "leader:g/lead"),
@@ -494,6 +525,63 @@ mod tests {
         );
     }
 
+    fn leader_history_screen(current: Option<&str>, expected: &str) {
+        use agora_protocol::v1::{TaskHistoryEntry, TeamAgentIdentity, TeamMember};
+
+        let team = ProjectTeam {
+            project_id: "project".into(),
+            team_version: 2,
+            members: current
+                .into_iter()
+                .map(|agent| TeamMember {
+                    agent: Some(TeamAgentIdentity {
+                        node_id: "machine".into(),
+                        agent_id: agent.into(),
+                        first_run_id: vec![1; 16],
+                    }),
+                    role: TeamRole::Leader.into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let result = TaskReadResult {
+            history: vec![TaskHistoryEntry {
+                kind: TaskHistoryKind::Dispatched.into(),
+                text: "leader:machine/old".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let catalog = agora_i18n::Catalog::english();
+        let text = |id: &str, args: &[(&str, Arg)]| catalog.render(id, args).unwrap_or_default();
+        let body = detail_lines(None, &result, Some(&team), 0, &|_| "Robin".into(), &text);
+        let (screen, _, _) =
+            crate::app::text_page(ratatui::layout::Rect::new(0, 0, 80, 20), &[], &body, 0, &[]);
+        let line = screen
+            .iter()
+            .find(|line| line.trim_start().starts_with("By "));
+        assert_eq!(line.map(|line| line.trim()), Some(expected), "{screen:?}");
+    }
+
+    #[test]
+    fn leader_history_screen_names_the_current_leader() {
+        leader_history_screen(Some("old"), "By Robin, with your permission");
+    }
+
+    #[test]
+    fn leader_history_screen_marks_a_replaced_leader() {
+        leader_history_screen(
+            Some("new"),
+            "By Robin (former leader), with your permission",
+        );
+    }
+
+    #[test]
+    fn leader_history_screen_marks_a_removed_leader() {
+        leader_history_screen(None, "By Robin (former leader), with your permission");
+    }
+
     /// t-942: a task's detail keeps an emoji sequence whole and a CRLF line break as a break, and stays as strict as before for
     /// everything else an untrusted writer could hide in it.
     #[test]
@@ -506,7 +594,7 @@ mod tests {
             let catalog = agora_i18n::Catalog::english();
             let text =
                 |id: &str, args: &[(&str, Arg)]| catalog.render(id, args).unwrap_or_default();
-            detail_lines(None, &result, 0, &|_| String::new(), &text)
+            detail_lines(None, &result, None, 0, &|_| String::new(), &text)
         };
         // A family (joiners between emoji), a heart with its selector, a keycap, a flag of two regional indicators.
         let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";

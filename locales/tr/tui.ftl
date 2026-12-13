@@ -1058,7 +1058,10 @@ tui-task-history-marked-done = Bitti olarak işaretlendi
 tui-task-history-sent-to-review = İncelemeye gönderildi
 tui-task-history-flow-step = Akış adımı
 tui-task-history-assignee = Atanan { $name }
-tui-task-history-by-leader = { $leader } tarafından, sizin izninizle
+tui-task-history-by-leader = { $former ->
+    [yes] { $leader } (eski lider) tarafından, sizin izninizle
+   *[other] { $leader } tarafından, sizin izninizle
+}
 tui-task-history-age = { $unit ->
         [s] { $n } sn
         [min] { $n } dk

@@ -1130,7 +1130,10 @@ tui-task-history-marked-done = Marked done
 tui-task-history-sent-to-review = Sent to review
 tui-task-history-flow-step = Flow step
 tui-task-history-assignee = To { $name }
-tui-task-history-by-leader = By { $leader }, with your permission
+tui-task-history-by-leader = { $former ->
+    [yes] By { $leader } (former leader), with your permission
+   *[other] By { $leader }, with your permission
+}
 tui-task-history-age = { $unit ->
         [s] { $n } s
         [min] { $n } min

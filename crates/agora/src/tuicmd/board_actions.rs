@@ -315,7 +315,13 @@ pub(super) fn details(
                 .task_actions
                 .take_back(&board.project_id, &task_id, data.claim_revision)
         });
-    let body = tasks::detail_lines(card, &data, now_ms(), &owner, &text);
+    let team = ask.c.snapshot.as_ref().and_then(|snapshot| {
+        snapshot.team.iter().find(|team| {
+            team.local_board_node_id.is_empty()
+                && agora_core::same_project(&team.project_id, &board.project_id)
+        })
+    });
+    let body = tasks::detail_lines(card, &data, team, now_ms(), &owner, &text);
     let foot = vec![say.text(
         if take_back.is_some() {
             key!("tui-task-detail-owner-keys")
