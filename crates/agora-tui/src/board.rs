@@ -102,10 +102,9 @@ fn anchor_places<'a>(s: &'a Snapshot, project: &str) -> AnchorPlaces<'a> {
         .worktrees
         .iter()
         .filter_map(|w| {
-            let c = s
-                .checkouts
-                .iter()
-                .find(|c| c.checkout_id == w.checkout_id && c.project_id == project)?;
+            let c = s.checkouts.iter().find(|c| {
+                c.checkout_id == w.checkout_id && agora_core::same_project(&c.project_id, project)
+            })?;
             let (node, id) = w.worktree_id.split_once('/')?;
             (node == c.node_id).then(|| {
                 (
@@ -117,7 +116,7 @@ fn anchor_places<'a>(s: &'a Snapshot, project: &str) -> AnchorPlaces<'a> {
         .collect();
     places.extend(s.workspaces.iter().filter_map(|w| {
         let (node, id) = w.workspace_id.split_once('/')?;
-        (w.project_id == project && node == w.node_id).then(|| {
+        (agora_core::same_project(&w.project_id, project) && node == w.node_id).then(|| {
             (
                 key(&w.workspace_id),
                 (node, w.path.as_str(), Place::Folder(id.to_owned())),
@@ -349,12 +348,14 @@ pub fn project_label(s: &Snapshot, project_id: &str) -> String {
     let from_checkout = s
         .checkouts
         .iter()
-        .filter(|c| c.project_id == project_id)
+        .filter(|c| agora_core::same_project(&c.project_id, project_id))
         .map(|c| last_folder(&c.path))
         .chain(
             s.workspaces
                 .iter()
-                .filter(|w| w.project_id == project_id && !w.managed_worktree)
+                .filter(|w| {
+                    agora_core::same_project(&w.project_id, project_id) && !w.managed_worktree
+                })
                 .map(|w| {
                     last_folder(if w.git_root.is_empty() {
                         &w.path
@@ -425,7 +426,7 @@ fn live_place<'a>(s: &'a Snapshot, project: &str, a: &AgentSnapshot) -> (&'a str
             .find(|w| {
                 w.workspace_id == binding.workspace_id
                     && w.node_id == a.node_id
-                    && w.project_id == project
+                    && agora_core::same_project(&w.project_id, project)
             })
             .map_or(("", ""), |w| {
                 (
@@ -443,7 +444,9 @@ fn live_place<'a>(s: &'a Snapshot, project: &str, a: &AgentSnapshot) -> (&'a str
         .find(|w| !a.worktree_id.is_empty() && w.worktree_id == a.worktree_id)
         .filter(|w| {
             s.checkouts.iter().any(|c| {
-                c.checkout_id == w.checkout_id && c.node_id == a.node_id && c.project_id == project
+                c.checkout_id == w.checkout_id
+                    && c.node_id == a.node_id
+                    && agora_core::same_project(&c.project_id, project)
             })
         })
         .map_or(("", ""), |w| (w.path.as_str(), w.branch.as_str()))
@@ -475,12 +478,14 @@ pub fn board_for_writer(
     t: Text<'_>,
 ) -> Board {
     use agora_protocol::v1::TaskReviewState;
-    let review_on =
-        writer.is_some() || s.review_enabled_project_ids.iter().any(|p| p == project_id);
+    let review_on = writer.is_some()
+        || s.review_enabled_project_ids
+            .iter()
+            .any(|p| agora_core::same_project(p, project_id));
     let frozen = writer.is_some_and(|writer| {
         s.local_review_boards.iter().any(|board| {
             board.node_id == writer
-                && board.project_id == project_id
+                && agora_core::same_project(&board.project_id, project_id)
                 && board.state() == agora_protocol::v1::LocalTaskBoardState::Frozen
         })
     });
@@ -493,7 +498,7 @@ pub fn board_for_writer(
         .tasks
         .iter()
         .filter(|x| {
-            x.project_id == project_id
+            agora_core::same_project(&x.project_id, project_id)
                 && x.local_board_node_id == writer.unwrap_or_default()
                 && !x.fields.as_ref().is_some_and(|fields| fields.archived)
         })
@@ -529,12 +534,14 @@ pub fn board_for_writer(
     let mut project_machines: BTreeSet<&str> = s
         .checkouts
         .iter()
-        .filter(|c| c.project_id == project_id)
+        .filter(|c| agora_core::same_project(&c.project_id, project_id))
         .map(|c| c.node_id.as_str())
         .chain(
             s.workspaces
                 .iter()
-                .filter(|w| w.project_id == project_id && !w.managed_worktree)
+                .filter(|w| {
+                    agora_core::same_project(&w.project_id, project_id) && !w.managed_worktree
+                })
                 .map(|w| w.node_id.as_str()),
         )
         .filter(|id| !id.is_empty())
@@ -747,7 +754,9 @@ pub fn board_for_writer(
     let mut held = BTreeMap::<String, HeldFiles>::new();
     let mut held_total = 0;
     for l in &s.leases {
-        if project_of(s, &l.agent_id).as_deref() == Some(project_id)
+        if project_of(s, &l.agent_id)
+            .as_deref()
+            .is_some_and(|p| agora_core::same_project(p, project_id))
             && writer.is_none_or(|writer| {
                 l.agent_id
                     .split_once('/')
@@ -786,7 +795,7 @@ pub fn board_for_writer(
             || (writer.is_none()
                 && s.local_review_boards
                     .iter()
-                    .any(|board| board.project_id == project_id)),
+                    .any(|board| agora_core::same_project(&board.project_id, project_id))),
         task_actions: tasks::Actions::default(),
         project,
         columns,
@@ -808,7 +817,11 @@ fn handoffs_of(s: &Snapshot, project_id: &str, task_id: &str) -> (Vec<Handoff>, 
         .task_handoff_deliveries
         .iter()
         .rev()
-        .filter(|d| d.project_id == project_id && d.task_id == task_id && !d.delivery_id.is_empty())
+        .filter(|d| {
+            agora_core::same_project(&d.project_id, project_id)
+                && d.task_id == task_id
+                && !d.delivery_id.is_empty()
+        })
         .filter_map(|d| {
             let state = match St::try_from(d.state).ok()? {
                 St::Pending => HandoffState::Pending,
@@ -1361,7 +1374,9 @@ pub fn can_take(s: &Snapshot, a: &AgentSnapshot, project_id: &str, lacking: &Lac
         && s.nodes
             .iter()
             .any(|n| n.node_id == a.node_id && n.online && !lacking.machine_lacks_give(n))
-        && project_of(s, &a.agent_id).as_deref() == Some(project_id)
+        && project_of(s, &a.agent_id)
+            .as_deref()
+            .is_some_and(|p| agora_core::same_project(p, project_id))
 }
 
 /// The agents a task of `project_id` can be given to, helpers right under the agent that started them (ADR-0057), with their depth.
@@ -2668,6 +2683,24 @@ mod tests {
             .iter()
             .any(|(a, _)| a.agent_id == "mac/agent-9"));
         assert_eq!(project_label(&s, "github.com/me/Agora#ab12"), "Agora");
+    }
+
+    /// Replay of the shared-folder pile (ADR-0115): two spellings of one project id (case, `.git`) name one project, so a board asked for one spelling
+    /// finds the folder a workspace registered under the other.
+    #[test]
+    fn a_project_is_found_under_another_spelling_of_its_id() {
+        let mut s = snapshot();
+        s.workspaces.push(WorkspaceRegistered {
+            workspace_id: "mac/ws-7".into(),
+            node_id: "mac".into(),
+            project_id: "github.com/Me/Agora.git#ab12".into(),
+            path: "/home/me/agora-checkout".into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            project_label(&s, "github.com/me/agora#ab12"),
+            "agora-checkout"
+        );
     }
 
     #[test]
