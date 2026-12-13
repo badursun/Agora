@@ -1,6 +1,6 @@
 # 0177. The board's limits say which limit was hit, and finished cards do not crowd out new ones
 
-Status: Proposed
+Status: Accepted 2026-12-13 for (a) and (c) (the maintainer, 2026-12-13: "hepsi önerdiğin gibi"; agent-224 took it as the explicit OK for (c)'s additive schema step). (b) the windowed board is not decided now (not needed at today's numbers); the multi-board question below is a separate, later decision.
 Date: 2026-12-13
 
 Proposed by agent-227 for blackview/agent-224, after the maintainer's question: "why must every window see all of them", and that the limits are confusing.
@@ -109,7 +109,7 @@ A claim never answers `board.full` on the shared board (it changes a row, never 
   shows its general sentence. No new cost.
 - **(d) Leave the numbers, change nothing.** The numbers are not a performance problem; the confusion and the agent-create refusal stay.
 
-## Recommendation (Proposed)
+## Recommendation (accepted: (c) and (a); (b) not now; (d) not chosen)
 
 **(c) first, and (a) with it; not (b) now; (d) only if the maintainer wants no change.**
 
@@ -122,6 +122,44 @@ A claim never answers `board.full` on the shared board (it changes a row, never 
   connect and the window's own work is under 6 ms at 4,000 cards; the cost that is real is the hub's 0.7 MiB per window and the one-frame limit for very heavy
   cards. Decide it when a board or a window passes a number written here (a snapshot over one frame for typical cards, or hub memory per window over
   1 MiB), with a measurement then.
+
+## Next option, not decided: may a project have more than one board, and may a board have an audience?
+
+The maintainer's question: "per machine its own kanban? one board for one agent? which machines and agents see a board? must it be exactly one board per project?"
+Read from the code (all as of 2026-12-13):
+
+**Where "one board per project" is baked in.** The board's key is the project id everywhere: `Snapshot.tasks` and `TaskSnapshot` carry `project_id` and a
+`local_board_node_id` (`schema/agora/v1/client.proto:237,247`); `BoardEdit` is `project_id` plus one edit (`commands.proto:2358`); every task event names
+`project_id` and `task_id`; the broker keeps one `tasks: BTreeMap<TaskId, TaskRec>` with ids `t-N` from one counter (`agora-mesh/src/broker.rs:733`, `next_id` `:845`),
+so a task id is unique in the broker, not per board; `depends_on` names other ids in the same broker (`fields.rs:85`); a flow is "a small declarative graph per
+project" (ADR-0169 decision 1); the team and leader are per project (ADR-0155 decision 2); leases, handoffs and transfers address projects and agents. A second board per
+project would therefore touch the key of every one of these.
+
+**What already behaves like a second board.** (1) The node-local Review board, one per (machine, project) (ADR-0125 Amendment A): its cards ride the same
+`Snapshot.tasks` with `local_board_node_id` set, its own limits (4,096 cards, 16 MiB, `local_board.rs:54-55`), its own ids on that node. (2) The scoping of a
+person's view: a window gets only the projects its grant names (`Scope`, `agora-hub/src/scope.rs:161`, `filter_view` `:603`), by role (owner, member, viewer) and
+for a scoped owner by `projects`. **So a board's audience today is "the people granted its project"; there is no audience per board, per machine or per agent.**
+An agent sees the board of the project it runs in; a machine's own board is visible to everyone who may see that machine's project.
+
+**Option (e): the board as its own concept.** A project holds boards (default `main`); each board has an audience (persons or roles, machines, agents), its own card
+limits (which also answers the 1,000 cap per board), its own ids (`main/t-12`), and windows receive only the boards they may see (answers "why must every window see
+all"). Open points: cross-board `depends_on` and transfers (proposal: refused at first, one error code, since a hidden board's card would leak through the
+dependency); migration (today's project board becomes `main`, no data moves); flows and team stay per project (a flow acts on `main`, named in its statement);
+what stays append-only (a new `board_id` field next to `project_id`, empty meaning `main`, behind a capability; old windows see `main` only); the window (a board
+switcher beside the project name, one paragraph of design, not built here). **Cost: large.** The key of ~10 structures, ids, limits, scoping, flows, the window,
+migration and a new authorization surface. **Risk: high.** Who may read a board is an authorization surface (a card's title and holder are private work): a
+threat-model entry (T-number) and a hub-side test per path that today filters by project (snapshot, events, `task_list`, handoffs, transfers, previews) come first.
+
+**Cheaper steps that need no full concept.**
+1. *A private scratch board per agent* = the node-local board with an agent audience: the machinery exists (ADR-0125 Amendment A: stored on the node, own limits, own ids);
+   missing is the audience (today its cards reach every window that sees the project). Cost: medium (one audience field on a local board, the filter in `Scope`/the
+   hub's local-board relay, window words); risk: medium (the same new read surface, but one bit wide: "owner agent and owner only").
+2. *Window filter only* (no hub change): a person narrows the Board to one machine or agent (the filters exist: `boardChores.ts`); answers "show me only mine", not
+   "others may not see".
+3. *Nothing*: keep one board per project; the card limits and archive now explain themselves (this ADR's (a) and (c)).
+
+**Recommendation (not decided):** do not build (e) now. If the need is "an agent's own notes that do not crowd the shared board", build step 1 later as its own ADR
+with its threat-model entry; if the need is "my own view", step 2 is already there.
 
 ## Open questions (the proposed answer stands until the maintainer says otherwise)
 

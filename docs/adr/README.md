@@ -193,4 +193,4 @@ Date: YYYY-MM-DD
 | 0174 | A machine that refuses the hub's team says so in the window | Accepted |
 | 0175 | Every agent stays on the mesh: mail reaches it through its own hooks, not its screen | Accepted |
 | 0176 | Three counts the window cannot see yet: a flow's use, and a folder's held work for a window that opens later | Accepted |
-| 0177 | The board's limits say which limit was hit, and finished cards do not crowd out new ones | Proposed |
+| 0177 | The board's limits say which limit was hit, and finished cards do not crowd out new ones | Accepted |
