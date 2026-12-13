@@ -276,7 +276,9 @@ The other open questions, decided with it as proposed:
    (`task.reviewer_is_author`), and so is giving it to an agent T was handed off through. C reports; the owner accepts T in Review.
 5. **Replace and race.** A gives task U to B while B is busy (queued); A's run then ends. The window shows "Leader not running" with A's
    actions off. The owner chooses D (version 3). Machine 2 drops the queued U, which returns to open as "leader changed"; A's next call
-   answers `team.not_leader`; T and R keep their history, and T's card shows "given by A (former leader)".
+   answers `team.not_leader`; T and R keep their history, and T's card shows "given by A (former leader)". (Built, t-6710: the window's
+   history line and the card's "handed it on for you" line say "(former leader)" by comparing the named leader with the team the window
+   holds; the terminal client says "By A, with your permission" and holds no team to compare with.)
 
 ## Build order
 

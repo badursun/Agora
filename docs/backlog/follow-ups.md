@@ -441,11 +441,12 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   confined one whose grants or account folder (ADR-0134 Amendment A) reach it. An agent that may not read the folder cannot resume or
   read the session with the id either. So the id adds no reach: what is shared is the account folder, by the owner's choice of grants
   and accounts. Closing arguments would need a `/proc` of the agent's own (a PID namespace, or `hidepid`), an ADR.
-- **A leader's give leaves no "given by" or "leader changed" on the card** (t-4725, agent-207, 2026-12-09). ADR-0155's acceptance
-  flow shows a card the old leader gave as "given by A (former leader)" and a give dropped on a leader change as open again with
-  "leader changed". The two-node test (`crates/agora/tests/hub_dial.rs`) shows the give and the drop. The hub stores neither line:
-  a leader's give carries no provenance (decision 13 in [decisions](decisions.md)), and a dropped give is a `DispatchFailed` with no
-  text. Recording the reason is a schema step, so no card until item 13 is decided.
+- **A give dropped on a leader change leaves no "leader changed" on the card** (t-4725, agent-207, 2026-12-09). ADR-0155's
+  acceptance flow shows a give dropped on a leader change as open again with "leader changed". The two-node test
+  (`crates/agora/tests/hub_dial.rs`) shows the drop. The hub does not store that line: a dropped give is a `DispatchFailed` with no
+  text. Recording the reason is a schema step (the Decide card t-6712). The other half, "given by A (former leader)", is built since
+  t-6239 and t-6710: the window says "(former leader)" by comparing with the team it holds; the terminal client says "By A, with your
+  permission" and holds no team to compare with, so it never adds "(former leader)".
 - **Claude Code's OAuth token still reaches it in its environment** (t-5251, ADR-0162 (b), 2026-12-09). Its API key goes on a pipe
   (`credential_fd_env`), but a manifest holds one descriptor login per kind, and Claude Code also reads
   `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` (seen in 2.1.337, not yet run). Passing both needs more than one descriptor per start

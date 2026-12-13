@@ -214,6 +214,18 @@ export function applyTeamChanged(teams: Map<string, TeamV>, producer: string, w:
 export const leaderOf = (team: TeamV | undefined): TeamMemberV | undefined => team?.members.find((m) => m.role === 'leader');
 
 /**
+ * t-6710 (ADR-0155, M8.10): whether the leader a card's history line names (`machine/agent`, as `leaderOfLine` reads it) is no longer the
+ * team's leader, from the team this window holds: another agent leads now, or the team has no leader. Nothing is said (false) when the
+ * window holds no team for the board, or one that missed a change (`stale`: it does not know the members until the next snapshot).
+ * The line is only a comparison with the team now; the hub keeps no record of who led when.
+ */
+export function isFormerLeader(team: TeamV | undefined, leader: string): boolean {
+  if (!team || team.stale) return false;
+  const now = leaderOf(team);
+  return !now || `${now.identity.node}/${now.identity.agent}` !== leader;
+}
+
+/**
  * The member an agent is, matched on the whole identity when the window knows the agent's first run (the owner's window). Without it,
  * only a live run the writer bound to a member says which member it is: an agent id alone never carries a role.
  */

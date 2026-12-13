@@ -4568,7 +4568,10 @@ board-checkpoint-check-reachable-held = { $machine } üzerindeki kopyada bu comm
 board-checkpoint-check-not-reachable = { $machine } üzerindeki kopyada { $missing } henüz yok ({ $when }).
 board-checkpoint-check-not-checked = { $machine } bu commit'leri denetlemedi.
 board-checkpoint-moved-owner = { $when } { $from } ajanından { $to } ajanına siz devrettiniz.
-board-checkpoint-moved-leader = { $when } { $leader } sizin adınıza { $from } ajanından { $to } ajanına devretti.
+board-checkpoint-moved-leader = { $former ->
+    [yes] { $when } { $leader } (eski lider) sizin adınıza { $from } ajanından { $to } ajanına devretti.
+   *[other] { $when } { $leader } sizin adınıza { $from } ajanından { $to } ajanına devretti.
+}
 handon-open = Ara kayıtta devret…
 handon-shared-not-yet = Ortak panodan görev devretmek için Agora'nızı çalıştıran makineyi güncelleyin. Bir makinenin kendi panosundan görev devredebilirsiniz.
 handon-target = Devralacak ajan
@@ -4625,7 +4628,10 @@ board-task-history-marked-done = Bitti olarak işaretlendi
 board-task-history-sent-to-review = İncelemeye gönderildi
 board-task-history-flow-step = Akış adımı
 board-task-history-assignee = Atanan { $agent }
-board-task-history-by-leader = { $leader } tarafından, sizin izninizle
+board-task-history-by-leader = { $former ->
+    [yes] { $leader } (eski lider) tarafından, sizin izninizle
+   *[other] { $leader } tarafından, sizin izninizle
+}
 board-task-find = Görev bul
 board-task-id = Görev kimliği
 board-task-by-id = Görev { $id }

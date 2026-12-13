@@ -4721,7 +4721,10 @@ board-checkpoint-check-reachable-held = The copy on { $machine } has these commi
 board-checkpoint-check-not-reachable = The copy on { $machine } does not have { $missing } yet ({ $when }).
 board-checkpoint-check-not-checked = { $machine } did not check these commits.
 board-checkpoint-moved-owner = You handed it on from { $from } to { $to } { $when }.
-board-checkpoint-moved-leader = { $leader } handed it on for you from { $from } to { $to } { $when }.
+board-checkpoint-moved-leader = { $former ->
+    [yes] { $leader } (former leader) handed it on for you from { $from } to { $to } { $when }.
+   *[other] { $leader } handed it on for you from { $from } to { $to } { $when }.
+}
 handon-open = Hand on at checkpoint…
 handon-shared-not-yet = Update the machine running your Agora to hand on tasks from the shared board. You can hand on tasks from a machine’s own board.
 handon-target = Hand on to
@@ -4778,7 +4781,10 @@ board-task-history-marked-done = Marked done
 board-task-history-sent-to-review = Sent to review
 board-task-history-flow-step = Flow step
 board-task-history-assignee = To { $agent }
-board-task-history-by-leader = By { $leader }, with your permission
+board-task-history-by-leader = { $former ->
+    [yes] By { $leader } (former leader), with your permission
+   *[other] By { $leader }, with your permission
+}
 board-task-find = Find task
 board-task-id = Task ID
 board-task-by-id = Task { $id }

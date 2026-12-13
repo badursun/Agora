@@ -14,6 +14,8 @@ import { BoardColumns } from './BoardView';
 import { ALL_TASKS, choreTasks } from './boardChores';
 import { GiveContext, type GiveApi } from './GiveTask';
 import { ContextMenuHost, closeContextMenu } from '../layout/ContextMenu';
+import { TeamContext } from './ProjectTeam';
+import { teamKey, type TeamV } from '../net/team';
 
 const task = (id: string, extra: Partial<BoardTaskModel> = {}): BoardTaskModel => ({
   id: `p/${id}`, taskId: id, title: `Task ${id}`, status: 'open', owner: '', ...extra,
@@ -134,7 +136,7 @@ it('names the leader of a hand-on in the history, by name', async () => {
   render(board([task('t-1')], { shared: undefined }), { read });
   await click('Details for Task t-1');
   const dialog = document.querySelector('[data-board-task-dialog]');
-  expect(dialog?.textContent).toContain(t('board-task-history-by-leader', { leader: 'g/lead' }));
+  expect(dialog?.textContent).toContain(t('board-task-history-by-leader', { leader: 'g/lead', former: 'no' }));
   expect(dialog?.textContent).not.toContain('leader:g/lead');
 });
 
@@ -151,9 +153,42 @@ it('names the leader of a give in the history, by name', async () => {
   render(board([task('t-1')], { shared: undefined }), { read });
   await click('Details for Task t-1');
   const dialog = document.querySelector('[data-board-task-dialog]');
-  expect(dialog?.textContent).toContain(t('board-task-history-by-leader', { leader: 'g/lead' }));
+  expect(dialog?.textContent).toContain(t('board-task-history-by-leader', { leader: 'g/lead', former: 'no' }));
   expect(dialog?.textContent).not.toContain('leader:g/lead');
   expect(dialog?.textContent).toContain('leader:x/y');
+});
+
+// t-6710 (ADR-0155, M8.10): "(former leader)" when the leader the line names is not the held team's leader now; plain when it is, and
+// when the window holds no team for the board.
+function renderWithTeam(model: BoardModel, team: TeamV | undefined, api: BoardEditApi) {
+  const source = { teams: team ? new Map([[teamKey(model.projectId, undefined), team]]) : new Map<string, TeamV>(), agents: [], online: new Set<string>(), speaks: () => true };
+  act(() => root.render(<TeamContext.Provider value={source}><BoardEditContext.Provider value={api}><BoardColumns board={model} /></BoardEditContext.Provider></TeamContext.Provider>));
+}
+const teamOf = (...members: [string, string, 'leader' | 'developer'][]): TeamV => ({
+  projectId: 'p', writer: '', version: '2', members: members.map(([node, agent, role]) => ({ identity: { node, agent, firstRun: '01'.repeat(16) }, role })),
+});
+const formerLeaderRead = vi.fn(async () => ({
+  detail: '',
+  history: [{ kind: agora.v1.TaskHistoryKind.TASK_HISTORY_KIND_DISPATCHED, actorUserId: 'owner', assigneeAgentId: 'm/b', text: 'leader:g/lead' }],
+}));
+async function historyLine(team: TeamV | undefined): Promise<string> {
+  renderWithTeam(board([task('t-1')], { shared: undefined }), team, { read: formerLeaderRead } as unknown as BoardEditApi);
+  await click('Details for Task t-1');
+  return document.querySelector('[data-board-task-dialog]')?.textContent ?? '';
+}
+it('says "former leader" on a give by a leader the team no longer has', async () => {
+  expect(await historyLine(teamOf(['g', 'new', 'leader']))).toContain(t('board-task-history-by-leader', { leader: 'g/lead', former: 'yes' }));
+});
+it('says "former leader" when the team has no leader at all now', async () => {
+  const said = await historyLine(teamOf(['m', 'b', 'developer']));
+  expect(said).toContain(t('board-task-history-by-leader', { leader: 'g/lead', former: 'yes' }));
+  expect(said).toContain('(former leader)');
+});
+it('does not say it for the leader in force, or without a team to compare with', async () => {
+  const current = await historyLine(teamOf(['g', 'lead', 'leader']));
+  expect(current).toContain(t('board-task-history-by-leader', { leader: 'g/lead', former: 'no' }));
+  expect(current).not.toContain('former');
+  expect(await historyLine(undefined)).not.toContain('former');
 });
 
 it('lets a scoped member read a known task ID without listing the shared board', async () => {

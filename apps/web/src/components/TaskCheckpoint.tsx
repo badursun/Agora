@@ -15,6 +15,7 @@ import type { BoardModel, BoardTaskModel } from '../net/view';
 import { GiveContext } from './GiveTask';
 import { Button, roleWords, Tag } from './kit';
 import { useAgentRoles } from './useAgentRole';
+import { useFormerLeader } from './useFormerLeader';
 
 const num = (v: unknown) => Number(v ?? 0);
 const at = (ms: number, now: number) => ms > 0 && ms < 8.64e15 ? when(ms, now) : '';
@@ -31,11 +32,11 @@ function CheckLine({ checkpoint, now }: { checkpoint: Checkpoint; now: number })
   return <p className={`m-0 text-sm ${check.reach === 2 ? 'text-danger' : 'text-muted'}`}>{t(key, args)}</p>;
 }
 
-function Moved({ record, nameOf, now }: { record: TransferRecord; nameOf: (id: string) => string; now: number }) {
+function Moved({ record, nameOf, now, former }: { record: TransferRecord; nameOf: (id: string) => string; now: number; former: (leader: string) => boolean }) {
   const leader = record.by?.startsWith('leader:') ? record.by.slice('leader:'.length) : undefined;
   const args = { from: visible(nameOf(record.fromAgentId ?? '')), to: visible(nameOf(record.toAgentId ?? '')), when: at(num(record.atMs), now) };
   return <p className="m-0 text-sm text-muted">{leader
-    ? t('board-checkpoint-moved-leader', { ...args, leader: visible(nameOf(leader)) })
+    ? t('board-checkpoint-moved-leader', { ...args, leader: visible(nameOf(leader)), former: former(leader) ? 'yes' : 'no' })
     : t('board-checkpoint-moved-owner', args)}</p>;
 }
 
@@ -49,6 +50,7 @@ export function CheckpointSection({ board, task, transfer, transferShared, onMov
   const give = useContext(GiveContext);
   const [open, setOpen] = useState(false);
   const roles = useAgentRoles();
+  const former = useFormerLeader(board);
   const [target, setTarget] = useState('');
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<{ key: string; args?: Record<string, string> }>();
@@ -124,7 +126,7 @@ export function CheckpointSection({ board, task, transfer, transferShared, onMov
       </dl>
       <CheckLine checkpoint={checkpoint} now={now} />
     </> : task.status === 'claimed' && <p className="m-0 text-sm text-muted">{t('board-checkpoint-none')}</p>}
-    {lastTransfer && <Moved record={lastTransfer} nameOf={nameOf} now={now} />}
+    {lastTransfer && <Moved record={lastTransfer} nameOf={nameOf} now={now} former={former} />}
     {done && <p role="status" className="m-0 text-sm">{t(done.key, { agent: visible(done.agent) })}</p>}
     {problem && <p role="alert" className="m-0 text-sm text-danger">{t(problem.key, problem.args)}</p>}
     {handOn === 'shared-not-yet' && <div className="grid gap-1 justify-items-start">

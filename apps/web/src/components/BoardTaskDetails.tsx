@@ -18,6 +18,7 @@ import { canReplaceOn, GiveContext } from './GiveTask';
 import { Icon } from './Icon';
 import { AgentAvatar, Button, RoleBadge, StatusPill, Tag } from './kit';
 import { useAgentRoles } from './useAgentRole';
+import { useFormerLeader } from './useFormerLeader';
 import { AgentMenuContext } from './agentMenu';
 import { RouteAdviceSection } from './ProjectQuotaView';
 import { CheckpointSection } from './TaskCheckpoint';
@@ -175,9 +176,11 @@ const HISTORY_KINDS = [
 /** The lines whose text may name a leader: a leader's hand-on (t-3205 S11b) and a leader's give (t-6239). */
 const LEADER_LINES: ReadonlySet<string> = new Set(['transferred', 'dispatched']);
 
-function History({ entries, nameOf }: {
+function History({ entries, nameOf, former }: {
   entries: NonNullable<Detail['history']>;
   nameOf: (id: string) => string;
+  /** t-6710: whether a leader a line names is no longer the team's leader. */
+  former: (leader: string) => boolean;
 }) {
   const now = hubNow();
   return <section className="grid gap-2">
@@ -197,7 +200,7 @@ function History({ entries, nameOf }: {
             {assignee && assignee !== actor && <bdi className="text-muted">{t('board-task-history-assignee', { agent: visible(assignee) })}</bdi>}
             {at > 0 && at < 8.64e15 && <time className="text-caption text-muted" dateTime={new Date(at).toISOString()}>{when(at, now)}</time>}
           </div>
-          {leader ? <p className="m-0 text-muted">{t('board-task-history-by-leader', { leader: visible(nameOf(leader)) })}</p>
+          {leader ? <p className="m-0 text-muted">{t('board-task-history-by-leader', { leader: visible(nameOf(leader)), former: former(leader) ? 'yes' : 'no' })}</p>
             : entry.text && <p dir="auto" className="m-0 whitespace-pre-wrap text-muted">{visible(entry.text)}</p>}
         </li>;
       })}
@@ -314,6 +317,7 @@ function TaskDetails({ api, board, task, close, intent, onOpened }: { api: Board
   };
 
   const nameOf = (id: string) => give?.agents.find(agent => agent.id === id)?.name ?? id;
+  const former = useFormerLeader(board);
   return <div className="grid gap-4">
     <Holder task={task} onOpened={onOpened} />
     <TaskFlowSection flowKey={flowKey(board)} task={task} />
@@ -370,7 +374,7 @@ function TaskDetails({ api, board, task, close, intent, onOpened }: { api: Board
     <CheckpointSection board={board} task={task} transfer={api.transfer} transferShared={api.transferShared} onMoved={() => setRetry(value => value + 1)} />
     {quotaView?.advice && task.status !== 'done' && <RouteAdviceSection access={quotaView} projectId={projectId}
       boardNode={board.writer?.id ?? ''} taskId={taskId} />}
-    {detail && <History entries={detail.history ?? []} nameOf={nameOf} />}
+    {detail && <History entries={detail.history ?? []} nameOf={nameOf} former={former} />}
   </div>;
 }
 

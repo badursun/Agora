@@ -193,6 +193,26 @@ fn history_key(kind: TaskHistoryKind) -> &'static str {
     }
 }
 
+/// The most bytes of the agent part of a leader's key a line may carry (the hub's own bound).
+const LEADER_AGENT_BYTES: usize = 256;
+
+/// t-6710 (t-3205 S11b, t-6239): the leader a hub's hand-on or give line names, `leader:` and a hub-wide agent key `machine/agent`,
+/// read as strictly as the window reads it (`leaderOfLine`): anything else is the owner's own line, shown as text.
+fn leader_of_line(text: &str) -> Option<&str> {
+    let key = text.strip_prefix("leader:")?;
+    let slash = key.find('/')?;
+    let agent = &key[slash + 1..];
+    if slash == 0
+        || agent.is_empty()
+        || agent.contains('/')
+        || agent.len() > LEADER_AGENT_BYTES
+        || key.chars().any(|c| c.is_control())
+    {
+        return None;
+    }
+    Some(key)
+}
+
 fn history_age(at: u64, now: u64, t: Text<'_>) -> String {
     let seconds = now.saturating_sub(at) / 1000;
     let (unit, n) = match seconds {
@@ -282,7 +302,24 @@ pub fn detail_lines(
             line.push_str(&history_age(entry.at_ms, now, t));
         }
         out.push(line);
-        out.extend(plain(&entry.text).lines().map(|line| format!("  {line}")));
+        // A leader's hand-on or give names the leader in its text (`leader:machine/agent`): said as the window says it, by name, never as
+        // the raw word. The window adds "(former leader)" by comparing with the team it holds; the terminal client holds no team.
+        let leader = match entry.kind() {
+            TaskHistoryKind::Transferred | TaskHistoryKind::Dispatched => {
+                leader_of_line(&entry.text)
+            }
+            _ => None,
+        };
+        match leader {
+            Some(leader) => out.push(format!(
+                "  {}",
+                t(
+                    key!("tui-task-history-by-leader"),
+                    &[("leader", Arg::Str(one_line(&name_of(leader), NAME_MAX)))],
+                )
+            )),
+            None => out.extend(plain(&entry.text).lines().map(|line| format!("  {line}"))),
+        }
     }
     out
 }
@@ -396,6 +433,65 @@ mod tests {
         assert!(lines[4].starts_with("Created · Ada"));
         assert!(lines[5].contains("Returned to Backlog · Claude"));
         assert!(lines[6].contains("Retry on a different machine"));
+    }
+
+    /// t-6710: a leader's give or hand-on is said by the leader's name; any other line, or one that is not a strict `leader:machine/agent`,
+    /// keeps its text (as plain text).
+    #[test]
+    fn a_leaders_give_or_hand_on_is_said_by_name_and_other_text_stays() {
+        use agora_protocol::v1::TaskHistoryEntry;
+        let line = |kind: TaskHistoryKind, text: &str| TaskHistoryEntry {
+            kind: kind.into(),
+            actor_user_id: "owner".into(),
+            text: text.into(),
+            ..Default::default()
+        };
+        let catalog = agora_i18n::Catalog::english();
+        let text = |id: &str, args: &[(&str, Arg)]| catalog.render(id, args).unwrap_or_default();
+        let rows = |entries: Vec<TaskHistoryEntry>| {
+            let result = TaskReadResult {
+                history: entries,
+                ..Default::default()
+            };
+            detail_lines(None, &result, 0, &|id| format!("<{id}>"), &text)
+        };
+        let said = rows(vec![
+            line(TaskHistoryKind::Dispatched, "leader:g/lead"),
+            line(TaskHistoryKind::Transferred, "leader:g/lead"),
+        ]);
+        let by = "  By <g/lead>, with your permission";
+        assert_eq!(said.iter().filter(|l| *l == by).count(), 2, "{said:?}");
+        assert!(!said.iter().any(|l| l.contains("leader:")), "{said:?}");
+        // Not a leader's line: another kind keeps its text, and anything but a strict key is the owner's own words.
+        for (kind, text) in [
+            (TaskHistoryKind::Released, "leader:g/lead"),
+            (TaskHistoryKind::Dispatched, "leader:/lead"),
+            (TaskHistoryKind::Dispatched, "leader:g/"),
+            (TaskHistoryKind::Dispatched, "leader:lead"),
+            (TaskHistoryKind::Dispatched, "leader:g/a/b"),
+            (TaskHistoryKind::Dispatched, "leader:g/le\u{7}ad"),
+            (TaskHistoryKind::Dispatched, "Leader:g/lead"),
+        ] {
+            let said = rows(vec![line(kind, text)]);
+            assert!(
+                said.iter().all(|l| !l.contains("with your permission")),
+                "{text:?}: {said:?}"
+            );
+        }
+        let long = format!("leader:g/{}", "a".repeat(257));
+        let said = rows(vec![line(TaskHistoryKind::Dispatched, &long)]);
+        assert!(
+            said.iter().all(|l| !l.contains("with your permission")),
+            "{said:?}"
+        );
+        let said = rows(vec![line(
+            TaskHistoryKind::Dispatched,
+            &format!("leader:g/{}", "a".repeat(256)),
+        )]);
+        assert!(
+            said.iter().any(|l| l.contains("with your permission")),
+            "{said:?}"
+        );
     }
 
     /// t-942: a task's detail keeps an emoji sequence whole and a CRLF line break as a break, and stays as strict as before for

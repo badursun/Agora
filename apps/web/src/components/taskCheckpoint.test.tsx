@@ -8,7 +8,9 @@ import { boardEditApi, type BoardEditApi } from '../net/boardEdit';
 import { handOnsNow, resetHandOns } from '../net/handingOn';
 import { TASK_TRANSFER_CAPABILITY, TASK_TRANSFER_SHARED_CAPABILITY, type TransferRequest } from '../net/taskTransfer';
 import type { BoardModel, BoardTaskModel } from '../net/view';
+import { teamKey, type TeamV } from '../net/team';
 import { GiveContext, type GiveApi } from './GiveTask';
+import { TeamContext } from './ProjectTeam';
 import { CheckpointSection } from './TaskCheckpoint';
 
 const agent = (id: string, name: string, machineId = 'lap'): AgentTileModel => ({
@@ -78,6 +80,21 @@ it('shows the holder\'s words as plain text with the refs and the check', () => 
   expect(host.textContent).toContain('does not have work/parser yet');
   expect(host.textContent).toContain('birch handed it on for you from birch to amber');
   expect(host.textContent).toContain('Written by amber');
+});
+
+// t-6710: the card's "handed it on for you" line says "(former leader)" by the same comparison as its history.
+it('says the leader who handed a card on is a former leader when the held team has another', () => {
+  const leader = (agent: string): TeamV => ({ projectId: 'p', writer: 'lap', version: '1', members: [{ identity: { node: 'lap', agent, firstRun: '01'.repeat(16) }, role: 'leader' }] });
+  const task = card({ lastTransfer: { by: 'leader:lap/b', fromAgentId: 'lap/b', toAgentId: 'lap/a', atMs: 1 } });
+  const shown = (team: TeamV | undefined) => {
+    const source = { teams: team ? new Map([[teamKey('p', 'lap'), team]]) : new Map<string, TeamV>(), agents: [], online: new Set<string>(), speaks: () => true };
+    act(() => root.render(<TeamContext.Provider value={source}><GiveContext.Provider value={give}><CheckpointSection board={nodeBoard} task={task} onMoved={() => {}} /></GiveContext.Provider></TeamContext.Provider>));
+    return host.textContent ?? '';
+  };
+  expect(shown(leader('x'))).toContain('birch (former leader) handed it on for you from birch to amber');
+  expect(shown(leader('b'))).toContain('birch handed it on for you from birch to amber');
+  expect(shown(leader('b'))).not.toContain('former');
+  expect(shown(undefined)).not.toContain('former');
 });
 
 it('shows the shared board\'s hand-on as not available yet on a hub that does not take it', () => {
