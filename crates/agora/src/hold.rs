@@ -366,7 +366,8 @@ impl Holder {
         self.publish();
         if !self.departed.is_empty() {
             self.departed.retain(|w| !w.ended());
-            if self.departed.is_empty() {
+            // A node that is connected reads its terminals itself: the readers start when its link drops (`detach`).
+            if self.departed.is_empty() && self.node.is_none() {
                 self.start_readers();
             }
         }
@@ -1745,6 +1746,46 @@ mod tests {
         assert!(
             holder.agents[0].reader.is_none(),
             "a reader started although node A still runs and may read the same terminal"
+        );
+        holder.end_agents();
+        drop(holder);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_ended_departed_node_does_not_start_readers_while_another_node_is_connected() {
+        let (mut holder, node, home) = passing_holder("departed-ends-connected", LINK_VERSION);
+        let req = StartRequest {
+            agent: "a-1".into(),
+            argv: vec!["/bin/sh".into(), "-c".into(), "sleep 10".into()],
+            cwd: Some(home.to_string_lossy().into_owned()),
+            env: Vec::new(),
+            env_remove: Vec::new(),
+            cols: 80,
+            rows: 24,
+            cpu_seconds: None,
+            memory_bytes: None,
+        };
+        let mut node = node;
+        write_frame(&mut node, &Request::Start(req).encode(), None).expect("start");
+        assert_eq!(holder.serve_node(), Some(false));
+        let _ = read_frame(&mut node, Duration::from_secs(5)).expect("started");
+        // An earlier node whose link dropped and whose process has now ended, while the connected node holds the terminal.
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "sleep 5"])
+            .spawn()
+            .expect("spawn");
+        let child_start = agora_platform::process_start_time(child.id()).expect("start time");
+        let earlier = ProcessWatch::open(child.id(), child_start).expect("watch");
+        let _ = child.kill();
+        let _ = child.wait();
+        holder.departed.push(earlier);
+        assert!(holder.node.is_some());
+        let _ = holder.tick();
+        assert!(
+            holder.agents[0].reader.is_none(),
+            "the holder started a reader beside the node that is connected and reads the terminal itself"
         );
         holder.end_agents();
         drop(holder);
