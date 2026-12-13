@@ -6,6 +6,27 @@ Each release lists what a person using Agora can now do. The reasons are in `doc
 
 _Nothing yet._
 
+## 0.3.72
+
+- Update the hub first, then the machines: the hub serves the window, and a machine left on 0.3.71 keeps working with it.
+- The hub's store stays at version 28: going back to 0.3.71 needs no backup. One exception: while a flow run is active, a machine on 0.3.71 sets its board aside (nothing is lost) until it is on 0.3.72 again.
+- The desktop app still updates separately from `agora update`: from the installer beside this release, or with
+  `install.sh --desktop` / `install.ps1 -Desktop`.
+- Starting a flow now asks you to confirm first: the window shows the flow's name, who does each part, every check's exact command with its folder, time limit, variables and pass rule, what the flow may do on its own, the limits as numbers and when it ends, and which machines take part, and only a second click signs it. Tasks can be limited to 1 or 3, and a warning appears when no machine takes part.
+- When a flow goes back to a give on a board without Review, it can give the same card again after the agent reports, if that run gave the card. Cards in Review wait for a person’s decision.
+- When you accept or return work in Review, your decision also settles the linked review report the flow created for that work.
+- The Turkish terminal client uses a consistent polite form of address in its shortcuts, prompts, and messages.
+- The flow start confirmation says "Replaces" once, shows each part's role without repeating it, lists every signed note and message (forward ones too), shows the Take step's column, label and live match count, checks the machine of the bound agents for the policy warning, and counts only To do cards.
+- A hub takeover record carries a single CA certificate. The hub retries reading its step-down record after a temporary settings read error (ADR-0086).
+- The flow set-up window shows the live number of To do cards each take step would pick, counts a role's running agents instead of only the first, shows the flow's name, how long the flow it replaces still has to run, keeps the repeat labels from overlapping, and hints when more steps are below.
+- When a second computer connects to a machine's holder while an earlier one's link has dropped but its program still runs, the holder now keeps waiting for both to end before it reads the terminals itself, so two programs never read one terminal.
+- A sandboxed agent's folder grant spelled with `..` that climbs out of a closed folder through a link (such as `data/../../shared/link`) is now refused instead of being allowed.
+- The node's Git no longer fetches a missing file from a repository's own remote when a project asks it to, removing a worktree whose Git folder is a link to somewhere else no longer writes through that link, and the list of changed files refuses a path that climbs out of the folder.
+- The flow window's Turkish labels and target lists use Turkish role names, drag refusals name the step in words instead of file keys, the Add-step menu offers a branch, the Start button stays beside Cancel, the Turkish limits line up, and the "flow's file" wording is clearer.
+- The flow set-up window now says where a machine chooses to take part (its policy file), keeps the text editor and "Who does each part" in view while the text is invalid, asks before replacing edited text with the template, and words the Wait step's exits as what they do; Flow can be found from Settings and from the phone.
+- A revoked device's owner mark now goes with its trust, and an unreadable list of revoked devices refuses the request instead of being treated as empty.
+- A shared Git folder planted inside an agent's own folder is no longer trusted when its sandbox is built, and a program path that climbs out to the filesystem root (such as `/tmp/../agent`) no longer opens the whole disk for reading.
+
 ## 0.3.71
 
 - Update the hub first, then the machines: the hub serves the window, and a machine left on 0.3.70 keeps working with it.

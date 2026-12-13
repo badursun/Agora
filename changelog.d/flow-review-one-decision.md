@@ -1,1 +1,0 @@
-- When you accept or return work in Review, your decision also settles the linked review report the flow created for that work.

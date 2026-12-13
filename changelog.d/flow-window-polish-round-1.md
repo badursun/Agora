@@ -1,1 +1,0 @@
-- The flow set-up window now says where a machine chooses to take part (its policy file), keeps the text editor and "Who does each part" in view while the text is invalid, asks before replacing edited text with the template, and words the Wait step's exits as what they do; Flow can be found from Settings and from the phone.

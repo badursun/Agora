@@ -1,1 +1,0 @@
-- A hub takeover record carries a single CA certificate. The hub retries reading its step-down record after a temporary settings read error (ADR-0086).

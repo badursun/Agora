@@ -1,1 +1,0 @@
-- The Turkish terminal client uses a consistent polite form of address in its shortcuts, prompts, and messages.

@@ -1,1 +1,0 @@
-- The node's Git no longer fetches a missing file from a repository's own remote when a project asks it to, removing a worktree whose Git folder is a link to somewhere else no longer writes through that link, and the list of changed files refuses a path that climbs out of the folder.

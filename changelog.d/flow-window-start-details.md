@@ -1,1 +1,0 @@
-- The flow set-up window shows the live number of To do cards each take step would pick, counts a role's running agents instead of only the first, shows the flow's name, how long the flow it replaces still has to run, keeps the repeat labels from overlapping, and hints when more steps are below.

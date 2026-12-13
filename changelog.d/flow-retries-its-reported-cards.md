@@ -1,1 +1,0 @@
-- When a flow goes back to a give on a board without Review, it can give the same card again after the agent reports, if that run gave the card. Cards in Review wait for a person’s decision.

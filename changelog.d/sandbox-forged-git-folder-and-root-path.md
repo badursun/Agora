@@ -1,1 +1,0 @@
-- A shared Git folder planted inside an agent's own folder is no longer trusted when its sandbox is built, and a program path that climbs out to the filesystem root (such as `/tmp/../agent`) no longer opens the whole disk for reading.
