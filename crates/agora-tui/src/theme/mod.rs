@@ -533,7 +533,7 @@ const LIGHT: [Rgb; 13] = [
     rgb(0x4f46e5),
     rgb(0xffffff),
     rgb(0x175fb5),
-    rgb(0xa35a00),
+    rgb(0x965200),
     rgb(0x146c36),
     rgb(0x5b5b68),
     rgb(0x6a6a76),
