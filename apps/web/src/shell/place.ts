@@ -58,6 +58,9 @@ export interface Place {
   readonly icon: IconName;
   /** The Fluent key of its name, shown under the icon (or as its hover name in the icons-only bar) and as the second area's title. */
   readonly labelKey: string;
+  /** A shorter name for under the bar's icon, where the full one does not fit the bar's 76 px in a longer language (the hover name and the
+   *  accessible name stay the full one). */
+  readonly shortKey?: string;
   /** The badge on its icon; 0 or undefined shows none. */
   readonly count?: (state: PanelState) => number | undefined;
   /** The badge as a hook, in place of `count`, where the number needs a React context (Usage reads the quota). The bar calls it on every

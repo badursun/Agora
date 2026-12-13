@@ -1,0 +1,1 @@
+- In Turkish, the icon bar's "Sizi bekleyenler" place is named "Bekleyen" under its icon, so it is no longer cut to "Sizi bekle…" (its hover and screen-reader name stay "Sizi bekleyenler"); "Yeniden başlat" is in sentence case like the actions beside it, and the phone's back link "Diğer'e dön" is short enough for "Makineler" to show whole beside it.

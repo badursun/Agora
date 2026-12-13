@@ -433,7 +433,7 @@ function OfficeMain({ host }: PlaceProps) {
 
 export const PLACES: readonly Place[] = [
   { id: 'home', icon: 'home', labelKey: 'home-title', Second: HomeSecond, Main: HomeMain },
-  { id: 'needs', icon: 'bell', labelKey: 'attention-title', count: needsCount, tone: 'needs', itemLabel: (s, id) => { const x = s.approvals.find((y) => y.id === id); return x ? askTitle(x) : undefined; }, Second: NeedsSecond, empty: needsNothing, Main: NeedsMain },
+  { id: 'needs', icon: 'bell', labelKey: 'attention-title', shortKey: 'shell-place-needs-short', count: needsCount, tone: 'needs', itemLabel: (s, id) => { const x = s.approvals.find((y) => y.id === id); return x ? askTitle(x) : undefined; }, Second: NeedsSecond, empty: needsNothing, Main: NeedsMain },
   { id: 'agents', icon: 'agents', labelKey: 'shell-place-agents', count: running, trail: agentsTrail, leave: ({ host }) => host.project?.choose(''), Second: AgentsSecond, Main: AgentsMain },
   { id: 'board', icon: 'board', labelKey: 'shell-place-board', count: doing, itemLabel: (s, id) => id === ALL_BOARDS ? t('shell-all-projects') : namedBoards(s).find((b) => b.projectId === id)?.project, Second: BoardSecond, Main: BoardMain },
   chatPlace,

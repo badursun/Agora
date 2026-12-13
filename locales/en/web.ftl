@@ -4922,6 +4922,8 @@ team-chat-room-facts = { $agents ->
 # t-3703: the window shell: an icon bar of places, a second area, the main area (docs/ux/mockups/2026-12-shell).
 shell-places = Places
 shell-place-agents = Agents
+# The Needs you place's name under its icon in the bar (the full name is the second area's title and the icon's hover and accessible name).
+shell-place-needs-short = Needs you
 shell-place-board = Board
 shell-place-office = Office
 shell-group-machines = Machines

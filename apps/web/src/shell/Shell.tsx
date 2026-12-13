@@ -104,13 +104,14 @@ export function Shell({ places, props, start, search, end, status, side = true, 
   const button = (p: Place) => {
     const n = counts.get(p.id) ?? 0;
     const name = t(p.labelKey);
+    const shown = p.shortKey ? t(p.shortKey) : name;
     const here = p.id === place.id;
     return (
       <button key={p.id} type="button" className={`shell-place${p.foot ? ' shell-place--foot' : ''}`} aria-current={here ? 'page' : undefined}
         aria-label={n > 0 ? `${name}, ${n}` : name} title={name} aria-expanded={here && second ? side : undefined}
         onClick={() => { if (healthOn) { setHealthShown(false); if (here) return; } if (here && second && onSide) onSide(!side); else { props.nav.go(p.id); if (!side && !p.empty?.(props.state)) onSide?.(true); } }}>
         <Icon name={p.icon} className="size-5" />
-        <em aria-hidden>{name}</em>
+        <em aria-hidden>{shown}</em>
         {n > 0 && <span key={n} aria-hidden className={`shell-badge${p.tone === 'needs' ? ' shell-badge--needs' : ''}${p.tone === 'warn' ? ' shell-badge--warn' : ''}`}>{p.tone === 'warn' ? '!' : badgeText(n)}</span>}
       </button>
     );
