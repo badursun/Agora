@@ -508,7 +508,7 @@ local tasks alone. If a node cannot establish whether an older hub owns the boar
 
 A shared board limits new cards to 1,000 active rows and keeps up to 5,000 archived rows. At the active limit a new card, created
 by an owner or by an agent (`task_create`, `task_create_subtask`), archives the oldest Done cards to make room (ADR-0177 (a)); the
-create answers `board.full` only when there are too few Done cards to archive. Archive retention keeps prerequisites and parents
+create answers `board.full` only when there are too few Done cards to archive; `board.full` names the limit it hit (`limit`, with `count` and `max` where there is a count), see `error-codes.md` (ADR-0177 (c)). Archive retention keeps prerequisites and parents
 still referenced by another retained card, even when that card is archived. The hub refuses an archive that cannot make room
 without dropping a referenced card. Labels are limited to eight entries of 1–32 bytes. Hidden characters, including bidi controls
 and variation selectors such as U+FE0F, are refused. Title and detail in an owner edit show hidden characters as visible escapes.

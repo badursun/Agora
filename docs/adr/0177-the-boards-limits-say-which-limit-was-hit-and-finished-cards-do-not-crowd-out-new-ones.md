@@ -1,6 +1,6 @@
 # 0177. The board's limits say which limit was hit, and finished cards do not crowd out new ones
 
-Status: Accepted 2026-12-13 for (a) and (c) (the maintainer, 2026-12-13: "hepsi önerdiğin gibi"; agent-224 took it as the explicit OK for (c)'s additive schema step). (b) the windowed board is not decided now (not needed at today's numbers); the multi-board question below is a separate, later decision.
+Status: Accepted 2026-12-13 for (a) and (c), both built: (a) in 8b6fe423a, (c) in 651c3daaa (the maintainer, 2026-12-13: "hepsi önerdiğin gibi"; agent-224 took it as the explicit OK for (c)'s additive schema step). (b) the windowed board is not decided now (not needed at today's numbers); the multi-board question below is a separate, later decision.
 Date: 2026-12-13
 
 Proposed by agent-227 for blackview/agent-224, after the maintainer's question: "why must every window see all of them", and that the limits are confusing.
