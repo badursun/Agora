@@ -308,8 +308,8 @@ tui-activity-tool = { $tool } kullanıyor
 tui-activity-step = { $step }
 
 ## The app shell (ADR-0063 stage 2)
-tui-app-keys-tree = Ctrl K komutlar · Enter aç · N seni bekleyen sonraki · y / n cevapla · s başlat · f klasör · x durdur · u devam · r değişiklikler · o dosyalar · b pano · d kaldır · a onay iste · v cihazlar · Tab sonraki bölüm · i ayrıntılar · q çık
-tui-app-keys-tree-viewer = Ctrl K komutlar · Enter aç · N seni bekleyen sonraki · r değişiklikler · o dosyalar · b pano · a onay iste · Tab sonraki bölüm · i ayrıntılar · q çık
+tui-app-keys-tree = Ctrl K komutlar · Enter aç · N sizi bekleyen sıradaki ajan · y / n cevapla · s başlat · f klasör · x durdur · u devam · r değişiklikler · o dosyalar · b pano · d kaldır · a onay iste · v cihazlar · Tab sonraki bölüm · i ayrıntılar · q çık
+tui-app-keys-tree-viewer = Ctrl K komutlar · Enter aç · N sizi bekleyen sıradaki ajan · r değişiklikler · o dosyalar · b pano · a onay iste · Tab sonraki bölüm · i ayrıntılar · q çık
 tui-app-keys-terminal = Ctrl-] ya da F12 listeye dön · Tuşların ajana gider · Alt+K komutlar · Alt+1…9 sekmeler · Alt+M fare
 tui-app-keys-terminal-viewer = Ctrl-] ya da F12 listeye dön · İzliyorsun: tuşların gönderilmez · Alt+K komutlar · Alt+1…9 sekmeler · Alt+M fare
 tui-app-keys-terminal-waiting = Seni bekliyor: Alt+Y izin verir · Alt+N reddeder · Ctrl-] ya da F12 listeye dön · Alt+K komutlar
@@ -370,7 +370,7 @@ tui-review-nowhere = Bu ajanın değişikliklerini gösterecek bir klasörü ya 
 tui-review-failed = Değişiklikleri okunamadı ({ $code }).
 tui-app-cmd-ask = Bu terminalin onayını diğer cihazlarından iste (a)
 tui-app-cmd-devices = Bekleyen bir cihazı onayla (v)
-tui-app-cmd-grant = Makinesi reddettikten sonra, öndeki ajana bir saat boyunca yazmaya izin ver (g)
+tui-app-cmd-grant = Makine reddettiyse 1 saat yazmaya izin ver (g)
 tui-app-cmd-mouse = Fareyi aç ya da kapat
 tui-app-cmd-inspector = Ayrıntıları göster ya da gizle
 tui-app-cmd-close = Bu sekmeyi kapat

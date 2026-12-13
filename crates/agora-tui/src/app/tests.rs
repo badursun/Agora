@@ -698,6 +698,59 @@ mod app_tests {
     }
 
     #[test]
+    fn the_typing_permission_command_fits_an_eighty_column_screen_in_both_languages() {
+        let rows = rows();
+        let mut displayed = Vec::new();
+        for (locale, query, marker) in [("en", "typing", "hour"), ("tr", "yazmaya", "saat")] {
+            let catalog = agora_i18n::Catalog::for_locale(locale);
+            let text =
+                |id: &str, args: &[(&str, Arg)]| catalog.render(id, args).unwrap_or_default();
+            let mut app = App::default();
+            key(&mut app, &rows, Key::Ctrl('k'));
+            for c in query.chars() {
+                key(&mut app, &rows, Key::Char(c));
+            }
+            let mut tui = Tui::new(TestBackend::new(80, 24)).unwrap();
+            tui.draw(|f| {
+                app.draw(
+                    f,
+                    &Screen {
+                        rows: &rows,
+                        terminal: None,
+                        details: &[],
+                        notice: "",
+                        panels: None,
+                        no_screen: None,
+                        conversation: None,
+                        dialog: None,
+                        note: None,
+                        tiles: &[],
+                        frame: None,
+                        projects: None,
+                        activity: None,
+                        colors: ColorMode::Mono,
+                        t: &text,
+                    },
+                );
+            })
+            .unwrap();
+            let buf = tui.backend().buffer();
+            let line = (3..buf.area.height)
+                .map(|y| (11..69).map(|x| buf[(x, y)].symbol()).collect::<String>())
+                .find(|line| line.contains(marker))
+                .unwrap_or_default();
+            displayed.push(line.trim().to_owned());
+        }
+        assert_eq!(
+            displayed,
+            [
+                "Allow typing for 1 hour if the machine refused (g)",
+                "Makine reddettiyse 1 saat yazmaya izin ver (g)",
+            ],
+        );
+    }
+
+    #[test]
     fn dividers_are_a_fixed_grey_with_256_colours_and_dim_with_16() {
         let rows = rows();
         let app = App::default();
