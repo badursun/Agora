@@ -507,6 +507,19 @@ fn read_conversation(file: &mut std::fs::File) -> Option<[u8; 16]> {
     conversation_id(&line)
 }
 
+/// Read a bounded snapshot of an opened transcript. A file can grow while it is being read.
+fn read_history(file: std::fs::File) -> io::Result<Vec<u8>> {
+    if !file.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut bytes = Vec::new();
+    file.take(DEFAULT_MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > DEFAULT_MAX_BYTES {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(bytes)
+}
+
 /// A line that only says the highest id given (`{"n":high,"removed":[]}`): what a rotated or a new file starts with.
 fn mark(high: u64) -> Vec<u8> {
     encode_line(high, &Line::Removed(Vec::new()))
@@ -716,9 +729,19 @@ pub fn decode_line(text: &str) -> Option<(u64, Line)> {
 
 /// The newest version of each entry in `text` (whole lines; a first partial line is the caller's to skip) and the highest id given.
 pub fn fold(text: &str) -> Seed {
+    fold_bytes(text.as_bytes())
+}
+
+fn fold_bytes(bytes: &[u8]) -> Seed {
+    // Decode records independently so a torn UTF-8 sequence does not hide the rest of the history.
+    let mut lines = bytes
+        .split(|&byte| byte == b'\n')
+        .map(|line| std::str::from_utf8(line).ok())
+        .peekable();
+    let conversation = lines.peek().copied().flatten().and_then(conversation_id);
     let mut by_id: BTreeMap<u64, (ChatEntry, Side)> = BTreeMap::new();
     let mut high = 0;
-    for line in text.lines() {
+    for line in lines.flatten() {
         let Some((n, line)) = decode_line(line) else {
             continue;
         };
@@ -739,7 +762,7 @@ pub fn fold(text: &str) -> Seed {
     Seed {
         entries: by_id.into_values().collect(),
         high,
-        conversation: text.lines().next().and_then(conversation_id),
+        conversation,
     }
 }
 
@@ -1516,13 +1539,15 @@ impl Store {
     /// each redacted with the node's current secret values as the live conversation is; and whether older ones remain. A missing or
     /// unreadable file gives an empty page.
     pub fn page(&self, agent: &str, before: u64, limit: u32) -> (Vec<ChatEntry>, bool) {
-        let Some(text) = self
-            .path(agent)
-            .and_then(|p| std::fs::read_to_string(p).ok())
-        else {
+        let bytes = self.path(agent).and_then(|path| {
+            agora_platform::open_read_no_follow(&path)
+                .and_then(read_history)
+                .ok()
+        });
+        let Some(bytes) = bytes else {
             return (Vec::new(), false);
         };
-        self.history_page(&text, before, limit)
+        self.history_page(&bytes, before, limit)
     }
 
     /// The archive version is scoped to this process and these exact bytes, even if a fresh start replaces the file.
@@ -1543,13 +1568,7 @@ impl Store {
         };
         let path = self.earlier_path(agent).ok_or_else(unavailable)?;
         let file = agora_platform::open_read_no_follow(&path).map_err(|_| unavailable())?;
-        let mut text = String::new();
-        file.take(DEFAULT_MAX_BYTES + 1)
-            .read_to_string(&mut text)
-            .map_err(|_| unavailable())?;
-        if text.len() as u64 > DEFAULT_MAX_BYTES {
-            return Err(unavailable());
-        }
+        let bytes = read_history(file).map_err(|_| unavailable())?;
         let salt = SALT
             .get_or_init(|| {
                 let mut salt = [0; 32];
@@ -1561,13 +1580,13 @@ impl Store {
         digest.update(salt);
         digest.update(agent.as_bytes());
         digest.update(&[0]);
-        digest.update(text.as_bytes());
+        digest.update(&bytes);
         let hash = digest.finish();
         let version = hash.as_ref();
         if !request.archive_version.is_empty() && request.archive_version != version {
             return Err(ErrorCode::ChatHistoryChanged);
         }
-        let (entries, more) = self.history_page(&text, request.before_entry_id, request.limit);
+        let (entries, more) = self.history_page(&bytes, request.before_entry_id, request.limit);
         if entries.is_empty() && request.before_entry_id == 0 {
             return Err(ErrorCode::ChatHistoryUnavailable);
         }
@@ -1596,16 +1615,10 @@ impl Store {
             if read_conversation(&mut file) != Some(wanted) {
                 continue;
             }
-            let mut text = String::new();
             file.rewind()
                 .map_err(|_| ErrorCode::ChatHistoryUnavailable)?;
-            file.take(DEFAULT_MAX_BYTES + 1)
-                .read_to_string(&mut text)
-                .map_err(|_| ErrorCode::ChatHistoryUnavailable)?;
-            if text.len() as u64 > DEFAULT_MAX_BYTES {
-                return Err(ErrorCode::ChatHistoryUnavailable);
-            }
-            let (entries, more) = self.history_page(&text, request.before_entry_id, request.limit);
+            let bytes = read_history(file).map_err(|_| ErrorCode::ChatHistoryUnavailable)?;
+            let (entries, more) = self.history_page(&bytes, request.before_entry_id, request.limit);
             return Ok(agora_protocol::v1::ChatHistoryResult {
                 entries,
                 more,
@@ -1615,13 +1628,13 @@ impl Store {
         Err(ErrorCode::ChatHistoryUnavailable)
     }
 
-    fn history_page(&self, text: &str, before: u64, limit: u32) -> (Vec<ChatEntry>, bool) {
+    fn history_page(&self, bytes: &[u8], before: u64, limit: u32) -> (Vec<ChatEntry>, bool) {
         let limit = match usize::try_from(limit).unwrap_or(HISTORY_MAX_ENTRIES) {
             0 => HISTORY_MAX_ENTRIES,
             n => n.min(HISTORY_MAX_ENTRIES),
         };
         let sec = self.current();
-        let older: Vec<_> = fold(text)
+        let older: Vec<_> = fold_bytes(bytes)
             .entries
             .into_iter()
             .filter(|(e, _)| before == 0 || e.entry_id < before)
@@ -1811,7 +1824,7 @@ fn read_tail(path: &Path) -> io::Result<Seed> {
             .position(|b| *b == b'\n')
             .map_or(bytes.len(), |i| i + 1)
     };
-    let mut seed = fold(&String::from_utf8_lossy(&bytes[from..]));
+    let mut seed = fold_bytes(&bytes[from..]);
     seed.conversation = conversation;
     Ok(seed)
 }
@@ -3010,5 +3023,65 @@ mod tests {
         assert_eq!(Limits::parse_days("7"), Some(7));
         assert_eq!(Limits::parse_days("90"), Some(DEFAULT_DAYS));
         assert_eq!(Limits::parse_days("-1"), None);
+    }
+
+    #[test]
+    fn torn_utf8_line_does_not_break_page_history_f2743() {
+        let dir = temp("f2743");
+        let store = Store::new(&dir, Limits::default(), None);
+        let entry = |id: u64, text: &str| ChatEntry {
+            entry_id: id,
+            at_ms: id * 1000,
+            text: text.into(),
+            ..Default::default()
+        };
+        store
+            .write(&Batch {
+                agent: AgentId::new("a"),
+                lines: vec![Line::Entry(Box::new(entry(1, "before")), Side::default())],
+                fresh: None,
+                high: 1,
+                conversation: Some([7; 16]),
+                runs: Vec::new(),
+            })
+            .unwrap();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(store.path("a").unwrap())
+            .unwrap()
+            .write_all(b"{\"n\":2,\"entry\":{\"entry_id\":2,\"text\":\"\xe2\x80")
+            .unwrap();
+        store
+            .write(&Batch {
+                agent: AgentId::new("a"),
+                lines: vec![Line::Entry(Box::new(entry(3, "after")), Side::default())],
+                fresh: None,
+                high: 3,
+                conversation: Some([7; 16]),
+                runs: Vec::new(),
+            })
+            .unwrap();
+        let (entries, more) = store.page("a", 0, 10);
+        assert!(!more);
+        assert_eq!(
+            entries.iter().map(|e| e.entry_id).collect::<Vec<_>>(),
+            vec![3, 1]
+        );
+
+        std::fs::rename(store.path("a").unwrap(), store.earlier_path("a").unwrap()).unwrap();
+        let archive = store
+            .earlier_page("a", &agora_protocol::v1::ChatEarlierHistory::default())
+            .unwrap();
+        assert_eq!(archive.entries, entries);
+        let task = store
+            .task_page(
+                "a",
+                &agora_protocol::v1::TaskAnchorConversationRead {
+                    conversation_id: vec![7; 16],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(task.entries, entries);
     }
 }

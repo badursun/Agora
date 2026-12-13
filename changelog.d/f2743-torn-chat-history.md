@@ -1,0 +1,1 @@
+- Keep reading saved chat history if an interrupted write leaves a damaged message (F2743).
