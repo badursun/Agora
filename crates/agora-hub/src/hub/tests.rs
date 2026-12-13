@@ -5937,6 +5937,116 @@ mod hub_tests {
 
     /// ADR-0115: a node that spells a GitHub repository in another case is in the same project as one that spells it folded, in the
     /// hub's view, its rebuilt view, board membership and the board; a command about the project reaches each in its own spelling.
+    /// t-6665 (the t-6181 audit's unproven line): a shared project's flow can never be kept under an unfolded spelling. A statement
+    /// signed with the older node's `…/Agora#…` is the hub's (the hub folds before it looks for the board) and is refused for its
+    /// `project_id`, so no node is ever sent a statement whose spelling the folded `FlowCheckRun.project_id` would not match
+    /// (`flow.stale_version`). The same statement with the folded spelling is taken.
+    #[test]
+    fn a_shared_flow_signed_with_an_unfolded_project_id_is_refused_and_the_folded_one_is_taken() {
+        use agora_protocol::v1 as v;
+        let (hub, path) = hub_on_file("t6665-unfolded-flow");
+        let (old, folded) = two_spellings(&hub);
+        hub.board_join_settled("old", &folded);
+        hub.board_join_settled("new", &folded);
+        let real = crate::server::now_ms();
+        let now = real + crate::board::JOIN_WAIT_MS + 100;
+        let made = hub.board_call("old", &board_call_0115(&old, "task_list", "{}"), now);
+        assert!(
+            matches!(
+                made.verdict,
+                crate::board::Verdict::Done {
+                    is_error: false,
+                    ..
+                }
+            ),
+            "{:?}",
+            made.verdict
+        );
+        assert!(
+            hub.boards.has(&folded),
+            "the shared board is keyed by the folded id"
+        );
+        let key = crate::devices::tests::Key::new();
+        crate::devices::Devices::new(hub.store())
+            .register("owner", &key.register("d1", "phone", real), real)
+            .unwrap();
+        let flow = b"format = 1\nname = \"lead-dev\"\nslots = [\"developer\"]\n\n\
+            [[steps]]\nid = \"take\"\nkind = \"take\"\nnext = \"give-developer\"\n\n\
+            [[steps]]\nid = \"give-developer\"\nkind = \"give\"\nslot = \"developer\"\nnext = \"wait-developer\"\n\n\
+            [[steps]]\nid = \"wait-developer\"\nkind = \"wait\"\nfor = \"reported\"\nnext = \"tell-leader\"\n\n\
+            [[steps]]\nid = \"tell-leader\"\nkind = \"message\"\nto = \"leader\"\ntext = \"Done.\"\nnext = \"take\"\n"
+            .to_vec();
+        let signed = |project: &str| {
+            let mut s = v::FlowStatement {
+                project_id: project.into(),
+                name: "lead-dev".into(),
+                flow_sha256: ring::digest::digest(&ring::digest::SHA256, &flow)
+                    .as_ref()
+                    .to_vec(),
+                flow: flow.clone(),
+                bindings: vec![v::FlowRoleBinding {
+                    slot: "developer".into(),
+                    to: Some(v::flow_role_binding::To::Role(
+                        v::TeamRole::Developer as i32,
+                    )),
+                }],
+                budget: None,
+                include_skip_permissions: false,
+                team_version: 1,
+                issued_at_ms: real,
+                expires_at_ms: real + 60 * 60 * 1000,
+                nonce: "0123456789abcdef0123456789abcdef".into(),
+                signer_device_id: "d1".into(),
+                signature: Vec::new(),
+            };
+            s.signature = key.sign(&agora_protocol::flow::message_of(&s));
+            s
+        };
+        let enable = |project: &str| v::CommandRequest {
+            command: Some(v::command_request::Command::FlowEnable(v::FlowEnable {
+                statement: Some(signed(project)),
+                expected_team_version: 0,
+            })),
+            ..Default::default()
+        };
+        // The older spelling is still the shared board's: it is not handed to a machine, and the hub refuses it.
+        assert!(hub.names_a_shared_flow(&enable(&old)));
+        let refusal = hub
+            .shared_flow_command(&enable(&old), "owner", now)
+            .expect("the hub answers")
+            .expect_err("refused");
+        assert_eq!(
+            refusal.code,
+            agora_protocol::ErrorCode::ProtocolInvalidMessage
+        );
+        assert_eq!(
+            refusal.params.get("field"),
+            Some(&agora_protocol::ParamValue::Str("project_id".into()))
+        );
+        let recorded = |hub: &Hub| {
+            hub.store()
+                .events_after(0, 1000)
+                .unwrap()
+                .iter()
+                .filter(|r| {
+                    matches!(
+                        Event::decode(r.payload.as_slice()).unwrap().body,
+                        Some(Body::FlowChanged(_))
+                    )
+                })
+                .count()
+        };
+        assert_eq!(recorded(&hub), 0, "a refusal records nothing");
+        // Control: the folded spelling, as the window signs it, passes the same checks and is kept.
+        let info = hub
+            .shared_flow_command(&enable(&folded), "owner", now)
+            .expect("the hub answers")
+            .expect("taken");
+        assert_eq!(info.state, v::FlowState::Enabled as i32);
+        assert_eq!(recorded(&hub), 1);
+        remove_db(&path);
+    }
+
     #[test]
     fn an_older_nodes_cased_project_id_is_one_project_with_a_newer_nodes() {
         let (hub, path) = hub_on_file("adr0115-one-project");

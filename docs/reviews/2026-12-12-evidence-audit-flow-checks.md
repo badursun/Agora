@@ -81,6 +81,11 @@ forged aim, a replayed `run_id`, and a check for a holder the node did not recor
   - No caller can deliver it: the hub sends a check with its folded board key (`flow_drive`), and `start` refuses a request whose
     project id is not the statement's own spelling (`flow.stale_version`) before anything runs.
   - Recorded instead, unproven: such a flow's checks would always be refused there. See `docs/backlog/follow-ups.md`.
+  - **Closed 2026-12-13 (t-6665): it cannot happen.** The hub folds the id of a shared project's `FlowEnable` before it looks for the
+    board and refuses a statement whose own spelling is not the folded one (`shared_flow_enable`: `protocol.invalid_message`
+    `project_id`); a client's flow for that project is the hub's alone (`names_a_shared_flow`). So no node keeps a shared statement in
+    the older spelling, and the pin is `a_shared_flow_signed_with_an_unfolded_project_id_is_refused_and_the_folded_one_is_taken`
+    (hub lib; red with the guard removed).
 - **Read and found to hold, with no proof needed:**
   - the argv and folder are only the signed TOML's (`start` parses the kept statement's bytes, which must equal the request's and
     hash to its version);
