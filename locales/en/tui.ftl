@@ -60,6 +60,21 @@ tui-agent-changes = { $files } { $files ->
     } changed · +{ $plus } −{ $minus }
 tui-agent-tokens = { $input } in · { $output } out
 tui-agent-cost = { $amount } { $currency } so far
+# ADR-0123 decision 4: what an agent runs on, in its row ("model · effort") and in its details.
+tui-agent-model = { $model }
+tui-agent-model-effort = { $model } · { $effort }
+tui-agent-model-line = Model: { $model }
+tui-agent-model-unknown = Model not known
+tui-agent-provider = Provider: { $provider }
+tui-agent-settings = Launch settings: { $settings }
+tui-provider-anthropic = Anthropic
+tui-provider-openai = OpenAI
+tui-provider-google = Google
+tui-provider-mistral = Mistral
+tui-provider-xai = xAI
+tui-provider-deepseek = DeepSeek
+tui-provider-alibaba = Alibaba
+tui-provider-moonshot = Moonshot
 tui-state-unknown = Unknown
 tui-no-project = (no project)
 tui-hint-answer = Press y to allow, n to deny the first request above.

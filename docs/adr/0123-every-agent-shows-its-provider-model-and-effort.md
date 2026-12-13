@@ -85,4 +85,10 @@ Origin: the maintainer's orchestration request of 2026-11-27 ("every agent's pro
    Anthropic", `provider-<id>` in the locale files, the id otherwise), model and effort. The provider mark is that name in words: the
    kind's own logo already stands beside every agent, and no provider logos are bundled. The fleet view narrows to one provider or one
    model (`modelPicks`, `matchesModelPick`), and so does the board's agent picker (Give to an agent), whose rows say the model too.
-   The terminal client's agent line is M8.9's.
+   The terminal client's agent line was left to M8.9, which was ticked without it.
+   Terminal client (2026-12-13, t-6779): `agora-tui` `split.rs` `model_and_effort` works out the same as the window from what it was told
+   (the adapter's current model and thought level, the launch settings `model` and `effort`, the snapshot's `model` and `effort`), and
+   the tree's row ends with "model · effort" when a model is known. The details list the provider (`tui-provider-<id>` in `tui.ftl`, the
+   id when it has no words), "Model: ..." or "Model not known" (decision 5: nothing is read from the screen) and the other launch
+   settings. The provider is the part of a `provider/model` id before the slash only: the terminal client does not ask a machine for the
+   kind's own `provider` (the window does), so a model id with no prefix shows no provider line here.

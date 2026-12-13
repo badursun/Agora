@@ -1,0 +1,1 @@
+- The terminal client's agent list ends each row with the model and effort the agent runs with ("opus · high"), and an agent's details give its provider, its model or "Model not known", and its launch settings (ADR-0123).

@@ -335,9 +335,10 @@ fn tree(v: &View<'_>, t: Text<'_>) -> Vec<Row> {
             let no_ask = crate::render::badge(a, t, "  ");
             rows.push(Row {
                 text: format!(
-                    "  {lead}{m} {}  {}{note}{no_ask}",
+                    "  {lead}{m} {}  {}{note}{no_ask}{}",
                     local(&a.agent_id),
-                    a.kind
+                    a.kind,
+                    model_chip(a, t).map_or_else(String::new, |c| format!("  {c}"))
                 ),
                 paint,
                 selected: a.agent_id == v.selected,
@@ -383,6 +384,123 @@ pub fn agent_label(s: &Snapshot, agent_id: &str) -> String {
             || local(agent_id).to_string(),
             |a| agent_name(&a.agent_id, crate::render::shown_kind(a)),
         )
+}
+
+/// ADR-0123 decision 4: the model and the effort an agent runs with, worked out as the window's `modelAndEffort` does, from what it was
+/// told: the adapter's current model and its thought-level option, else the launch settings `model` and `effort`, else the snapshot's
+/// own (`model` is the first known of those and the model its usage named). Nothing is read from the screen (decision 5): both are empty
+/// when no source has one.
+pub(crate) fn model_and_effort(a: &AgentSnapshot) -> (String, String) {
+    let setting = |id: &str| {
+        a.launch_settings
+            .iter()
+            .find(|s| s.id == id)
+            .map_or("", |s| s.value.as_str())
+    };
+    let named = |list: &[agora_protocol::v1::SessionOption], id: &str| {
+        list.iter()
+            .find(|o| o.id == id)
+            .map(|o| o.name.as_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or(id)
+            .to_string()
+    };
+    let current = if a.current_model.is_empty() {
+        String::new()
+    } else {
+        named(&a.models, &a.current_model)
+    };
+    let level = a.config.iter().find(|o| {
+        o.category == agora_protocol::v1::SessionConfigCategory::ThoughtLevel as i32
+            && !o.current.is_empty()
+    });
+    let effort = level.map_or_else(String::new, |o| named(&o.choices, &o.current));
+    let first = |values: [&str; 3]| {
+        values
+            .into_iter()
+            .find(|v| !v.is_empty())
+            .unwrap_or_default()
+            .to_string()
+    };
+    (
+        first([&current, setting("model"), &a.model]),
+        first([&effort, &a.effort, setting("effort")]),
+    )
+}
+
+/// The provider of a model id that names one as `provider/model` (the first part, lower case, letters, digits and `-`, at most 32); empty
+/// otherwise. The window also asks the machine for the kind's own `provider`; the terminal client does not ask, so a model id with no
+/// prefix shows no provider here.
+pub(crate) fn provider_of(model: &str) -> String {
+    let first = model
+        .split_once('/')
+        .map_or("", |(p, _)| p)
+        .to_ascii_lowercase();
+    if (1..=32).contains(&first.len())
+        && first
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        first
+    } else {
+        String::new()
+    }
+}
+
+/// "opus · high": the model and the effort in the UI's words, shorter than the details line; nothing when no model is known.
+fn model_chip(a: &AgentSnapshot, t: Text<'_>) -> Option<String> {
+    let (model, effort) = model_and_effort(a);
+    (!model.is_empty()).then(|| {
+        if effort.is_empty() {
+            t(
+                key!("tui-agent-model"),
+                &[("model", Arg::Str(plain(&model)))],
+            )
+        } else {
+            t(
+                key!("tui-agent-model-effort"),
+                &[
+                    ("model", Arg::Str(plain(&model))),
+                    ("effort", Arg::Str(plain(&effort))),
+                ],
+            )
+        }
+    })
+}
+
+/// The details lines for what an agent runs on: its provider, its model and effort ("model not known" when no source has one) and the
+/// launch settings other than those two.
+fn model_lines(a: &AgentSnapshot, t: Text<'_>) -> Vec<String> {
+    let mut lines = Vec::new();
+    let (model, _) = model_and_effort(a);
+    let provider = provider_of(&model);
+    if !provider.is_empty() {
+        let id = format!("tui-provider-{provider}");
+        let words = t(&id, &[]);
+        // A provider without words of its own is named by its id.
+        let shown = if words == id { provider } else { words };
+        lines.push(t(
+            key!("tui-agent-provider"),
+            &[("provider", Arg::Str(plain(&shown)))],
+        ));
+    }
+    lines.push(match model_chip(a, t) {
+        Some(chip) => t(key!("tui-agent-model-line"), &[("model", Arg::Str(chip))]),
+        None => t(key!("tui-agent-model-unknown"), &[]),
+    });
+    let others: Vec<String> = a
+        .launch_settings
+        .iter()
+        .filter(|s| s.id != "model" && s.id != "effort" && !s.id.is_empty())
+        .map(|s| plain(&format!("{} {}", s.id, s.value)))
+        .collect();
+    if !others.is_empty() {
+        lines.push(t(
+            key!("tui-agent-settings"),
+            &[("settings", Arg::Str(others.join(" · ")))],
+        ));
+    }
+    lines
 }
 
 /// An agent's tokens and, when the hub could price them, what they cost so far ("12.3k in · 4.1k out · 0.02 USD"). Nothing when it
@@ -535,8 +653,9 @@ pub fn app_rows(s: &Snapshot, now_ms: u64, t: Text<'_>) -> Vec<crate::app::Row> 
         crate::app::Row {
             id: a.agent_id.clone(),
             label: format!(
-                " {lead}{}{no_ask}",
-                agent_name(&a.agent_id, crate::render::shown_kind(a))
+                " {lead}{}{no_ask}{}",
+                agent_name(&a.agent_id, crate::render::shown_kind(a)),
+                model_chip(a, t).map_or_else(String::new, |c| format!("  {c}"))
             ),
             state,
             needs_you: asks || (a.running && !unreachable && st == AgentState::Blocked),
@@ -799,6 +918,7 @@ fn details(
             if let Some(l) = crate::render::session_line(a, t) {
                 lines.push(l);
             }
+            lines.extend(model_lines(a, t));
             // What it changed in its worktree, and what it used: as the web's inspector shows them.
             if let Some(w) = s
                 .worktrees
@@ -1566,6 +1686,99 @@ mod tests {
             rows[1].label,
             format!(" {}", agent_name("mac2/agent-1", "claude-code"))
         );
+    }
+
+    /// ADR-0123 decision 4 (t-6779): an agent's row and details say what it runs on, from each source in the window's order (the adapter's
+    /// current model and thought level, the launch settings, the snapshot's own model and effort), and "model not known" when no source
+    /// has one; nothing is read from the screen.
+    #[test]
+    fn a_row_and_the_details_say_what_the_agent_runs_on_from_each_source() {
+        use agora_protocol::v1::{
+            LaunchSetting, SessionConfigCategory, SessionConfigOption, SessionOption,
+        };
+        let option = |id: &str, name: &str| SessionOption {
+            id: id.into(),
+            name: name.into(),
+            ..Default::default()
+        };
+        let mut s = snapshot();
+        let id = "mac2/agent-1";
+        let set = |s: &mut Snapshot, f: &dyn Fn(&mut AgentSnapshot)| {
+            f(s.agents.iter_mut().find(|a| a.agent_id == id).unwrap());
+        };
+        let row = |s: &Snapshot| {
+            app_rows(s, 0, &text)
+                .into_iter()
+                .find(|r| r.id == id)
+                .unwrap()
+                .label
+        };
+        let lines = |s: &Snapshot| app_details(s, id, 80, 30, &text).lines;
+        let base = agent_name(id, "claude-code");
+
+        // No source: no chip on the row, and the details say so.
+        assert_eq!(row(&s), format!(" {base}"));
+        assert!(lines(&s).contains(&"tui-agent-model-unknown".to_string()));
+        assert!(!lines(&s)
+            .iter()
+            .any(|l| l.starts_with("tui-agent-provider")));
+
+        // The snapshot's own model, whose prefix names the provider.
+        set(&mut s, &|a| a.model = "anthropic/opus".into());
+        assert_eq!(
+            row(&s),
+            format!(" {base}  tui-agent-model model=anthropic/opus")
+        );
+        assert!(lines(&s).contains(&"tui-agent-provider provider=anthropic".to_string()));
+
+        // A launch setting comes before it, and the effort from its own setting; the other settings are listed.
+        set(&mut s, &|a| {
+            a.launch_settings = vec![
+                LaunchSetting {
+                    id: "model".into(),
+                    value: "sonnet".into(),
+                },
+                LaunchSetting {
+                    id: "effort".into(),
+                    value: "low".into(),
+                },
+                LaunchSetting {
+                    id: "approval".into(),
+                    value: "auto".into(),
+                },
+            ];
+        });
+        assert_eq!(
+            row(&s),
+            format!(" {base}  tui-agent-model-effort model=sonnet effort=low")
+        );
+        assert!(lines(&s).contains(&"tui-agent-settings settings=approval auto".to_string()));
+        assert!(
+            !lines(&s)
+                .iter()
+                .any(|l| l.starts_with("tui-agent-provider")),
+            "no provider when the model that is shown names none"
+        );
+
+        // The adapter's current model and its thought level come first, in the words it gave them.
+        set(&mut s, &|a| {
+            a.effort = "from an older answer".into();
+            a.models = vec![option("m1", "Opus")];
+            a.current_model = "m1".into();
+            a.config = vec![SessionConfigOption {
+                category: SessionConfigCategory::ThoughtLevel as i32,
+                current: "hi".into(),
+                choices: vec![option("hi", "High")],
+                ..Default::default()
+            }];
+        });
+        assert_eq!(
+            row(&s),
+            format!(" {base}  tui-agent-model-effort model=Opus effort=High")
+        );
+        assert!(lines(&s).contains(
+            &"tui-agent-model-line model=tui-agent-model-effort model=Opus effort=High".to_string()
+        ));
     }
 
     #[test]
