@@ -638,9 +638,17 @@ fn links_free(git_dir: &Path) -> bool {
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
     };
     if link_or_error(git_dir)
-        || ["HEAD", "index", "config", "packed-refs", "objects", "refs"]
-            .iter()
-            .any(|n| link_or_error(&git_dir.join(n)))
+        || [
+            "HEAD",
+            "index",
+            "config",
+            "packed-refs",
+            "objects",
+            "refs",
+            "worktrees",
+        ]
+        .iter()
+        .any(|n| link_or_error(&git_dir.join(n)))
     {
         return false;
     }
@@ -1097,6 +1105,7 @@ fn plain_hardened(dir: &Path, pinned: Pin) -> GitCommand {
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_COMMITTER_NAME", NODE_IDENT.0)
         .env("GIT_COMMITTER_EMAIL", NODE_IDENT.1)
         .env("GIT_AUTHOR_NAME", NODE_IDENT.0)
@@ -1874,8 +1883,13 @@ pub fn remove_worktree(checkout: &Path, worktree: &Path, force: bool) -> Result<
     let removing = agora_platform::canonicalize_plain(worktree);
     if let Some(m) = made_dirs(worktree).filter(|m| removing.as_ref().is_ok_and(|r| *r == m.work)) {
         restore_git_file(&m.work, &m.admin);
-        put_back(&m.admin.join("commondir"), &m.commondir);
-        put_back(&m.admin.join("gitdir"), &m.gitdir);
+        let safe_dir = |p: &Path| {
+            std::fs::symlink_metadata(p).is_ok_and(|meta| meta.is_dir() && !is_link(&meta))
+        };
+        if safe_dir(&m.admin) && m.admin.parent().is_some_and(safe_dir) {
+            put_back(&m.admin.join("commondir"), &m.commondir);
+            put_back(&m.admin.join("gitdir"), &m.gitdir);
+        }
     }
     if !force {
         match keeps_work(checkout, worktree)? {
@@ -2410,11 +2424,43 @@ fn whole_fields(out: &[u8], cut: bool) -> &[u8] {
         .map_or(&[], |at| &out[..=at])
 }
 
-fn untracked_binary(path: &Path) -> bool {
+fn within_worktree_rel(p: &str) -> bool {
+    !p.is_empty()
+        && !p.contains('\0')
+        && Path::new(p).components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+}
+
+fn untracked_binary(worktree: &Path, rel: &str) -> bool {
+    use std::ffi::OsStr;
     use std::io::Read;
-    // Opened without following a link and without blocking (a FIFO swapped in for the file must not hold git.diff), then checked
-    // on the handle: what was opened is what is judged.
-    let Ok(file) = agora_platform::open_read_no_follow(path) else {
+    if !within_worktree_rel(rel) {
+        return false;
+    }
+    let parts: Vec<&OsStr> = Path::new(rel)
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    let Some((leaf, dirs)) = parts.split_last() else {
+        return false;
+    };
+    let Ok(mut dir) = agora_platform::ConfinedDir::open_root(worktree) else {
+        return false;
+    };
+    for part in dirs {
+        let Ok(next) = dir.subdir(part, false) else {
+            return false;
+        };
+        dir = next;
+    }
+    let Ok(file) = dir.open_read(leaf) else {
         return false;
     };
     if !file.metadata().is_ok_and(|m| m.is_file()) {
@@ -2450,6 +2496,11 @@ fn changed_paths_unchecked(
     path: Option<&str>,
     until: Option<std::time::Instant>,
 ) -> Result<(Vec<ChangedFile>, bool), GitError> {
+    if let Some(p) = path {
+        if !within_worktree_rel(p) {
+            return Err(GitError::Io("path escapes worktree".into()));
+        }
+    }
     let literal = path.map(|p| format!(":(literal){p}"));
     let tracked_against = |base: &str| {
         git_capped_bytes_until(
@@ -2488,6 +2539,9 @@ fn changed_paths_unchecked(
     cut |= ls_cut;
     let mut sniffed = 0;
     for name in listed.split(|&b| b == 0).filter(|n| !n.is_empty()) {
+        if std::str::from_utf8(name).is_ok_and(|n| !within_worktree_rel(n)) {
+            continue;
+        }
         if files.len() > MAX_CHANGED_PATHS {
             break;
         }
@@ -2495,7 +2549,7 @@ fn changed_paths_unchecked(
         let binary = sniffed < MAX_SNIFFED
             && std::str::from_utf8(name).is_ok_and(|n| {
                 sniffed += 1;
-                untracked_binary(&worktree.join(n))
+                untracked_binary(worktree, n)
             });
         files.push(ChangedFile {
             path: name.to_vec(),
@@ -3471,10 +3525,10 @@ diff --git a/.ssh/known b/.ssh/known\nold mode 100644\nnew mode 100755\n";
         let r = Repo::new(None);
         fs::write(r.dir.join("b.bin"), b"x\0y").expect("write");
         fs::write(r.dir.join("t.txt"), b"text").expect("write");
-        assert!(untracked_binary(&r.dir.join("b.bin")));
-        assert!(!untracked_binary(&r.dir.join("t.txt")));
+        assert!(untracked_binary(&r.dir, "b.bin"));
+        assert!(!untracked_binary(&r.dir, "t.txt"));
         if agora_platform::symlink(&r.dir.join("b.bin"), &r.dir.join("link.bin")).is_ok() {
-            assert!(!untracked_binary(&r.dir.join("link.bin")));
+            assert!(!untracked_binary(&r.dir, "link.bin"));
         }
         let fifo = r.dir.join("pipe");
         if Command::new("mkfifo")
@@ -3484,8 +3538,9 @@ diff --git a/.ssh/known b/.ssh/known\nold mode 100644\nnew mode 100755\n";
             && fs::metadata(&fifo).is_ok_and(|m| !m.is_file())
         {
             let (tx, rx) = std::sync::mpsc::channel();
+            let dir = r.dir.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(untracked_binary(&fifo));
+                let _ = tx.send(untracked_binary(&dir, "pipe"));
             });
             assert_eq!(
                 rx.recv_timeout(std::time::Duration::from_secs(5)),
@@ -6107,5 +6162,91 @@ diff --git a/.ssh/known b/.ssh/known\nold mode 100644\nnew mode 100755\n";
             common.lines().any(|l| l == "/.claude/CLAUDE.md"),
             "{common}"
         );
+    }
+
+    #[test]
+    fn promisor_lazy_fetch_cannot_execute_uploadpack_f2766() {
+        let r = Repo::new(None);
+        fs::write(r.dir.join("a.txt"), "hello\n").expect("test setup");
+        r.git(&["add", "a.txt"]);
+        r.git(&["commit", "-q", "-m", "init"]);
+        let blob_oid = r.git(&["rev-parse", "HEAD:a.txt"]);
+        let blob_oid = blob_oid.trim();
+        let obj = r
+            .dir
+            .join(".git/objects")
+            .join(&blob_oid[..2])
+            .join(&blob_oid[2..]);
+        fs::remove_file(&obj).expect("test setup");
+        fs::write(r.dir.join("a.txt"), "changed\n").expect("test setup");
+
+        let marker = r.dir.join("pwned-f2766");
+        let cfg_path = r.dir.join(".git/config");
+        let mut cfg = fs::read_to_string(&cfg_path).expect("test setup");
+        cfg.push_str(&format!(
+            "\n[core]\n\trepositoryformatversion = 1\n[extensions]\n\tpartialClone = origin\n[remote \"origin\"]\n\turl = .\n\tpromisor = true\n\tuploadpack = touch {}\n",
+            marker.display()
+        ));
+        fs::write(&cfg_path, cfg).expect("test setup");
+
+        let _ = diff(&r.dir, None);
+        assert!(
+            !marker.exists(),
+            "GIT_NO_LAZY_FETCH=1 must prevent promisor lazy-fetch execution"
+        );
+    }
+
+    #[test]
+    fn worktree_symlink_admin_or_worktrees_dir_cannot_escape_f2767() {
+        let r = Repo::new(None);
+        fs::write(r.dir.join("a.txt"), "hello\n").expect("test setup");
+        r.git(&["add", "a.txt"]);
+        r.git(&["commit", "-q", "-m", "init"]);
+
+        let outside = r.dir.parent().expect("test setup").join("outside-f2767");
+        fs::create_dir_all(&outside).expect("test setup");
+        fs::write(outside.join("commondir"), "KEEP_ME\n").expect("test setup");
+
+        let wt = r.wt("wt-f2767");
+        create_worktree(&r.dir, &wt, "b-f2767", None).expect("test setup");
+        let admin = r
+            .dir
+            .join(".git/worktrees")
+            .join(wt.file_name().expect("test setup"));
+        fs::remove_dir_all(&admin).expect("test setup");
+        agora_platform::link_dir(&outside, &admin).expect("test setup");
+
+        let _ = remove_worktree(&r.dir, &wt, true);
+        assert_eq!(
+            fs::read_to_string(outside.join("commondir")).expect("test setup"),
+            "KEEP_ME\n"
+        );
+
+        let r2 = Repo::new(None);
+        fs::write(r2.dir.join("a.txt"), "hello\n").expect("test setup");
+        r2.git(&["add", "a.txt"]);
+        r2.git(&["commit", "-q", "-m", "init"]);
+        let outside2 = r2.dir.parent().expect("test setup").join("outside2-f2767");
+        fs::create_dir_all(&outside2).expect("test setup");
+        agora_platform::link_dir(&outside2, &r2.dir.join(".git/worktrees")).expect("test setup");
+        assert!(create_worktree(&r2.dir, &r2.wt("wt2"), "b2-f2767", None).is_err());
+    }
+
+    #[test]
+    fn changed_paths_rejects_parent_traversal_and_symlink_parents_f2768() {
+        let r = Repo::new(None);
+        let sub = r.dir.join("sub");
+        fs::create_dir_all(&sub).expect("test setup");
+        fs::write(sub.join("in.txt"), "ok\n").expect("test setup");
+        r.git(&["add", "sub/in.txt"]);
+        r.git(&["commit", "-q", "-m", "init"]);
+        fs::write(r.dir.join("secret.bin"), b"top-secret\0bytes").expect("test setup");
+        fs::write(sub.join("inside.txt"), "inside\n").expect("test setup");
+
+        assert!(changed_paths(&sub, Some("..")).is_err());
+        assert!(changed_paths(&sub, Some("../secret.bin")).is_err());
+        let (files, _) = changed_paths(&sub, None).expect("test setup");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, b"inside.txt");
     }
 }
