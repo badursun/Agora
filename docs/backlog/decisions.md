@@ -142,6 +142,21 @@ ADRs whose unbuilt parts should be amended away:
     shipped). No shipped theme names it, so only a person who picks it, on a device that is behind, meets that. The editor's Icons hint
     says so. A fallback for future words in this one field is a separate, later decision. Recommendation: accept. The code is built and
     gated in agent-226's export `~/.cache/agt-tests-226/x-6699` and is pushed after the decision.
+39. **t-6677** (a Decide card could not be added: the board is full) `FlowList`, a node-local read of the kept flows and the checks
+    running here, so `agora flow show|stop` can exist. ADR-0169 decision 7 promises "`agora flow stop` on a machine", and no `agora flow`
+    command exists. Nothing is there for a CLI to read: `FlowInfo` is only the answer to `FlowEnable` and `FlowStop`, and `FlowChanged` is
+    an event. A CLI that read the node's board and team files would be a second reader of private state and would build its stop from them
+    without the node's own checks. (a) Add `FlowList` (`CommandRequest` 226, empty; answered by the node that keeps the flow, on its local
+    control socket) and `FlowListResult` (`CommandOk` 107): `repeated FlowInfo flows` (the own board's flow and each shared project's
+    kept statement) and `repeated FlowCheckRunning checks` (`project_id`, `task_id`, `step_id`, `agent_id`). Numbers checked against
+    `schema/agora/v1/commands.proto`: `CommandRequest`'s highest is 224 (`TaskReviewSet`), and 225 and `CommandOk` 106 are item 37's;
+    `CommandOk`'s highest is 105. No new capability word: the node answers it behind the same `flow.v1` as `FlowEnable` and `FlowStop`, so
+    none of ADR-0132's two free slots (30 of 32) is taken. Then `agora flow show` lists, and `agora flow stop --project P [--task T]` takes
+    the sha from that list and sends the existing `FlowStop`, which is not signed because it only narrows. Whether a shared project's
+    local drop (the card's step 3: the node forgets the kept statement and refuses later gives and checks for it, the hub's flow still
+    running on other machines) is wanted is a separate question for agent-224's review; it is not part of this item. (b) None: the window
+    is the only place to stop a flow, and an amendment strikes the `agora flow stop` sentence from decision 7. Recommendation: (a): a
+    person at a machine whose window is unreachable has no other way to stop a flow. `schema`.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
