@@ -1,13 +1,43 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ROLE_REFUSAL } from './startRefusal';
 import { t } from '../i18n';
-import { approvalFailureKey, isUntrustedRefusal, signApproval, signedMessage, thisDevice, newDevice, toHex, type KeyStore } from './approval';
+import { approvalFailureKey, indexedDbStore, isUntrustedRefusal, signApproval, signedMessage, thisDevice, newDevice, toHex, type KeyStore } from './approval';
 
 function memoryStore(): KeyStore {
   let saved: Awaited<ReturnType<KeyStore['load']>>;
   return { load: async () => saved, save: async (d) => { saved = d; } };
 }
+
+describe('device storage', () => {
+  it('rejects a failed WebKit result read without replacing the device and allows a later read', async () => {
+    const failure = new DOMException('Cannot clone', 'DataCloneError');
+    const saved = await thisDevice(memoryStore());
+    let unreadable = true;
+    const read = {
+      onsuccess: () => {},
+      get result() { if (unreadable) throw failure; return saved; },
+    };
+    const put = vi.fn();
+    const db = { transaction: () => ({ objectStore: () => ({ get: () => read, put }) }) };
+    const open = { result: db, onsuccess: () => {} };
+    vi.stubGlobal('indexedDB', { open: () => open });
+    try {
+      const store = indexedDbStore()!;
+      const load = async () => {
+        const pending = thisDevice(store);
+        open.onsuccess();
+        await Promise.resolve();
+        expect(() => read.onsuccess()).not.toThrow();
+        return pending;
+      };
+      await expect(load()).rejects.toBe(failure);
+      unreadable = false;
+      expect((await load()).id).toBe(saved.id);
+      expect(put).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
 
 describe('approval signatures', () => {
   it('signs exactly the bytes the node rebuilds', () => {

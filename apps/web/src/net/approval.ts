@@ -290,7 +290,11 @@ export function indexedDbStore(): KeyStore | undefined {
       (db) =>
         new Promise<T>((resolve, reject) => {
           const req = f(db.transaction('keys', mode).objectStore('keys'));
-          req.onsuccess = () => resolve(req.result);
+          req.onsuccess = () => {
+            // WebKit can throw DataCloneError while reading a successful request's result.
+            // Reject the pending operation. An unreadable device must never count as a missing one.
+            try { resolve(req.result); } catch (error) { reject(error); }
+          };
           req.onerror = () => reject(req.error);
         }),
     );

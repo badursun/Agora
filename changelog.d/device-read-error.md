@@ -1,0 +1,1 @@
+- If WebKit cannot read the saved device key, the browser stops waiting for it and leaves the key in place for the next visit (ADR-0061).
