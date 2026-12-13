@@ -13,7 +13,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 
 ## Result
 
-146 rows: **57 audited**, 6 tested only, 58 adjacent only, **25 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds, and by agent-227 after the dispatch, handoff-store, account-choice and session-reader round, read only).
+146 rows: **59 audited**, 6 tested only, 58 adjacent only, **23 none** (T45 and T83 by agent-108 on WHITE, no finding; updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds, and by agent-227 after the dispatch, handoff-store, account-choice and session-reader round, read only).
 
 ## Threat-model rows
 
@@ -63,7 +63,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T42 | The owner turns the proxy on and the hostname is open to the world, or the hub stays reach | adjacent | 2026-12-03-t832, 2026-12-05-office |
 | T43 | The `remote-proxy` file is damaged or hand-edited into trusting more | audited | 2026-12-13-evidence-audit-untrusted-input |
 | T44 | A card that opens over the window ("Needs you") is a click-jacking surface: it can appear  | audited | 2026-12-05-office, 2026-12-06-office-phone, 2026-12-08-desktop-trust-path (+1) |
-| T45 | Argument injection through a batch file on Windows (CVE-2024-24576, "BatBadBut"): an argum | **none** | not run: Windows only (`conpty.rs` quoting), needs WHITE |
+| T45 | Argument injection through a batch file on Windows (CVE-2024-24576, "BatBadBut"): an argum | audited | 2026-12-13-evidence-audit-windows-t45-t83 |
 | T46 | A program's output or a paste uses the terminal client's pane to act for the person (`crat | audited | 2026-12-09-terminal-escap, 2026-12-09-untrusted-text |
 | T47 | The terminal holder's endpoint (ADR-0079 decision 6, `docs/specs/holder-link.md`) is reach | audited | 2026-12-03-t832, 2026-12-09-holder-link, 2026-12-09-second-user |
 | T48 | A preview forward (ADR-0088, `docs/specs/preview.md`) is turned against the machine or the | audited | 2026-12-09-untrusted-text |
@@ -101,7 +101,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T80 | A terminal agent's own state reports (ADR-0118): a neighbour agent, a stale hook of an ear | audited | 2026-12-03-t832, 2026-12-12-hook-mail |
 | T81 | The bridge to a shared MCP server at a URL with secret headers (ADR-0133 decision 4): the  | audited | 2026-12-09-shared-items.m |
 | T82 | A plugin's actions (ADR-0114 Amendment B, P1 and P2: `pane.open`, `agent.focus`, `prompt.p | audited | 2026-12-09-plugins |
-| T83 | A stop request on Windows is forged or swallowed (M2.6). A supervisor, a node and the hold | **none** | not run: Windows only, needs WHITE |
+| T83 | A stop request on Windows is forged or swallowed (M2.6). A supervisor, a node and the hold | audited | 2026-12-13-evidence-audit-windows-t45-t83 |
 | T84 | The dispatcher's notice (ADR-0130 Amendment B): someone gets told of, or claims credit for | **none** |  |
 | T85 | A person adds the hub's own certificate authority to a device's trusted certificates to si | **none** |  |
 | T86 | A confined agent's hooks file (ADR-0118 decision 8, Linux and macOS): the agent rewrites t | adjacent | 2026-12-03-t832, 2026-12-12-hook-mail |
@@ -197,7 +197,6 @@ The board is full (`board.full`), so no cards are made here; agent-224 picks whi
 - **Pairing, TLS and the remote proxy**: T31, T32, T33, T43, T85, T12, T18. `crates/agora-hub` pairing and certificate code, `agora remote`.
 - **Tasks, dispatch and the shared board's notices**: T58, T74, T76, T77, T84. ADR-0095, 0121, 0126, 0128, 0130.
 - **Confinement and agent accounts**: T87, T94, T97, T101, T89, T129. macOS reopened files, account folders, Helper kind, self-update plan.
-- **Windows process handling**: T45, T83. batch-file arguments, forged or swallowed stop requests.
 - **Hub-side data and settings that touch the person**: T24, T28, T50, T70, T120, T122, T139, T144, T145. metrics token, model choice, usage file, foreground kind, activity line, clipboard sync, forget and rename a machine.
 - **Node file writes and clones**: T72, T128, T133. workspace clean-up, Git link writes, clone from the start dialog.
 - **Whole-system**: T6, T7, T10, T137. adapter manifests, secrets in streams and logs, runaway loops, held-work notice.
