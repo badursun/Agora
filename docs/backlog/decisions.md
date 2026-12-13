@@ -31,126 +31,10 @@ Schema means an additive protocol step that the maintainer approves before it is
 
 ### Seventh round (2026-12-13): the decisions the plan-1212 sweep found
 
-The maintainer asked (2026-12-12) for every piece of remaining work as a card and every ADR checked against the code. The agents made
-about 150 cards (label `plan-1212`) and two sweep tables (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md` and
-`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`). These are the items in them that wait on the maintainer. Each line gives
-the card, the question and the recommendation; the options are in the card. "Amend" means an ADR amendment that records what is built
-as the decision, with no build. `schema` marks an additive protocol step that this answer would approve. Recommendations are the
-card authors' (agent-41, agent-42, agent-75, agent-225, agent-226), checked by agent-224.
+The maintainer asked for a card for every remaining piece of work and an ADR sweep. The seventh-round answers are recorded below.
+Items 39 and 46 are still open here. The confined-agent restart proposal above and the product-name choice also remain open.
+The full numbered questions and alternatives are in this file's history at `a2faebe9a`.
 
-Flows (M8.12, ADR-0169):
-
-1. **t-6674** A reported task sent back along a back edge (check false): today the run pauses. Recommendation (c): the flow reopens
-   and gives again only a task it gave itself in this run, never one out of Review. No schema expected.
-2. **t-6675** The flow's review task asks the owner for a second accept. Recommendation (c): the person's Accept or Return of the
-   reviewed task settles the review task too, recorded as the person's. No schema expected.
-3. **t-6689** Phase (c)'s next step kind. Recommendation: none until the real run (t-6687); then timers across tasks first.
-4. **t-6712** A give dropped on a leader change, a flow stop or an expiry says why on its card. Recommendation (b): an optional reason
-   enum on the node's dispatch-failed call and `TaskHistoryEntry.reason = 7`; an older node sends none. `schema`.
-
-Teams, grants and plan limits:
-
-5. **t-6705** A refused carried give reaches the owner's window, not only Team chat. Recommendation (a): an ADR-0155 amendment with
-   a `TeamGiveRefused` notice. `schema`.
-6. **t-6785** Standing grants in the terminal client. Recommendation: amend ADR-0119: the terminal client signs one start only;
-   standing grants stay a window choice.
-7. **t-6787** How a node tells that its default login changed (ADR-0156 decision 5). Recommendation (A): a node-local keyed
-   fingerprint of the login, never sent; a change starts a new plan-limit route.
-8. **t-6794** ADR-0165 (Proposed), matching subscription accounts across machines. Recommendation: defer until a provider exposes a
-   stable account id; owner groups stay the way.
-9. **t-6633** ADR-0049 Amendment C: Postgres (team mode T3) starts only on a measured trigger. Recommendation: accept.
-10. **t-6772** OIDC sign-in for team mode (ADR-0015, ADR-0049). Recommendation: amend to "when team mode needs it".
-
-Confinement and the node:
-
-11. **t-6791** The `worktree-offline` level outside macOS. Recommendation: Landlock network rules for it on Linux; amend ADR-0047 to
-    drop "manifest-named hosts".
-12. **t-6744** A confined Windows agent's npm tree walk at each start. Recommendation: keep the walk now; a lasting "program readers"
-    SID (an ADR-0050 amendment) before Windows confinement turns on by default (t-6630).
-13. **t-6725** In namespace mode a confined agent's memory is open to the user's unconfined processes. Recommendation (c): accept it
-    and write it in the threat model; measure `PR_SET_DUMPABLE=0` as its own card only if wanted.
-14. **t-6724** The window shows a machine's confinement mode and why it fell back. Recommendation (a): one additive NodeSnapshot
-    field, shown on the machine card with the doctor's fix line. `schema`.
-15. **t-6726** After the administrator installs the root step, the supervisor restarts the node itself. Recommendation (b): the
-    restart only (an ADR-0151 amendment); a node-to-hub message only if a gap remains.
-16. **t-6727** A machine whose update the hub refused as divergent has no way out. Recommendation (a): at the owner's word
-    (`agora node reset-buffer` or a signed command), it sets its buffer aside and starts over (an ADR-0054 amendment).
-17. **t-6715** A macOS held agent's jobs in other process groups. Recommendation (a): a session walk by PID with the start time
-    checked just before each signal.
-18. **t-6783** When the node stops accepting v1/v2 holder links on Unix. Recommendation: in the next minor release; the doctor names
-    a refused holder.
-19. **t-6784** A terminal agent taken up by the next node. Recommendation: amend ADR-0118: it uses screen detection until its next
-    launch, as built; no secret kept at rest.
-20. **t-6737** Rewriting old project ids that once held a remote's token. Recommendation (b): don't; a revoked token is harmless and
-    the log is append-only. Drop the follow-ups line.
-
-Agents, installs and updates:
-
-21. **t-6701** Agora starts Codex with its own update check off, leaving updates to ADR-0166's updater. Recommendation: yes (one
-    manifest line).
-22. **t-6767** ADR-0087 rung 6 (npm-global, package-manager and vendor-script installers). Recommendation: amend: archive-tree and
-    binary downloads replace them.
-23. **t-6765** ADR-0066's per-model `start.models` allow-list. Recommendation (b): drop it; ADR-0059's launch-option grants already
-    bound starts.
-24. **t-6764** ADR-0064's leftovers. Recommendation (b): build the "Clean build output" offer only (no schema); drop the size hint and
-    removing a workspace that holds work.
-25. **t-6644** Install channels. Recommendation: a published preview channel now; the Homebrew tap with M4 (it needs signed macOS
-    builds).
-
-Window, plugins and scripting:
-
-26. **t-6693** The Clipboard's Remove removes the item on every device, and the label names the sending device after a reload.
-    Recommendation (a): an ADR-0164 amendment with `ClipboardDelete`. `schema`.
-27. **t-6728** A plugin's status segment that shows only its marker. Recommendation: a shorter marker with the full text in its
-    tooltip, if cheap.
-28. **t-6697** Chrome per layout block. Recommendation: keep chrome global to the theme and close the line (ADR-0024).
-29. **t-6713** A pushed event stream for scripts and a published API description (M6.4). Recommendation (a), when started: one ADR
-    for a local subscribe stream with sequence numbers and an `agora manual api --json` description.
-30. **t-6720** Images in terminals (M6.6). Recommendation (a), when started: sixel and iTerm2 images in the window, off by default,
-    in a lazy chunk with a memory cap; measured first.
-31. **t-6650** A documentation site (M7.12). Recommendation: a static site versioned by the release, and the window's Help opens the
-    page for the hub's version.
-
-ADRs whose unbuilt parts should be amended away:
-
-32. **t-6775** ADR-0018's hub allow-list of adapter publishers. Recommendation (b): amend it away; a private registry's own root key
-    is the stronger allow-list.
-33. **t-6774** ADR-0065 3b, pairing by typing the number. Recommendation (b): keep approve-on-the-hub; no `spake2` dependency.
-34. **t-6773** ADR-0006 and ADR-0010's Go and Python code generation and `debug.json`. Recommendation (b): amend to "on demand"; no
-    consumer exists.
-
-35. **t-6624** ADR-0169 Amendment C (Proposed): a shared flow's give carries its note, shown by the node only when it is byte for
-    byte one of the owner's signed edge notes, and the check's tail as untrusted data (`FlowGive.note = 4`, `check_tail = 5`).
-    Recommendation: accept. `schema`.
-36. **t-6750** ADR-0039 Amendment F (Proposed): a member, a viewer or a scoped owner sees that a board could not be read, and that the
-    owner can recover it. STATUS answers them with existence only (`board.unavailable` or `board.recover_not_needed`, never the size
-    or hash) for a project in their grant, under a new capability word `board.recover.notice.v1`; EXPORT and RESET stay the owner's.
-    No proto change; it changes Amendment E's "anyone else gets `auth.forbidden`" for STATUS inside a grant. Recommendation: accept.
-    Its new word, if the hub publishes it to windows, takes a slot of `PUBLISHED_CAPABILITIES`: ADR-0132 notes 30 of its compile-time
-    cap of 32 (`projection.rs`), so two are free and Amendment F would leave one.
-37. **t-6768** ADR-0089 Amendment B (Proposed): a person downloads a conversation as Markdown. (a) The window writes the file from the
-    redacted history pages it already reads, with its own en/tr labels and a window-side bound (4 MiB or 4000 entries, and it says so in
-    the file): no schema, no node or hub change, and no text made in Rust. (b) A node-made file, as ADR-0089's accepted wording says:
-    `ChatExport` (CommandRequest 225) and `ChatExportResult` (CommandOk 106), capability `chat.export.v1`, fixtures, labels carried in the
-    request so the node makes no user-facing text, and an answer capped under one frame (1 MiB), so a long conversation arrives
-    truncated. Recommendation: (a), which needs the maintainer's word only on "made by the node" becoming "made from what the node sent".
-38. **t-6699** ADR-0113 Amendment (Proposed): a second built-in icon set, `rounded` (Tabler, MIT; one glyph per name on the same grid and
-    stroke; its own lazy chunk of about 2.9 kB gzip, so the window's budget does not move), a new value of the closed `chrome.icons`
-    list. The decision: it is the first value added to a closed list after format 2 shipped. The format number stays 2, and a window or
-    terminal client older than the change refuses the whole theme that names `rounded` (not applied, kept as it was on the synced
-    devices, named in the older window's *Your packs and devices*; nothing is lost or guessed; no fallback to `lines`, since that code is
-    shipped). No shipped theme names it, so only a person who picks it, on a device that is behind, meets that. The editor's Icons hint
-    says so. A fallback for future words in this one field is a separate, later decision. Recommendation: accept. The code is built and
-    gated in agent-226's export `~/.cache/agt-tests-226/x-6699` and is pushed after the decision.
-    **Evidence for the pick (agent-225, 2026-12-13, t-6699 step 1):** all 68 window icons side by side in Lucide today (stroke 2), Lucide at
-    1.5, Tabler outline 3.58.0 and Phosphor regular 2.1.1 (MIT; every name has a counterpart in both), light and dark:
-    [light](../screenshots/icon-sets/second-set-candidates-light.png), [dark](../screenshots/icon-sets/second-set-candidates-dark.png).
-    What the sheet shows: Tabler is nearly Lucide (the same 2-unit rounded stroke and the same shapes, which is what "one glyph per name on
-    the same grid and stroke" asks for), so `rounded` is a small change a person may not notice; Lucide at 1.5 is only a lighter stroke of
-    the same set; Phosphor looks different (rounder, thinner, softer corners), at 6.8 kB gzip for the 68 against Tabler's 2.5 kB, still a lazy
-    chunk, and four of its glyphs read worse than Lucide's (`split`, `board`, `grip`, `flow`). The recommendation stands if "a second set
-    that is a little different" is the goal; if the goal is a set that is plainly different, Phosphor is the candidate, and the build is the
-    same code with another map.
 39. **t-6677** (a Decide card could not be added: the board is full) `FlowList`, a node-local read of the kept flows and the checks
     running here, so `agora flow show|stop` can exist. ADR-0169 decision 7 promises "`agora flow stop` on a machine", and no `agora flow`
     command exists. Nothing is there for a CLI to read: `FlowInfo` is only the answer to `FlowEnable` and `FlowStop`, and `FlowChanged` is
@@ -180,75 +64,6 @@ ADRs whose unbuilt parts should be amended away:
     (c) means: an amendment to ADR-0169 decision 7 strikes the `agora flow stop` sentence and says "Stop in the window, on the card or
     the flow". agent-41 recommends (a); the two views differ only on timing.
 
-40. **t-6707** ADR-0091 Amendment B (Proposed): "the kind's own program", which a `[quota.command]`'s `argv[0]` must be (Amendment A
-    decision 1), is `process.launch[0]`, else `structured.acp.argv[0]`, else `adapter.command[0]`; the node's run filter takes a
-    running adapter agent too; one call per program, so `antigravity` and `antigravity-acp` ask `agy usage --json` once, not twice.
-    Without it `antigravity-acp` shows no plan limits (the manifest check refuses the command, and the node would not run it).
-    Recommendation: accept: it keeps the invariant (the command is the kind's own program, from the manifest only) and only names
-    the field per kind. The tests and code are written in agent-225's export; the build is one step after the answer.
-41. **t-6651** (and t-6694's part 2) ADR-0166 item 6: the machine page's agent list shows each agent's installed version and its last
-    `from → to`. Step 1's finding: no message carries an installed version for a kind. `AgentKind` has none (its last field is 15,
-    `update_check`); `AgentPackage.installed_version` is only for programs Agora itself installed (ADR-0142), not a Claude Code or Codex
-    the owner installed; the version is read today only in `AgentSelfUpdatePlan` (`from_version`, a bounded `<program> --version` probe
-    with the manifest's `[update] version_regex`), and the last result is only the live event `AgentSelfUpdateFinished`, which a window
-    that opened later never sees. So the list needs a schema step. (a) Two fields on `AgentKind` (`version`, `last_update`): every
-    `AgentKinds` answer, which the start picker asks all the time, would run the probes on first use (bounded 2 s each, cached by
-    program path, size and modification time), so a slow program slows the picker. (b) A new command and answer, `AgentVersions`,
-    asked only by the machine page when it opens (the page's existing "never in the background" rule), answering for each updatable
-    kind its probed version (cached the same way) and its last result (`from`, `to`, `at_ms`, the code), kept by the node in its data
-    folder across a restart; its own capability word, so an older machine shows no versions and the window says nothing. Numbers,
-    checked against `schema/agora/v1/commands.proto` (`CommandRequest`'s highest is 224 and `CommandOk`'s 105; 225 and 106 are item
-    37's, 226 and 107 item 39's): (b) `AgentVersions {}` = `CommandRequest` 227, answered by `AgentVersionsResult { repeated
-    AgentVersion kinds }` = `CommandOk` 108, each `AgentVersion { kind, version, last_from, last_to, last_at_ms, last_code }`,
-    capability `agent.versions.v1`; (a) would take `AgentKind` 16 (`version`) and 17 (`last_update`). Recommendation: (b): the probe
-    cost stays off the start picker, and an older node needs no change to be read safely. No code before the answer. `schema`.
-42. **t-6718** A full machine board and another project's finished cards: may a change in one project wipe another project's done
-    history to write? Retention keeps a project's newest 500 done cards, and when the node's store (4,096 cards or 16 MiB across its
-    projects) would refuse a change, trims that project's own done cards to 100 and then 0 before it says `board.full` (t-6162, decided
-    2026-12-11). Built (t-6718, agent-224's review): when that is not enough, every OTHER project's done cards are trimmed to 100, what a
-    project keeps (never a card a not-done card needs, nor a flow run's card, nor one with transfer receipts; none for a project whose
-    promotion waits), in a commit of its own, and the hub is told each removal. If the store is still full, the change is refused with
-    `board.full` as before. The question is the step after: (a) **Never** (as built): the refusal stays, and the person sees the card
-    refused with "the board is full" (`board.full`) and the project named; they free room by removing cards, or by splitting the work
-    across a second machine's board. (b) **Only after the person confirms in the window**: the refusal names the other project and
-    offers "Remove its finished cards", signed on the owner's device; needs a confirmation flow (an Amendment and schema). (c)
-    **Automatically**: the other project's done cards go to 0. Loses a project's whole done history because a different project wrote,
-    with no warning. Recommendation: (a). A store at its bound with 100 finished cards of every project is a store that needs removing
-    work or a second board, not one that should silently lose history. Not schema in (a); (b) is. `data loss`.
-43. **t-6663** ADR-0114 Amendment D (Proposed, fc19ba5b2): P4, plugin link handlers. Text in a terminal that matches a pattern a plugin
-    declares (a ticket id, a build id) becomes a link that opens that plugin's panel with the clicked text. The decision is the first
-    way a plugin learns anything from a terminal, so it is built narrow: matching only in the window, for the one line under the pointer
-    (never output, scrollback, node, hub or event store); a safe pattern subset (printable ASCII, a literal prefix of 2 or more, bounded
-    repeats, no groups or alternation, 200 characters, 8 patterns per plugin) run by the window's own linear matcher with a step cap, not
-    `RegExp`, and ported to the hub's checks and `agora plugin check` from one vectors file; a capability `links.handle` (held when a
-    pattern changes, off in safe mode, counted as terminal reading); the plugin receives only the matched text and the pattern id, once,
-    after the person's trusted click, and no gesture; a dotted underline and a tooltip naming the plugin, the window's own http links win,
-    the first granted plugin wins. Open questions, each with its proposed answer: two plugins matching (first granted, no menu), non-ASCII
-    in a pattern (no), conversation-view links (later). Options: (a) **accept as written**; (b) leave P4 out and keep copy-and-paste.
-    Recommendation: (a), with step 3's benchmark as its gate. Unblocks: t-6655's
-    steps 2 to 4 (the manifest's `links` and its checks, the terminal's link layer with the benchmark, the three desktop webviews). No
-    `schema/` change. `sandbox`.
-44. **t-6736** How stale may a slow window get before the hub drops it? ([the proposal](../design/performance.md#bounding-a-slow-windows-staleness-the-proposal-t-6736-2026-12-13),
-    d99533bd3). A window that reads slower than the board's stream is dropped only once the kernel buffers in front of its 1,024-event
-    queue are full (about 5.3 MB), so it can show events 13 to 21 s old (42 s at 128 KiB/s, minutes when it is only a little
-    slower); the window already says "Catching up" (t-5406). This is a networking and hot-path trade-off with a performance budget
-    (ADR-0022). Options: (a) **a 1 MiB send buffer for window sockets**, after one owed measurement (phones through a relay, and the
-    full-speed windows' tail; the gate is written in the proposal): the staleness drops to under half of today's (6.6 to 18 s instead
-    of 15 to 42), memory goes down, and the cost is a rate cap of 1 MiB over the round trip (below the stream only above 2.6 s of
-    round trip); (b) **build nothing**: today's rule stays the hard bound, and the window says "Catching up" while it is behind. (b) is
-    safe: nothing is lost (a dropped window resumes from its cursor with a snapshot), memory per slow window is bounded (0.4 to 0.9
-    MiB), and a slow window never delays the others (t-5189). An age rule on the queue was rejected (it never fires on today's channel;
-    with a longer one it drops phones and costs memory, t-5252). Recommendation: (a), in that order (measurement first), because the
-    bound it gives is cheap and its cost lies past any link a window uses; (b) if no one is hurt by the staleness. Not schema. `hot path`.
-45. **Flows: refuse hidden characters when a flow is read?** (evidence audit, web round 2, F2, 2026-12-13; [the note](../reviews/2026-12-13-evidence-audit-web-untrusted-text-round2.md)).
-    `agora_core::flow::parse` and the window's `readFlow` accept format characters (U+202E, U+2066, U+200B, any Cf) in a flow's words: a
-    check's `argv` and `dir`, a message's text, a go-on text, an edge's note. The window now draws them as escapes, so the sentence the owner
-    signs shows them (the fix is pushed, with a proof that was red first), but the bytes the node runs are unchanged, and the flow editor's
-    own text area still shows the TOML as typed. Options: (a) **refuse them when the flow is read** (core and window), for every word; (b) keep
-    escaping only; (c) refuse them in a check's command words and folder only, where a hidden character can never be meant, and keep
-    message and label text free (a message may carry an emoji sequence, whose joiners are Cf). Recommendation (agent-224): (c). It lands in
-    `agora_core::flow::parse` with the window's reader kept equal, no schema, and a flow already enabled keeps running (it is read once more
-    only when replaced); a TOML that holds one is refused with the existing `invalid` code on that field. `flow format 1` stays.
 46. **Board scale:** The board's card limits, and why every window gets every card ([ADR-0177](../adr/0177-the-boards-limits-say-which-limit-was-hit-and-finished-cards-do-not-crowd-out-new-ones.md),
     Proposed; the audit and the numbers are in it). Findings: a window gets all the cards of its projects at connect (a card is 106 bytes open, 328 claimed, 3.3 KB
     at the heaviest the limits allow; 1,000 typical cards are 176 KiB, 4,000 are 703 KiB, under the 1 MiB frame; the window's own work is under 6 ms at 4,000; it
@@ -267,6 +82,56 @@ automations) comes after P5; ADR-0114 Amendment E (t-6685) comes as its own prop
 GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has no recommendation.
 
 ## Decided, waiting on the build
+
+- **2026-12-13, the maintainer's answers, seventh round** ("hepsi önerdiğin gibi, 39 ve 47 hariç").
+  The numbers below are from the decision list. In the answer sheet, 47 was the confined-agent restart proposal and 48
+  had no recommendation. Both stay open, along with item 39. Item 46 (ADR-0177) is a separate proposal.
+  The maintainer confirmed the scope. Schema additions are approved only for the chosen alternatives and are checked
+  against main when implemented.
+  - 1 (c), t-6674: reopen and give again only work the flow gave in this run. Review stays with the person.
+  - 2 (c), t-6675: the person's Accept or Return of the work also settles the linked review task and names the person on both.
+  - 3 (5), then (3) if needed, t-6689: wait for t-6687. Consider timers across tasks first after the real run.
+  - 4 (b), t-6712: add the optional dispatch-failure reason and `TaskHistoryEntry.reason = 7`. Older nodes may omit it.
+  - 5 (a), t-6705: record the owner-only `TeamGiveRefused` notice in ADR-0155 and add its approved schema.
+  - 6 (a), t-6785: record one-time starts in the terminal client and standing grants in the window. No build.
+  - 7 (a), t-6787: detect default-login changes with a keyed, node-local fingerprint and start a fresh quota route on change.
+  - 8 (a), t-6794: defer ADR-0165 until a provider exposes a supported, stable, run-bound account id. Keep owner groups and build nothing.
+  - 9 (a), t-6633: retain the already accepted Postgres triggers from ADR-0049 Amendment C. Keep SQLite until a trigger is measured.
+  - 10 (b), t-6772: record that OIDC starts when team mode needs it. No build now.
+  - 11 (a) for Linux TCP offline rules and (d) for named hosts, t-6791: drop named hosts from the plan. Windows remains unsupported.
+  - 12 (a) now, then (b) before t-6630, t-6744: keep the current walk until the standing program-reader permission is ready.
+  - 13 (c), t-6725: document the same-user process-memory boundary. Measure stricter process settings only if separately requested.
+  - 14 (a), t-6724: add the approved machine snapshot field for confinement mode and fallback reason. Show the matching fix on the machine card.
+  - 15 (b), t-6726: restart after the root step completes. Consider a separate notice only if the restart leaves a gap.
+  - 16 (a), t-6727: let the owner set a refused buffer aside and start a new one. Keep the set-aside for inspection.
+  - 17 (a), t-6715: on macOS, stop jobs across the session and check process identity immediately before each signal.
+  - 18 (a), t-6783: stop taking v1/v2 holder links on Unix in the next minor release and name a refused holder in doctor.
+  - 19 (a), t-6784: record screen detection for a taken-up terminal agent until its next launch. Do not keep a token on disk.
+  - 20 (b), t-6737: retain the append-only history after token revocation and close the follow-up. No rewrite.
+  - 21 (a), t-6701: turn off Codex's own startup update check and use the application's agent update choice.
+  - 22 (b), t-6767: record archive-tree and binary downloads as the install paths in place of npm-global, package-manager and vendor scripts.
+  - 23 (b), t-6765: drop the per-model list and retain launch-option grants.
+  - 24 (b), t-6764: offer to clean build output. Drop the size hint and the offer to remove a workspace that holds work.
+  - 25 (b) for timing, t-6644: publish preview releases now. Add the Homebrew tap with M4 once signed macOS builds are ready.
+  - 26 (a), t-6693: accept an ADR-0164 amendment and the additive clipboard delete command and sending-device label.
+  - 27 (b), t-6728: use the shorter marker with its full label in the tooltip and accessible name if the change is cheap.
+  - 28 (a), t-6697: keep pane styling global to the theme and close the per-block line. No build.
+  - 29 (b) until started, then (a), t-6713: keep polling for now. Start with one ADR for a sequenced local stream and machine-readable description.
+  - 30 (a) when started, t-6720: measure before building opt-in, memory-bounded sixel and iTerm2 images in the window.
+  - 31 (a) with the versioned Help link, t-6650: publish a static manual per release and point Help at the hub's version.
+  - 32 (b), t-6775: record the signed list and the private registry's root key as the publisher controls. No additional allow-list.
+  - 33 (b), t-6774: keep approve-on-the-hub and close typed-number pairing. No new dependency.
+  - 34 (b), t-6773: generate code for other languages when a consumer needs it and drop the separate `debug.json` framing.
+  - 35 (a), t-6624: accept ADR-0169 Amendment C with `FlowGive.note = 4` and `check_tail = 5`. Only owner-signed notes are vouched for.
+  - 36 (a), t-6750: accept ADR-0039 Amendment F. A scoped member can see recovery status only, and export and reset remain the owner's.
+  - 37 (a), t-6768: accept ADR-0089 Amendment B. The window exports existing redacted pages with a 4 MiB or 4,000-entry cap.
+  - 38 (a), t-6699: accept the Tabler `rounded` icon set and keep theme format 2. Clients too old for the value leave the theme unapplied.
+  - 40 (a), t-6707: accept ADR-0091 Amendment B. One quota query per program, including the structured run.
+  - 41 (b), t-6651 and t-6694 part 2: approve the separate machine-page version query with bounded, cached probes and the last result kept across restarts.
+  - 42 (a), t-6718: retain the last 100 finished cards of another project and refuse the change if the store stays full. No further deletion.
+  - 43 (a), t-6663: accept ADR-0114 Amendment D as written, with the terminal benchmark as the gate before enabling link handlers.
+  - 44 (a), t-6736: measure phones and full-speed clients first, then use a 1 MiB send buffer if the proposal's gate holds. Keep (b) if the delay harms no one.
+  - 45 (c): refuse invisible format characters in a flow check's command words and directory. Keep them allowed in messages and labels. Existing enabled flows keep running until replaced.
 
 - **2026-12-12, the maintainer's answers, sixth round** ("11 öneriyi de kabul ediyorum": all eleven, each with its schema as proposed;
   each is built by the agent named, schema steps reviewed by agent-224, the numbers checked again on main before each lands):
