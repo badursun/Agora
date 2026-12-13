@@ -40,3 +40,23 @@ The web Clipboard API requires a secure context and has engine-specific permissi
 ## Implementation order
 
 Write and review the additive wire schema and device enrollment design. Build the account-scoped hub buffer and window workflow once those checks pass. The independent local copy and paste repairs may ship first.
+
+## Amendment A. The clipboard is on by default; where its checks stand (2026-12-13, t-6788)
+
+Status: records what is built and tested; it changes no decision. The Paste matrix on macOS, Windows, Safari, Firefox and the desktop
+app's webview is open (card t-6853), and a failing row there reopens decision 3.
+
+The clipboard has been available by default since 2026-12-10 (`7093bde4d`), which removed the hub's `AGORA_TEST_CLIPBOARD` gate that
+"Verification before enabling" stood behind, and the decision-3 amendment of 2026-12-11 (t-6188) sends ordinary copies to the person's
+enrolled devices by default. The checks were run after the fact and are recorded in `docs/reviews/2026-12-13-clipboard-checks.md`:
+
+- The hub's refusals each have a test through `Clipboard::command` (`crates/agora-hub/src/clipboard.rs`): a proof with another hub's
+  audience, an old or future proof or none; another person's device, another device's key, a device never enrolled, a revoked device; an
+  oversized command, preview, key or recipient list; a stale membership or clear generation; a replayed command; and expiry
+  (`TTL_MS`). Each guard was switched off in turn and the test went red, except three the enrolled-device check also covers.
+- A plugin has no clipboard capability (the closed list in `apps/web/src/plugins/capabilities.ts`, kept by `capabilities.test.ts`); a
+  node never receives a clipboard command (it is refused as unsupported) and the mesh has no clipboard tool.
+- On Linux in headless Chromium, `scripts/e2e-private-clipboard.mjs`, `e2e-clipboard-tab.mjs` and `e2e-window-clipboard.mjs` pass,
+  including that a switch of panes, a refused paste and a missing typing grant send no terminal bytes.
+- Not checked: reconnect, sign-out and an older window with no capability, and a clipboard command that names a node, have no test of
+  their own (the review's "Gaps"); WebKit does not launch on the Linux test machine.
