@@ -184,13 +184,28 @@ function Publish-DesktopManifest([string]$version, [string]$tag = "v$version", [
 }
 
 $failures = 0
+# Copy-Item of a program that something else may still hold for a moment on Windows (a virus scanner reading a file just written, or the
+# end of a process that ran it: "The process cannot access the file because it is being used by another process"). Any error is tried
+# again, at most 20 times 250 ms apart (5 s), and the last one is thrown, so a copy that can never work fails as it did, 5 s later.
+function Copy-WithRetry([string]$from, [string]$to) {
+    for ($try = 1; ; $try++) {
+        try {
+            Copy-Item -LiteralPath $from -Destination $to -ErrorAction Stop
+            return
+        }
+        catch {
+            if ($try -ge 20) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
 # Runs the installer under $shell in a fresh scratch tree with an installed copy that says $old (none when empty) in $T\run\dir, and
 # the arguments in $extra (-Dir $T\run\dir unless $noDir). $setup runs first, in this process, with the tree's root as its argument.
 function Install-Case([string]$shell, [string]$old, [string[]]$extra, [switch]$noDir, [scriptblock]$setup) {
     $r = Join-Path $T 'run'
     Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue
     foreach ($sub in 'dir', 'home', 'agora', 'profile', 'local', 'cwd') { New-Item -ItemType Directory -Force -Path (Join-Path $r $sub) | Out-Null }
-    if ($old) { Copy-Item -LiteralPath (Get-Program $old) -Destination (Join-Path $r 'dir\agora.exe') }
+    if ($old) { Copy-WithRetry (Get-Program $old) (Join-Path $r 'dir\agora.exe') }
     $saved = @{}
     foreach ($v in 'HOME', 'AGORA_HOME', 'USERPROFILE', 'LOCALAPPDATA', 'AGORA_INSTALL_DIR', 'AGORA_VERSION', 'AGORA_DESKTOP', 'AGORA_TEST_NO_KEYGEN',
         'AGORA_TEST_APP_RUNNING', 'Path') {
