@@ -37,8 +37,8 @@ before any of that exists.
    report the hub knows nothing about waits 2 s for the hub's own row of a command it may have just sent. Only an unanswered command
    (`node.timeout`, `node.offline`, a send that failed) makes a later report "late"; any other refusal leaves it the machine's.
    Activity shows "late" or "from the machine" and the person in a quieter style; its person filter (`who=`) matches these claims too.
-6. **Sign-in:** passkeys and one-time codes stay; OIDC is added only for team mode and only as an additional way to prove a user id,
-   never a replacement for the device key that signs approvals.
+6. **Sign-in:** passkeys and one-time codes stay. Add OIDC only when team mode needs it, as an additional way to prove a user id.
+   The device key still signs approvals. [Seventh-round decision 10](../backlog/decisions.md#decided-waiting-on-the-build), option (b), accepted 2026-12-13 by the maintainer (t-6772).
 7. **No cloud or multi-tenant mode here.** That is separate and out of scope.
 
 ## Consequences
