@@ -942,8 +942,21 @@ where
                                     node: node_id.to_string(),
                                 });
                             }
-                        } else if waiting_since.is_some() {
-                            // Progress: the clock restarts from this acknowledgement.
+                        } else if waiting_since.is_some()
+                            && acked.as_ref().map_or(
+                                ack.pos > 0
+                                    || ack.feed_seq > 0
+                                    || ack.audit_id > 0
+                                    || ack.chain_seq > 0,
+                                |prev| {
+                                    ack.pos > prev.pos
+                                        || ack.feed_seq > prev.feed_seq
+                                        || ack.audit_id > prev.audit_id
+                                        || ack.chain_seq > prev.chain_seq
+                                },
+                            )
+                        {
+                            // Progress: only an advancing acknowledgement restarts the stall clock.
                             waiting_since = Some(Instant::now());
                         }
                         while flushes.front().is_some_and(|(_, m)| m.covered_by(&ack)) {
@@ -964,7 +977,12 @@ where
                         acked = Some(ack);
                     }
                     (STREAM_CONTROL, kinds::PING) => {
-                        conn.send(&frame(STREAM_CONTROL, kinds::PONG, f.payload)).await?;
+                        tokio::time::timeout(
+                            silence,
+                            conn.send(&frame(STREAM_CONTROL, kinds::PONG, f.payload)),
+                        )
+                        .await
+                        .map_err(|_| ServeError::Silent)??;
                     }
                     _ => return Err(invalid("frame")),
                 }

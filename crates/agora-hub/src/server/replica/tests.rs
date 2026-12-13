@@ -2204,3 +2204,89 @@ async fn the_hub_reads_a_takeover_list_against_what_each_standby_stated() {
         crate::hub_record::TakeoverFacts::default()
     );
 }
+
+#[tokio::test]
+async fn f2802_non_advancing_replica_ack_does_not_reset_stall_timer() {
+    let dir = Scratch::new("f2802-stall");
+    let (hub, _owner) = hub_with_standby(&dir.0);
+    let hub = Arc::new(hub);
+    hub.emit_for_test(online("n1"), 5).unwrap();
+    let timing = ReplicaTiming {
+        silence: Duration::from_secs(2),
+        stall: Duration::from_millis(250),
+        feed: Duration::from_millis(50),
+        recheck: Duration::from_millis(50),
+    };
+    let mut s = connect(&hub, timing).await;
+    let _welcome = s.ask(cold()).await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    for _ in 0..6 {
+        let _ = s
+            .conn
+            .send(&frame(
+                STREAM_EVENTS,
+                kinds::REPLICA_ACK,
+                v1::ReplicaAck::default().encode_to_vec(),
+            ))
+            .await;
+        tokio::time::sleep(Duration::from_millis(80)).await;
+    }
+    assert!(s.serving.is_finished());
+}
+
+#[tokio::test]
+async fn f2803_blocked_pong_send_times_out_within_silence() {
+    let dir = Scratch::new("f2803-pong");
+    let (hub, _owner) = hub_with_standby(&dir.0);
+    let hub = Arc::new(hub);
+    let timing = ReplicaTiming {
+        silence: Duration::from_millis(200),
+        stall: Duration::from_secs(10),
+        feed: Duration::from_secs(10),
+        recheck: Duration::from_millis(50),
+    };
+    let (client, server) = tokio::io::duplex(2048);
+    let hub_srv = Arc::clone(&hub);
+    let serving = tokio::spawn(async move {
+        let (mut conn, _) = agora_protocol::ws::accept_with_token(server).await.unwrap();
+        let first = conn.recv().await.unwrap().unwrap();
+        serve_replica(conn, first, &hub_srv, &support(), "laptop", "s-1", timing).await
+    });
+    let mut conn = agora_protocol::ws::connect(client, "ws://localhost/")
+        .await
+        .unwrap();
+    conn.send(&frame(
+        STREAM_CONTROL,
+        kinds::HELLO,
+        v1::Hello {
+            role: v1::Role::Standby as i32,
+            protocol_generations: vec![1],
+            capabilities: vec![agora_protocol::handshake::HUB_REPLICA_V1.to_string()],
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    ))
+    .await
+    .unwrap();
+    let _w = conn.recv().await.unwrap().unwrap();
+    conn.send(&frame(
+        STREAM_EVENTS,
+        kinds::REPLICA_HELLO,
+        cold().encode_to_vec(),
+    ))
+    .await
+    .unwrap();
+    let _rw = conn.recv().await.unwrap().unwrap();
+    for _ in 0..4 {
+        let _ = tokio::time::timeout(
+            Duration::from_millis(80),
+            conn.send(&frame(STREAM_CONTROL, kinds::PING, vec![b'P'; 1024])),
+        )
+        .await;
+    }
+    let res = tokio::time::timeout(Duration::from_secs(2), serving)
+        .await
+        .expect("serve_replica hung on PONG send")
+        .unwrap();
+    assert!(matches!(res, Err(ServeError::Silent)));
+}
