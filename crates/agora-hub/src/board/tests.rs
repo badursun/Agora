@@ -1144,6 +1144,61 @@ mod board_tests {
         assert_eq!(merged["team"], later);
     }
 
+    #[test]
+    fn one_shared_board_decision_writes_both_reviews() {
+        use agora_protocol::v1::TaskReviewState;
+
+        let boards = Boards::new();
+        let mut mesh = Mesh::new(Limits::default());
+        mesh.enable_review("p");
+        let author = AgentId::new("n1/author");
+        let reviewer = AgentId::new("n2/reviewer");
+        for (node, id) in [("n1", &author), ("n2", &reviewer)] {
+            mesh.register(AgentInfo {
+                id: id.clone(),
+                kind: "test".into(),
+                node: node.into(),
+                project: "p".into(),
+                label: String::new(),
+                worktree: String::new(),
+                state: "working".into(),
+            });
+        }
+        let work = mesh.task_create(&author, "work", "", &[]).unwrap();
+        mesh.task_claim(&author, work.as_str()).unwrap();
+        mesh.task_complete(&author, work.as_str(), "done").unwrap();
+        let review = mesh.flow_create_review("p", work.as_str(), 2).unwrap();
+        mesh.flow_dispatch("p", &reviewer, review.as_str(), None, None)
+            .unwrap();
+        mesh.task_complete(&reviewer, review.as_str(), "review checked")
+            .unwrap();
+        mesh.take_events();
+        boards.by_project.lock().unwrap().insert("p".into(), mesh);
+
+        let events = boards
+            .review_decide("p", work.as_str(), 1, "person", true, 10)
+            .unwrap();
+        for task in [&work, &review] {
+            assert!(events.iter().any(|event| matches!(
+                event,
+                Body::TaskChanged(change) if change.task_id == task.as_str() && change.done
+            )));
+        }
+        let reopened = Boards::new();
+        reopened.load("p", &boards.snapshot("p", 11).unwrap(), 11);
+        for task in [&work, &review] {
+            let report = reopened
+                .board_task("p", task.as_str())
+                .unwrap()
+                .review
+                .unwrap()
+                .metadata;
+            assert_eq!(report.state(), TaskReviewState::Accepted);
+            assert_eq!(report.reviewer_id, "person");
+            assert_eq!(report.decided_at_ms, 10);
+        }
+    }
+
     /// ADR-0155 (t-2931 slice 3d-1): a stored board brings back who held each task and which task a review task reviews, so a hub
     /// restart keeps former holders from reviewing; a value the hub does not write refuses the board; a merge renames a link with its
     /// task.

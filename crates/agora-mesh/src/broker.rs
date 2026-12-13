@@ -3871,11 +3871,42 @@ impl Mesh {
             _ => return Err(stale()),
         }
         rec.task.decide_review(accept).map_err(|_| stale())?;
-        review.metadata.state = decided as i32;
-        review.metadata.reviewer_id = reviewer.to_string();
-        review.metadata.decided_at_ms = now_ms;
-        self.task_changed(&tid);
-        self.review_changed(&tid);
+        let record = |report: &mut ReviewReport| {
+            report.metadata.state = decided as i32;
+            report.metadata.reviewer_id = reviewer.to_string();
+            report.metadata.decided_at_ms = now_ms;
+        };
+        record(review);
+
+        // A person's decision is also the decision on the pending review reports the flow made for this work.
+        let linked: Vec<TaskId> = self
+            .tasks
+            .iter_mut()
+            .filter_map(|(id, child)| {
+                if child.project != project
+                    || child.reviews.as_ref() != Some(&tid)
+                    || child.creator.is_some()
+                    || child.is_archived()
+                    || !child
+                        .fields
+                        .as_ref()
+                        .is_some_and(|fields| fields.created_by == Self::FLOW_RELEASER)
+                {
+                    return None;
+                }
+                let report = child
+                    .review
+                    .as_mut()
+                    .filter(|report| report.metadata.state() == TaskReviewState::Pending)?;
+                child.task.decide_review(accept).ok()?;
+                record(report);
+                Some(id.clone())
+            })
+            .collect();
+        for decided in std::iter::once(tid).chain(linked) {
+            self.task_changed(&decided);
+            self.review_changed(&decided);
+        }
         Ok(())
     }
 

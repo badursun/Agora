@@ -1495,6 +1495,42 @@ next = "take"
             flow_notices(&n, "a"),
             vec!["[flow reviewed] Reviewed.".to_string()]
         );
+
+        let mut decision = v1::LocalTaskReviewDecide {
+            project_id: P.into(),
+            task_id: task.clone(),
+            report_revision: 1,
+            decision: v1::TaskReviewDecision::Accept as i32,
+            authorization: Some(v1::DirectoryAuthorization {
+                device_id: "dev-1".into(),
+                nonce: "f0677500000000000000000000000001".into(),
+                expires_at_ms: crate::grants::now_ms() + 60_000,
+                signature: Vec::new(),
+            }),
+        };
+        let signed = agora_protocol::local_review::signed_message("n", &decision).unwrap();
+        decision.authorization.as_mut().unwrap().signature = n
+            .owner
+            .sign(&ring::rand::SystemRandom::new(), &signed)
+            .unwrap()
+            .as_ref()
+            .to_vec();
+        let before = stored(&n)["revision"].as_u64().unwrap();
+        super::super::execute::execute(&n.ctx, &Cmd::LocalTaskReviewDecide(decision)).unwrap();
+        let after = stored(&n);
+        assert_eq!(after["revision"], before + 1);
+        for id in [&task, &review] {
+            let item = task_of(&n, id);
+            assert_eq!(item.status, agora_mesh::broker::TaskStatus::Done);
+            let report = item.review.unwrap().metadata;
+            assert_eq!(report.state(), v1::TaskReviewState::Accepted);
+            assert_eq!(report.reviewer_id, "dev-1");
+            assert!(after["tasks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["id"] == id.as_str() && row["state"] == "done"));
+        }
     }
 
     /// ADR-0155 decision 5: an agent that held the task never reviews it. With only the task's own developer bound to the reviewer slot,

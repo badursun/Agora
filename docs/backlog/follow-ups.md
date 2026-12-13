@@ -34,9 +34,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   (`npm install -g @openai/codex`, 0.175.0 → 0.177.1, reverted at once). Captures now turn the update check off in their throwaway
   config and send a key only on a settled screen with no menu. The node waits 1.5 s of an empty box for Codex (`[waits]`). The build is
   to turn off Codex's own startup update check in the manifest and use ADR-0166's updater (t-6701, accepted 2026-12-13).
-- **The review task a flow makes waits in Review after its reviewer reports it** (t-6003 Q7(a), 2026-12-11). On a board with Review it
-  waits for the owner like any task, while the flow's `ask` waits on the reviewed task's own Review, so the owner has a second card to
-  accept. The build is to have the person's Accept or Return of the reviewed work settle the linked review task too (t-6675).
 - **The Clipboard tab's Remove takes a shared item off this device's list only** (t-6188 step 4, Q4): the hub keeps it until it
   expires (15 minutes) or the person clears the shared clipboard, because ADR-0164's protocol has no per-item delete. Removing it for
   every device will use the approved per-item command. The device label will come from the sealed preview and survive reload

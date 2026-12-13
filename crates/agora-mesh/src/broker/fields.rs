@@ -1600,6 +1600,78 @@ mod tests {
         assert!(mesh.flow_create_review("q", work.as_str(), 0).is_err());
     }
 
+    #[test]
+    fn a_persons_decision_also_settles_the_flows_linked_review_report() {
+        use agora_protocol::v1::TaskReviewState;
+
+        for (accept, expected) in [
+            (true, TaskReviewState::Accepted),
+            (false, TaskReviewState::Returned),
+        ] {
+            let mut mesh = Mesh::new(Limits::default());
+            mesh.enable_review("p");
+            let author = agent(&mut mesh, "node/a");
+            let reviewer = agent(&mut mesh, "node/b");
+            let work = mesh
+                .edit_board("p", "owner", new_task("work", &[]), 0)
+                .unwrap();
+            mesh.task_claim(&author, work.as_str()).unwrap();
+            mesh.task_complete(&author, work.as_str(), "done").unwrap();
+            let review = mesh.flow_create_review("p", work.as_str(), 2).unwrap();
+            mesh.flow_dispatch("p", &reviewer, review.as_str(), None, None)
+                .unwrap();
+            mesh.task_complete(&reviewer, review.as_str(), "reviewed")
+                .unwrap();
+
+            let manual = mesh
+                .task_create_reviewing(&reviewer, "manual review", "", &[], work.as_str())
+                .unwrap();
+            mesh.task_claim(&reviewer, manual.as_str()).unwrap();
+            mesh.task_complete(&reviewer, manual.as_str(), "reviewed separately")
+                .unwrap();
+            let unreported = mesh.flow_create_review("p", work.as_str(), 3).unwrap();
+            mesh.take_events();
+
+            assert!(mesh
+                .review_decide("p", work.as_str(), 2, "owner", accept, 9)
+                .is_err());
+            assert!(mesh.take_events().is_empty());
+
+            mesh.review_decide("p", work.as_str(), 1, "owner", accept, 10)
+                .unwrap();
+            for task in [&work, &review] {
+                let report = &mesh.tasks[task].review.as_ref().unwrap().metadata;
+                assert_eq!(report.state(), expected, "task {task:?}");
+                assert_eq!(report.reviewer_id, "owner");
+                assert_eq!(report.decided_at_ms, 10);
+                assert!(matches!(
+                    (accept, mesh.tasks[task].task.state()),
+                    (true, TaskState::Done(_)) | (false, TaskState::Open)
+                ));
+            }
+            assert_eq!(
+                mesh.tasks[&manual]
+                    .review
+                    .as_ref()
+                    .unwrap()
+                    .metadata
+                    .state(),
+                TaskReviewState::Pending
+            );
+            assert!(matches!(
+                mesh.tasks[&unreported].task.state(),
+                TaskState::Open
+            ));
+            mesh.take_events();
+            mesh.review_decide("p", work.as_str(), 1, "owner", accept, 20)
+                .unwrap();
+            assert!(
+                mesh.take_events().is_empty(),
+                "replaying a decision is a no-op"
+            );
+        }
+    }
+
     /// t-6003 S3b-3c: a flow's check runs where the work is: the holder's checkout, also once it reported the task; never for an open
     /// or finished one.
     #[test]

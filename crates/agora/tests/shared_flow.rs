@@ -72,7 +72,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .env("GIT_COMMITTER_EMAIL", "t@example.com")
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -819,6 +823,206 @@ fn a_shared_projects_flow_gives_checks_restarts_and_stops_over_real_links() {
     for task in [&first, &second, &third] {
         assert!(!served.claims(task).contains(&a_key), "{task}");
     }
+
+    // A single owner decision also settles the linked report on the shared Review board.
+    ok(&served.command(
+        addr,
+        &ca_pem,
+        Cmd::TaskReviewSet(v1::TaskReviewSet {
+            project_id: project.into(),
+            enabled: true,
+        }),
+    ));
+    let started = Client::connect(&home.join("beta").join("c.sock"))
+        .unwrap()
+        .call(Cmd::AgentStart(v1::AgentStart {
+            kind: "probe".into(),
+            ..Default::default()
+        }))
+        .unwrap()
+        .unwrap();
+    let Some(v1::command_ok::Result::AgentStart(reviewer)) = started.result else {
+        panic!("reviewer did not start");
+    };
+    let reviewer_key = format!("beta/{}", reviewer.agent_id);
+    let agent = || {
+        served
+            .snapshot()
+            .agents
+            .into_iter()
+            .find(|agent| agent.agent_id == reviewer_key)
+    };
+    wait("reviewer in the shared project", || {
+        agent().is_some_and(|agent| agent.first_run_id.len() == 16)
+    });
+    let live = agent().unwrap();
+    let changed = served.command(
+        addr,
+        &ca_pem,
+        Cmd::TeamRoleSet(v1::TeamRoleSet {
+            project_id: project.into(),
+            expected_team_version: version + 1,
+            agent: Some(v1::TeamAgentIdentity {
+                node_id: "beta".into(),
+                agent_id: reviewer.agent_id.clone(),
+                first_run_id: live.first_run_id,
+            }),
+            expected_run_id: live.run_id,
+            change: Some(v1::team_role_set::Change::Role(
+                v1::TeamRole::Reviewer as i32,
+            )),
+        }),
+    );
+    let v1::command_ok::Result::Team(team) = ok(&changed) else {
+        panic!("reviewer role was not set");
+    };
+    let flow = br#"format = 1
+name = "reviewed"
+slots = ["developer", "reviewer"]
+
+[[steps]]
+id = "take"
+kind = "take"
+next = "give"
+
+[[steps]]
+id = "give"
+kind = "give"
+slot = "developer"
+next = "reported"
+
+[[steps]]
+id = "reported"
+kind = "wait"
+for = "reported"
+next = "give-review"
+
+[[steps]]
+id = "give-review"
+kind = "give"
+slot = "reviewer"
+next = "review-reported"
+
+[[steps]]
+id = "review-reported"
+kind = "wait"
+for = "reported"
+next = "decision"
+
+[[steps]]
+id = "decision"
+kind = "ask"
+for = "review"
+next = "take"
+"#
+    .to_vec();
+    let bind = |slot: &str, role: v1::TeamRole| v1::FlowRoleBinding {
+        slot: slot.into(),
+        to: Some(v1::flow_role_binding::To::Role(role as i32)),
+    };
+    let now = server::now_ms();
+    let mut statement = v1::FlowStatement {
+        project_id: project.into(),
+        name: "reviewed".into(),
+        flow_sha256: ring::digest::digest(&ring::digest::SHA256, &flow)
+            .as_ref()
+            .to_vec(),
+        flow,
+        bindings: vec![
+            bind("developer", v1::TeamRole::Developer),
+            bind("reviewer", v1::TeamRole::Reviewer),
+        ],
+        team_version: team.team_version + 1,
+        issued_at_ms: now,
+        expires_at_ms: now + 30 * 60 * 1000,
+        nonce: "abcdef0123456789abcdef0123456789".into(),
+        signer_device_id: "dev-1".into(),
+        ..Default::default()
+    };
+    statement.signature = owner.sign(&agora_protocol::flow::message_of(&statement));
+    ok(&served.command(
+        addr,
+        &ca_pem,
+        Cmd::FlowEnable(v1::FlowEnable {
+            expected_team_version: team.team_version,
+            statement: Some(statement),
+        }),
+    ));
+    let work_title = "One reviewed change";
+    let made = tools.call("task_create", serde_json::json!({ "title": work_title }));
+    assert_ne!(made["isError"], true, "{made}");
+    wait("work assigned to the developer", || {
+        served
+            .card(work_title)
+            .is_some_and(|task| task.claimed_by_agent_id == b_key)
+    });
+    let work = served.card(work_title).unwrap().task_id;
+    let done = tools.call(
+        "task_complete",
+        serde_json::json!({ "task_id": work, "summary": "work done" }),
+    );
+    assert_ne!(done["isError"], true, "{done}");
+
+    let linked = || {
+        served
+            .snapshot()
+            .tasks
+            .into_iter()
+            .find(|task| task.title == work_title && task.task_id != work)
+    };
+    wait("review assigned to the independent reviewer", || {
+        linked().is_some_and(|task| task.claimed_by_agent_id == reviewer_key)
+    });
+    let review = linked().unwrap().task_id;
+    let listed = tools.call("task_list", serde_json::json!({ "task_id": review }));
+    let rows: serde_json::Value =
+        serde_json::from_str(listed["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(rows[0]["reviews"].as_str(), Some(work.as_str()));
+    let mut reviewer_tools = Tools::open(
+        &beta
+            .node
+            .mesh
+            .socket_path(&agora_core::AgentId::new(reviewer.agent_id)),
+    );
+    let report = reviewer_tools.call(
+        "task_complete",
+        serde_json::json!({ "task_id": review, "summary": "reviewed" }),
+    );
+    assert_ne!(report["isError"], true, "{report}");
+    assert!(served
+        .card(work_title)
+        .unwrap()
+        .review
+        .is_some_and(|review| review.state() == v1::TaskReviewState::Pending));
+    assert!(linked()
+        .unwrap()
+        .review
+        .is_some_and(|review| review.state() == v1::TaskReviewState::Pending));
+    ok(&served.command(
+        addr,
+        &ca_pem,
+        Cmd::TaskReviewDecide(v1::TaskReviewDecide {
+            project_id: project.into(),
+            task_id: work.clone(),
+            report_revision: 1,
+            decision: v1::TaskReviewDecision::Accept as i32,
+        }),
+    ));
+    let work = served.card(work_title).unwrap();
+    let review = linked().unwrap();
+    assert!(
+        work.done && review.done,
+        "one owner decision finishes both cards"
+    );
+    let (a, b) = (work.review.unwrap(), review.review.unwrap());
+    assert_eq!(
+        (a.state(), b.state()),
+        (v1::TaskReviewState::Accepted, v1::TaskReviewState::Accepted)
+    );
+    assert_eq!(a.reviewer_id, "owner");
+    assert_eq!(a.reviewer_id, b.reviewer_id);
+    assert_eq!(a.decided_at_ms, b.decided_at_ms);
+    drop(reviewer_tools);
 
     drop(tools);
     served.end();

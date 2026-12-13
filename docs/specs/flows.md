@@ -104,6 +104,10 @@ policy file it cannot read, are `off`; the hub cannot set it. Before a flow's gi
 owner's statement again itself: not expired by its own clock, `flow_sha256` the hash of the flow's bytes, and signed by one of the
 owner's own devices it trusts and has not limited to projects (`approval.signature_invalid` `approval_id` `flow` otherwise).
 
+On a board with Review, the person's Accept or Return of the work also decides the pending reports on the review tasks the flow
+created for that work (t-6675). The same person and decision time appear on both cards, and the board stores both changes together.
+Review tasks an agent created have their own decision.
+
 ## Enabling a flow on a node's board
 
 For a project only this node writes (its own board, not shared through a hub), the node answers `FlowEnable` and `FlowStop` itself
