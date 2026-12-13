@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { MACHINE_COLOURS } from '../net/machineColour';
 import {
   AVATAR_STRENGTH, CHIP_STRENGTH, DANGER, INDICATORS as EDITOR_INDICATORS, KIND, ON_DANGER as EDITOR_ON_DANGER, RAISED_STRENGTH, ROLE_KIT_COLOUR, STEP_KINDS, TINT_ROLES, TINT_STRENGTH,
   type KitColour, kitPalette, mix, roleColours, roleMix,
@@ -207,6 +208,24 @@ describe('tool step kind colours (ADR-0138)', () => {
         const fg = KIND[theme.scheme][k];
         expect(contrast(fg, mix(fg, TINT[theme.scheme], t['surface-1'])), `${theme.id}: ${k} icon on its tint`).toBeGreaterThanOrEqual(3);
         for (const s of SURFACES) expect(contrast(fg, t[s]), `${theme.id}: ${k} on ${s}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+});
+
+describe("an agent's head card on its project's tint", () => {
+  it('is mixed at the strength of every other soft tint', () => {
+    expect(appCss).toMatch(/\.pane-head\[data-project-tint\] \{ background: color-mix\(in oklab, var\(--project\) var\(--tint\), var\(--surface-1\)\);/);
+  });
+  for (const theme of BUILT_IN) {
+    it(`${theme.id}: its words, Stop in red and the state's colours read on every project's colour`, () => {
+      const t = theme.tokens;
+      const roles = roleColours(t, theme.scheme);
+      for (const c of MACHINE_COLOURS) {
+        const own = agentColours(t)[c];
+        const bg = mix(own, TINT[theme.scheme], t['surface-1']);
+        for (const [name, fg] of Object.entries({ text: t.text, 'text-muted': t['text-muted'], danger: RED[theme.scheme] })) expect(contrast(fg, bg), `${theme.id}: ${name} on ${c}`).toBeGreaterThanOrEqual(4.5);
+        for (const [name, fg] of Object.entries({ needs: roles.needs, working: roles.working, finished: roles.finished, folder: own })) expect(contrast(fg, bg), `${theme.id}: ${name} on ${c}`).toBeGreaterThanOrEqual(3);
       }
     });
   }

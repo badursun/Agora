@@ -202,6 +202,11 @@ A pane has one strip, 36 px, that holds its tabs and its tools (it replaces toda
   its place (a short pane has no second line for the word), and at 15rem and below keeps the ring alone, with the names as its tooltip. A short pane shows the project's name alone. A drag of the name still moves the pane and
   turns nothing, its context menu is the same, and a click leaves the focus on the pane
   (screens `docs/ux/screens/pane-head-card/project-first-{dark,light}.png`).
+- **The head card takes its project's colour.** In both views the whole card is a soft tint of the project's colour with a hairline of it
+  (the strength of every other soft tint, `--tint`), so the project is known before its name is read, also in a narrow card that has no
+  room for the name. The words, the buttons, the machine's line and the focus line keep their colours, and the card keeps its size. The
+  info row under it stays plain. A project without a colour (one project alone, or a folder outside any) keeps the plain card (ADR-0113's
+  amendment; screens `docs/ux/screens/pane-head-card/project-tint-{dark,light}.png`).
 - **A lone agent pane has no strip** (t-4420 slice B): a frame that holds one pane showing an agent, without tabs, draws no strip; its
   head card is its strip. The avatar and name are where the pane is dragged from and its context menu opens (the name is the grip's
   tooltip), ⋯ (and Restore while maximized) and Close pane sit at the card's end, the machine's colour runs along its lower edge,

@@ -27,7 +27,8 @@ export function ProjectHint({ spread }: { spread: ProjectSpread }) {
 }
 
 // ADR-0113 amendment (t-571): a project's colour is on its folder icon, wherever the project is named (the Agents list's folder rows and
-// Project headings, an agent's header). The frame line stays the machine's, so one mark never means two things. No colour, a plain icon.
+// Project headings, an agent's header), and a soft tint of it fills an agent's head card (app.css `.pane-head[data-project-tint]`). The frame
+// line stays the machine's, so one mark never means two things. No colour, a plain icon.
 export function ProjectFolder({ colour, className = 'size-3.5' }: { colour?: MachineColour; className?: string }) {
   if (!colour) return <Icon name="folder" className={className} />;
   return <span className="inline-flex flex-none" data-project-colour={colour} style={{ color: machineColourVar(colour) }}><Icon name="folder" className={className} /></span>;
