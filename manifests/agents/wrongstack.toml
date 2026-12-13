@@ -1,7 +1,7 @@
 kind = "wrongstack"
 display_name = "WrongStack"
-version = "2026.12.11.2"
-min_engine = 30
+version = "2026.12.13.1"
+min_engine = 36
 # #1262: WrongStack's own installer puts `wstack` here and adds it to the PATH in ~/.bashrc only, which a node started from a
 # service or a non-interactive shell does not read.
 install_dirs = ["~/.wrongstack/bin"]
@@ -54,6 +54,24 @@ flag = ["--skills-dir", "{skills_dir}/skills"]
 
 [resume]
 argv = ["wstack", "--resume", "{session_id}"]
+
+# ADR-0154: the start window offers the earlier sessions in the chosen folder. Checked on WrongStack 1.8.10 (Linux, 2026-12-13, t-6786):
+# a session is one journal `~/.wrongstack/projects/<project>/sessions/<day>/sess_<id>.jsonl`, the project folder named by a slug of the
+# checkout, so the glob takes every project and the `checkout` of the first line decides the folder. That line is
+# `{"type":"session_start","ts":...,"id":"<day>/sess_<id>","checkout":"<folder>",...}`. `wstack --resume` takes that id whole and also
+# without its day (`sess_<id>`; a scratch WRONGSTACK_HOME in setup mode: either one appended a `session_resumed` line to the same file
+# and made no new one), and the node puts only ids of letters, digits, `.`, `_` and `-` on a command line, so `id_after = "/"` lists
+# `sess_<id>`. The title is the person's first message by `[reply]` (origin `user_input`). Not `launch_args`: whether `--yolo` and the
+# other options of a new launch go with `--resume` was not checked.
+[sessions]
+glob = "{config_dir}/projects/*/sessions/*/sess_*.jsonl"
+config_dir = "{home}/.wrongstack"
+select = { path = "type", equals = "session_start" }
+id = "id"
+id_after = "/"
+cwd = "checkout"
+time = "ts"
+title = true
 
 [usage]
 # WrongStack appends one `llm_response` line per model call to ~/.wrongstack/projects/<project>/sessions/<day>/sess_*.jsonl (checked

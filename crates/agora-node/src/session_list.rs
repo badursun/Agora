@@ -115,7 +115,14 @@ fn read_head(
             let chosen = src.spec.select.as_ref().is_none_or(|sel| {
                 at(&v, &sel.path).and_then(Value::as_str) == Some(sel.equals.as_str())
             });
-            let id = at(&v, &src.spec.id).and_then(Value::as_str);
+            // Engine 36 `id_after`: the id is what follows the last separator (WrongStack records `<day>/sess_<id>`, resumes `sess_<id>`);
+            // the command-line check below judges the result, never the whole.
+            let id = at(&v, &src.spec.id).and_then(Value::as_str).map(|id| {
+                match src.spec.id_after.as_deref() {
+                    Some(sep) => id.rsplit_once(sep).map_or(id, |(_, tail)| tail),
+                    None => id,
+                }
+            });
             let cwd = at(&v, &src.spec.cwd).and_then(Value::as_str);
             let (true, Some(id), Some(cwd)) = (chosen, id, cwd) else {
                 continue;
@@ -612,6 +619,112 @@ title_skip = ["<"]
             list(&src, work.path(), Some(c)).is_empty(),
             "another folder's session is never found"
         );
+    }
+
+    /// t-6786: the shipped WrongStack manifest lists its sessions: one journal per session under any project, the folder from the first
+    /// line's `checkout`, the id with its day (as `wstack --resume` takes it), the title the person's own first message.
+    #[test]
+    fn wrongstacks_shipped_manifest_lists_its_sessions_by_the_id_after_its_day() {
+        let home = tmp();
+        let work = tmp();
+        let other = tmp();
+        let w = work.path().to_string_lossy().to_string();
+        let o = other.path().to_string_lossy().to_string();
+        let start = |id: &str, folder: &str| {
+            serde_json::json!({"type": "session_start", "ts": "2026-12-06T15:59:02.921Z", "id": id, "checkout": folder,
+                "provider": "p", "model": "m", "seq": 1})
+            .to_string()
+        };
+        let said = |origin: &str, parts: serde_json::Value| {
+            serde_json::json!({"type": "message_appended", "seq": 2, "ts": "2026-12-06T16:00:00.000Z",
+                "message": {"role": "user", "content": parts, "origin": origin}})
+            .to_string()
+        };
+        let text = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+        // The journal records `<day>/sess_<id>`; `wstack --resume` takes `sess_<id>`, which is what is listed.
+        let (da, db, dc) = (
+            "2026-12-05/sess_01AAAAAAAAAAAAAAAAAAAAAAAA",
+            "2026-12-06/sess_01BBBBBBBBBBBBBBBBBBBBBBBB",
+            "2026-12-06/sess_01CCCCCCCCCCCCCCCCCCCCCCCC",
+        );
+        let (a, b, c) = (
+            "sess_01AAAAAAAAAAAAAAAAAAAAAAAA",
+            "sess_01BBBBBBBBBBBBBBBBBBBBBBBB",
+            "sess_01CCCCCCCCCCCCCCCCCCCCCCCC",
+        );
+        // Two projects of the same folder (a slug each), one session elsewhere.
+        let fa = write(
+            &home
+                .path()
+                .join(".wrongstack/projects/work-aaaaaa/sessions/2026-12-05"),
+            "sess_01AAAAAAAAAAAAAAAAAAAAAAAA.jsonl",
+            &[
+                start(da, &w),
+                said("runtime", text("Your context is 40% full.")),
+                said("user_input", text("  fix the\nlogin   bug ")),
+            ],
+        );
+        let fb = write(
+            &home
+                .path()
+                .join(".wrongstack/projects/work-bbbbbb/sessions/2026-12-06"),
+            "sess_01BBBBBBBBBBBBBBBBBBBBBBBB.jsonl",
+            &[
+                start(db, &w),
+                said("user_input", serde_json::json!([{"type": "tool_result"}])),
+                said("user_input", text("add tests")),
+            ],
+        );
+        let fc = write(
+            &home
+                .path()
+                .join(".wrongstack/projects/other-cccccc/sessions/2026-12-06"),
+            "sess_01CCCCCCCCCCCCCCCCCCCCCCCC.jsonl",
+            &[start(dc, &o), said("user_input", text("elsewhere"))],
+        );
+        touch(&fa, 300);
+        touch(&fb, 100);
+        touch(&fc, 10);
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../manifests/agents/wrongstack.toml"
+        );
+        let m = Manifest::parse(&std::fs::read_to_string(path).expect("the shipped manifest"))
+            .expect("it parses");
+        let spec = m.sessions.as_ref().expect("wrongstack has [sessions]");
+        let glob = spec
+            .expanded_glob(&home.path().to_string_lossy(), None)
+            .expect("glob");
+        let src = Source {
+            spec,
+            reply: m.reply.as_ref(),
+            glob: &glob,
+        };
+        let got = list(&src, work.path(), None);
+        let ids: Vec<&str> = got.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [b, a],
+            "this folder's sessions of every project, newest first"
+        );
+        assert_eq!(
+            got[0].title, "add tests",
+            "a tool result is not the person's message"
+        );
+        assert_eq!(
+            got[1].title, "fix the login bug",
+            "the runtime's note is not the title"
+        );
+        assert_eq!(
+            list(&src, work.path(), Some(a)).len(),
+            1,
+            "a picked id is found"
+        );
+        assert!(
+            list(&src, work.path(), Some(da)).is_empty(),
+            "the recorded id with its day is not an id the node puts on a command line"
+        );
+        assert!(list(&src, work.path(), Some(c)).is_empty());
     }
 
     /// t-2808: a session that recorded its folder in another case is listed where the machine compares names without case (Windows),

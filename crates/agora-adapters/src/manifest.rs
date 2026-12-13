@@ -33,7 +33,8 @@ use serde::Deserialize;
 /// 34: `[hooks] stand` and `stand_max_s`, how the agent stands by in its `Stop` hook for its next direct item (ADR-0175 decision 1,
 /// t-6331).
 /// 35: `[quota.command]`, a tool's plan windows read from a command it offers (ADR-0091 Amendment A, t-6515).
-pub const ENGINE_VERSION: u32 = 35;
+/// 36: `[sessions] id_after`, a session id that is the part of the recorded one after a separator (ADR-0154, t-6786).
+pub const ENGINE_VERSION: u32 = 36;
 
 /// Longest stable agent-kind id. Kinds are ASCII, so this is both bytes and characters.
 pub const MAX_KIND_BYTES: usize = 64;
@@ -941,7 +942,15 @@ pub struct SessionsSpec {
     pub title_skip: Vec<String>,
     #[serde(default)]
     pub launch_args: bool,
+    /// Engine 36: the session's id is what follows the last `id_after` in the text at `id`, for a tool whose recorded id is a path such as
+    /// `<day>/sess_<id>` while its resume command takes the last part (WrongStack). Unset: the text at `id` as it is. The result still
+    /// passes the command-line check ([`MAX_SESSIONS_ID_AFTER`] bytes at most, no NUL).
+    #[serde(default)]
+    pub id_after: Option<String>,
 }
+
+/// The longest `[sessions] id_after`.
+pub const MAX_SESSIONS_ID_AFTER: usize = 8;
 
 impl SessionsSpec {
     /// The glob with `{home}` and `{config_dir}` replaced: `config_dir` is the account's folder when the agent starts in one.
@@ -2020,6 +2029,9 @@ impl Manifest {
                     (false, dir) => sp.glob.starts_with("{home}/") && dir.is_none(),
                 };
             let ok = glob_ok
+                && sp.id_after.as_ref().is_none_or(|a| {
+                    !a.is_empty() && a.len() <= MAX_SESSIONS_ID_AFTER && !a.contains('\0')
+                })
                 && path_ok(&sp.id)
                 && path_ok(&sp.cwd)
                 && (sp.time.is_empty() || path_ok(&sp.time))
@@ -4605,10 +4617,16 @@ mod usage_tests {
         let good = "[sessions]\nglob = \"{config_dir}/p/*/*.jsonl\"\nconfig_dir = \"{home}/.k\"\nid = \"sessionId\"\ncwd = \"cwd\"\n";
         let m = Manifest::parse(&format!("{base}{resume}{good}")).expect("valid sessions");
         let sp = m.sessions.expect("sessions");
-        assert!(!sp.title && !sp.launch_args);
+        assert!(!sp.title && !sp.launch_args && sp.id_after.is_none());
         assert_eq!(
             sp.expanded_glob("/h", None).as_deref(),
             Some("/h/.k/p/*/*.jsonl")
+        );
+        let with_after =
+            Manifest::parse(&format!("{base}{resume}{good}id_after = \"/\"\n")).expect("id_after");
+        assert_eq!(
+            with_after.sessions.expect("sessions").id_after.as_deref(),
+            Some("/")
         );
         for bad in [
             // No resume command: nothing to start a picked session with.
@@ -4625,6 +4643,8 @@ mod usage_tests {
             // A title needs the kind's `[reply]` rules.
             format!("{base}{resume}{good}title = true\n"),
             format!("{base}{resume}{good}title_skip = [\"\"]\n"),
+            format!("{base}{resume}{good}id_after = \"\"\n"),
+            format!("{base}{resume}{good}id_after = \"123456789\"\n"),
         ] {
             assert!(
                 matches!(Manifest::parse(&bad), Err(ManifestError::Invalid { field }) if field == "sessions"),

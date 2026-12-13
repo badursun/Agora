@@ -138,6 +138,14 @@ Where the build differs from the text above, by choice:
 - **Hub.** Both commands are forwarded only from the unscoped owner (`auth.forbidden` with the command's name otherwise), which also
   covers an owner limited to projects.
 
+- **WrongStack (2026-12-13, t-6786).** `[sessions]` is in its manifest, from step 1's facts checked on WrongStack 1.8.10: a session is
+  `~/.wrongstack/projects/<project>/sessions/<day>/sess_<id>.jsonl`, whose first line `session_start` has `id` (with the day, such as
+  `2026-12-06/sess_01M9…`) and `checkout` (the folder); `wstack --resume` takes that id with or without its day and appends a
+  `session_resumed` line to the same file (no new file), checked in setup mode with a scratch `WRONGSTACK_HOME`. The node puts only
+  ids of letters, digits, `.`, `_` and `-` on a command line (ADR-0060), so `[sessions] id_after = "/"` (engine 36) lists the
+  part after the day, `sess_01M9…`; the check itself is unchanged and judges the result. No `launch_args`: the options of a new launch
+  were not checked with `--resume`.
+
 ## Open questions
 
 - Decision 4: (a), (b) or (c)?
