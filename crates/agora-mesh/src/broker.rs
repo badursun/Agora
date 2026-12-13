@@ -3570,9 +3570,18 @@ impl Mesh {
         let held = self
             .tasks
             .get(&TaskId::new(id))
+            .filter(|rec| !rec.is_archived())
             .ok_or_else(|| MeshError::TaskUnknown(id.into()))?;
-        // `task_release` ends the claim only when `from` holds it now.
-        if held.project != project || !self.task_release(from, id) {
+        // Every refusal comes before the claim ends (F2746): a transfer the target cannot take leaves the holder its claim and says
+        // nothing. `from` must hold it now, its dependencies be done and the target may take it (as `task_claim` would, once open).
+        if held.project != project
+            || !matches!(held.task.state(), TaskState::Claimed(holder) if holder == from)
+        {
+            return Err(MeshError::NotTaskOwner(id.into()));
+        }
+        self.deps_done(id, held)?;
+        self.may_review(held, id, target)?;
+        if !self.task_release(from, id) {
             return Err(MeshError::NotTaskOwner(id.into()));
         }
         self.task_claim(target, id)?;
@@ -5610,6 +5619,47 @@ mod tests {
             acc.iter().all(|n| *n > 20) && refused.iter().all(|n| *n > 20),
             "the sweep reached too little: accepted {acc:?}, refused {refused:?}"
         );
+    }
+
+    /// F2746: a refused transfer is refused whole. The target may not take the task (here it authored what the task reviews), so the
+    /// holder keeps its claim and no event says otherwise; before, the claim was released first and the target's claim then failed.
+    #[test]
+    fn dispatch_transfer_refusal_preserves_holders_claim_and_emits_no_event_f2746() {
+        let mut m = mesh();
+        let (author, reviewer) = (id("a"), id("b"));
+        let t1 = m.task_create(&author, "work", "", &[]).unwrap();
+        m.task_claim(&author, t1.as_str()).unwrap();
+        m.task_complete(&author, t1.as_str(), "done").unwrap();
+        let t2 = m
+            .task_create_reviewing(&reviewer, "review", "", &[], t1.as_str())
+            .unwrap();
+        m.task_claim(&reviewer, t2.as_str()).unwrap();
+        m.take_events();
+        let err = m
+            .dispatch_transfer(
+                "p",
+                &reviewer,
+                &author,
+                t2.as_str(),
+                "note",
+                crate::dispatch::TransferLines::default(),
+            )
+            .unwrap_err();
+        assert!(matches!(err, MeshError::ReviewerIsAuthor { .. }), "{err:?}");
+        assert_eq!(m.task_holder("p", t2.as_str()), Some(&reviewer));
+        assert!(m.take_events().is_empty());
+        // An archived or another project's task is refused the same way, and a task the sender does not hold.
+        assert!(m
+            .dispatch_transfer(
+                "p",
+                &author,
+                &reviewer,
+                t2.as_str(),
+                "note",
+                crate::dispatch::TransferLines::default()
+            )
+            .is_err());
+        assert_eq!(m.task_holder("p", t2.as_str()), Some(&reviewer));
     }
 
     #[test]
