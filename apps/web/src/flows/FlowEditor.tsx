@@ -242,15 +242,15 @@ export function FlowEditor({ flow, text, bindings, disabled, onChange }: {
           })}
         </ol>
       </div>
-      {refused && chosen === undefined && <Refused error={refused} />}
+      {refused && chosen === undefined && <Refused flow={flow} error={refused} />}
     </div>
   );
 }
 
 /** Why the last change was not made, where the person made it: in the open step's details, else under the list. */
-function Refused({ error }: { error: FlowError }) {
+function Refused({ flow, error }: { flow: Flow; error: FlowError }) {
   return <p role="alert" className="flow-replace flow-edit__refused m-0" data-flow-edit-refused={error.code}>
-    <Icon name="warn" className="size-4 flex-none text-danger" />{t('flow-edit-refused', { reason: refusalLine(error) })}
+    <Icon name="warn" className="size-4 flex-none text-danger" />{t('flow-edit-refused', { reason: refusalLine(error, flow) })}
   </p>;
 }
 
@@ -277,8 +277,8 @@ function StepDetails({ flow, index, bindings, locked, apply, move, refused, wayE
     <div className="flow-edit__details" data-flow-edit-details={step.id}>
       <div className="flow-edit__fields empty:hidden"><StepFields flow={flow} step={step} bindings={bindings} locked={locked} set={set}
         refuse={(key) => apply({ ok: false, error: { code: 'invalid', at: step.id, key } })} /></div>
-      {ways.map((path) => <Way key={path} flow={flow} index={index} path={path} locked={locked} apply={apply} end={wayEnd(path)} />)}
-      {refused && <Refused error={refused} />}
+      {ways.map((path) => <Way key={path} flow={flow} index={index} bindings={bindings} path={path} locked={locked} apply={apply} end={wayEnd(path)} />)}
+      {refused && <Refused flow={flow} error={refused} />}
       <div className="flow-edit__actions">
         <Button size="sm" variant="ghost" disabled={locked || index === 0} data-flow-edit-up="" onClick={() => move(index, index - 1)}>
           <Icon name="arrowUp" className="size-3.5" />{t('flow-edit-up')}
@@ -391,8 +391,8 @@ function withSeconds(flow: Flow, index: number, seconds: number | undefined): Fl
 const NEW_WAIT_SECONDS = 600;
 
 /** One way of a step: where it goes, and for a loop its cap, note and way out. */
-function Way({ flow, index, path, locked, apply, end }: {
-  flow: Flow; index: number; path: EdgePath; locked: boolean; apply: (e: Edited) => void; end: Record<string, unknown>;
+function Way({ flow, index, bindings, path, locked, apply, end }: {
+  flow: Flow; index: number; bindings?: readonly FlowBinding[]; path: EdgePath; locked: boolean; apply: (e: Edited) => void; end: Record<string, unknown>;
 }) {
   const step = flow.steps[index]!;
   const edge: FlowEdge | undefined = edgeAt(step, path);
@@ -400,7 +400,7 @@ function Way({ flow, index, path, locked, apply, end }: {
   const optional = exhausted || path === 'given_back' || path === 'timeout' || path === 'returned';
   const back = edge !== undefined && !exhausted && isBackEdge(flow, index, edge);
   const name = (i: number) => {
-    const s = stepSentence(flow, i);
+    const s = stepSentence(flow, i, bindings);
     const text = s.code === undefined ? s.text : `${s.text} ${s.code}`;
     return `${i + 1} · ${text.length > 48 ? `${text.slice(0, 47)}…` : text}`;
   };

@@ -2,6 +2,7 @@
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '../i18n';
 import { commandWords, FlowEditor, hasComment, wholeNumber } from './FlowEditor';
 import { readFlow } from './flowRead';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
@@ -76,7 +77,7 @@ const type = (el: HTMLInputElement | null, value: string) => {
   act(() => { el!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
 };
 const order = () => qa('[data-flow-step]').map((li) => li.dataset.flowStep);
-afterEach(() => { host?.remove(); document.body.innerHTML = ''; });
+afterEach(() => { setLanguage('en'); host?.remove(); document.body.innerHTML = ''; });
 
 describe('the flow editor (t-6175)', () => {
   it('opens a step’s details under its row and points a way elsewhere, written back as the text', () => {
@@ -170,7 +171,7 @@ describe('the flow editor (t-6175)', () => {
     // The new step is the chosen one, its details open.
     expect(q('[data-flow-edit-details]')!.dataset.flowEditDetails).toBe('message');
     add();
-    click(item('Run a check'));
+    click(item('Run a check (with pass/fail)'));
     expect(order().slice(6, 10)).toEqual(['message', 'check', 'branch', 'wait-reviewer']);
     expect(latest).toContain('id = "branch"\nkind = "branch"\nif_true = "wait-reviewer"\nif_false = "wait-reviewer"');
   });
@@ -213,6 +214,20 @@ describe('the flow editor (t-6175)', () => {
     const returnedOption = q<HTMLSelectElement>('[data-flow-edit-way="returned"] [data-flow-edit-goes]')!.options[0]!;
     expect(returnedOption.textContent).toBe('this task leaves the flow');
   });
+
+  it('localizes role names in way target options, clarifies folder and Turkish wait labels (t-6972)', () => {
+    setLanguage('tr');
+    mount();
+    click(q('[data-flow-edit-step="2"]'));
+    expect(q('[data-flow-edit-details="wait-developer"]')!.textContent).toContain('Beklenecek durum');
+    expect(q<HTMLSelectElement>('[data-flow-edit-field="for"]')!.options[0]!.textContent).toBe('Raporlanana kadar');
+    const targetTexts = [...q<HTMLSelectElement>('[data-flow-edit-way="next"] [data-flow-edit-goes]')!.options].map((o) => o.textContent);
+    expect(targetTexts.some((s) => s?.includes('Geliştirici'))).toBe(true);
+    expect(targetTexts.some((s) => s?.includes('İnceleyen'))).toBe(true);
+    expect(targetTexts.some((s) => s?.includes('Developer') || s?.includes('Reviewer'))).toBe(false);
+    click(q('[data-flow-edit-step="3"]'));
+    expect(q('[data-flow-edit-details="tests"]')!.textContent).toContain('Klasör (. = proje klasörü)');
+  });
 });
 
 describe('dragging (t-6175 S3b)', () => {
@@ -245,6 +260,10 @@ describe('dragging (t-6175 S3b)', () => {
     pointer(end, 'pointerup', 10);
     expect(order()).toEqual(['take', 'c', 'b', 'no', 'yes', 'end']);
     expect(q('[data-flow-edit-refused]')!.dataset.flowEditRefused).toBe('edge');
+    const refusedText = q('[data-flow-edit-refused]')!.textContent ?? '';
+    expect(refusedText).toMatch(/Step \d+/);
+    expect(refusedText).not.toContain('if_true');
+    expect(refusedText).not.toContain('if_false');
   });
 
   it('points a way at the step its end is dropped on', () => {

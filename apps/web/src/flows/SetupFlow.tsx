@@ -26,21 +26,44 @@ const CHECKS: readonly number[] = [5, 10, 20, 60, 120];
 const CHOICE_KEY: Record<MachineFlowChoice, string> = { give_and_check: 'flow-machine-give-and-check', give: 'flow-machine-give', off: 'flow-machine-off' };
 const enc = new TextEncoder();
 
-/** A refusal of the window's reading, in words: the step and what is wrong. */
-export function refusalLine(e: FlowError): string {
-  const where = e.at ? t('flow-refused-at', { step: e.at }) : '';
+const FRIENDLY_KEY: Record<string, string> = {
+  next: 'flow-edit-way-next',
+  if_true: 'flow-edit-way-if-true',
+  if_false: 'flow-edit-way-if-false',
+  given_back: 'flow-edit-way-given-back',
+  timeout: 'flow-edit-way-timeout',
+  returned: 'flow-edit-way-returned',
+  argv: 'flow-edit-command',
+  dir: 'flow-edit-dir',
+  timeout_s: 'flow-edit-timeout',
+  seconds: 'flow-edit-seconds',
+};
+
+function friendlyKey(key: string | undefined, flow?: Flow): string {
+  if (!key) return '';
+  if (!flow) return key;
+  if (key.endsWith('.exhausted')) return t('flow-edit-way-exhausted');
+  const labelKey = FRIENDLY_KEY[key];
+  return labelKey ? t(labelKey) : key;
+}
+
+/** A refusal of the window's reading, in words: the step and what is wrong. When `flow` is known (visual editor), shows step number and plain field/way labels instead of raw TOML names. */
+export function refusalLine(e: FlowError, flow?: Flow): string {
+  const stepIndex = flow && e.at ? flow.steps.findIndex((s) => s.id === e.at) : -1;
+  const where = stepIndex >= 0 ? t('flow-refused-at-num', { n: stepIndex + 1 }) : e.at ? t('flow-refused-at', { step: e.at }) : '';
+  const key = friendlyKey(e.key, flow);
   const what = (() => {
     switch (e.code) {
       case 'too_large': return t('flow-refused-too-large');
       case 'not_text': case 'not_toml': return t('flow-refused-not-toml');
       case 'format': return t('flow-refused-format');
-      case 'unknown_key': return t('flow-refused-unknown-key', { key: e.key });
-      case 'missing': return t('flow-refused-missing', { key: e.key });
-      case 'invalid': return e.key === 'argv' ? t('flow-refused-argv') : t('flow-refused-invalid', { key: e.key });
+      case 'unknown_key': return t('flow-refused-unknown-key', { key });
+      case 'missing': return t('flow-refused-missing', { key });
+      case 'invalid': return e.key === 'argv' ? t('flow-refused-argv') : t('flow-refused-invalid', { key });
       case 'duplicate_id': return t('flow-refused-duplicate', { step: e.at });
-      case 'unknown_step': return t('flow-refused-unknown-step', { key: e.key });
-      case 'unknown_slot': return t('flow-refused-unknown-slot', { key: e.key });
-      case 'edge': return t('flow-refused-edge', { key: e.key });
+      case 'unknown_step': return t('flow-refused-unknown-step', { key });
+      case 'unknown_slot': return t('flow-refused-unknown-slot', { key });
+      case 'edge': return t('flow-refused-edge', { key });
       case 'branch': return t('flow-refused-branch');
       case 'unreachable': return t('flow-refused-unreachable');
     }
@@ -108,9 +131,10 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const turnOn = reviewOff ? source.reviewSwitch?.(flowKey) : undefined;
   const [askingReview, setAskingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string>();
+  const idleReason = idle ? t(idle.binding ? 'flow-setup-part-idle' : 'flow-setup-part-none', { part: slotWord(idle.slot, idle.binding && 'role' in idle.binding ? [idle.binding] : []) }) : undefined;
   const reason = !reading.ok ? t('flow-setup-text-refused')
-    : reviewOff ? t('flow-setup-review-off')
-    : idle ? t(idle.binding ? 'flow-setup-part-idle' : 'flow-setup-part-none', { part: slotWord(idle.slot, idle.binding && 'role' in idle.binding ? [idle.binding] : []) }) : undefined;
+    : reviewOff ? (idleReason ? `${t('flow-setup-review-off')} · ${idleReason}` : t('flow-setup-review-off'))
+    : idleReason;
   const replacing = current && current.state === 'enabled' ? current : undefined;
   const start = () => {
     if (!flow || reason || !source.enable) return;
@@ -243,14 +267,16 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
           <div className="flow-setup__foot">
             <span className="flow-setup__note"><Icon name="lock" className="size-3.5 flex-none" />{t('flow-setup-only-these')}</span>
             {reason && <span className={`flow-setup__reason ${reviewOff ? 'text-muted' : 'text-needs-you'}`} data-flow-setup-reason="">{reason}</span>}
-            {turnOn && <Button data-flow-review-on="" onClick={() => setAskingReview(true)}>{t('board-review-turn-on')}</Button>}
             {reviewError && <span role="alert" className="text-caption text-danger">{reviewError}</span>}
             <ReviewConfirm enabled open={askingReview} onCancel={() => setAskingReview(false)} onConfirm={() => {
               setAskingReview(false); setReviewError(undefined);
               turnOn?.(true).catch((e: unknown) => setReviewError(reviewRefusal(e)));
             }} />
-            <Button disabled={busy} onClick={onClose}>{t('team-cancel')}</Button>
-            <Button variant="primary" disabled={busy || !!reason || !source.enable} data-flow-start="" onClick={start}>{t('flow-setup-start')}</Button>
+            <span className="flow-setup__actions">
+              {turnOn && <Button data-flow-review-on="" onClick={() => setAskingReview(true)}>{t('board-review-turn-on')}</Button>}
+              <Button disabled={busy} onClick={onClose}>{t('team-cancel')}</Button>
+              <Button variant="primary" disabled={busy || !!reason || !source.enable} data-flow-start="" onClick={start}>{t('flow-setup-start')}</Button>
+            </span>
           </div>
         </div>
       </Dialog.Content>
@@ -263,7 +289,7 @@ function Limit({ label, value, values, disabled, onChange, data, word }: {
 }) {
   const id = useId();
   const all = values.includes(value) ? values : [...values, value].sort((a, b) => a - b);
-  return <label className="grid min-w-0 gap-1" htmlFor={id}>
+  return <label className="flow-limit" htmlFor={id}>
     <span className="text-caption text-muted">{label}</span>
     <select id={id} className="min-h-9 min-w-0 rounded-s border border-line bg-surface-1 px-2 text-sm pointer-coarse:min-h-11" value={value} disabled={disabled} data-flow-limit={data}
       onChange={(e) => onChange(Number(e.target.value))}>{all.map((v) => <option key={v} value={v}>{word ? word(v) : v}</option>)}</select>

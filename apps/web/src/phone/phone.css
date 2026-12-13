@@ -61,13 +61,15 @@ body {
   justify-content: center;
   gap: 2px;
   min-height: var(--tap);
-  min-width: var(--tap);
+  min-width: 0;
+  padding-inline: 2px;
   border-radius: var(--radius-s);
   color: var(--text-muted);
   font-size: var(--text-12);
   text-decoration: none;
   transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
 }
+.phone__nav > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phone__nav:hover, .phone__nav:active { background: var(--surface-2); color: var(--text); }
 .phone__nav:disabled { opacity: 0.4; }
 .phone__nav--primary { color: var(--accent); }

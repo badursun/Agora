@@ -1,0 +1,1 @@
+- The flow window's Turkish labels and target lists use Turkish role names, drag refusals name the step in words instead of file keys, the Add-step menu offers a branch, the Start button stays beside Cancel, the Turkish limits line up, and the "flow's file" wording is clearer.

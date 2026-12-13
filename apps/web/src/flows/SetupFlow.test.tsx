@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '../i18n';
 import { SetupFlowDialog } from './SetupFlow';
 import { DEMO_TEAM, fixedFlowSource } from './flowDemo';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
@@ -18,7 +19,7 @@ const setText = (el: HTMLTextAreaElement, value: string) => {
   const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
   act(() => { set.call(el, value); el.dispatchEvent(new Event('input', { bubbles: true })); });
 };
-afterEach(() => { host?.remove(); document.body.innerHTML = ''; });
+afterEach(() => { setLanguage('en'); host?.remove(); document.body.innerHTML = ''; });
 
 describe('Set up a flow (t-6005)', () => {
   it('draws the template, warns it replaces the flow in force, and keeps Start off while a part runs nobody', () => {
@@ -142,5 +143,25 @@ describe('Set up a flow (t-6005)', () => {
     act(() => q<HTMLButtonElement>('[data-flow-reset-go]')!.click());
     expect(q('[data-flow-reset-confirm]')).toBeNull();
     expect(document.querySelectorAll('[data-flow-step]')).toHaveLength(9);
+  });
+
+  it('shows both blocking reasons together, keeps footer actions grouped, and drops file wording (t-6972)', () => {
+    mount({ ...fixedFlowSource('p', AT), review: () => false });
+    const reason = q('[data-flow-setup-reason]')?.textContent ?? '';
+    expect(reason).toContain('Review is off for this project');
+    expect(reason).toContain('Reviewer has no running agent');
+    expect(reason).toContain(' · ');
+    expect(q('.flow-setup__actions [data-flow-start]')).not.toBeNull();
+    expect(document.querySelectorAll('.flow-limit')).toHaveLength(4);
+    expect(q('[data-flow-setup]')!.textContent).not.toContain('flow’s file');
+  });
+
+  it('localizes standard role slot labels in Turkish setup dialog (t-6972)', () => {
+    setLanguage('tr');
+    mount(fixedFlowSource('p', AT));
+    expect(q('[data-flow-part="developer"]')!.textContent).toContain('Geliştirici');
+    expect(q('[data-flow-part="reviewer"]')!.textContent).toContain('İnceleyen');
+    expect(q('[data-flow-part="developer"]')!.textContent).not.toContain('Developer');
+    expect(q('[data-flow-part="reviewer"]')!.textContent).not.toContain('Reviewer');
   });
 });

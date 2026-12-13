@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '../i18n';
 import { commandLine, edgePhrase, isBackEdge, loopPhrase, runPhrase, slotWord, stepSentence, type Flow } from './flow';
 import { LEAD_DEV_REVIEW as F, LEAD_DEV_REVIEW_BINDINGS as B } from './flowDemo';
+
+afterEach(() => { setLanguage('en'); });
 
 describe('a flow in words (t-6005)', () => {
   it('says each step of the template as a sentence, with slots as plain words', () => {
@@ -22,6 +25,10 @@ describe('a flow in words (t-6005)', () => {
     expect(slotWord('code_reviewer.two')).toBe('Code reviewer two');
     expect(slotWord('developer', [{ slot: 'developer', agent: { node: 'build', agent: 'a1', name: 'claude · violet' } }])).toBe('claude · violet');
     expect(stepSentence(F, 1).text).toBe('Give it to Developer');
+    setLanguage('tr');
+    expect(slotWord('developer')).toBe('Geliştirici');
+    expect(slotWord('reviewer')).toBe('İnceleyen');
+    expect(slotWord('code_reviewer.two')).toBe('Code reviewer two');
   });
 
   it('knows a back edge from a forward one and from an edge to a Take', () => {

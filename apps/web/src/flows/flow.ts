@@ -4,7 +4,7 @@
 // agent it is bound to, or as its own name in plain words. Pure: no I/O.
 import { t } from '../i18n';
 import { visible } from '../net/hidden';
-import type { TeamRoleName } from '../net/team';
+import { TEAM_ROLES, type TeamRoleName } from '../net/team';
 
 export interface FlowEdge {
   /** The target step's index in `Flow.steps`. */
@@ -43,11 +43,13 @@ export function isBackEdge(flow: Flow, from: number, edge: FlowEdge): boolean {
   return edge.to <= from && flow.steps[edge.to]?.kind !== 'take';
 }
 
-/** A slot in plain words: the role or agent it is bound to, else its own name with spaces for `-`, `_` and `.`. */
+/** A slot in plain words: the role or agent it is bound to, a known team role of the same name, else its own name with spaces for `-`, `_` and `.`. */
 export function slotWord(slot: string, bindings: readonly FlowBinding[] = []): string {
   const b = bindings.find((x) => x.slot === slot);
   if (b && 'role' in b) return t(`team-role-${b.role}`);
   if (b && 'agent' in b) return b.agent.name;
+  const role = TEAM_ROLES.find((r) => r === slot.replace(/-/g, '_'));
+  if (role) return t(`team-role-${role}`);
   const plain = slot.replace(/[-_.]+/g, ' ').trim();
   return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
