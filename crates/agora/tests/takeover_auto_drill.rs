@@ -23,12 +23,29 @@
 //! `AGORA_LAUNCHCTL` and an empty `AGORA_LAUNCH_AGENTS`), and every process is the test's own child or is ended by `agora down` in its
 //! scratch home.
 //!
-//! Not here, and why (each is proved where its rules live): A4 (an expired or withdrawn grant, a machine not on the list: no
-//! takeover), A6 (a standby paused under 90 s: nothing happens) and A7 (two machines only: automatic takeover cannot be switched on)
-//! are the rules `agora_core::auto_takeover` tests (`the_part_is_off_unless_signed_listed_distinct_and_unexpired`, the vote book and the
-//! every-assignment majority test) and the decision chain `standbyrun::tests::a_candidate_asks_only_when_its_takeover_would_pass` and
-//! `a_refused_takeover_spends_no_vote_and_sends_nothing`; a process-level "nothing happened" would only wait past the threshold to see
-//! the same refusals those tests assert exactly.
+//! Not here, and why. Each is proved where its rules live, or is not a drill of this rig:
+//! - **A4** (an expired or withdrawn grant, a machine not on the list: no takeover), **A6** (a standby paused under 90 s: nothing
+//!   happens) and **A7** (two machines only: automatic takeover cannot be switched on) are the rules `agora_core::auto_takeover` tests
+//!   (`the_part_is_off_unless_signed_listed_distinct_and_unexpired`, the vote book, the every-assignment majority test) and the decision
+//!   chain `standbyrun::tests::a_candidate_asks_only_when_its_takeover_would_pass` and `a_refused_takeover_spends_no_vote_and_sends_nothing`;
+//!   a process-level "nothing happened" would only wait past the threshold to see the same refusals those tests assert exactly.
+//! - **A3** (two candidates at once, one wins because one vote is given per epoch) is `a_member_votes_once_per_epoch_…` and the
+//!   every-assignment majority test. A candidate's wait is 90 s plus 30 s a place in the list, so in this rig laptop always asks before
+//!   desk; a real collision would need one standby paused just before its round, which is A5's shape.
+//! - **"The node follows the new hub"** is by design the owner's `agora node follow` with the fingerprint check (ADR-0086, an automatic
+//!   takeover's record is an ordinary one; runbook 3.4). After A1 only the winner's own node is connected to the new hub, and blackview's
+//!   and desk's stay down until it is run: the real run showed exactly that for 30 s. The follow itself is
+//!   `hub_takeover_standby.rs::a_second_standby_follows_the_new_hub_and_cannot_take_over_from_it`, and the winner's own node
+//!   `a_won_round_takes_over_starts_the_hub_and_follows_it`.
+//! - **"The agent keeps answering"** while the hub dies and a standby takes over (nodes are autonomous, invariant 1) is not asserted here;
+//!   it would need a project, a manifest and a repository on each node, which `takeover_drill.rs` (`full_takeover`) already has and
+//!   shows with its fake agent under load.
+//! - **A5** (a SIGSTOPped hub that wakes up, checks its lease and steps down) and **A2** (a hub cut from its standbys) need the *hub's*
+//!   lease clock scaled, a seam that is not built: the lease's 60 s window runs on the hub's monotonic clock (`lease_watch`), and A2
+//!   also needs a way to cut one process from the others on one host without root (a closed port cannot cut an established
+//!   replication connection). They stay unbuilt on the card (t-6793), with this reason, not faked.
+//! - The operating system's side of UDP 7446 (a firewall, Local Network, broadcast, the IPv6 group) is `vote_port_os.rs`, which the
+//!   Windows and macOS machines run.
 #![cfg(feature = "test-seams")]
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
