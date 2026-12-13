@@ -60,7 +60,8 @@ function firstBinding(slot: string, current?: ProjectFlow): FlowBinding | undefi
 function partRuns(binding: FlowBinding | undefined, team: FlowTeam | undefined): { runs: boolean; who?: string; role?: TeamRoleName } {
   if (!binding) return { runs: false };
   if ('role' in binding) {
-    const holder = team?.roles.find((r) => r.role === binding.role)?.agent;
+    const holders = team?.roles.filter((r) => r.role === binding.role) ?? [];
+    const holder = holders.find((r) => r.agent?.running)?.agent ?? holders[0]?.agent;
     return { runs: !!holder?.running, who: holder ? t('flow-part-who', { agent: visible(holder.name), machine: visible(holder.machine) }) : undefined, role: binding.role };
   }
   const agent = team?.agents.find((a) => a.node === binding.agent.node && a.agent === binding.agent.agent);

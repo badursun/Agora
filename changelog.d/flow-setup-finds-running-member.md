@@ -1,0 +1,1 @@
+- Setting up a flow finds a role's running agent even when a stopped one of the same role comes first in the team, instead of saying the role is not running.

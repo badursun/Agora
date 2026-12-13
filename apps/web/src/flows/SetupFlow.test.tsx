@@ -85,4 +85,20 @@ describe('Set up a flow (t-6005)', () => {
     expect(q('[data-flow-setup-reason]')?.textContent).toBe('The text is not a flow yet');
     expect(q<HTMLButtonElement>('[data-flow-start]')!.disabled).toBe(true);
   });
+
+  it('finds a running member of a role even when a stopped member precedes it (F2725)', () => {
+    const team = {
+      ...DEMO_TEAM,
+      roles: [
+        { role: 'developer' as const, agent: { name: 'old-dev', machine: 'Server', running: false } },
+        { role: 'developer' as const, agent: { name: 'live-dev', machine: 'Laptop', running: true } },
+        { role: 'reviewer' as const, agent: { name: 'rev', machine: 'Laptop', running: true } },
+      ],
+    };
+    mount({ ...fixedFlowSource('p', AT), team: () => team });
+    expect(q('[data-flow-part="developer"]')?.textContent).toContain('live-dev');
+    expect(q('[data-flow-part="developer"]')?.textContent).not.toContain('not running');
+    expect(q('[data-flow-setup-reason]')).toBeNull();
+    expect(q<HTMLButtonElement>('[data-flow-start]')!.disabled).toBe(false);
+  });
 });
