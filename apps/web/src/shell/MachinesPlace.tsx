@@ -50,7 +50,7 @@ function MachineRow({ m, agents, now, open, current, names, owner, hub }: { m: M
           {!m.online && <Pill tone="plain">{offlineWord(m)}</Pill>}
         </div>
         <div className="text-xs text-muted"><MachineFacts m={m} now={now} /></div>
-        <JoinAgain m={m} owner={owner} hub={hub} />
+        <JoinAgain m={m} owner={owner} hub={hub} now={now} />
         <MachineTypingLine typing={m.typing} online={m.online} lastSeenMs={m.lastSeenMs} now={now} />
         <MachineKeptTeams kept={m.keptTeams} machine={m.name} names={names} />
         <MachineGauges figures={m.machine} online={m.online} now={now} />

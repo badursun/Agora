@@ -37,3 +37,33 @@ describe.each(['en', 'tr'] as const)('a machine that needs to join again (t-6183
     expect(offlineWord({})).toBe(t('shell-machine-offline'));
   });
 });
+
+describe.each(['en', 'tr'] as const)('a machine whose certificate is about to end (t-6766) in %s', (lang) => {
+  const ending = { id: 'laptop-2', name: 'Laptop', certEndingMs: ENDED };
+  const before = ENDED - 5 * 86_400_000;
+  it('the owner gets a calm notice with the date and the same two commands', () => {
+    setLanguage(lang);
+    const date = new Intl.DateTimeFormat(lang, { dateStyle: 'medium' }).format(ENDED);
+    const out = renderToStaticMarkup(<JoinAgain m={ending} owner now={before} />);
+    expect(out).toContain(html(t('machine-cert-ending', { date })));
+    expect(out).toContain(html(t('machine-cert-ending-why')));
+    expect(out).not.toContain('kit-tone-needs');
+    expect(out).not.toContain(html(t('machine-join-again')));
+    expect(out).toContain('agora hub code');
+    expect(out).toContain('--id laptop-2');
+  });
+
+  it('a member only reads that the owner can; an end that has passed, or no clock, says nothing', () => {
+    setLanguage(lang);
+    expect(renderToStaticMarkup(<JoinAgain m={ending} owner={false} now={before} />)).toContain(html(t('machine-join-again-member')));
+    expect(renderToStaticMarkup(<JoinAgain m={ending} owner now={ENDED} />)).toBe('');
+    expect(renderToStaticMarkup(<JoinAgain m={ending} owner />)).toBe('');
+  });
+
+  it('an ended certificate still shows the needs-to-join-again card, never the notice', () => {
+    setLanguage(lang);
+    const out = renderToStaticMarkup(<JoinAgain m={{ ...lapsed, certEndingMs: ENDED + 1 }} owner now={ENDED - 1} />);
+    expect(out).toContain(html(t('machine-join-again')));
+    expect(out).toContain('kit-tone-needs');
+  });
+});

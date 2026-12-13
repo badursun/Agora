@@ -11,15 +11,21 @@ import type { MachineModel } from '../net/view';
 /** The short word for an offline machine in a list: "needs to join again" when it does, else "offline". */
 export const offlineWord = (m: Pick<MachineModel, 'certEndedMs'>) => t(m.certEndedMs !== undefined ? 'shell-machine-join-again' : 'shell-machine-offline');
 
-export function JoinAgain({ m, owner, hub }: { m: Pick<MachineModel, 'id' | 'name' | 'certEndedMs'>; owner: boolean;
+export function JoinAgain({ m, owner, hub, now }: { m: Pick<MachineModel, 'id' | 'name' | 'certEndedMs' | 'certEndingMs'>; owner: boolean;
   /** The name of the machine that runs your Agora, when the window knows it (`hubLocal`). */
-  hub?: string }) {
-  if (m.certEndedMs === undefined) return null;
-  const date = new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium' }).format(m.certEndedMs);
+  hub?: string;
+  /** t-6766: the window's clock, for a certificate that is about to end and has not renewed (`certEndingMs`): a calm notice while its end
+   * is still to come, with the same two commands. Without it only an ended certificate shows. */
+  now?: number }) {
+  const ended = m.certEndedMs !== undefined;
+  const ending = !ended && m.certEndingMs !== undefined && now !== undefined && m.certEndingMs > now;
+  const at = ended ? m.certEndedMs : ending ? m.certEndingMs : undefined;
+  if (at === undefined) return null;
+  const date = new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium' }).format(at);
   const host = typeof window !== 'undefined' && window.location?.host ? window.location.host : 'HUB:7443';
   return (
-    <Callout tone={owner ? 'needs' : 'info'} icon="machine" title={t('machine-join-again')}>
-      <p className="m-0">{t('machine-join-again-why', { date })}</p>
+    <Callout tone={owner && ended ? 'needs' : 'info'} icon="machine" title={ended ? t('machine-join-again') : t('machine-cert-ending', { date })}>
+      <p className="m-0">{ended ? t('machine-join-again-why', { date }) : t('machine-cert-ending-why')}</p>
       {owner
         ? <>
           <ol className="join-again__steps">

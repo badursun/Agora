@@ -141,6 +141,11 @@ function demoJoinAgain(): boolean {
   try { return new URLSearchParams(location.search).has('demo-join-again'); } catch { return false; }
 }
 
+/** `?demo-cert-ending` (screenshots only, t-6766): "Windows PC" (offline, so it cannot renew) has a certificate that ends in 12 days. */
+function demoCertEnding(): boolean {
+  try { return new URLSearchParams(location.search).has('demo-cert-ending'); } catch { return false; }
+}
+
 /** `?demo-no-mail` (screenshots only, ADR-0175 decision 6, t-6332 slice C): each running agent says how mail reaches it, and
  * "wrongstack · rose" has no mesh tool, so its machine says nothing can reach it ("Can't receive mail"). */
 export function demoNoMail(): boolean {
@@ -190,7 +195,8 @@ export const demoMachines = [
       ? { state: 'behind' as const, sinceMs: Date.now() - 120_000 }
       : { state: 'up-to-date' as const, sinceMs: Date.now() - 3_600_000 } },
   { id: 'winpc', name: 'Windows PC', os: 'windows', online: false, agentsRunning: 0, lastSeenMs: 0,
-    ...(demoJoinAgain() ? { lastSeenMs: Date.now() - 9 * 86_400_000, certEndedMs: Date.now() - 3 * 86_400_000 } : {}) },
+    ...(demoJoinAgain() ? { lastSeenMs: Date.now() - 9 * 86_400_000, certEndedMs: Date.now() - 3 * 86_400_000 } : {}),
+    ...(demoCertEnding() ? { lastSeenMs: Date.now() - 3 * 3_600_000, certEndingMs: Date.now() + 12 * 86_400_000 } : {}) },
 ];
 export const demoProjects = [
   { node: 'laptop', projectId: 'p1', label: 'login-fix', path: '/home/dev/login-fix' },

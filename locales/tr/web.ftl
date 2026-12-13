@@ -303,6 +303,8 @@ machine-join-again-step-code = Agora'nızı çalıştıran makinede bir kod olu�
 machine-join-again-step-code-on = Agora'nızı çalıştıran makinede ({ $hub }) bir kod oluşturun:
 machine-join-again-step-enroll = { $name } üzerinde bu komutu o kodla çalıştırın:
 machine-join-again-kept = Ajanları ve tuttuğu işler korunur. Yeniden başlatmadan bir dakika içinde yeniden bağlanır.
+machine-cert-ending = Sertifikası { $date } tarihinde sona erecek
+machine-cert-ending-why = Bir makine sertifikasını sona ermeden yaklaşık bir ay önce yeniler; bu makine henüz yenilemedi. Böyle kalırsa o günden sonra bağlanamaz: ondan önce yeniden katın.
 # The Agents list: an offline machine's row ends with how long it has been away ("offline · 2 hr").
 explorer-offline-for = çevrimdışı · { $when }
 machine-agents =

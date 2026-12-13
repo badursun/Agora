@@ -371,7 +371,7 @@ function MachineCard({ m, now, focused, agents, keptNames, share, onForget, onSt
         <Menu label={t('machine-more', { name: visible(m.name) })} items={more}><Icon name="more" /></Menu>
       </div>
     </> : <>
-      <JoinAgain m={m} owner={owner} hub={hubMachineName} />
+      <JoinAgain m={m} owner={owner} hub={hubMachineName} now={now} />
       {m.machine && <MachineGauges figures={m.machine} online={false} now={now} />}
       {/* t-601: a Mac that has not come back from restarting into an update may lack the Local Network permission; the window can only guess. */}
       {localNetworkHint(m, now) && <Callout tone="info" icon="warn" title={t('machine-local-network-title', { name: isolated(m.name) })}>

@@ -316,6 +316,8 @@ machine-join-again-step-code = On the machine that runs your Agora, make a code:
 machine-join-again-step-code-on = On the machine that runs your Agora ({ $hub }), make a code:
 machine-join-again-step-enroll = On { $name }, run this with that code:
 machine-join-again-kept = Its agents and the work it kept stay. It connects again within a minute, with no restart.
+machine-cert-ending = Its certificate ends on { $date }
+machine-cert-ending-why = A machine renews its certificate about a month before the end, and this one has not. If it stays so, it cannot connect after that day: join it again before then.
 # The Agents list: an offline machine's row ends with how long it has been away ("offline · 2 hr").
 explorer-offline-for = offline · { $when }
 machine-agents =

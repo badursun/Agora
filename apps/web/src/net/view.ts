@@ -43,7 +43,7 @@ import type { InstallFinished } from './agentInstall';
 import type { SelfUpdateFinished, SelfUpdateLine } from './agentSelfUpdate';
 import { applyTeamChanged, keepTeam, roleOf, runHex, teamKey, teamOf, type TeamRoleName, type TeamV } from './team';
 import { applyTeamStatementRefused, keepRefusedBy, refusedOnMachine, type TeamRefusals, type TeamRefusalV } from './teamRefused';
-import { certEnded } from './certLapse';
+import { certEnded, certEnding } from './certLapse';
 export { HIDDEN_RANGES, visible } from './hidden';
 
 type Ev = agora.v1.Event.$Properties;
@@ -1774,7 +1774,15 @@ export interface MachineModel { id: string; name: string; /** ADR-0070: the gene
   keptTeams?: TeamRefusalV[];
   /** t-6183 (M7.3): when its certificate ended, set only while it needs to join again (`net/certLapse.ts`): offline since before that
    * end, and the end the hub's word after it. */
-  certEndedMs?: number }
+  certEndedMs?: number;
+  /** t-6766: when its certificate ends, set only while the hub's snapshot shows it within 28 days of its end and not renewed
+   * (`net/certLapse.ts`); the window checks it is still to come. */
+  certEndingMs?: number }
+
+function certEndingOf(n: NodeV, snapshotAtMs: number | undefined): { certEndingMs?: number } {
+  const ending = certEnding(n, snapshotAtMs);
+  return ending === undefined ? {} : { certEndingMs: ending };
+}
 
 function certEndedOf(n: NodeV, snapshotAtMs: number | undefined): { certEndedMs?: number } {
   const ended = certEnded(n, snapshotAtMs);
@@ -1789,7 +1797,7 @@ function keptTeamsOf(v: View, id: string): { keptTeams?: TeamRefusalV[] } {
 // Online machines first, then by name.
 export function machines(v: View): MachineModel[] {
   return [...v.nodes.entries()]
-    .map(([id, n]) => ({ id, name: visible(n.displayName || n.hostname || id), ...(n.displayName ? { displayName: visible(n.displayName) } : {}), ...(n.displayName && n.hostname && n.hostname !== n.displayName ? { hostname: visible(n.hostname) } : {}), os: visible(n.os), online: n.online, agentsRunning: n.agentsRunning, lastSeenMs: n.lastEventMs, memoryBytes: n.memoryBytes, build: n.build === undefined ? undefined : visible(n.build), terminalsOpen: n.terminalsOpen, binary: n.binary === undefined ? undefined : visible(n.binary), ...(n.machine ? { machine: { ...n.machine, disks: n.machine.disks.map((d) => ({ ...d, mount: visible(d.mount) })) } } : {}), ...(n.capabilities ? { capabilities: n.capabilities } : {}), ...(n.releaseTarget ? { releaseTarget: visible(n.releaseTarget) } : {}), ...(n.updateChannel ? { updateChannel: visible(n.updateChannel) } : {}), ...(n.takesUpdates ? { takesUpdates: true } : {}), ...(n.update ? { update: n.update } : {}), ...(n.hubLocal ? { hubLocal: true } : {}), ...(n.updateAuto ? { updateAuto: n.updateAuto } : {}), ...(n.updateAutoOff ? { updateAutoOff: n.updateAutoOff } : {}), ...(n.takeOver ? { takeOver: n.takeOver } : {}), ...(n.following ? { following: n.following } : {}), ...(n.missingProjects ? { missingProjects: n.missingProjects } : {}), ...(n.rootStep && n.rootStep.build !== n.build ? { rootStep: { build: visible(n.rootStep.build), command: n.rootStep.command } } : {}), ...(n.typing ? { typing: n.typing } : {}), ...(n.linkGen ? { linkGen: n.linkGen } : {}), ...keptTeamsOf(v, id), ...certEndedOf(n, v.snapshotAtMs) }))
+    .map(([id, n]) => ({ id, name: visible(n.displayName || n.hostname || id), ...(n.displayName ? { displayName: visible(n.displayName) } : {}), ...(n.displayName && n.hostname && n.hostname !== n.displayName ? { hostname: visible(n.hostname) } : {}), os: visible(n.os), online: n.online, agentsRunning: n.agentsRunning, lastSeenMs: n.lastEventMs, memoryBytes: n.memoryBytes, build: n.build === undefined ? undefined : visible(n.build), terminalsOpen: n.terminalsOpen, binary: n.binary === undefined ? undefined : visible(n.binary), ...(n.machine ? { machine: { ...n.machine, disks: n.machine.disks.map((d) => ({ ...d, mount: visible(d.mount) })) } } : {}), ...(n.capabilities ? { capabilities: n.capabilities } : {}), ...(n.releaseTarget ? { releaseTarget: visible(n.releaseTarget) } : {}), ...(n.updateChannel ? { updateChannel: visible(n.updateChannel) } : {}), ...(n.takesUpdates ? { takesUpdates: true } : {}), ...(n.update ? { update: n.update } : {}), ...(n.hubLocal ? { hubLocal: true } : {}), ...(n.updateAuto ? { updateAuto: n.updateAuto } : {}), ...(n.updateAutoOff ? { updateAutoOff: n.updateAutoOff } : {}), ...(n.takeOver ? { takeOver: n.takeOver } : {}), ...(n.following ? { following: n.following } : {}), ...(n.missingProjects ? { missingProjects: n.missingProjects } : {}), ...(n.rootStep && n.rootStep.build !== n.build ? { rootStep: { build: visible(n.rootStep.build), command: n.rootStep.command } } : {}), ...(n.typing ? { typing: n.typing } : {}), ...(n.linkGen ? { linkGen: n.linkGen } : {}), ...keptTeamsOf(v, id), ...certEndedOf(n, v.snapshotAtMs), ...certEndingOf(n, v.snapshotAtMs) }))
     .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
