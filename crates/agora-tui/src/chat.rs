@@ -260,12 +260,19 @@ pub fn complete_slash(commands: &[AgentCommand], typed: &str) -> Option<String> 
     Some(format!("/{name} "))
 }
 
+/// The rows of a tool call's output shown under its line while it is folded (the window folds it the same way), and the most rows shown
+/// when `/output` unfolds it (the node bounds the output at 16 KiB, which could be thousands of one-character rows).
+pub const OUTPUT_PREVIEW_ROWS: usize = 6;
+pub const OUTPUT_MAX_ROWS: usize = 200;
+
 /// How the conversation is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct View {
     /// The agent's thinking is shown (`/thinking`); by default each thought is one line saying it is hidden (ADR-0090 security: shown
     /// only on the user's request).
     pub thoughts: bool,
+    /// Every row of a tool call's output is shown (`/output`); by default the first [`OUTPUT_PREVIEW_ROWS`] and how many more there are.
+    pub output: bool,
     /// The entries are kept with [`merge`], so a tool call's status, a plan's steps and a permission's outcome are their latest:
     /// they are shown. A caller that keeps only the first version of an entry leaves this off, and those stay unsaid.
     pub rich: bool,
@@ -297,10 +304,14 @@ pub fn body(e: &ChatEntry, view: View, t: Text<'_>) -> Option<String> {
                     .trim_end()
                     .to_string(),
             };
-            match tool_status(e, view.turn_over, t) {
-                Some(s) => Some(format!("{line} · {s}")),
-                None => Some(line),
-            }
+            let line = match tool_status(e, view.turn_over, t) {
+                Some(s) => format!("{line} · {s}"),
+                None => line,
+            };
+            Some(match tool_output(e, view, t) {
+                Some(rows) => format!("{line}\n{rows}"),
+                None => line,
+            })
         }
         ChatKind::Plan if view.rich && !e.plan_steps.is_empty() => {
             let mut rows = vec![t(key!("tui-chat-plan"), &[])];
@@ -347,6 +358,41 @@ pub fn body(e: &ChatEntry, view: View, t: Text<'_>) -> Option<String> {
     }
 }
 
+/// ADR-0090 TUI slice 4: what a tool call printed or returned, folded under its line: the first [`OUTPUT_PREVIEW_ROWS`] rows and how many
+/// more there are, or with `view.output` every row up to [`OUTPUT_MAX_ROWS`]. The output is the agent's, untrusted: each row goes through
+/// [`plain`], and a row is cut to the width by whoever draws it. `None` when the call printed nothing.
+fn tool_output(e: &ChatEntry, view: View, t: Text<'_>) -> Option<String> {
+    // Blank rows at the end say nothing.
+    let text = e.output.trim_end();
+    if text.is_empty() {
+        return None;
+    }
+    let total = text.lines().count();
+    let shown = if view.output {
+        OUTPUT_MAX_ROWS
+    } else {
+        OUTPUT_PREVIEW_ROWS
+    };
+    let mut rows: Vec<String> = text.lines().take(shown).map(plain).collect();
+    if total > shown {
+        let more = Arg::Num(i64::try_from(total - shown).unwrap_or(i64::MAX));
+        rows.push(t(
+            if view.output {
+                key!("tui-chat-output-rest")
+            } else {
+                key!("tui-chat-output-more")
+            },
+            &[("count", more)],
+        ));
+    } else if view.output && total > OUTPUT_PREVIEW_ROWS {
+        rows.push(t(key!("tui-chat-output-fold"), &[]));
+    }
+    if e.output_truncated {
+        rows.push(t(key!("tui-chat-output-cut"), &[]));
+    }
+    Some(rows.join("\n"))
+}
+
 /// A tool call's status in words, with its duration once it ended. `None` when the node said nothing about it.
 fn tool_status(e: &ChatEntry, turn_over: bool, t: Text<'_>) -> Option<String> {
     let status = ToolStatus::try_from(e.status).unwrap_or(ToolStatus::Unspecified);
@@ -386,6 +432,9 @@ pub enum Ask {
     Stop { drop_queue: bool },
     /// `/thinking`: show or hide the agent's thinking.
     Thinking,
+    /// `/output`: show every row of the tool calls' output, or fold it to its first rows again. Read only from a node that speaks the
+    /// rich form ([`is_rich`]), the only one that sends a call's output.
+    Output,
     /// `/effort ...` or `/set ...`.
     Config(ConfigAsk),
 }
@@ -436,6 +485,7 @@ pub fn ask(
         ("/stop", []) if rich => Ask::Stop { drop_queue: false },
         ("/stop", ["all"]) if rich => Ask::Stop { drop_queue: true },
         ("/thinking", []) => Ask::Thinking,
+        ("/output", []) if rich => Ask::Output,
         ("/effort" | "/set", _) if options.is_empty() => Ask::Other,
         ("/effort", value) => {
             let effort = options

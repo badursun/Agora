@@ -365,6 +365,7 @@ fn conversation_frame(say: &Say, c: &Console, p: &ChatPane, pane: Area) -> Conve
         size: (usize::from(pane.width), room.max(2)),
         view: agora_tui::chat::View {
             thoughts: p.thoughts,
+            output: p.output,
             rich: agora_tui::chat::is_rich(&p.entries, &p.options),
             turn_over,
         },
@@ -404,6 +405,8 @@ pub(super) struct ChatPane {
     /// ADR-0090: the commands the agent offers (`AgentCommands`), for the `/` rows under the line being typed.
     pub(super) commands: Vec<agora_protocol::v1::AgentCommand>,
     pub(super) thoughts: bool,
+    /// ADR-0090 TUI slice 4: every row of a tool call's output is shown (`/output`), not its first rows.
+    pub(super) output: bool,
     /// M3.3: the pages read from the machine before what the live conversation holds.
     pub(super) older: agora_tui::chat::Older,
 }
@@ -462,6 +465,7 @@ pub(super) fn follow_chat(
                     .cloned()
                     .unwrap_or_default(),
                 thoughts: false,
+                output: false,
                 older: agora_tui::chat::Older::default(),
             });
             *failed = None;
@@ -556,7 +560,9 @@ pub(super) fn passes_a_request(pane: &ChatPane) -> bool {
             pane.confirming.as_deref(),
             agora_tui::chat::is_rich(&pane.entries, &pane.options),
         ),
-        agora_tui::chat::Ask::Stop { .. } | agora_tui::chat::Ask::Thinking
+        agora_tui::chat::Ask::Stop { .. }
+            | agora_tui::chat::Ask::Thinking
+            | agora_tui::chat::Ask::Output
     )
 }
 
@@ -632,7 +638,7 @@ pub(super) fn turn_command(
                 TurnDone::Nothing
             },
         ),
-        Ask::Thinking | Ask::Other => (String::new(), TurnDone::Nothing),
+        Ask::Thinking | Ask::Output | Ask::Other => (String::new(), TurnDone::Nothing),
     }
 }
 
@@ -655,6 +661,11 @@ pub(super) fn chat_send(
         agora_tui::chat::Ask::Other => {}
         agora_tui::chat::Ask::Thinking => {
             pane.thoughts = !pane.thoughts;
+            pane.note.clear();
+            return;
+        }
+        agora_tui::chat::Ask::Output => {
+            pane.output = !pane.output;
             pane.note.clear();
             return;
         }

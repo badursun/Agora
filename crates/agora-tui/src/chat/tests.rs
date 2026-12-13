@@ -147,6 +147,106 @@ fn rich_is_what_only_a_rich_node_sends() {
     ));
 }
 
+fn call_with_output(output: &str) -> ChatEntry {
+    let mut e = entry(
+        1,
+        ChatKind::ToolCall,
+        r#"{"tool":"Run","arguments":{"command":"cargo test"}}"#,
+    );
+    e.status = ToolStatus::Completed as i32;
+    e.output = output.into();
+    e
+}
+
+/// ADR-0090 TUI slice 4: what a call printed is under its line, its first rows with how many more there are; `/output` shows them all.
+#[test]
+fn a_tool_calls_output_is_folded_under_its_line_and_output_unfolds_it() {
+    let rich = View {
+        rich: true,
+        ..View::default()
+    };
+    let all = View {
+        output: true,
+        ..rich
+    };
+    let ten: String = (1..=10).map(|n| format!("row {n}\n")).collect();
+    let e = call_with_output(&ten);
+    let folded = body(&e, rich, &t).unwrap();
+    let rows: Vec<&str> = folded.split('\n').collect();
+    // The call's own line first, six rows, then how many more.
+    assert!(rows[0].ends_with("tui-tool-status-done"), "{rows:?}");
+    assert_eq!(
+        rows[1..=6],
+        ["row 1", "row 2", "row 3", "row 4", "row 5", "row 6"]
+    );
+    assert_eq!(rows[7], "tui-chat-output-more[count=4]");
+    assert_eq!(rows.len(), 8);
+    let open = body(&e, all, &t).unwrap();
+    let rows: Vec<&str> = open.split('\n').collect();
+    assert_eq!(rows[1..=10].last(), Some(&"row 10"));
+    assert_eq!(rows[11], "tui-chat-output-fold");
+    assert_eq!(rows.len(), 12);
+    // Six rows or fewer: nothing to fold, nothing said about more; blank rows at the end are not rows.
+    let six = call_with_output("a\nb\nc\nd\ne\nf\n\n\n");
+    let said = body(&six, rich, &t).unwrap();
+    assert_eq!(said.split('\n').count(), 7, "{said}");
+    assert!(!said.contains("tui-chat-output"), "{said}");
+    assert_eq!(body(&six, all, &t).unwrap(), said);
+    // Nothing printed: the line alone, as before. A call kept without the rich form shows no output at all.
+    assert_eq!(
+        body(&call_with_output(""), rich, &t)
+            .unwrap()
+            .split('\n')
+            .count(),
+        1
+    );
+    assert_eq!(
+        body(&call_with_output("  \n\n"), rich, &t)
+            .unwrap()
+            .split('\n')
+            .count(),
+        1
+    );
+    assert_eq!(body(&e, View::default(), &t), None);
+    // Cut by the node: say so, folded or not.
+    let mut cut = call_with_output("one\ntwo");
+    cut.output_truncated = true;
+    assert!(body(&cut, rich, &t)
+        .unwrap()
+        .ends_with("\ntui-chat-output-cut"));
+    // Unfolded is bounded too: a node's 16 KiB can be thousands of rows.
+    let many: String = (1..=300).map(|n| format!("r{n}\n")).collect();
+    let open = body(&call_with_output(&many), all, &t).unwrap();
+    let rows: Vec<&str> = open.split('\n').collect();
+    assert_eq!(rows.len(), 1 + 200 + 1);
+    assert_eq!(rows[201], "tui-chat-output-rest[count=100]");
+}
+
+/// What the agent printed is its text: an escape sequence, a bidirectional override or a hidden character is never passed through.
+#[test]
+fn a_tool_calls_output_is_shown_as_plain_text() {
+    let rich = View {
+        rich: true,
+        ..View::default()
+    };
+    let e = call_with_output("ok \u{1b}[31mred\u{1b}[0m\u{202e}gnp\u{7}\nnext\u{200b}row");
+    let said = body(&e, rich, &t).unwrap();
+    for row in said.split('\n').skip(1) {
+        assert!(row.chars().all(|c| !c.is_control()), "{row:?}");
+        assert!(!row.contains('\u{202e}'), "{row:?}");
+    }
+    assert!(said.contains("[31mred"), "{said}");
+    assert!(!said.contains('\u{200b}'), "{said:?}");
+}
+
+#[test]
+fn output_is_read_only_from_a_node_that_sends_it() {
+    assert_eq!(ask("/output", &[], None, true), Ask::Output);
+    assert_eq!(ask("  /output ", &[], None, true), Ask::Output);
+    assert_eq!(ask("/output", &[], None, false), Ask::Other);
+    assert_eq!(ask("/output now", &[], None, true), Ask::Other);
+}
+
 #[test]
 fn thinking_is_hidden_until_asked() {
     let e = entry(1, ChatKind::Thought, "secret plan\n");

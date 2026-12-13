@@ -1082,6 +1082,7 @@ pub fn chat_archive_rows(
         crate::chat::View {
             rich: crate::chat::is_rich(entries, &[]),
             thoughts: false,
+            output: false,
             turn_over: true,
         },
         &[],

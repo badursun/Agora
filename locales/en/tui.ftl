@@ -767,6 +767,17 @@ tui-chat-hint-rich = Type a request and press Enter · /mode, /model, /effort or
 tui-chat-thought = thinking (hidden; /thinking shows it)
 tui-chat-thought-plain = thinking (hidden)
 tui-chat-thought-shown = thinking:
+## ADR-0090 TUI slice 4: what a tool call printed, folded under its line.
+tui-chat-output-more = { $count ->
+    [one] 1 more row (/output shows all)
+   *[other] { $count } more rows (/output shows all)
+}
+tui-chat-output-rest = { $count ->
+    [one] 1 more row not shown
+   *[other] { $count } more rows not shown
+}
+tui-chat-output-fold = (/output folds it)
+tui-chat-output-cut = (the machine cut the rest of the output)
 tui-chat-queued = (waits until this turn ends)
 tui-chat-permission = asked for your permission
 tui-chat-permission-pending = asks for your permission

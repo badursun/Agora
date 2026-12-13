@@ -3318,6 +3318,63 @@ mod viewer_console_tests {
         assert_eq!(pane.typed, b"/reab");
     }
 
+    /// ADR-0090 TUI slice 4: in the chat tab a tool call's output shows its first rows with how many more there are, `/output` shows
+    /// them all and again folds them, and nothing is sent for it.
+    #[test]
+    fn the_chat_tab_folds_a_tool_calls_output_and_output_unfolds_it() {
+        use agora_protocol::v1::{ChatEntry, ChatKind, ChatRole, ToolStatus};
+        let say = Say(agora_i18n::Catalog::english());
+        let h = hub(PersonRoleOnHub::Member);
+        let mut session = Session::connect(&h.hub, "token").unwrap();
+        let mut c = console();
+        connected_role(&mut session, &mut c);
+        if let Some(s) = c.snapshot.as_mut() {
+            s.approvals.clear();
+        }
+        let (_tx, rx) = mpsc::channel::<u8>();
+        let mut pane = chat_pane(&c);
+        pane.entries = vec![ChatEntry {
+            entry_id: 1,
+            role: ChatRole::Agent as i32,
+            kind: ChatKind::ToolCall as i32,
+            text: r#"{"tool":"Run","arguments":{"command":"cargo test"}}"#.into(),
+            call_id: "c1".into(),
+            status: ToolStatus::Completed as i32,
+            output: (1..=12).map(|n| format!("line {n} of it\n")).collect(),
+            ..Default::default()
+        }];
+        let area = Area::new(0, 0, 100, 40);
+        let drawn = conversation_lines(&say, &c, &pane, area);
+        assert!(
+            drawn.iter().any(|l| l.contains("line 6 of it")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn.iter().all(|l| !l.contains("line 7 of it")),
+            "{drawn:?}"
+        );
+        assert!(drawn.iter().any(|l| l.contains("6 more rows")), "{drawn:?}");
+        for b in b"/output\r" {
+            chat_input(&say, &mut session, &rx, &mut c, &mut pane, &[*b]);
+        }
+        assert!(pane.output && pane.typed.is_empty() && pane.note.is_empty());
+        let drawn = conversation_lines(&say, &c, &pane, area);
+        assert!(
+            drawn.iter().any(|l| l.contains("line 12 of it")),
+            "{drawn:?}"
+        );
+        assert!(drawn.iter().all(|l| !l.contains("more rows")), "{drawn:?}");
+        for b in b"/output\r" {
+            chat_input(&say, &mut session, &rx, &mut c, &mut pane, &[*b]);
+        }
+        assert!(!pane.output);
+        let drawn = conversation_lines(&say, &c, &pane, area);
+        assert!(
+            drawn.iter().all(|l| !l.contains("line 12 of it")),
+            "{drawn:?}"
+        );
+    }
+
     /// ADR-0090 step 7 in the chat tab: `/thinking` shows and hides the thinking, `/effort` and `/set` are read against the agent's
     /// settings (one that acts without asking is typed twice), and the line above the conversation says the effort; nothing of this is
     /// sent as a request.
@@ -3827,6 +3884,7 @@ mod viewer_console_tests {
             options: Vec::new(),
             commands: Vec::new(),
             thoughts: false,
+            output: false,
             older: agora_tui::chat::Older::default(),
         }
     }

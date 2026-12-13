@@ -130,6 +130,7 @@ pub(super) fn chat(
     let mut confirming: Option<String> = None;
     // ADR-0090: the agent's thinking is shown (`/thinking`), and whether its turn was over when last drawn.
     let mut thoughts = false;
+    let mut output = false;
     let mut over_drawn: Option<bool> = None;
     'watch: loop {
         match session.chat_next(stream, Duration::from_millis(100)) {
@@ -181,6 +182,12 @@ pub(super) fn chat(
                         agora_tui::chat::Ask::Other => {}
                         agora_tui::chat::Ask::Thinking => {
                             thoughts = !thoughts;
+                            note.clear();
+                            dirty = true;
+                            continue;
+                        }
+                        agora_tui::chat::Ask::Output => {
+                            output = !output;
                             note.clear();
                             dirty = true;
                             continue;
@@ -294,6 +301,7 @@ pub(super) fn chat(
             over_drawn = Some(turn_over);
             let view = agora_tui::chat::View {
                 thoughts,
+                output,
                 rich: agora_tui::chat::is_rich(&entries, &options),
                 turn_over,
             };

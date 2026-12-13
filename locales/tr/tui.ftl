@@ -728,6 +728,11 @@ tui-chat-hint-rich = Bir istek yazıp Enter'a basın · /mode, /model, /effort y
 tui-chat-thought = düşünüyor (gizli; /thinking gösterir)
 tui-chat-thought-plain = düşünüyor (gizli)
 tui-chat-thought-shown = düşünme:
+## ADR-0090 TUI dilimi 4: bir araç çağrısının yazdığı, satırının altında katlanmış.
+tui-chat-output-more = { $count } satır daha (/output hepsini gösterir)
+tui-chat-output-rest = { $count } satır daha gösterilmiyor
+tui-chat-output-fold = (/output katlar)
+tui-chat-output-cut = (çıktının kalanını makine kesti)
 tui-chat-queued = (bu tur bitince gönderilir)
 tui-chat-permission = izninizi istedi
 tui-chat-permission-pending = izninizi istiyor
