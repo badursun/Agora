@@ -33,16 +33,20 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
-/// Every file under `dir` with its bytes (a file's content and its modification time are what "changed" means here).
+/// Every file under `dir` with its bytes (a file's content and its modification time are what "changed" means here). A file the system
+/// will not let this process read (on Windows the running hub's lock file is locked) stands for its length, so a change of size still
+/// shows and nothing else of the test is weakened.
 fn files(dir: &Path) -> BTreeMap<String, (Vec<u8>, std::time::SystemTime)> {
     let mut out = BTreeMap::new();
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_file() {
             let m = std::fs::metadata(&p).unwrap();
+            let bytes = std::fs::read(&p)
+                .unwrap_or_else(|_| format!("unreadable, {} bytes", m.len()).into_bytes());
             out.insert(
                 e.file_name().to_string_lossy().into_owned(),
-                (std::fs::read(&p).unwrap(), m.modified().unwrap()),
+                (bytes, m.modified().unwrap()),
             );
         }
     }
