@@ -576,3 +576,37 @@ fn a_connections_word_ends_with_it_and_never_ends_a_later_one() {
     drop(refused);
     assert_eq!(h.current(), 0);
 }
+
+#[test]
+fn fractional_percent_below_100_never_rounds_to_exhausted_f2735() {
+    let mut g = RouteGate::new();
+    let t = Instant::now();
+    let row = g
+        .offer(
+            t,
+            NOW_MS,
+            KIND,
+            &raw(99.6, 300),
+            SOURCE_STATUS_LINE,
+            &run("acct-2"),
+            false,
+            &groups,
+        )
+        .unwrap();
+    assert_eq!(row.level, "critical");
+
+    let mut g2 = RouteGate::new();
+    let row2 = g2
+        .offer(
+            t,
+            NOW_MS,
+            KIND,
+            &raw(100.0, 300),
+            SOURCE_STATUS_LINE,
+            &run("acct-2"),
+            false,
+            &groups,
+        )
+        .unwrap();
+    assert_eq!(row2.level, "exhausted");
+}

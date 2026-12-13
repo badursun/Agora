@@ -1,0 +1,1 @@
+- Mark a plan limit as exhausted only when the reported usage reaches 100% (F2735).

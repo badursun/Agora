@@ -209,7 +209,17 @@ impl RouteGate {
         let sample = raw.bound(now_ms)?;
         let observed_ms = raw.line_ms.map_or(now_ms, |t| t.min(now_ms));
         let (route, attribution) = resolve(kind, origin, observed_ms, default_login, group_of);
-        let row = event(&route, attribution, kind, &sample, observed_ms, source);
+        // Thresholds are whole percentages. Truncate the validated reading so 99.6% still has capacity.
+        let level = level(raw.percent.clamp(0.0, 100.0) as u32);
+        let row = event(
+            &route,
+            attribution,
+            kind,
+            &sample,
+            level,
+            observed_ms,
+            source,
+        );
         let key: Key = (route, attribution, kind.to_string(), sample.window);
         if !self.rows.contains_key(&key) {
             self.make_room();
@@ -225,7 +235,7 @@ impl RouteGate {
             return None;
         }
         entry.newest_ms = observed_ms;
-        let numbers = (level(sample.used_percent), sample.resets_at_ms);
+        let numbers = (level, sample.resets_at_ms);
         if entry.sent.as_ref().map(|(n, _, _)| *n) == Some(numbers) {
             entry.waiting = None;
             return None;
@@ -308,6 +318,7 @@ fn event(
     attribution: &'static str,
     kind: &str,
     s: &QuotaSample,
+    level: &'static str,
     observed_ms: u64,
     source: &'static str,
 ) -> QuotaRouteObserved {
@@ -315,7 +326,7 @@ fn event(
         route: route.to_string(),
         kind: kind.to_string(),
         window: s.window.clone(),
-        level: level(s.used_percent).to_string(),
+        level: level.to_string(),
         percent: None,
         resets_at_ms: s.resets_at_ms,
         observed_at_ms: observed_ms,
