@@ -5475,6 +5475,143 @@ mod tests {
         assert_eq!(retained, [open, done]);
     }
 
+    /// Evidence audit, T10 (runaway loops): a fixed-seed sweep of the rate and count limits against a model. Calls arrive on a clock that
+    /// moves forward by random steps (bursts, gaps of a window and more). After every accepted call, within the window ending at that call:
+    /// no agent has sent more than `messages_per_window` posts (local sends, asks and a remote machine's deliveries in its name), no
+    /// machine more than `messages_per_window * MACHINE_POSTS_IN_AGENTS` deliveries, no agent created more than `tasks_per_window`
+    /// tasks; and at no time does an agent hold more than `max_open_asks` open asks. A refused call changes no count (a refusal is never
+    /// followed by room it did not have). The sweep must have reached accepted and refused calls of each kind.
+    #[test]
+    fn the_rate_and_count_limits_hold_against_a_model_under_a_fixed_seed_sweep() {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        // Small limits, so a few thousand calls reach each one (the code does not read the numbers, only the struct).
+        let lim = Limits {
+            messages_per_window: 5,
+            tasks_per_window: 5,
+            max_open_asks: 2,
+            ..Limits::default()
+        };
+        let mut m = Mesh::new(lim);
+        for (name, node) in [("a", "laptop"), ("b", "server"), ("d", "laptop")] {
+            m.register(agent(name, "p", node));
+        }
+        let senders = ["a", "b", "d"];
+        let mut now: u64 = 1_000_000;
+        // accepted calls: (who, at)
+        let mut posts: Vec<(String, u64)> = Vec::new();
+        let mut machine: Vec<(String, u64)> = Vec::new();
+        let mut tasks: Vec<(String, u64)> = Vec::new();
+        let (mut acc, mut refused) = ([0u32; 4], [0u32; 4]);
+        for round in 0..6000 {
+            now += match next() % 400 {
+                0 => lim.window_ms + next() % lim.window_ms,
+                1..=3 => next() % 2000,
+                _ => next() % 12,
+            };
+            let who = senders[(next() % 3) as usize];
+            match next() % 5 {
+                0 | 1 => {
+                    let to = senders[(next() % 3) as usize];
+                    let r = m.send_message(&id(who), to, "x", &[], None, now);
+                    if r.is_ok() {
+                        posts.push((who.into(), now));
+                        acc[0] += 1
+                    } else {
+                        refused[0] += 1
+                    }
+                }
+                2 => {
+                    let to = if who == "a" { "b" } else { "a" };
+                    let r = m.ask(&id(who), to, "q", Some(60_000), now);
+                    if r.is_ok() {
+                        posts.push((who.into(), now));
+                        acc[1] += 1
+                    } else {
+                        refused[1] += 1
+                    }
+                }
+                3 => {
+                    let origin = ["m1", "m2"][(next() % 2) as usize];
+                    let from = format!("r{}", next() % 40);
+                    let r = m.deliver_remote(origin, &from, &id(who), "x", &[], now);
+                    if r.is_ok() {
+                        machine.push((origin.into(), now));
+                        posts.push((format!("{origin}/{from}"), now));
+                        acc[2] += 1;
+                    } else {
+                        refused[2] += 1;
+                    }
+                }
+                _ => {
+                    if m.may_create_task(&id(who), now).is_ok() {
+                        m.count_task_created(&id(who), now);
+                        tasks.push((who.into(), now));
+                        acc[3] += 1;
+                    } else {
+                        refused[3] += 1;
+                    }
+                }
+            }
+            let inside = |log: &[(String, u64)], key: &str| {
+                log.iter()
+                    .filter(|(k, t)| k == key && *t + lim.window_ms > now)
+                    .count()
+            };
+            for k in ["a", "b", "d"] {
+                assert!(
+                    inside(&posts, k) <= lim.messages_per_window,
+                    "round {round}: {k} sent {} in a window",
+                    inside(&posts, k)
+                );
+                assert!(
+                    inside(&tasks, k) <= lim.tasks_per_window,
+                    "round {round}: {k} created {} tasks in a window",
+                    inside(&tasks, k)
+                );
+            }
+            for o in ["m1", "m2"] {
+                assert!(
+                    inside(&machine, o) <= lim.messages_per_window * MACHINE_POSTS_IN_AGENTS,
+                    "round {round}: machine {o} {} in a window",
+                    inside(&machine, o)
+                );
+            }
+            for k in posts
+                .iter()
+                .map(|(k, _)| k.clone())
+                .filter(|k| k.contains('/'))
+                .collect::<BTreeSet<_>>()
+            {
+                assert!(
+                    inside(&posts, &k) <= lim.messages_per_window,
+                    "round {round}: remote {k} {} in a window",
+                    inside(&posts, &k)
+                );
+            }
+            for k in senders {
+                let open = m
+                    .asks
+                    .values()
+                    .filter(|a| a.from == id(k) && a.answer.is_none() && a.deadline_ms > now)
+                    .count();
+                assert!(
+                    open <= lim.max_open_asks,
+                    "round {round}: {k} holds {open} open asks"
+                );
+            }
+        }
+        assert!(
+            acc.iter().all(|n| *n > 20) && refused.iter().all(|n| *n > 20),
+            "the sweep reached too little: accepted {acc:?}, refused {refused:?}"
+        );
+    }
+
     #[test]
     fn task_text_has_the_body_limit() {
         let mut m = mesh();
