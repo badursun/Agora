@@ -62,7 +62,7 @@ describe("the phone's More", () => {
 
   it("lists the frame's places in the icon bar's order with their live facts, then Start, then Lock; no second Search", () => {
     draw([obs('n1', 84)], { onLock: () => undefined, onStart: () => undefined, onPreview: () => undefined });
-    expect(rows().map((r) => r.querySelector('b')?.textContent)).toEqual(['Team chat', 'Changes', 'Clipboard', 'Usage', 'Machines', 'Office', 'Settings', 'Start', 'Preview', 'Lock']);
+    expect(rows().map((r) => r.querySelector('b')?.textContent)).toEqual(['Team chat', 'Changes', 'Clipboard', 'Usage', 'Machines', 'Office', 'Settings', 'Start an agent', 'Preview', 'Lock']);
     const fact = (name: string) => rows().find((r) => r.querySelector('b')?.textContent === name)?.querySelector('[data-more-fact]')?.textContent;
     expect(fact('Team chat')).toBe('5 unread');
     // The shared folder's 4 files once, and the other folder's 6.
@@ -92,7 +92,7 @@ describe("the phone's More", () => {
     const onStart = vi.fn();
     draw([], { onLock, onStart });
     const button = (name: string) => rows().find((r) => r.querySelector('b')?.textContent === name) as HTMLButtonElement;
-    act(() => { button('Start').click(); });
+    act(() => { button('Start an agent').click(); });
     act(() => { button('Lock').click(); });
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(onLock).toHaveBeenCalledTimes(1);

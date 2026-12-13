@@ -6,6 +6,7 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openStart } from './browser-harness.mjs';
 const base = process.argv[2] ?? 'http://localhost:5287/';
 const out = process.argv[3] ?? fileURLToPath(new URL('../docs/ux/screens', import.meta.url));
 const { chromium } = createRequire(join(process.env.PW_DIR ?? '.', 'x.js'))('playwright-core');
@@ -14,10 +15,8 @@ const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbo
 for (const scheme of ['dark', 'light']) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: scheme });
   const page = await ctx.newPage();
-  await page.goto(`${base}#/demo`);
-  await page.locator('.fleet-summary').waitFor({ timeout: 15000 });
-  await page.locator('.attention-card').waitFor({ timeout: 5000 }).then(() => page.keyboard.press('Escape')).catch(() => {});
-  await page.getByRole('button', { name: 'Start an agent', exact: true }).locator('visible=true').first().click();
+  await page.goto(base);
+  await openStart(page);
   const dialog = page.getByRole('dialog', { name: 'Start an agent' });
   await dialog.waitFor({ timeout: 15000 });
   await dialog.getByRole('button', { name: 'Use this folder' }).click();
@@ -27,7 +26,8 @@ for (const scheme of ['dark', 'light']) {
   await row.scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, `start-account-${scheme}.png`) });
-  await row.locator('select').selectOption('acct-fedcba9876543210');
+  await row.getByRole('combobox', { name: 'Account' }).click();
+  await dialog.locator('[role=option][data-value=acct-fedcba9876543210]').click();
   await dialog.locator('[data-start-account-login]').waitFor({ timeout: 5000 });
   await page.waitForTimeout(200);
   await page.screenshot({ path: join(out, `start-account-needs-login-${scheme}.png`) });

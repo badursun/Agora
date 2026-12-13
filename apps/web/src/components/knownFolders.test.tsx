@@ -114,10 +114,11 @@ describe('Start an agent: a known folder that is gone', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '/work/old/deep');
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    const browse = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Browse folders')!;
+    const browse = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Browse')!;
     await act(async () => { browse.click(); });
     expect(list.mock.calls.map((c) => c[1])).toEqual(['/work/old/deep', '/work/old', '/work']);
-    expect(document.querySelector('[role=dialog] code')?.textContent).toBe('/work');
+    expect(document.querySelector('[data-folder-browser] [aria-current=location]')?.textContent).toBe('work');
+    expect(field.value).toBe('/work'); // the field names the folder shown
     expect(document.querySelector('[data-start-browse-nearest]')?.textContent)
       .toBe('/work/old/deep could not be opened on this machine, so the nearest folder above it is shown.');
   });

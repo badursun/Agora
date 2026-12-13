@@ -509,6 +509,7 @@ export function PhoneHome({ view = 'home', agents, machines, approvals, onResolv
       top={<>
         {view === 'home' && <span aria-hidden className="grid size-7 flex-none place-items-center rounded-xs bg-accent text-xs font-bold text-on-accent">A</span>}
         <h1 className="phone-title">{title}</h1>
+        {view === 'agents' && onStart && <button type="button" className="phone-iconbtn" onClick={onStart} aria-label={t('phone-start')} title={t('phone-start')}><Icon name="plus" className="size-5" /></button>}
         {/* t-4361: Search in the top bar as the frame has it (and in More). */}
         {onCommand && <button type="button" className="phone-iconbtn" onClick={onCommand} aria-label={t('phone-search')} title={t('phone-search')}><Icon name="search" className="size-5" /></button>}
         <ThemePicker />

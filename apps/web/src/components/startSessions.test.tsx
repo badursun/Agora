@@ -58,10 +58,11 @@ describe('the start window, earlier conversations (ADR-0154)', () => {
     { id: 's-old', title: '', startedAtMs: now - 86_400_000, updatedAtMs: now - 3_600_000, state: 'none', agentId: '' },
     { id: 's-hot', title: 'Add tests', startedAtMs: now - 600_000, updatedAtMs: now - 30_000, state: 'recent', agentId: '' },
   ];
-  const row = (title: string) => radios('Conversation').find((r) => r.textContent?.includes(title));
+  const row = (title: string) => radios('Earlier conversations').find((r) => r.textContent?.includes(title));
   const choice = () => win().querySelector('[data-start-session-choice]') as HTMLElement | null;
-  const continueTab = () => [...(choice()?.querySelectorAll<HTMLButtonElement>('[role=radio]') ?? [])].find((b) => b.textContent?.startsWith('Continue one'));
-  const newTab = () => [...(choice()?.querySelectorAll<HTMLButtonElement>('[role=radio]') ?? [])].find((b) => b.textContent?.trim() === NEW);
+  const continueTab = () => choice()?.querySelector<HTMLButtonElement>('[data-start-card=continue]');
+  const newTab = () => [...(choice()?.querySelectorAll<HTMLButtonElement>('[role=radio]') ?? [])].find((b) => b.getAttribute('aria-label') === NEW);
+  const said = () => document.getElementById(continueTab()?.getAttribute('aria-describedby') ?? '')?.textContent;
 
   it('shows New conversation / Continue one (N) at the top of the agent column, defaults to New, and reveals the list on Continue one', async () => {
     const loadSessions = vi.fn(async () => rows);
@@ -69,7 +70,7 @@ describe('the start window, earlier conversations (ADR-0154)', () => {
     expect(loadSessions).toHaveBeenCalledWith('n1', '/w/shop', 'codex', '');
     expect(choice()).not.toBeNull();
     expect(newTab()?.getAttribute('aria-checked')).toBe('true');
-    expect(continueTab()?.textContent).toBe('Continue one (3)');
+    expect(said()).toBe('3 in this folder');
     expect(win().querySelector('[data-start-session]')).toBeNull();
     expect(button('Start')).toBeDefined();
     click(button('Start'));
@@ -78,7 +79,7 @@ describe('the start window, earlier conversations (ADR-0154)', () => {
 
     click(continueTab());
     expect(continueTab()?.getAttribute('aria-checked')).toBe('true');
-    expect(radios('Conversation').map((r) => r.textContent?.split(/\d/)[0]?.trim())).toEqual(['Fix the login redirect', 'Conversation without a title', 'Add tests']);
+    expect(radios('Earlier conversations').map((r) => r.querySelector('.start-session__title')?.textContent)).toEqual(['Fix the login redirect', 'Conversation without a title', 'Add tests']);
     expect(button('Continue')).toBeDefined();
     // Auto-selects the first startable row (s-old) when switching to Continue one.
     expect(row('Conversation without a title')!.getAttribute('aria-checked')).toBe('true');
@@ -90,10 +91,11 @@ describe('the start window, earlier conversations (ADR-0154)', () => {
     click(continueTab());
     expect(row('Fix the login redirect')!.disabled).toBe(true);
     expect(row('Fix the login redirect')!.textContent).toContain('Open in Agora');
-    click(button('Go to it'));
+    click(button('Go to its agent'));
     expect(onOpenAgent).toHaveBeenCalledWith('n1', 'agent-7');
     click(row('Add tests'));
-    expect(win().querySelector('[data-start-session-recent]')?.textContent).toContain('another terminal');
+    expect(win().querySelector('[data-start-session-recent] [role=alert]')?.textContent).toBe(t('start-session-recent-title'));
+    expect(win().querySelector('[data-start-session-recent]')?.textContent).toContain(t('start-session-recent'));
     click(button('Continue'));
     await flush();
     expect(onStart.mock.calls[0]![5].session).toBe('s-hot');
@@ -113,33 +115,51 @@ describe('the start window, earlier conversations (ADR-0154)', () => {
     click(row('Add tests'));
     expect(box().checked).toBe(false);
     expect(box().disabled).toBe(true);
-    expect(win().querySelector('[data-start-session-folder]')?.textContent).toBe(t('start-session-own-folder'));
+    expect(win().textContent).toContain(t('start-session-own-folder'));
     click(button('Continue'));
     await flush();
     expect(onStart.mock.calls[0]![3]).toBe(false);
     expect(onStart.mock.calls[0]![5].session).toBe('s-hot');
     click(newTab());
     expect(box().checked).toBe(true);
-    expect(win().querySelector('[data-start-session-folder]')).toBeNull();
+    expect(win().textContent).not.toContain(t('start-session-own-folder'));
     click(button('Start'));
     await flush();
     expect(onStart.mock.calls[1]![3]).toBe(true);
   });
 
-  it('shows unknown count while loading, says when the folder has none, and hides the choice when the kind keeps none', async () => {
+  it('keeps New when the next agent’s earlier conversations arrive late', async () => {
+    let finish!: (rows: SessionRow[]) => void;
+    const onStart = await open({
+      loadKinds: async () => withSessions.map((k) => ({ ...k, sessions: true })),
+      loadSessions: async (_node, _path, kind) => kind === 'codex' ? rows : new Promise<SessionRow[]>((resolve) => { finish = resolve; }),
+    });
+    click(continueTab());
+    click(card('Claude Code'));
+    await flush();
+    click(newTab());
+    await act(async () => { finish(rows); });
+    expect(newTab()?.getAttribute('aria-checked')).toBe('true');
+    click(button('Start'));
+    await flush();
+    expect(onStart.mock.calls[0]![5]).not.toHaveProperty('session');
+  });
+
+  it('shows unknown count while loading, says when the folder has none, and turns the card off when the kind keeps none', async () => {
     let resolveRows!: (rows: SessionRow[]) => void;
     const loadSessions = vi.fn(() => new Promise<SessionRow[]>((r) => { resolveRows = r; }));
     await open({ loadKinds: async () => withSessions, loadSessions });
-    expect(continueTab()?.textContent).toBe('Continue one (…)');
+    expect(said()).toBe('Looking in this folder…');
     await act(async () => { resolveRows([]); await Promise.resolve(); });
-    expect(continueTab()?.textContent).toBe('Continue one (0)');
+    expect(said()).toBe('None in this folder');
     click(continueTab());
     expect(win().querySelector('[data-start-session="empty"]')?.textContent).toContain('No earlier conversations in this folder');
     expect(button('Continue')?.disabled).toBe(true);
 
     click(card('Claude Code'));
     await flush();
-    expect(choice()).toBeNull();
+    expect(continueTab()?.disabled).toBe(true);
+    expect(newTab()?.getAttribute('aria-checked')).toBe('true');
     expect(win().querySelector('[data-start-session]')).toBeNull();
     act(() => root.unmount()); root = createRoot(host);
     await open({ loadKinds: async () => withSessions });
@@ -151,24 +171,24 @@ describe('the start window, earlier conversations (ADR-0154)', () => {
     let fail = true;
     const loadSessions = vi.fn(async () => { if (fail) throw new Error('refused'); return rows; });
     const onStart = await open({ loadKinds: async () => withSessions, loadSessions });
-    expect(continueTab()?.textContent).toBe('Continue one (…)');
+    expect(said()).toBe('Looking in this folder…');
     click(button('Start'));
     await flush();
     expect(onStart.mock.calls[0]![5]).not.toHaveProperty('session');
     click(continueTab());
     expect(win().querySelector('[data-start-session="failed"]')?.textContent).toContain('could not be listed');
     fail = false;
-    click(button('Look again'));
+    click(win().querySelector(`button[aria-label="${t('start-session-refresh')}"]`));
     await flush();
-    expect(continueTab()?.textContent).toBe('Continue one (3)');
-    expect(radios('Conversation')).toHaveLength(3);
+    expect(said()).toBe('3 in this folder');
+    expect(radios('Earlier conversations')).toHaveLength(3);
   });
 
   it('forgets the picked conversation when the folder changes', async () => {
     const onStart = await open({ loadKinds: async () => withSessions, loadSessions: async () => rows });
     click(continueTab());
     click(row('Add tests'));
-    click(button('Change folder'));
+    click(win().querySelector('[aria-label="Change folder"]'));
     click(button('Use this folder'));
     await flush();
     expect(newTab()?.getAttribute('aria-checked')).toBe('true');

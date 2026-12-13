@@ -19,9 +19,14 @@ export const demoAccounts: AccountRow[] = [
 // ADR-0154: the demo folder's earlier Claude Code conversations, for the start window's Conversation list.
 export const demoSessions = (now: number): SessionRow[] => [
   { id: 'b6f0c1d2-1111-4a1b-8c1d-000000000001', title: 'Fix the login redirect after a password reset', startedAtMs: now - 3 * 3_600_000, updatedAtMs: now - 4 * 60_000, state: 'running', agentId: 'a1' },
-  { id: 'b6f0c1d2-1111-4a1b-8c1d-000000000002', title: 'Add tests for the session cookie expiry', startedAtMs: now - 900_000, updatedAtMs: now - 40_000, state: 'recent', agentId: '' },
-  { id: 'b6f0c1d2-1111-4a1b-8c1d-000000000003', title: 'Why does the rate limiter count OPTIONS requests?', startedAtMs: now - 26 * 3_600_000, updatedAtMs: now - 22 * 3_600_000, state: 'none', agentId: '' },
-  { id: 'b6f0c1d2-1111-4a1b-8c1d-000000000004', title: '', startedAtMs: now - 4 * 86_400_000, updatedAtMs: now - 3 * 86_400_000, state: 'none', agentId: '' },
+  { id: '4e91a7c3-1111-4a1b-8c1d-000000000002', title: 'Add tests for the session cookie expiry', startedAtMs: now - 900_000, updatedAtMs: now - 40_000, state: 'recent', agentId: '' },
+  { id: 'd02b58fe-1111-4a1b-8c1d-000000000003', title: 'Why does the rate limiter count OPTIONS requests?', startedAtMs: now - 26 * 3_600_000, updatedAtMs: now - 22 * 3_600_000, state: 'none', agentId: '' },
+  { id: '71c6e9a0-1111-4a1b-8c1d-000000000004', title: '', startedAtMs: now - 4 * 86_400_000, updatedAtMs: now - 3 * 86_400_000, state: 'none', agentId: '' },
+  { id: '9a3d4f17-1111-4a1b-8c1d-000000000005', title: 'Move the settings page to the new form controls', startedAtMs: now - 5 * 86_400_000 - 3_600_000, updatedAtMs: now - 5 * 86_400_000, state: 'none', agentId: '' },
+  { id: '08be62d5-1111-4a1b-8c1d-000000000006', title: 'Flaky test in the upload queue', startedAtMs: now - 6 * 86_400_000 - 3_600_000, updatedAtMs: now - 6 * 86_400_000, state: 'interrupted', agentId: 'a3' },
+  { id: 'e5f7103c-1111-4a1b-8c1d-000000000007', title: 'Plan the move from REST to the event stream', startedAtMs: now - 9 * 86_400_000 - 3_600_000, updatedAtMs: now - 9 * 86_400_000, state: 'none', agentId: '' },
+  { id: '33ac8b94-1111-4a1b-8c1d-000000000008', title: 'Write the release notes for 2.4', startedAtMs: now - 16 * 86_400_000 - 3_600_000, updatedAtMs: now - 16 * 86_400_000, state: 'none', agentId: '' },
+  { id: 'c81d05e6-1111-4a1b-8c1d-000000000009', title: 'Find where the memory goes after a long build and write down what you measured', startedAtMs: now - 31 * 86_400_000 - 3_600_000, updatedAtMs: now - 31 * 86_400_000, state: 'none', agentId: '' },
 ];
 export const demoAgents: AgentTileModel[] = [
   { id: 'a1', workspaceRef: { node: 'laptop', id: 'login-fix' }, name: 'claude · amber', model: 'opus', effort: 'high', provider: 'anthropic', accent: 'var(--agent-amber)', machineId: 'laptop', machine: 'Laptop', workspace: 'login-fix', shared: true, state: 'needs-you', since: Date.now() - 8 * 60_000, reportedBy: 'agent', project: 'login-fix', projectId: 'demo-login', filesChanged: 4, preview: '> Allow editing src/auth.rs?\n  1. Yes   2. No' },
@@ -227,7 +232,9 @@ export const demoAsksLess: AgentTileModel = { id: 'demo/a9', name: 'wstack · te
 
 // Development only: a small folder tree for the demo window's folder picker.
 const demoTree: Record<string, string[]> = {
-  '/home/dev': ['code', 'docs', 'Downloads', 'notes'],
+  '/home': ['dev'],
+  '/home/dev': ['code', 'docs', 'Downloads', 'login-fix', 'notes'],
+  '/home/dev/login-fix': ['docs', 'src', 'tests'],
   '/home/dev/code': ['login-fix', 'api-tests', 'website', 'scripts'],
   '/home/dev/code/login-fix': ['src', 'tests'],
 };

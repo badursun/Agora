@@ -23,25 +23,22 @@ function failureText(f: Failure, fallback: string): string {
 
 const ENTER = (e: React.KeyboardEvent) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229;
 
-/** "New folder…" in the folder browser: one name, made inside `parent`; `onMade` gets the machine's path of it. */
-export function NewFolder({ node, parent, busy, make, onMade }: {
-  node: string; parent: string; busy: boolean;
+/** The form "New folder…" opens in the folder browser: one name, made inside `parent`; `onMade` gets the machine's path of it. */
+export function NewFolder({ node, parent, make, onMade, onClose }: {
+  node: string; parent: string;
   make: NonNullable<FolderActions['makeFolder']>;
   onMade: (path: string) => void;
+  onClose: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [working, setWorking] = useState(false);
   const [failed, setFailed] = useState<Failure | undefined>();
-  useEffect(() => { setOpen(false); setName(''); setFailed(undefined); }, [node, parent]);
   const submit = async () => {
     if (!name.trim() || working) return;
     setWorking(true);
     setFailed(undefined);
     try {
       const path = await make(node, parent, name.trim());
-      setOpen(false);
-      setName('');
       onMade(path);
     } catch (e) {
       setFailed(failureOf(e));
@@ -49,37 +46,38 @@ export function NewFolder({ node, parent, busy, make, onMade }: {
       setWorking(false);
     }
   };
-  if (!open) {
-    return <Button variant="ghost" size="sm" className="justify-self-start" disabled={busy || !parent} onClick={() => setOpen(true)}>
-      <Icon name="plus" className="size-4" />{t('start-new-folder')}
-    </Button>;
-  }
-  return <div data-new-folder="" className="grid gap-1">
-    <div className="flex items-center gap-1.5">
-      <input value={name} autoFocus disabled={working} className="min-w-0 flex-1 text-body" aria-label={t('start-new-folder-name')}
+  return <div data-new-folder="" className="grid grid-cols-[minmax(0,1fr)] gap-1">
+    <div className="flex items-center gap-1">
+      <div className="start-path min-w-0 flex-1"><input value={name} autoFocus disabled={working} aria-label={t('start-new-folder-name')}
         placeholder={t('start-new-folder-name')} onChange={(e) => { setName(e.target.value); setFailed(undefined); }}
-        onKeyDown={(e) => { if (ENTER(e)) void submit(); if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } }} />
-      <Button variant="primary" size="sm" disabled={!name.trim() || working} onClick={() => void submit()}>{t('start-new-folder-make')}</Button>
-      <button type="button" className="ide-iconbtn" disabled={working} onClick={() => setOpen(false)} aria-label={t('start-new-folder-cancel')} title={t('start-new-folder-cancel')}><Icon name="close" className="size-4" /></button>
+        onKeyDown={(e) => { if (ENTER(e)) void submit(); if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }} />
+      <Button variant="primary" size="sm" disabled={!name.trim() || working} onClick={() => void submit()}>{t('start-new-folder-make')}</Button></div>
+      <button type="button" className="ide-iconbtn" disabled={working} onClick={onClose} aria-label={t('start-new-folder-cancel')} title={t('start-new-folder-cancel')}><Icon name="close" className="size-4" /></button>
     </div>
     {failed && <p role="alert" className="m-0 text-caption text-danger">{failureText(failed, 'start-new-folder-failed')}</p>}
   </div>;
 }
 
+/** What was typed for a clone, kept by the dialog while another tab is shown. */
+export interface CloneDraft { address: string; name: string; branch: string; submodules: boolean }
+
 /** "Clone a repository": the address, where (a parent folder and a name), a branch, submodules; then its progress, until it ends. */
-export function CloneRepo({ node, parent: initialParent, actions, onCloned, onClose }: {
+export function CloneRepo({ node, parent: initialParent, actions, draft, onCloned, onRunning }: {
   node: string; parent: string;
   actions: Required<Pick<FolderActions, 'clone' | 'board'>> & Pick<FolderActions, 'cancelClone'>;
+  /** Read when the form opens, written as it is filled in. */
+  draft: CloneDraft;
   onCloned: (path: string) => void;
-  onClose: () => void;
+  /** Whether a clone runs: the dialog stays on it until it ends. */
+  onRunning: (running: boolean) => void;
 }) {
   // t-6143: a clone still running on this machine (also one from before a reload) is shown as it was asked, with its Stop.
   const [runningNow] = useState(() => actions.board.running(node));
-  const [address, setAddress] = useState(runningNow?.ask?.address ?? '');
+  const [address, setAddress] = useState(runningNow?.ask?.address ?? draft.address);
   const [parent, setParent] = useState(runningNow?.ask?.parent || initialParent);
-  const [name, setName] = useState(runningNow?.ask?.name ?? '');
-  const [branch, setBranch] = useState(runningNow?.ask?.branch ?? '');
-  const [submodules, setSubmodules] = useState(runningNow?.ask?.submodules ?? false);
+  const [name, setName] = useState(runningNow?.ask?.name ?? draft.name);
+  const [branch, setBranch] = useState(runningNow?.ask?.branch ?? draft.branch);
+  const [submodules, setSubmodules] = useState(runningNow?.ask?.submodules ?? draft.submodules);
   const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<Failure | undefined>();
   const [state, setState] = useState<CloneState | undefined>(runningNow);
@@ -93,6 +91,8 @@ export function CloneRepo({ node, parent: initialParent, actions, onCloned, onCl
     if (state?.done && !state.error && !told.current) { told.current = true; onCloned(state.path); }
   }, [state, onCloned]);
   const running = !!state && !state.done;
+  useEffect(() => { Object.assign(draft, { address, name, branch, submodules }); }, [draft, address, name, branch, submodules]);
+  useEffect(() => { onRunning(running); return () => onRunning(false); }, [running, onRunning]);
   const hint = repoName(address);
   const start = async () => {
     if (!address.trim() || !parent.trim() || starting || running) return;
@@ -123,12 +123,7 @@ export function CloneRepo({ node, parent: initialParent, actions, onCloned, onCl
   const locked = starting || running;
   // A changed field is a new request: the last refusal or failed clone no longer applies to it.
   const edited = () => { setFailed(undefined); if (state?.done) setState(undefined); };
-  return <div data-clone-repo="" className="grid gap-2 rounded-m border border-line bg-surface-1 p-2">
-    <div className="flex items-center gap-1.5">
-      <Icon name="download" className="size-4 text-muted" />
-      <h3 className="m-0 flex-1 text-body font-medium text-ink">{t('start-clone-title')}</h3>
-      <button type="button" className="ide-iconbtn" disabled={running} onClick={onClose} aria-label={t('start-clone-close')} title={t('start-clone-close')}><Icon name="close" className="size-4" /></button>
-    </div>
+  return <div data-clone-repo="" className="grid gap-2">
     {/* While a clone runs its fields are fixed and dimmed: what runs is what was asked. */}
     <fieldset disabled={locked} className={`m-0 grid min-w-0 gap-2 border-0 p-0 ${running ? 'opacity-60' : ''}`}>
     <label className="grid gap-1 text-caption text-muted">{t('start-clone-address')}

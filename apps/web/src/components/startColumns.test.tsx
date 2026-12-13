@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // t-4533 (the maintainer, 2026-12-08): the start window scrolled so far that the options and "How it acts" fell out of view. On a wide
 // window it is three columns side by side, each with its own part: where (machine, folder, its options), which agent (kinds, account,
-// conversation) and how it acts (settings, the permission choice with its confirmation). Start stays in the footer under all three.
+// conversation) and how it acts (settings, the permission choice). Start stays in the footer under all three.
 // Only the layout changes: the guards and what is sent are the start window's own tests (startAgent.test.tsx).
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -50,12 +50,12 @@ describe('the start window in three columns', () => {
     expect(where?.textContent).toContain('Create an isolated working copy');
     // Which agent: the kind cards.
     expect(agent?.querySelector('[role=radiogroup][aria-label="Which agent"]')).not.toBeNull();
-    // How it acts: the kind's settings and the permission choice, and its confirmation opens there.
+    // How it acts: the kind's settings and the permission choice; skipping permissions asks in a dialog of its own.
     expect(how?.querySelector('[data-setting="effort"]')).not.toBeNull();
-    const acts = how?.querySelector('[role=radiogroup][aria-label="How it acts"]');
+    const acts = how?.querySelector('[role=radiogroup][aria-label="Permissions"]');
     expect(acts).not.toBeNull();
-    click([...(acts?.querySelectorAll('[role=radio]') ?? [])].find((r) => r.textContent?.includes("Don't ask")));
-    expect(how?.querySelector('[role=alertdialog]')).not.toBeNull();
+    click(acts?.querySelector('[data-start-card=skip-permissions]'));
+    expect(document.querySelectorAll('[role=dialog]')).toHaveLength(2);
     // Start is outside the columns, and still waits for the confirmation.
     const start = button('Start');
     expect(start && !win().querySelector('[data-start-columns]')?.contains(start)).toBe(true);

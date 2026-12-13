@@ -224,7 +224,7 @@ describe('Restart…: a conversation picked before the delayed reload', () => {
     if (!win) throw new Error('Start dialog did not open');
     click(byText('Use this folder', win));
     await flush();
-    const radio = (id: string) => id ? win.querySelector<HTMLButtonElement>(`[role=radio][title="${id}"]`) : byText('New conversation', win);
+    const radio = (id: string) => id ? win.querySelector<HTMLButtonElement>(`[role=radio][title="${id}"]`) : win.querySelector<HTMLButtonElement>('[data-start-card=new]') ?? undefined;
     expect(radio('s-mine')?.disabled).toBe(true);
     if (pick !== undefined) {
       click(radio(pick));

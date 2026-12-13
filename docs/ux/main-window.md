@@ -156,12 +156,17 @@ default, the shell. A window narrower than 700 px keeps the phone's layout eithe
 
 ## Browsing folders
 
-![Folder picker](screens/window-folder-picker-dark.png)
+![The folder explorer, dark](screens/start-browse-dark.png)
 
-**Browse folders** under the working-folder field opens a list of the machine's sub-folders (`directory.list`, ADR-0053; it starts in the home folder, or the typed path when there is one). Click a folder to step into it, the arrow goes up one, a Git project is marked, and **Use this folder** continues as if the path had been typed (the machine still resolves and shows it before anything starts). A machine without the command keeps the typed path.
+Under the working-folder field three tabs are the ways to a folder, one shown at a time: **Known**, **Browse** and **Clone a repository**.
+**Browse** shows the machine's folders as a small explorer (`directory.list`, ADR-0053; it starts in the typed path, else the home folder).
+Its bar has the way up, the home folder and the path, each part of it a button; a click opens a folder, a Git project is marked, and the
+field above names the folder shown, so **Use this folder** takes it as if it had been typed (the machine still resolves and shows it
+before anything starts). The list is one tab stop: the arrow keys move, right opens, left or Backspace goes up and lands on the folder just
+left, a letter goes to the next name that starts with it. A machine without the command has no Browse tab.
 
-**New folder…** at the bottom of that list makes one folder inside the folder shown and steps into it (ADR-0171). **Clone a repository**
-beside Browse folders opens a short form: the address (`https://…`, `ssh://…`, `git@host:owner/repo` or GitHub's `owner/repo`), the folder
+**New folder…**, the **+** at the end of that bar, makes one folder inside the folder shown and steps into it (ADR-0171). **Clone a
+repository** is a short form: the address (`https://…`, `ssh://…`, `git@host:owner/repo` or GitHub's `owner/repo`), the folder
 to clone into (the one being browsed, or the typed path), a folder name (the repository's name when left empty), a branch (the default one
 when left empty) and **With submodules**. The machine clones with its own Git sign-in; the form shows git's progress line and a bar, and
 **Cancel the clone** stops it. When it finishes the dialog goes on with the new folder chosen, as if it had been browsed to; a refusal or a
@@ -588,7 +593,7 @@ The window is laid out like an editor, with the terminal as the content. At most
   `scripts/screenshots-clipboard.mjs`; across two devices: `scripts/e2e-clipboard-tab.mjs`).
 - **Tab rows that do not fit** (the pane tabs): they scroll sideways, the edge with more fades, the tab in front is kept in view, and a **+N ▾** button (its accessible name **More tabs**, its count the tabs that are cut off) lists them, with the one-mark signal for a tab that needs you, failed or works (t-3977). Tabs never shrink to fit: every tab keeps its whole name (up to 160 px) and its every mark inside its frame (t-5159), and the ones that do not fit are out of view behind **+N ▾**, the same in Chromium and WebKit (t-4664, `scripts/e2e-tab-names.mjs`; shrunk to their floors, the names behind the front tab lost their kind beside an empty gap). A tab's close button shows on the tab in front, on hover and with focus inside; Delete closes the tab from the keyboard. Screens: `docs/ux/screens/pane-tabs-{strip,hover,more}-{dark,light}.png` (`scripts/screenshots-pane-tabs.mjs`). When the strip is narrower than the tab in front, that tab keeps its avatar and about eight characters of its name, which gives way from the front so the colour word that tells two agents of one kind apart stays (**clau… · teal**); the kind shows a few letters or leaves whole with its " · " (**teal**, never **c.. · teal**; the avatar still shows its kind, t-3963); the tab in front shows its whole name up to 160 px, or the strip's width, its agent number and finished check giving way before its name is cut (t-5159).
 - **A pane's tools** (t-3977, [shell-chrome.md](shell-chrome.md) "Pane strip"): the agent's views are the pane's head card's, under its bar (t-4359): one segmented control of named buttons that switches what the pane shows (the agent itself, as its **Terminal** or its **Conversation**, then **Files** and **Changes** where the window has them; the one shown is pressed), then **Restart** and **Stop**. At the right of its bar, a **Restore** while a pane is maximized, then **⋯**: **History**; **Show**; **Split right**, **Split down**, **Maximize**, **Move to**, **Swap with**, **Take out of the tabs**; **Copy agent name**, **Mute this agent's sounds**; **Reopen closed tab** (`Ctrl Shift T`) and **Close pane** (`Ctrl W`), each with its key from the key registry. The agent's own row no longer carries History, Files or Open beside.
-- **An agent pane's info row** (t-3977, [shell-chrome.md](shell-chrome.md) "Pane strip"): under the head card's names, one 24 px muted line cut from its end: the branch and the agent's chips, then its changed files (the machine, the folder and the state are the head card's, t-4420). The agent's state is its tab's dot (the state's word in the tab's tooltip) and the head card's pill, who may type into it is never in ⋯ and never in the bar or the head (t-4403, the maintainer): a grant for this agent alone is a slim line at the pane's bottom, under the terminal where the person types, with its time left, Extend in its last minutes and End; a grant for its whole project or machine shows once in the window's status bar, not in every pane it covers (the full-size view, which has no status bar, shows its agent's grant of any reach at its bottom; screens `docs/ux/screens/typing-grant-{pane,status}-{dark,light}.png`), and the terminal's text size, row height, lines of history kept and its three switches are in the pane's **⋯** under a **Terminal** heading, shown only while the pane shows a live terminal. **Close agent…** is ⋯'s last row, in the danger colour. Screens: `docs/ux/screens/pane-tools-menu-{dark,light}.png`.
+- **An agent pane's info row** (t-3977, [shell-chrome.md](shell-chrome.md) "Pane strip"): under the head card's names, one 24 px muted line cut from its end: the branch and the agent's chips, then its changed files (the machine, the folder and the state are the head card's, t-4420); each part is a cell of the row's full height with a hairline to the next (`docs/ux/screens/pane-info-row-{dark,light}.png`). The agent's state is its tab's dot (the state's word in the tab's tooltip) and the head card's pill, who may type into it is never in ⋯ and never in the bar or the head (t-4403, the maintainer): a grant for this agent alone is a slim line at the pane's bottom, under the terminal where the person types, with its time left, Extend in its last minutes and End; a grant for its whole project or machine shows once in the window's status bar, not in every pane it covers (the full-size view, which has no status bar, shows its agent's grant of any reach at its bottom; screens `docs/ux/screens/typing-grant-{pane,status}-{dark,light}.png`), and the terminal's text size, row height, lines of history kept and its three switches are in the pane's **⋯** under a **Terminal** heading, shown only while the pane shows a live terminal. **Close agent…** is ⋯'s last row, in the danger colour. Screens: `docs/ux/screens/pane-tools-menu-{dark,light}.png`.
 - **Narrow panes** are measured by their own width, not the window's: a pane's bar holds the agent's views and ⋯ (t-3977: split, maximize and the rest are always in ⋯), and below about 416 px it folds the views into ⋯'s **Show** too, so the name keeps the room. Where even that is too narrow (a tab row under 176 px, a bar under 208 px: below that fewer than six characters would show) a tab or the bar shows the avatar and the state only, with the name as its tooltip and its accessible name, never a few letters of it. Under about 384 px an agent's header drops the machine and the branch (they stay in its tooltip) so the folder reads whole, and its tools wrap inside the pane. Screens: `docs/ux/screens/explorer-redesign-narrow-{dark,light}.png`.
 - **Agent-list cards** are framed cards of two lines (the maintainer, 2026-12-03, replacing "always one line" of 2026-11-27), so a card says more without wrapping. Line one is who it is: the avatar, the name (line one is the name's own; "started by …" follows it and truncates), then the acts-without-asking bolt, a finished mark and the state's shape, which always show (#945). Line two is one plain fact (t-4238, UI round 3), in small text: what it asks you or is doing, in the ink colour (what it asks you, the board task it holds, or a chat agent's latest line, as the Office's desk labels say it), else its state in words and for how long ("Idle · 24 sec"), muted; a plan-limit chip may follow. While it says what the agent asks or does, the state is in the avatar's dot, the state's shape and words for a screen reader. Its branch, machine, model, shared folder and changed files are in the card's title, not on the card. Each line is cut at its end, never wrapped; the card's tooltip starts with the full name and has every fact in words. The card in front is an accent tint with an accent border, never a bar on its edge. In the window shell an agent that needs you is listed once: first in its group, with its ask on line two (the rail's Needs you place and the status bar say it too). The old frame, which has no Needs you place, keeps a **Needs you** section above the groups that repeats them, most urgent first, in every grouping but by state (which already puts them first). Each group is a card whose head is a title band on a darker surface, its rows below it with no guide line (t-5122, [sidebar-projects.md](sidebar-projects.md)). A group's head (a machine, a project, a kind) counts the agents that need you and that work, each with its state's shape, then all of its live agents (and the project's `×N` when it is open on several machines), so a folded group still says it. Its name keeps 12 characters (its own length when shorter): where the counts do not fit beside it, they fold into one count, what needs you with its shape, else how many agents, and their words are the head's tooltip and a screen reader's. The head's + and ⋯ take no room while hidden; they lie over its end on hover or focus, as a card's Rename and ⋯ do. Screens: `docs/ux/screens/agents-list-fit-{220,288}-{dark,light}.png` (`scripts/e2e-agents-list-fit.mjs`, the window shell's list, t-4238); `docs/ux/screens/agents-list-{machine,project}-{dark,light}.png` (`scripts/screenshots-agents-list.mjs`, a real hub and node with the fake adapter, under the shell, retaken 2026-12-08 after t-4238): grouped by machine and by project, an agent that asks first in its group with its ask on line two, no Needs you section.
 - **Agent numbers** (t-2346; the maintainer's explicit exception, 2026-12-05, to "no internal terms in the UI"): agents, reports and
@@ -897,36 +902,55 @@ listed again. Add a project's known folders have the same ×, always with the qu
 button, not a ⋯ menu: the rows sit in a modal dialog, where a menu list gets no pointer and its Escape would close the dialog.
 Screens: `docs/ux/screens/forget-known-folder-{dark,light}.png`, `forget-known-folder-ask-{dark,light}.png`.
 
-On a window 900 px wide or more (t-4533) the start window is wide and in three columns side by side, so nothing falls out of view at
-1280×800. **Where** has the machine, the folder (or the known folders) and its options. **Agent** has the agent cards, then
-**Conversation**: that list takes the rest of the column and scrolls inside itself. **How it acts** has the account, the kind's
-settings and the permission choice, with its confirmation in place (scrolled into view whole when it opens in a short column). Before a folder is chosen, the other two columns say "Choose a
-folder first", and the window keeps its size. A notice or refusal goes under the columns, and the footer with **Start** spans the
-width. A narrower window shows the same parts in one column, in the same order.
+On a window 900 px wide or more (t-4533) the start window is wide and in three panels side by side, each with a title band and its step:
+**Where** (the machine, the folder and its options), **Agent** (what to start with, then which agent) and **Settings** (the earlier
+conversations when one is continued, the account, the kind's settings and the permissions). Before a folder is chosen the other two say
+"Choose a folder first", and the window keeps its size. Each panel scrolls by itself and none of them stretches past its end. A notice or
+refusal goes under the panels, and the footer spans the width.
 
-![Three columns at 1280×800, dark](screens/start-columns-1280-dark.png)
-![The confirmation in place, light](screens/start-columns-confirm-1280-light.png)
+![The three panels, dark](screens/start-redesign-agent-dark.png)
+![Continuing an earlier conversation, light](screens/start-earlier-light.png)
+![Skipping permissions, dark](screens/start-redesign-noask-dark.png)
 
-![Agent cards, dark](screens/start-redesign-agent-dark.png)
-![Agent cards, light](screens/start-redesign-agent-light.png)
-![Acting without asking, dark](screens/start-redesign-noask-dark.png)
-![Phone](screens/start-redesign-agent-phone-light.png)
-![Confirm step on a phone](screens/start-redesign-confirm-phone-light.png)
+**On a narrower window** the same three steps are one under the other with one open, and on a phone the window is the screen. A step's
+head opens it; the open one stands on the accent's tint, and a closed one says in a word or two what is chosen there ("laptop · shop",
+"Codex", and **Skips permissions** in red first). Choosing the folder opens Agent; tapping an agent, or **Continue one**, opens Settings
+(the keyboard, which moves through the agents, stays). A folder that still needs an answer keeps its step open, and its closed head says
+**Needs your answer**. The button that takes the folder is in the footer and names it (**Use shop**), so it is in view however far the
+folder list is scrolled. While a touch keyboard is open the window is what the keyboard leaves of the screen: the title and the closed
+steps fold away and the field being typed in goes to the top with what belongs to it, above the footer's buttons.
 
-Built from the widget kit (redesign PR 10; screens `start-redesign-{agent,missing,confirm,noask}-{dark,light}.png` and
-`start-redesign-{agent,confirm,noask}-phone-{dark,light}.png`):
+![Phone, the agent](screens/start-redesign-agent-phone-dark.png)
+![Phone, a new folder above the keyboard](screens/start-new-folder-phone-light.png)
 
-- **Machine** is a segmented control of the online machines, each with its system's outline (Linux, macOS, Windows; the plain machine
-  for any other) and its name; one tab stop, the arrow keys move and choose.
-- **Agent** is a card per kind the machine lists: a letter avatar, the name, and a **Terminal** or **Chat** tag (Chat for a structured
-  agent, ACP or an adapter). The cards are one radio group with one tab stop: the arrow keys move and choose (mirrored right to left),
-  Home and End go to the ends, and each card is named by the kind's name alone. Installed kinds come first; kinds the machine cannot find
-  follow under **Not installed** as dashed cards. Choosing one of those shows why it cannot start (the missing program by name, ADR-0069),
-  and only then; it offers no options and **Start** stays off for it.
-- **How it acts** is a segmented control, **Ask before acting** or the kind's option that skips permissions (**Don't ask**). Ask is
-  always the default. Picking Don't ask only opens the confirmation ("Let the agent act without asking?", with **Keep asking** as the
-  focused primary answer and **Start without asking** in red; **Start** waits while it is open, ADR-0059). Once confirmed, the control
-  turns red with the note "This agent will act without asking you." (ADR-0102: acting without asking is red, never amber).
+Screens: `start-machines-*`, `start-browse-*`, `start-earlier-*` and `start-redesign-{agent,missing,confirm,noask}-{dark,light}.png`, and on a
+phone `start-{browse,new-folder}-phone-*` and `start-redesign-{agent,confirm,noask}-phone-*` (`scripts/screenshots-start-window.mjs`).
+
+- **Machine** is a switch of the online machines, the chosen one filled, each with its system's outline (Linux, macOS, Windows; the plain
+  machine for any other) and its name; one tab stop, the arrow keys move and choose. More than three machines, or names too long to stand
+  side by side, are a list instead, each with how many agents run there.
+- **The chosen folder** is a box with its path and branch; its coloured start, **Change**, goes back to choosing. What the agent does there
+  (it works in the folder, or in a copy of it) is a note under the box. What a checkbox means is behind the (i) beside it.
+- **Start with** is a card each for **New conversation**, **Continue one** with how many the folder has, and the plain **Shell**, which is
+  apart from the agents because it is none.
+- **Which agent** lists the kinds in two tabs, **Installed** and **Not installed**, in rows of one size: the avatar, the name, and **Chat** or
+  **Terminal** (Chat for a structured agent, ACP or an adapter). The installed ones are one radio group with one tab stop: the arrow keys
+  move and choose, Home and End go to the ends, and each row is named by the kind's name alone. A pin keeps an agent at the top, in this
+  browser (`agora.start-pins.v1`). More than five agents have a search, which filters both tabs as one types. An agent the machine cannot
+  find cannot be chosen; its row opens to say why (the missing program by name, ADR-0069).
+- **Earlier conversations** (ADR-0154): each row has its title, the start of its id and when it was last written to. One an agent holds cannot
+  be chosen; the end of its row, **Go to its agent**, opens that agent. One written to a moment ago is marked in red, "This conversation
+  may be open elsewhere", with the reason behind its (i).
+- **The kind's settings** (ADR-0066): a setting with a few values is a switch with all of them in view; listed models, or more than six
+  values, are a list that opens down, or up where there is more room; a model the machine does not list is typed, with what to type behind
+  the (i).
+- **Permissions** are two rows of one box, **Asks for permission** and the kind's option that skips them (**Skips permissions**; words that
+  hold for every agent, whatever its own tool calls it). Asking is always the default. Picking the other only opens a dialog, every time
+  ("Let the agent act without asking?", with **Keep asking** as the focused
+  main button and **Skip permissions** in red; **Start** waits while it is open, ADR-0059). Once confirmed its row is red (ADR-0102:
+  acting without asking is red, never amber).
+- The footer's second line is what the button will start: the machine, the folder, the conversation and every setting that is not the
+  default, with **Skips permissions** first in red.
 - Beside the buttons a preview line says **Will appear as codex · …** with a letter avatar: the agent's name starts with its kind, and
   its colour comes from the id the machine gives it when it starts, so the window does not show one before.
 - A refused start, a failed folder listing and a folder outside the task's project are said in red.
@@ -935,7 +959,7 @@ Built from the widget kit (redesign PR 10; screens `start-redesign-{agent,missin
   **cannot be checked**; a hint, never a promise). The first entry, the default, is **This machine's choice (Work plan)** (or **The
   tool's own sign-in** when the machine chose none) and sends nothing, so the start is exactly what it was before. **The tool's own
   sign-in** is listed too when the machine chose an account. An account that needs a sign-in shows the command to run on the machine
-  (`agora node account login acct-…`). The list is asked for when the kind is chosen; **Look again** asks again, and when the machine
+  (`agora node account login acct-…`). The list is asked for when the kind is chosen; **Refresh the list**, the icon beside it, asks again, and when the machine
   cannot list them the start keeps the machine's choice. The choice is signed with the start (`directory-action-v5`), so the hub can
   neither change nor drop it. Screens: `screens/start-account-{dark,light}.png`, `screens/start-account-needs-login-{dark,light}.png`.
 

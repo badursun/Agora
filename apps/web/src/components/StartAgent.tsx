@@ -9,13 +9,23 @@ import { ROLE_REFUSAL, refusalCode } from '../net/startRefusal';
 import { isRegistryKind } from '../net/agentKinds';
 import { visible } from '../net/hidden';
 import { Icon, type IconName } from './Icon';
-import { AgentAvatar, Button, Callout, SegmentedControl } from './kit';
+import { AgentAvatar, Button, Callout, ConfirmDialog } from './kit';
 import { useKnownFolderForget, type ForgetFolder } from './KnownFolderForget';
 import { KindCards, NO_COLOUR } from './StartKinds';
 import { machineFor, missingNote } from './startChoice';
 import { TrustHint } from './TrustHint';
 import { LaunchSettings } from './LaunchSettings';
-import { CloneRepo, NewFolder } from './FolderMake';
+import { CloneRepo, NewFolder, type CloneDraft } from './FolderMake';
+import { FolderBrowser } from './FolderBrowser';
+import { FolderTabs, type FolderTab } from './FolderTabs';
+import { StartCards, type StartCard } from './StartCards';
+import { StartInfo } from './StartInfo';
+import { StartPicker } from './StartPicker';
+import { StartSwitch } from './StartSwitch';
+import { useKeyboardRoom } from './useKeyboardRoom';
+
+type Step = 'where' | 'agent' | 'how';
+type StartModeId = 'new' | 'continue' | 'shell';
 import { FOLDER_CREATE_CAPABILITY, GIT_CLONE_CAPABILITY, type FolderActions } from '../net/repoClone';
 import { AccountPick } from './AccountPick';
 import type { AccountRow } from '../net/accounts';
@@ -44,9 +54,34 @@ export interface KindChoice { kind: string; name: string; installed: boolean; le
 const H = 'm-0 text-strong font-semibold normal-case tracking-normal text-ink';
 // t-4533: the columns from 56rem (about 900 px) up; below, one column as before. Each column scrolls by itself, so a long folder or
 // conversation list never pushes "How it acts" out of view.
-const COLUMNS = 'grid gap-5 min-[56rem]:min-h-0 min-[56rem]:flex-1 min-[56rem]:grid-cols-3 min-[56rem]:grid-rows-[minmax(0,1fr)] min-[56rem]:gap-6';
-const COLUMN = 'grid content-start gap-5 min-[56rem]:min-h-0 min-[56rem]:overflow-y-auto min-[56rem]:pe-1';
+// Each column is a part of its own (app.css `.start-col`): a title band with its step, a hairline to the next one, and its sections apart.
+const COLUMNS = 'start-cols min-[56rem]:grid min-[56rem]:min-h-0 min-[56rem]:flex-1 min-[56rem]:grid-cols-3 min-[56rem]:grid-rows-[minmax(0,1fr)]';
+const COLUMN = 'start-col grid content-start gap-4 min-[56rem]:min-h-0 min-[56rem]:overflow-y-auto';
+// The steps follow each other: the folder opens the other two. A step is a number, then a check once it is settled.
+// On a narrow window the steps are one under the other and one is open: its head is then the button that opens it, and a closed one says in a
+// word or two what is chosen there. On a wide window the button and the words are not shown.
+function ColumnHead({ step, title, closed = title, state, open, chosen, risk, disabled, onOpen }: { step: number; title: string; /** The shorter title of a closed step, which leaves room for what is chosen. */ closed?: string; state: 'done' | 'now' | 'waits'; open: boolean; chosen?: string; risk?: string; disabled?: boolean; onOpen: () => void }) {
+  return <div className="start-col__head" data-start-step={state}>
+    <span aria-hidden className="start-col__step">{state === 'done' ? <Icon name="check" className="size-3.5" /> : step}</span>
+    <h2 className="m-0 min-w-0 truncate text-title font-semibold normal-case tracking-normal text-inherit">{!open && closed !== title ? <><span className="max-[56rem]:hidden">{title}</span><span aria-hidden className="min-[56rem]:hidden">{closed}</span></> : title}</h2>
+    {!open && (risk || chosen) && <span data-start-chosen="" className="start-col__chosen">{risk && <strong>{risk}{chosen ? ' · ' : ''}</strong>}{chosen}</span>}
+    <button type="button" data-start-open="" className="start-col__open" aria-expanded={open} aria-label={[title, ...(open ? [] : [risk, chosen])].filter(Boolean).join(', ')} disabled={disabled} onClick={onOpen}><Icon name="chevronDown" className="size-4" /></button>
+  </div>;
+}
+// A choice of the "Where" column: its box and words on one line, what it means behind the (i) at its end, which a pointer, the keyboard and
+// a tap open.
+function CheckLine({ label, about, checked, disabled, onChange }: { label: string; about: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return <div className="start-check">
+    <label className="touch-row flex min-w-0 items-center gap-2 text-body"><input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /><span className="min-w-0">{label}</span></label>
+    <StartInfo about={label} text={about} />
+  </div>;
+}
+// A touch screen's keyboard would cover the known folders, so the field waits for a tap there.
+const touch = () => window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
+const lastPart = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 // The machine's system beside its name (the same outlines as My machines); a system this build has no outline for gets the plain machine.
+/** Whether the machines go side by side in the column: at most three, with names that fit next to each other. */
+const machinesFit = (names: readonly string[]) => names.length <= 3 && names.join('').length <= 36;
 const OS_ICON: Record<string, IconName> = { linux: 'osLinux', macos: 'osMac', windows: 'osWindows' };
 
 // "Will appear as codex · …": the kind's id, as the agent's name begins on Home and in the tabs (`kind · colour`), with the name in bold.
@@ -187,9 +222,10 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
   useEffect(loadAccountRows, [node, kind, kindTakesAccounts]); // eslint-disable-line react-hooks/exhaustive-deps
   // ADR-0154: the kind's earlier conversations in the chosen folder and account, and the one picked ('' a new conversation, as before).
   const [sessions, setSessions] = useState<SessionRow[] | 'loading' | 'failed'>([]);
-  const [session, setSession] = useState('');
+  const [selectedSession, setSession] = useState('');
   const [sessionMode, setSessionMode] = useState<'new' | 'continue'>('new');
-  const [sessionSheetOpen, setSessionSheetOpen] = useState(false);
+  // A list requested in Continue mode can arrive after the person switches to New.
+  const session = sessionMode === 'continue' ? selectedSession : '';
   const sessionGen = useRef(0);
   const [listedAt, setListedAt] = useState(0);
   const kindTakesSessions = kinds !== 'loading' && kinds !== 'failed' && !!kinds.find((k) => k.kind === kind && k.installed)?.sessions;
@@ -201,7 +237,6 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
     setSession('');
     if (!keepMode) {
       setSessionMode('new');
-      setSessionSheetOpen(false);
     }
     if (!loadSessions || !kindTakesSessions || !sessionFolder) { setSessions([]); return; }
     setSessions('loading');
@@ -221,23 +256,28 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
     }, () => { if (sessionGen.current === gen) setSessions('failed'); });
   };
   // The delayed list once more reads what is chosen then, not when it was planned.
+  const keepContinue = useRef(false);
+  const lastAgent = useRef('');
   const latestLoad = useRef(loadSessionRows);
   latestLoad.current = loadSessionRows;
-  useEffect(() => { loadSessionRows(false); }, [node, kind, kindTakesSessions, sessionFolder, account]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Another agent in the same folder keeps "an earlier conversation" when it has them too: the list below is then that agent's.
+  useEffect(() => {
+    const keep = kindTakesSessions && !!sessionFolder && (keepContinue.current || sessionMode === 'continue');
+    keepContinue.current = false;
+    loadSessionRows(keep);
+  }, [node, kind, kindTakesSessions, sessionFolder, account]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickSessionMode = (next: 'new' | 'continue') => {
     againUsed.current.session = true;
     clearTimeout(relist.current);
     setSessionMode(next);
     if (next === 'new') {
       setSession('');
-      setSessionSheetOpen(false);
       return;
     }
     if (!session && Array.isArray(sessions)) {
       const firstFree = sessions.find(sessionStartable)?.id ?? '';
       if (firstFree) setSession(firstFree);
     }
-    setSessionSheetOpen(true);
   };
   const pickSession = (id: string) => {
     // An explicit choice, including New conversation, takes precedence over the restart preset.
@@ -245,16 +285,16 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
     clearTimeout(relist.current);
     setSession(id);
     setSessionMode(id ? 'continue' : 'new');
-    if (id) setSessionSheetOpen(false);
   };
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<Step>('agent');
   const [error, setError] = useState<string>();
   // The folder picker: what the machine answered for the folder being looked at.
   // `nearest`: the folder asked for, when it could not be opened and the nearest one above it that could is shown instead (t-6195).
   const [browse, setBrowse] = useState<{ listing?: DirectoryListing; busy: boolean; failed?: boolean; reason?: string; nearest?: string } | undefined>();
   const [canBrowse, setCanBrowse] = useState(!!list);
   const lookGen = useRef(0);
-  const look = async (at: string, asked?: string) => {
+  const look = async (at: string, asked?: string, chosen = chooseGen.current) => {
     if (!list) return;
     const gen = asked === undefined ? ++lookGen.current : lookGen.current;
     setBrowse((b) => ({ listing: b?.listing, busy: true }));
@@ -262,12 +302,18 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
     setError((e) => e === 'approval-not-trusted' ? undefined : e);
     try {
       const listing = await list(node, at);
-      if (lookGen.current === gen) setBrowse({ listing, busy: false, ...(asked !== undefined ? { nearest: asked } : {}) });
+      if (lookGen.current !== gen) return;
+      setBrowse({ listing, busy: false, ...(asked !== undefined ? { nearest: asked } : {}) });
+      // The field names the folder shown, so "Use this folder" is always the one in view; it is the person's choice from here on.
+      // A path typed or taken while the machine answered is newer than this answer, and stays.
+      if (chooseGen.current !== chosen) return;
+      typed.current = true;
+      changePath(listing.path);
     }
     catch (e) {
       if (lookGen.current !== gen) return;
       // t-6195 (#1269): a folder the machine cannot open (moved or deleted) opens the nearest one above it that it can, else its home.
-      if (at && folderGone(e)) { await look(parentPath(at), asked ?? at); return; }
+      if (at && folderGone(e)) { await look(parentPath(at), asked ?? at, chosen); return; }
       // A machine without the command: keep the typed path, and do not offer the picker again.
       if ((e as { code?: string }).code === 'protocol.capability_missing') { setCanBrowse(false); setBrowse(undefined); }
       // RM-26: a machine that does not trust this browser yet says so as it does for a chosen folder (the notice and the command that
@@ -289,8 +335,22 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
   const makeFolder = folders?.makeFolder && offers(FOLDER_CREATE_CAPABILITY) ? folders.makeFolder : undefined;
   const cloneActions = folders?.clone && folders.board && offers(GIT_CLONE_CAPABILITY) ? { clone: folders.clone, board: folders.board, cancelClone: folders.cancelClone } : undefined;
   const [cloning, setCloning] = useState(false);
+  const [cloneRunning, setCloneRunning] = useState(false);
+  // What was typed for a clone stays while the person looks for its folder in another tab.
+  const cloneDraft = useRef<CloneDraft>({ address: '', name: '', branch: '', submodules: false });
+  const tab: FolderTab = cloning && cloneActions ? 'clone' : browse ? 'browse' : 'known';
+  const tabs: FolderTab[] = ['known', ...(canBrowse ? ['browse' as const] : []), ...(cloneActions ? ['clone' as const] : [])];
+  const pickTab = (next: FolderTab) => {
+    if (next === tab) return;
+    lookGen.current++;
+    setCloning(next === 'clone');
+    setBrowse(undefined);
+    if (next === 'browse') void look(absolute(path.trim()));
+  };
+  // Enter in the field: in the explorer a path that is not the one shown is gone to; otherwise the folder is taken.
+  const enter = () => (tab === 'browse' && absolute(path.trim()) && path.trim() !== browse?.listing?.path ? look(path.trim()) : choose());
   const absolute = (p: string) => (p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) ? p : '');
-  const cloned = (p: string) => { setCloning(false); setBrowse(undefined); changePath(p); void choose(p); };
+  const cloned = (p: string) => { cloneDraft.current = { address: '', name: '', branch: '', submodules: false }; setCloning(false); setBrowse(undefined); changePath(p); void choose(p); };
   useEffect(() => {
     if (!node) return;
     let current = true;
@@ -357,6 +417,8 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
       const next = await inspect(node, at, forTask ? false : createIdentity);
       if (chooseGen.current === gen) {
         setInfo(next);
+        // A folder that still needs an answer keeps its step open (a narrow window would fold the question away).
+        setStep(next.previousProjectId || (forTask && next.projectId !== forTask.projectId) ? 'where' : 'agent');
         // A Helper whose folder rule is a separate workspace gets one where the folder is a git checkout (the box stays the person's).
         if (ready?.folder === 'workspace' && next.gitRoot) setSeparate(true);
       }
@@ -401,10 +463,33 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
       if (chooseGen.current === gen) { busyRef.current = false; setBusy(false); }
     }
   };
-  // The chosen kind; one the machine cannot find can be chosen (to read why) but offers nothing and never starts.
+  // The chosen kind; only one the machine has can be chosen.
   const chosenKind = Array.isArray(kinds) ? kinds.find((k) => k.kind === kind) : undefined;
   const startable = chosenKind?.installed ? chosenKind : undefined;
-  const missing = missingNote(chosenKind, machineOs);
+  // The plain terminal is not an agent: it is chosen with what to start, and the agents are listed without it.
+  const shellKind = Array.isArray(kinds) ? kinds.find((k) => k.kind === 'shell' && k.installed) : undefined;
+  const agentKinds = Array.isArray(kinds) ? kinds.filter((k) => k.kind !== 'shell') : [];
+  const hasAgent = agentKinds.some((k) => k.installed);
+  const takesEarlier = !!startable && kindTakesSessions && !!loadSessions;
+  const mode: StartModeId = kind === 'shell' ? 'shell' : takesEarlier ? sessionMode : 'new';
+  if (kind && kind !== 'shell') lastAgent.current = kind;
+  const back = agentKinds.find((k) => k.installed && k.kind === lastAgent.current) ?? agentKinds.find((k) => k.installed && !isRegistryKind(k.kind)) ?? agentKinds.find((k) => k.installed);
+  // From the terminal card "an earlier one" is about the agent it goes back to; its conversations are not listed yet.
+  const earlierOf = kind === 'shell' ? back : startable;
+  const modes: StartCard<StartModeId>[] = [
+    ...(hasAgent ? [{ value: 'new' as const, icon: 'chat' as const, title: t('start-session-new'), about: t('start-session-new-about') }] : []),
+    ...(hasAgent && loadSessions && agentKinds.some((k) => k.installed && k.sessions) ? [{ value: 'continue' as const, icon: 'history' as const, title: t('start-session-continue'), disabled: !earlierOf?.sessions,
+      about: !earlierOf?.sessions ? t('start-session-continue-none') : kind === 'shell' ? t('start-session-continue-about') : Array.isArray(sessions) ? t('start-session-continue-count', { count: sessions.length }) : t('start-session-continue-unknown') }] : []),
+    ...(shellKind ? [{ value: 'shell' as const, icon: 'terminal' as const, kind: 'shell', title: visible(shellKind.name), about: t('start-shell-about') }] : []),
+  ];
+  const pickMode = (next: StartModeId) => {
+    if (next === 'shell') { setKind('shell'); return; }
+    if (kind === 'shell' && back) {
+      keepContinue.current = next === 'continue';
+      setKind(back.kind);
+    }
+    pickSessionMode(next);
+  };
   // Ids outside `[a-z0-9-]` are never offered (the hub relays the list; the machine decides).
   const offered: LaunchOptionChoice[] = usableOptions(startable?.options ?? []);
   // ADR-0066: only what the machine listed, only values it allows; empty when nothing is chosen (then the start is the one without settings).
@@ -418,9 +503,15 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
   // A folder of another project: the task could not be given to an agent started there.
   const otherProject = !!forTask && !!info && info.projectId !== forTask.projectId;
 
+  const unanswered = otherProject || (!!info?.previousProjectId && !acceptIdentityChange);
   const kindName = (k: string) => visible(Array.isArray(kinds) ? kinds.find((x) => x.kind === k)?.name ?? k : k);
   const machineLabel = online.find(m => m.id === node)?.name ?? node;
   const risky = launch.permission !== ASK;
+  const chosenRow = Array.isArray(sessions) ? sessions.find((r) => r.id === session) : undefined;
+  const sessionName = chosenRow && visible(chosenRow.title || t('start-session-untitled'));
+  const summary = !info || !startable ? [] : [visible(machineLabel), visible(lastPart(info.path)), ...(separate && !resuming ? [t('start-summary-separate')] : []),
+    ...(takesEarlier ? [sessionMode === 'continue' ? sessionName ?? t('start-session-continue') : t('start-session-new')] : []),
+    ...sending.map(([id, value]) => `${settingName(takes.find((x) => x.id === id) as LaunchSettingChoice, t)}: ${value}`)];
   // ADR-0096 decision 7: a Helper needs one agent installed and signed in on the machine; without one the window says so and offers
   // "Add an agent" (nothing is installed or started by it).
   const noAgent = !!ready && Array.isArray(kinds) && !anyAgent(kinds);
@@ -429,37 +520,88 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
   // (readyAgent/instruction.ts); any other terminal agent starts without it.
   const first = startable ? firstMessageFor(startable.kind, startable.level, online.find((m) => m.id === node)?.capabilities) : undefined;
   const noFirstMessage = !!ready && !!ready.instruction && !!startable && !first;
+  // Below 56rem one step is open at a time: the folder's until there is a folder, then the one the person goes to.
+  const open: Step = info ? step : 'where';
+  const columns = useRef<HTMLDivElement>(null);
+  const opened = useRef(open);
+  // A step that opens starts at its top, with its head as the place of the keyboard (its button is there on a narrow window only).
+  useEffect(() => {
+    if (opened.current === open) return;
+    opened.current = open;
+    const head = columns.current?.querySelector<HTMLElement>('[data-open] .start-col__open');
+    const column = head?.closest<HTMLElement>('.start-col'), window = column?.closest<HTMLElement>('.start-scroll');
+    if (!head?.offsetParent || !column || !window) return;
+    head.focus({ preventScroll: true });
+    column.scrollTop = 0;
+    window.scrollTop += column.getBoundingClientRect().top - window.getBoundingClientRect().top;
+  }, [open]);
+  // On a narrow window the machine's folders take the whole step: the field and the tabs go to its top, and the list gets the rest.
+  const browsing = !info && tab === 'browse' && !!browse;
+  useEffect(() => {
+    const head = columns.current?.querySelector<HTMLElement>('[data-open] .start-col__open'), field = columns.current?.querySelector('.start-path');
+    const column = head?.closest('.start-col');
+    if (browsing && head?.offsetParent && field && column) column.scrollTop += field.getBoundingClientRect().top - head.getBoundingClientRect().bottom - 7;
+  }, [browsing]);
+  useEffect(() => {
+    const asks = columns.current?.querySelector('[data-open] [data-start-asks]');
+    if (unanswered && columns.current?.querySelector<HTMLElement>('[data-open] .start-col__open')?.offsetParent) asks?.scrollIntoView?.({ block: 'nearest' });
+  }, [unanswered, open]);
+  // A touch keyboard takes half of a phone: the window keeps to what is left above it, folds its title and the other steps away (app.css
+  // `data-keyboard`), and puts the field being typed in, with what belongs to it, at the top of the step.
+  const room = useKeyboardRoom();
+  const typing = !!room;
+  useEffect(() => {
+    const all = columns.current;
+    if (!typing || !all) return;
+    const show = () => {
+      const field = document.activeElement, head = all.querySelector<HTMLElement>('[data-open] .start-col__open');
+      const column = head?.closest('.start-col');
+      if (!head?.offsetParent || !column || !(field instanceof HTMLInputElement) || !column.contains(field)) return;
+      const block = field.closest('.folder-browser, [data-setting]') ?? field;
+      column.scrollTop += block.getBoundingClientRect().top - head.getBoundingClientRect().bottom - 8;
+    };
+    show();
+    all.addEventListener('focusin', show);
+    return () => all.removeEventListener('focusin', show);
+  }, [typing]);
+  const tapped = (e: React.MouseEvent, target: string, then: () => void) => { if (e.detail > 0 && !busy && (e.target as HTMLElement).closest(target)) then(); };
   const title = ready ? t('ready-start-title', { name: readyName(ready) }) : t('start-title');
-  // t-4533: the confirmation opens in its column; in a short or narrow window it is scrolled into view, both answers whole.
-  const confirmRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (pendingOption) confirmRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [pendingOption?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The permission choice in words that hold for every agent; an option with a name of its own keeps it.
+  const skipName = (o: LaunchOptionChoice) => (o.label === 'option-skip-permissions' ? t('start-permission-skip') : labelOf(o, t));
   // t-4533: an empty column on a wide window says what it waits for (a narrow window shows nothing, as before).
-  const wait = (heading: string) => <div className="hidden gap-2 min-[56rem]:grid"><h2 className={H}>{t(heading)}</h2>
-    <p data-start-wait="" className="m-0 text-caption text-muted">{t('start-choose-folder-first')}</p></div>;
+  const wait = <p data-start-wait="" className="m-0 hidden text-caption text-muted min-[56rem]:block">{t('start-choose-folder-first')}</p>;
 
   return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className={`fixed inset-0 ${stacked ? 'z-50' : 'z-40'} bg-surface-0/70 backdrop-blur-sm`} data-start-stacked={stacked || undefined} />
-      <Dialog.Content aria-describedby={undefined} aria-label={title} data-start-ready={ready ? ready.id : undefined}
-        className="fixed left-1/2 top-[8dvh] z-50 flex max-h-[84dvh] w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 min-[56rem]:top-[5dvh] min-[56rem]:h-[min(90dvh,48rem)] min-[56rem]:max-h-[90dvh] min-[56rem]:w-[min(76rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-l border border-line bg-surface-raised shadow-pop">
-        <div className="flex items-center gap-2.5 px-5 pb-1 pt-4">
+      {/* Escape in the new folder's name ends only that form, and in the agents' search only the search, and in an open list only the list; the dialog hears the key first, so it has to leave it. */}
+      <Dialog.Content onEscapeKeyDown={(e) => { if ((e.target as HTMLElement | null)?.closest?.('[data-new-folder], [data-start-search=on], [data-start-picker=open]')) e.preventDefault(); }} data-keyboard={typing || undefined} style={room && { '--start-room': `${room.height}px`, '--start-top': `${room.top}px` } as React.CSSProperties}
+        aria-describedby={undefined} aria-label={title} data-start-ready={ready ? ready.id : undefined}
+        className="start-window fixed left-1/2 top-[8dvh] z-50 flex h-[min(84dvh,48rem)] w-[min(36rem,calc(100vw-1.5rem))] max-[40rem]:top-0 max-[40rem]:h-dvh max-[40rem]:w-full max-[40rem]:rounded-none max-[40rem]:border-0 max-[56rem]:[@media(height<30rem)]:top-0 max-[56rem]:[@media(height<30rem)]:h-dvh -translate-x-1/2 min-[56rem]:top-[5dvh] min-[56rem]:h-[min(90dvh,48rem)] min-[56rem]:max-h-[90dvh] min-[56rem]:w-[min(76rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-l border border-line bg-surface-raised shadow-pop">
+        <div className="start-top flex items-center gap-2.5 px-5 py-3">
           <span aria-hidden className="kit-chip kit-tone-accent"><Icon name="terminal" /></span>
           <Dialog.Title className="m-0 flex-1 text-title font-semibold tracking-normal text-ink normal-case">{title}</Dialog.Title>
           <Dialog.Close className="ide-iconbtn" aria-label={t('start-cancel')} disabled={busy}><Icon name="close" /></Dialog.Close>
         </div>
-        {!online.length ? <div className="px-5 py-4"><p className="m-0">{t('start-no-machines')}</p></div> : <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4 min-[56rem]:flex-1">
-          {ready && <p data-start-ready-intro="" className="m-0 text-body text-muted">{t(readyIntro ?? (ready.role ? 'team-start-intro' : 'ready-start-intro'), { name: readyName(ready) })}</p>}
-          {forTask && <p data-start-for-task="" dir="auto" className="m-0 break-words rounded-m border border-line-accent bg-tint-accent px-3 py-2.5 text-body text-ink">{t('start-for-task', { title: visible(forTask.title), project: visible(forTask.project) })}</p>}
+        {!online.length ? <div className="px-5 py-4"><p className="m-0">{t('start-no-machines')}</p></div> : <div className="start-scroll flex min-h-0 flex-col overflow-y-auto border-t border-line min-[56rem]:flex-1">
+          {ready && <p data-start-ready-intro="" className="m-0 px-5 py-3 text-body text-muted">{t(readyIntro ?? (ready.role ? 'team-start-intro' : 'ready-start-intro'), { name: readyName(ready) })}</p>}
+          {forTask && <p data-start-for-task="" dir="auto" className="mx-5 my-3 break-words rounded-m border border-line-accent bg-tint-accent px-3 py-2.5 text-body text-ink">{t('start-for-task', { title: visible(forTask.title), project: visible(forTask.project) })}</p>}
           {/* t-4533: on a wide window three columns side by side, so nothing is scrolled out of view: where, which agent, how it acts.
               Each column scrolls by itself when its lists are long; a narrow window shows them one under the other, in the same order. */}
-          <div data-start-columns="" className={COLUMNS}>
-          <div data-start-column="where" className={COLUMN}>
-          <div className="grid gap-2">
-            <h2 className={H}>{t('start-machine')}</h2>
+          <div ref={columns} data-start-columns="" className={COLUMNS}>
+          <div data-start-column="where" data-open={open === 'where' || undefined} className={COLUMN}>
+          <ColumnHead step={1} title={t('start-step-where')} state={info && !unanswered ? 'done' : 'now'} open={open === 'where'} onOpen={() => setStep('where')} risk={unanswered && !otherProject ? t('start-step-unanswered') : undefined}
+            chosen={info && [visible(machineLabel), visible(lastPart(info.path))].join(' · ')} />
+          <div className="start-section grid gap-2">
+            <h3 className={H}>{t('start-machine')}</h3>
             {/* Many machines shrink their segments (each shows its whole name as its tooltip) rather than scroll. */}
             <div>
-              <SegmentedControl label={t('start-machine')} value={node} disabled={busy} onChange={(id) => { if (id !== node) changeNode(id); }}
-                items={online.map((m) => ({ value: m.id, label: machineName(m), title: machineName(m), icon: <Icon name={OS_ICON[m.os] ?? 'machine'} className="size-3.5" /> }))} />
+              {/* A few machines side by side; more, or long names, in a list, so the row never wraps or cuts a name. */}
+              {machinesFit(online.map(machineName))
+                ? <StartSwitch label={t('start-machine')} value={node} disabled={busy} onChange={(id) => { if (id !== node) changeNode(id); }}
+                  items={online.map((m) => ({ value: m.id, label: machineName(m), icon: OS_ICON[m.os] ?? 'machine' }))} />
+                : <StartPicker label={t('start-machine')} value={node} disabled={busy} onChange={(id) => { if (id !== node) changeNode(id); }}
+                  items={online.map((m) => ({ value: m.id, label: machineName(m), icon: OS_ICON[m.os] ?? 'machine', note: m.agentsRunning > 0 ? t('machine-agents', { count: m.agentsRunning }) : undefined }))} />}
             </div>
           </div>
 
@@ -469,48 +611,34 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
               <span className="text-caption text-muted">{t('ready-none-body', { name: readyName(ready), machine: machineLabel })}</span>
             </Callout>
           </div>}
-          <div className="grid gap-2">
-            <h2 className={H}>{t('ide-folder-chosen')}</h2>
-            {info ? <div className="kit-card kit-card--dense flex flex-wrap items-start gap-3">
-              <span aria-hidden className="kit-chip kit-tone-accent"><Icon name="folder" /></span>
-              {/* t-4533: in a narrow column "Change folder" goes under the path rather than squeezing it. */}
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="m-0 break-all font-mono text-body text-ink">{visible(info.path)}</p>
-                <p className="m-0 mt-0.5 text-caption text-muted">{info.branch ? <><Icon name="branch" className="me-1 inline size-3" />{visible(info.branch)} · </> : null}{t(separate ? 'start-in-worktree' : 'start-in-directory')}</p>
-                {info.portable && <p className="m-0 mt-0.5 break-all text-caption text-muted">{t('start-project-id', { id: visible(info.projectId) })}</p>}
-              </div>
-              <Button size="sm" disabled={busy} onClick={() => setInfo(undefined)}>{t('ide-folder-change')}</Button>
-            </div> : <>
-              <div className="flex gap-2">
-                <input value={path} disabled={busy} autoFocus className="min-w-0 flex-1 font-mono text-body" aria-label={t('start-directory')} onChange={e => { typed.current = true; changePath(e.target.value); }} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && path.trim() && !busyRef.current) void choose(); }} placeholder={t('start-directory-placeholder')} />
-                {/* ADR-0171: while the clone form is open its Clone is the one primary action. */}
-                <Button variant={cloning || browse ? 'secondary' : 'primary'} disabled={!path.trim() || busy} onClick={() => void choose()}>{t('start-select-directory')}</Button>
-              </div>
-              {((canBrowse && !browse) || (cloneActions && !cloning)) && <div className="flex flex-wrap gap-1">
-                {canBrowse && !browse && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void look(path.trim().startsWith('/') || /^[A-Za-z]:[\\/]/.test(path.trim()) ? path.trim() : '')}><Icon name="folder" className="size-4" />{t('start-browse')}</Button>}
-                {cloneActions && !cloning && <Button variant="ghost" size="sm" disabled={busy} onClick={() => setCloning(true)}><Icon name="download" className="size-4" />{t('start-clone-open')}</Button>}
-              </div>}
-              {cloneActions && cloning && <CloneRepo key={node} node={node} parent={browse?.listing?.path ?? absolute(path.trim())} actions={cloneActions} onCloned={cloned} onClose={() => setCloning(false)} />}
-              {browse && <div className="grid gap-1 rounded-m border border-line bg-surface-1 p-2" aria-busy={browse.busy}>
-                <div className="flex items-center gap-1.5">
-                  <button type="button" className="ide-iconbtn" disabled={!browse.listing?.parent || browse.busy} onClick={() => void look(browse.listing?.parent ?? '')} aria-label={t('start-browse-up')} title={t('start-browse-up')}><Icon name="chevron" className="size-4 rotate-180 rtl:rotate-0" /></button>
-                  <code dir="ltr" className="min-w-0 flex-1 truncate text-caption" title={visible(browse.listing?.path ?? '')}>{browse.listing ? visible(browse.listing.path) : '…'}</code>
-                  <Button variant="primary" size="sm" disabled={!browse.listing || busy} onClick={() => { const p = browse.listing?.path ?? ''; setBrowse(undefined); changePath(p); void choose(p); }}>{t('start-select-directory')}</Button>
-                  <button type="button" className="ide-iconbtn" onClick={() => setBrowse(undefined)} aria-label={t('start-browse-close')} title={t('start-browse-close')}><Icon name="close" className="size-4" /></button>
+          <div className="start-section grid gap-2">
+            <h3 className={H}>{t('ide-folder-chosen')}</h3>
+            {info ? <>
+              {/* The way back leads, at the side one came from; what the agent does there is a note under the box, not a part of the folder. */}
+              <div className="start-folder" data-start-folder="">
+                <button type="button" className="start-folder__back" disabled={busy} aria-label={t('ide-folder-change')} title={t('ide-folder-change')} onClick={() => setInfo(undefined)}><Icon name="move" className="size-4 rotate-180 rtl:rotate-0" /><span>{t('start-folder-back')}</span></button>
+                <div className="grid min-w-0 flex-1 content-center gap-0.5 px-3 py-2">
+                  <p className="m-0 flex min-w-0 items-start gap-2"><Icon name="folder" className="mt-0.5 size-4 flex-none text-accent" /><span dir="ltr" className="min-w-0 break-all font-mono text-body font-medium text-ink">{visible(info.path)}</span></p>
+                  {info.branch && info.gitRoot && <p className="m-0 flex min-w-0 items-center gap-2 text-caption text-muted"><Icon name="branch" className="size-4 flex-none p-px" /><span className="truncate" title={visible(info.branch)}>{visible(info.branch)}</span></p>}
+                  {info.portable && <p className="m-0 break-all text-caption text-muted">{t('start-project-id', { id: visible(info.projectId) })}</p>}
                 </div>
-                {browse.failed && <p role="alert" className="m-0 text-caption text-danger">{t(browse.reason ?? 'start-browse-failed')}</p>}
-                {browse.nearest && !browse.failed && <p role="status" data-start-browse-nearest="" className="m-0 break-words text-caption text-muted">{t('start-browse-nearest', { path: visible(browse.nearest) })}</p>}
-                <ul className="m-0 grid max-h-52 list-none gap-0.5 overflow-y-auto p-0">
-                  {browse.listing?.entries.length === 0 && <li className="muted px-2 py-1 text-caption">{t('start-browse-empty')}</li>}
-                  {browse.listing?.entries.map((e) => <li key={e.name}><button type="button" className="kit-row" disabled={browse.busy} onClick={() => void look(childPath(browse.listing?.path ?? '', e.name))}>
-                    <Icon name="folder" className="size-4 text-muted" /><span className="kit-row__label">{visible(e.name)}</span>{e.isGit && <span className="kit-tag" title={t('start-browse-git')}><Icon name="branch" className="size-3" />git</span>}
-                  </button></li>)}
-                </ul>
-                {browse.listing?.truncated && <p className="muted m-0 text-caption">{t('start-browse-more')}</p>}
-                {makeFolder && browse.listing && <NewFolder node={node} parent={browse.listing.path} busy={busy || browse.busy} make={makeFolder} onMade={(p) => void look(p)} />}
+              </div>
+              <p className="start-note"><Icon name="info" className="size-3.5" />{t(separate && !resuming ? 'start-in-worktree' : 'start-in-directory')}</p>
+            </> : <>
+              {/* The field and its button are one control; a clone has an address and a folder of its own, so there they are not shown. */}
+              {tab !== 'clone' && <div className="start-path">
+                <input value={path} disabled={busy} autoFocus={!touch()} className="min-w-0 flex-1 font-mono text-body" aria-label={t('start-directory')} onChange={e => { typed.current = true; changePath(e.target.value); }} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && path.trim() && !busyRef.current) void enter(); }} placeholder={t('start-directory-placeholder')} />
+                <Button variant="primary" className="max-[56rem]:hidden" disabled={!path.trim() || busy} onClick={() => void choose()}>{t('start-select-directory')}</Button>
               </div>}
-              {known.length > 0 && !browse && !cloning && <div className="grid gap-1">
-                <span className="text-caption text-muted">{t('ide-folder-known')}</span>
+              {/* One way to a folder at a time: a known one, the machine's folders, or a repository cloned there. A clone that runs holds the tabs. */}
+              {tabs.length > 1 && <FolderTabs tabs={tabs} value={tab} disabled={busy || cloneRunning} onChange={pickTab} />}
+              {cloneActions && tab === 'clone' && <CloneRepo key={node} node={node} parent={absolute(path.trim())} actions={cloneActions} draft={cloneDraft.current} onCloned={cloned} onRunning={setCloneRunning} />}
+              {browse && tab === 'browse' && <FolderBrowser listing={browse.listing} busy={browse.busy} disabled={busy} nearest={browse.nearest}
+                failed={browse.failed ? t(browse.reason ?? 'start-browse-failed') : undefined} onOpen={(p) => void look(p)}
+                newFolder={makeFolder && browse.listing ? (form) => <NewFolder node={node} parent={browse.listing?.path ?? ''} make={makeFolder} {...form} /> : undefined} />}
+              {tab === 'known' && known.length === 0 && tabs.length > 1 && <p data-start-known-none="" className="m-0 text-caption text-muted">{t('start-known-none')}</p>}
+              {known.length > 0 && tab === 'known' && <div className="grid gap-1">
+                {tabs.length < 2 && <span className="text-caption text-muted">{t('ide-folder-known')}</span>}
                 <ul className="m-0 grid max-h-44 list-none gap-0.5 overflow-y-auto p-0 min-[56rem]:max-h-80">
                   {known.map(p => <li key={p.path} className="flex items-center gap-1"><button type="button" className="kit-row min-w-0 flex-1 py-1.5" disabled={busy} aria-current={p.path === path ? 'true' : undefined} onClick={() => { changePath(p.path); void choose(p.path); }}>
                     <Icon name="folder" className="size-4 text-muted" /><span className="min-w-0 flex-1"><span className="block truncate">{visible(p.label)}</span><span className="block truncate font-mono text-caption text-muted">{visible(p.path)}</span></span>
@@ -520,105 +648,80 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
                 </ul>
                 {forgetting.error}
               </div>}
-              {!forTask && <label className="touch-row flex items-start gap-2 text-body"><input type="checkbox" className="mt-0.5" checked={createIdentity} disabled={busy} onChange={e => setCreateIdentity(e.target.checked)} /><span>{t('start-portable')}{createIdentity && <span className="mt-0.5 block text-caption text-muted">{t('start-portable-explain')}</span>}</span></label>}
+              {!forTask && <CheckLine label={t('start-portable')} about={t('start-portable-explain')} checked={createIdentity} disabled={busy} onChange={setCreateIdentity} />}
             </>}
           </div>
 
           {otherProject && forTask && <p role="alert" className="m-0 text-body text-danger">{t('start-for-task-other-project', { project: visible(forTask.project) })}</p>}
-          {info && !missing && (info.gitRoot || info.previousProjectId) && <div className="grid gap-2">
-              <h2 className={H}>{t('ide-options')}</h2>
-              {info.gitRoot && <label className="flex items-center gap-2 text-body"><input type="checkbox" checked={separate && !resuming} disabled={busy || resuming} onChange={e => setSeparate(e.target.checked)} />{t('start-separate-worktree')}</label>}
-              {info.gitRoot && resuming && <p className="m-0 text-caption text-muted" data-start-session-folder="">{t('start-session-own-folder')}</p>}
-              {info.previousProjectId && <label className="flex items-center gap-2 text-body"><input type="checkbox" checked={acceptIdentityChange} disabled={busy} onChange={e => setAcceptIdentityChange(e.target.checked)} />{t('start-identity-change')}</label>}
+          {info && (info.gitRoot || info.previousProjectId) && <div className="start-section grid gap-2" data-start-asks={unanswered || undefined}>
+              <h3 className={H}>{t('ide-options')}</h3>
+              {info.gitRoot && <CheckLine label={t('start-separate-worktree')} about={resuming ? t('start-session-own-folder') : t('start-separate-explain')} checked={separate && !resuming} disabled={busy || resuming} onChange={setSeparate} />}
+              {info.previousProjectId && <CheckLine label={t('start-identity-change')} about={t('start-identity-explain')} checked={acceptIdentityChange} disabled={busy} onChange={(on) => { setAcceptIdentityChange(on); if (on) setStep('agent'); }} />}
             </div>}
           </div>
-          <div data-start-column="agent" className={`${COLUMN} min-[56rem]:flex min-[56rem]:flex-col ${info ? '' : 'max-[56rem]:hidden'}`}>
-          {!info ? wait('ide-agent-pick') : <>
-            {startable && kindTakesSessions && loadSessions && <div className="grid gap-2" data-start-session-choice="">
-              <SegmentedControl label={t('start-session-choice')} value={sessionMode} disabled={busy}
-                onChange={(id) => pickSessionMode(id as 'new' | 'continue')}
-                items={[
-                  { value: 'new', label: t('start-session-new') },
-                  { value: 'continue', label: Array.isArray(sessions) ? t('start-session-continue-count', { count: sessions.length }) : t('start-session-continue-unknown') },
-                ]} />
-              {sessionMode === 'continue' && <>
-                <div className="flex items-center gap-2 text-caption text-muted min-[56rem]:hidden" data-start-session-summary="">
-                  <span className="min-w-0 flex-1 truncate">
-                    {sessions === 'loading' ? t('start-session-loading')
-                      : sessions === 'failed' ? t('start-session-failed')
-                        : sessions.length === 0 ? t('start-session-empty')
-                          : (sessions.find((r) => r.id === session)?.title || t('start-session-untitled'))}
-                  </span>
-                  <Button size="sm" disabled={busy} onClick={() => setSessionSheetOpen(true)}>{t('start-session-change')}</Button>
-                </div>
-                <div className={sessionSheetOpen
-                  ? 'max-[56rem]:fixed max-[56rem]:inset-0 max-[56rem]:z-50 max-[56rem]:flex max-[56rem]:items-end max-[56rem]:bg-surface-0/70'
-                  : 'max-[56rem]:hidden'}>
-                  <div className={sessionSheetOpen
-                    ? 'w-full max-[56rem]:max-h-[75dvh] max-[56rem]:overflow-y-auto max-[56rem]:rounded-t-l max-[56rem]:border-t max-[56rem]:border-line max-[56rem]:bg-surface-raised max-[56rem]:p-4 max-[56rem]:shadow-pop'
-                    : 'w-full'}>
-                    <div className="mb-2 flex items-center justify-between min-[56rem]:hidden">
-                      <span className="text-strong font-semibold text-ink">{t('start-session-choose-sheet')}</span>
-                      <button type="button" className="ide-iconbtn" aria-label={t('start-cancel')} onClick={() => setSessionSheetOpen(false)}><Icon name="close" /></button>
-                    </div>
-                    <SessionPick rows={sessions} value={session} onChange={pickSession} onRefresh={() => loadSessionRows(true)} now={listedAt}
-                      onOpen={onOpenAgent ? (agentId) => onOpenAgent(node, agentId) : undefined} disabled={busy} />
-                  </div>
-                </div>
-              </>}
+          <div data-start-column="agent" data-open={open === 'agent' || undefined} className={`${COLUMN} min-[56rem]:flex min-[56rem]:flex-col`}
+            onClick={(e) => tapped(e, '.start-row__main, [data-start-card=continue]', () => setStep('how'))}>
+          {/* A tap on an agent or on an earlier conversation goes on to the last step; the keyboard, which only moves through them, does not. */}
+          <ColumnHead step={2} title={t('ide-agent-pick')} state={info ? 'now' : 'waits'} open={open === 'agent'} disabled={!info} onOpen={() => setStep('agent')}
+            chosen={info && startable ? kindName(kind) : undefined} />
+          {!info ? wait : <>
+            {modes.length > (shellKind ? 0 : 1) && <div className="start-section grid gap-2" data-start-session-choice="">
+              <h3 className={H}>{t('start-session-choice')}</h3>
+              <StartCards label={t('start-session-choice')} cards={modes} value={mode} disabled={busy} onChange={pickMode} />
+              {kind === 'shell' && machineOs === 'windows' && <p className="m-0 text-caption text-muted">{t('start-windows-shell')}</p>}
             </div>}
-            <div className="grid gap-2">
-              <h2 className={H}>{t('ide-agent-pick')}</h2>
-              {startable && kind === 'shell' && machineOs === 'windows' && <p className="m-0 text-caption text-muted">{t('start-windows-shell')}</p>}
+            {(kind !== 'shell' || !hasAgent) && <div className="start-section grid gap-2">
+              <h3 className={H}>{t('start-which')}</h3>
               {kinds === 'loading' ? <p className="muted m-0">{t('start-loading')}</p> : kinds === 'failed' ? <p role="alert" className="m-0 text-danger">{t('start-kinds-failed')}</p> : kinds.length === 0 ? <p className="muted m-0">{t('start-no-kinds')}</p> :
-                <KindCards kinds={kinds} value={kind} onChange={setKind} disabled={busy} label={t('start-which')} />}
+                <KindCards kinds={agentKinds} value={kind} onChange={setKind} disabled={busy} label={t('start-which')} why={(k) => t(...missingNote(k, machineOs)!)} />}
               {startable && <StartLimitHint tool={kind} machineId={node} />}
               {ready && noneSuggested && <p role="note" data-ready-other="" className="m-0 text-caption text-muted">{t('ready-none-suggested', { name: readyName(ready) })}</p>}
               {ready && noFirstMessage && <p role="note" data-ready-terminal="" className="m-0 text-caption text-muted">{t('ready-terminal-note', { name: readyName(ready) })}</p>}
               {Array.isArray(kinds) && initialKind && !kinds.some(k => k.installed && k.kind === initialKind) && <p role="note" className="m-0 text-caption text-muted">{t('start-terminal-missing', { kind: initialKind })}</p>}
-              {/* L9: why a kind cannot start, only for the one chosen. ADR-0069: its program by name; the general sentence for a kind from an
-                  older machine that does not name it. */}
-              {missing && <p role="note" data-start-missing="" className="m-0 rounded-m bg-surface-2 px-3 py-2 text-caption text-muted">{t(...missing)}</p>}
-            </div>
+            </div>}
           </>}
           </div>
-          <div data-start-column="how" className={`${COLUMN} ${info || sending.length > 0 ? '' : 'max-[56rem]:hidden'}`}>
-          {!info ? wait('start-how-it-acts') : <>
+          <div data-start-column="how" data-open={open === 'how' || undefined} className={COLUMN}>
+          <ColumnHead step={3} title={t(info && takesEarlier && sessionMode === 'continue' ? 'start-step-earlier' : 'start-step-settings')} closed={t('start-step-settings')} state={info ? 'now' : 'waits'} open={open === 'how'} disabled={!info} onOpen={() => setStep('how')}
+            risk={info && risky ? t('start-summary-skips') : undefined}
+            chosen={!info || !startable ? undefined : [...(takesEarlier && sessionMode === 'continue' ? [sessionName ?? t('start-session-choose-sheet')] : []), ...sending.map(([, value]) => value)].join(' · ') || (risky ? undefined : t('setting-default-short'))} />
+          {!info ? wait : <>
+            {/* Which earlier conversation: first in this column, where it has the room, not under the agents where it is out of view. */}
+            {takesEarlier && sessionMode === 'continue' && <div className="start-section grid gap-2">
+              <SessionPick rows={sessions} value={session} onChange={pickSession} onRefresh={() => loadSessionRows(true)} now={listedAt}
+                onOpen={onOpenAgent ? (agentId) => onOpenAgent(node, agentId) : undefined} disabled={busy} />
+            </div>}
             {startable && kindTakesAccounts && loadAccounts && <AccountPick rows={accounts} value={account} onChange={setAccount} onRefresh={loadAccountRows} disabled={busy} />}
             {takes.length > 0 && <LaunchSettings settings={takes} chosen={chosen} onChange={setChosen} disabled={busy} />}
-            {offered.length > 0 && <div className="grid gap-2">
-              <h2 className={H}>{t('start-how-it-acts')}</h2>
-              {/* ADR-0059: "Ask before acting" is the default; picking an option that skips permissions only opens the confirmation below,
-                  so the control shows the confirmed choice. Once confirmed, the control and its note are red (ADR-0102). */}
-              {skips.length > 0 && <div><SegmentedControl label={t('start-how-it-acts')} value={launch.permission} risk={risky} disabled={busy}
+            {offered.length > 0 && <div className="start-section grid gap-2">
+              <h3 className={H}>{t('start-permissions')}</h3>
+              {/* ADR-0059: asking is the default. Picking one that skips permissions only asks first, in a dialog of its own and every time, so the
+                  cards show the confirmed choice; once confirmed its card is red (ADR-0102). */}
+              {skips.length > 0 && <StartCards wide label={t('start-permissions')} value={launch.permission} disabled={busy}
                 onChange={(id) => setLaunch((s) => pickPermission(s, id))}
-                items={[{ value: ASK, label: t('option-ask') }, ...skips.map((o) => ({ value: o.id, label: labelOf(o, t), icon: <Icon name="bolt" className="size-3.5" /> }))]} /></div>}
-              {/* A container, so the callout puts its answers under the text in a narrow window (its own container query). */}
-              {pendingOption && <div ref={confirmRef} role="alertdialog" aria-label={t('session-confirm-title')} className="@container">
-                <Callout tone="danger" icon="bolt" title={t('session-confirm-title')}
-                  actions={<>
-                    <Button variant="danger" size="sm" onClick={() => setLaunch(confirmSkip)}>{t('start-confirm-skip-yes')}</Button>
-                    <Button variant="primary" size="sm" autoFocus onClick={() => setLaunch(keepAsking)}>{t('session-confirm-no')}</Button>
-                  </>}>
-                  <span className="text-caption text-muted">{t('start-confirm-skip-body', { name: labelOf(pendingOption, t) })}</span>
-                </Callout>
-              </div>}
-              {risky && !pendingOption && <p data-start-risk="" className="m-0 flex items-center gap-1.5 text-caption font-medium text-danger"><Icon name="bolt" className="size-3.5" />{t('start-does-not-ask-note')}</p>}
+                cards={[{ value: ASK, icon: 'lock', title: t('start-permission-ask'), about: t('start-permission-ask-about') },
+                  ...skips.map((o) => ({ value: o.id, icon: 'bolt' as const, risk: true, title: skipName(o), about: t('start-permission-skip-about') }))]} />}
               {plain.map((o) => <label key={o.id} className="flex items-center gap-2 text-body"><input type="checkbox" checked={launch.harmless.includes(o.id)} disabled={busy} onChange={e => { const on = e.target.checked; setLaunch((s) => toggleHarmless(s, o.id, on)); }} />{labelOf(o, t)}</label>)}
             </div>}
-            {startable && !missing && takes.length === 0 && offered.length === 0 && !(kindTakesAccounts && loadAccounts) && <p data-start-nothing="" className="m-0 hidden text-caption text-muted min-[56rem]:block">{t('start-nothing-to-set', { kind: kindName(kind) })}</p>}
+            {startable && takes.length === 0 && offered.length === 0 && !(kindTakesAccounts && loadAccounts) && <p data-start-nothing="" className="m-0 text-caption text-muted">{t('start-nothing-to-set', { kind: kindName(kind) })}</p>}
           </>}
-          {sending.length > 0 && !error && <p role="status" className="m-0 text-caption text-muted">{t('start-settings-summary', { kind: kindName(kind), settings: sending.map(([id, value]) => `${settingName(takes.find((x) => x.id === id) as LaunchSettingChoice, t)}: ${value}`).join(', ') })}</p>}
           </div>
           </div>
-          {error === 'approval-not-trusted' && trust
+          {error && <div className="border-t border-line px-5 py-3">{error === 'approval-not-trusted' && trust
             ? <TrustHint machine={machineLabel} os={machineOs} binary={binary} askApproval={askApproval?.can(node) ? askApproval.ask : undefined} />
-            : error && <p role="alert" className="m-0 text-danger">{t(...refusalWords(error, chosenKind?.program))}</p>}
+            : <p role="alert" className="m-0 text-danger">{t(...refusalWords(error, chosenKind?.program))}</p>}</div>}
         </div>}
         {forgetting.dialog}
-        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-2.5 border-t border-line px-5 py-3">
-          {info && startable && <div className="me-auto min-w-0 flex-1 basis-full sm:basis-56"><AppearsAs kind={kind} /></div>}
+        <ConfirmDialog stacked keepFirst open={!!pendingOption} icon="bolt" title={t('session-confirm-title')} body={pendingOption ? t('start-confirm-skip-body', { name: skipName(pendingOption) }) : ''}
+          cancel={t('session-confirm-no')} confirm={t('start-permission-skip-yes')} onCancel={() => setLaunch(keepAsking)} onConfirm={() => setLaunch(confirmSkip)} />
+        <div className="start-foot flex flex-wrap items-center justify-end gap-x-2 gap-y-2.5 border-t border-line px-5 py-3">
+          {info && startable && <div className="me-auto grid min-w-0 flex-1 basis-56 gap-0.5 max-[56rem]:hidden"><AppearsAs kind={kind} />
+            {/* What the button starts, read beside it: the last look before it, without one more question. */}
+            <p data-start-summary="" className="start-summary" title={summary.join(' · ')}>{risky && <strong>{t('start-summary-skips')} · </strong>}{summary.join(' · ')}</p></div>}
           <Button disabled={busy} onClick={onClose}>{t('start-cancel')}</Button>
+          {/* On a narrow window the folder's button is here, in view however far its list is scrolled, and names the folder it takes. */}
+          {!info && online.length > 0 && tab !== 'clone' && <Button variant="primary" className="min-[56rem]:hidden" data-start-use-folder="" disabled={!path.trim() || busy} onClick={() => void choose()}>
+            <span className="truncate">{path.trim() ? t('start-use-folder', { name: visible(lastPart(path.trim())) }) : t('start-select-directory')}</span></Button>}
           {info && <Button variant="primary" disabled={busy || !startable || otherProject || !!launch.pending || (!!info.previousProjectId && !acceptIdentityChange) || (kindTakesSessions && !!loadSessions && sessionMode === 'continue' && !session)} onClick={() => void go()}>{kindTakesSessions && loadSessions && sessionMode === 'continue' ? t('start-go-continue') : t('start-go')}</Button>}
         </div>
       </Dialog.Content>

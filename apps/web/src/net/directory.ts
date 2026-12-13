@@ -70,6 +70,21 @@ export function childPath(base: string, name: string): string {
   return base.endsWith(sep) ? base + name : base + sep + name;
 }
 
+/** The parts of an absolute path, from its root, each with the path it leads to: `/home/a` is `/`, `home`, `a`; a Windows drive and a
+ *  network share are roots too. */
+export function pathCrumbs(path: string): { name: string; path: string }[] {
+  const root = /^(?:[\\/]{2}[^\\/]+[\\/][^\\/]+|[A-Za-z]:[\\/]?|\/)/.exec(path)?.[0];
+  if (!root) return path ? [{ name: path, path }] : [];
+  const crumbs = [{ name: root, path: root }];
+  const split = root.startsWith('/') && !root.startsWith('//') ? /\/+/ : /[\\/]+/;
+  let at = root;
+  for (const name of path.slice(root.length).split(split).filter(Boolean)) {
+    at = /[\\/]$/.test(at) ? at + name : at + (root.includes('\\') ? '\\' : '/') + name;
+    crumbs.push({ name, path: at });
+  }
+  return crumbs;
+}
+
 /** Known folders on the selected machine, keeping the first spelling of each. Windows aliases fold case and separators;
  *  other machines can have distinct folders differing only by case or a literal backslash. */
 export function knownFolders(choices: readonly ProjectChoice[], node: string, os: string | undefined): (ProjectChoice & { path: string })[] {

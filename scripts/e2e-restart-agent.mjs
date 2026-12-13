@@ -32,8 +32,8 @@ try {
   const chosen = async () => {
     await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] button')].some((b) => b.textContent === 'Start') || !!document.querySelector('[role=dialog] [role=alert]'), null, { timeout: 60000 });
     // The machine lists its kinds after the folder is chosen; the restarted agent's kind is chosen once they are there.
-    await page.waitForFunction(() => !!document.querySelector('[role=dialog] [role=radiogroup][aria-label="Which agent"] [role=radio][aria-checked=true]'), null, { timeout: 60000 });
-    const kind = await dialog.getByRole('radiogroup', { name: 'Which agent' }).getByRole('radio', { checked: true }).getAttribute('aria-label');
+    await page.waitForFunction(() => !!document.querySelector('[role=dialog] [role=radio][data-kind][aria-checked=true]'), null, { timeout: 60000 });
+    const kind = await dialog.locator('[role=radio][data-kind][aria-checked=true]').getAttribute('aria-label');
     return { kind };
   };
   const running = () => page.evaluate(() => Number(/(\d+)/.exec(document.querySelector('nav.shell-bar [aria-label^="Agents"]')?.getAttribute('aria-label') ?? '')?.[1] ?? 0));

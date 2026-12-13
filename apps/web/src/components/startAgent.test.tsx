@@ -40,7 +40,14 @@ const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new Keyboar
 const group = (name: string) => win().querySelector(`[role=radiogroup][aria-label="${name}"]`) as HTMLElement;
 const radios = (name: string) => [...group(name).querySelectorAll<HTMLButtonElement>('[role=radio]')];
 const checked = (name: string) => radios(name).find((r) => r.getAttribute('aria-checked') === 'true');
+const tab = (value: string) => win().querySelector<HTMLButtonElement>(`[data-start-tab="${value}"]`);
 const card = (name: string) => radios('Which agent').find((r) => r.getAttribute('aria-label') === name) as HTMLButtonElement;
+
+/** Chooses to skip permissions and confirms it. */
+const skipPermissions = () => {
+  click(win().querySelector('[data-start-card=skip-permissions]'));
+  click([...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === t('start-permission-skip-yes')));
+};
 
 async function open(over: Partial<Parameters<typeof StartAgent>[0]> = {}) {
   const onStart = vi.fn<OnStart>(async () => undefined);
@@ -55,22 +62,18 @@ async function open(over: Partial<Parameters<typeof StartAgent>[0]> = {}) {
 }
 
 describe('the start window, agent cards', () => {
-  it('lists installed kinds first, then the ones the machine cannot find, each a card named by its name with Terminal or Chat', async () => {
+  it('lists the installed kinds, each a tile named by its name with Terminal or Chat, and the ones the machine cannot find in their own tab', async () => {
     await open();
-    expect(radios('Which agent').map((r) => r.getAttribute('aria-label'))).toEqual(['Codex', 'Claude Code', 'Gemini CLI', 'Old agent']);
-    const text = group('Which agent').textContent ?? '';
-    expect(text.indexOf('Installed')).toBeLessThan(text.indexOf('Codex'));
-    expect(text.indexOf('Not installed')).toBeGreaterThan(text.indexOf('Claude Code'));
-    // How it runs and "not installed" are the card's description, never its name.
+    expect(radios('Which agent').map((r) => r.getAttribute('aria-label'))).toEqual(['Codex', 'Claude Code']);
+    expect(tab('installed')?.textContent).toBe('Installed2');
+    expect(tab('missing')?.textContent).toBe('Not installed2');
+    // How it runs is the tile's description, never its name.
     const said = (r: HTMLElement) => document.getElementById(r.getAttribute('aria-describedby') ?? '')?.textContent;
     expect(said(card('Codex'))).toBe('Terminal');
     expect(said(card('Claude Code'))).toBe('Chat');
-    expect(said(card('Gemini CLI'))).toBe('Terminalnot installed');
-    expect(card('Gemini CLI').className).toContain('border-dashed');
     expect(card('Codex').querySelector('.kit-avatar__icon')).not.toBeNull(); // Codex's mark
-    // The first installed kind is chosen, as before; the chosen card is the accent-ringed kit card.
+    // The first installed kind is chosen, as before.
     expect(checked('Which agent')).toBe(card('Codex'));
-    expect(card('Codex').hasAttribute('data-selected')).toBe(true);
   });
 
   it('puts installed kinds from the public agent list in their own "Not tried in Agora yet" group, leaves out the ones it cannot find and never preselects one (ADR-0092)', async () => {
@@ -80,7 +83,7 @@ describe('the start window, agent cards', () => {
       { kind: 'registry-goose', name: 'goose', installed: false, level: 3, program: 'goose' },
     ];
     await open({ loadKinds: async () => kinds });
-    expect(radios('Which agent').map((r) => r.getAttribute('aria-label'))).toEqual(['Codex', 'Claude Code', 'Amp', 'Gemini CLI', 'Old agent']);
+    expect(radios('Which agent').map((r) => r.getAttribute('aria-label'))).toEqual(['Codex', 'Claude Code', 'Amp']);
     const text = group('Which agent').textContent ?? '';
     expect(text.indexOf('Claude Code')).toBeLessThan(text.indexOf('Not tried in Agora yet'));
     expect(text.indexOf('Not tried in Agora yet')).toBeLessThan(text.indexOf('Amp'));
@@ -92,9 +95,9 @@ describe('the start window, agent cards', () => {
     expect(checked('Which agent')).toBeUndefined();
   });
 
-  it('has no group labels when every kind is installed', async () => {
+  it('has no tabs when every kind is installed', async () => {
     await open({ loadKinds: async () => KINDS.filter((k) => k.installed) });
-    expect(group('Which agent').textContent).not.toContain('Installed');
+    expect(tab('installed')).toBeNull();
   });
 
   it('makes agent kind display names visible while retaining the raw kind id', async () => {
@@ -114,56 +117,105 @@ describe('the start window, agent cards', () => {
     expect(onStart).toHaveBeenCalledWith('n1', expect.anything(), 'raw-kind', false, false, expect.anything(), undefined);
   });
 
-  it('is chosen by keyboard: one tab stop, the arrows move and choose (installed into not installed), Home and End go to the ends', async () => {
+  it('is chosen by keyboard: one tab stop, the arrows move and choose and go round, Home and End go to the ends', async () => {
     await open();
-    expect(radios('Which agent').map((r) => r.tabIndex)).toEqual([0, -1, -1, -1]);
+    expect(radios('Which agent').map((r) => r.tabIndex)).toEqual([0, -1]);
     key(card('Codex'), 'ArrowRight');
     expect(checked('Which agent')).toBe(card('Claude Code'));
     expect(document.activeElement).toBe(card('Claude Code'));
     key(card('Claude Code'), 'ArrowDown');
-    expect(checked('Which agent')).toBe(card('Gemini CLI'));
-    key(card('Gemini CLI'), 'End');
-    expect(checked('Which agent')).toBe(card('Old agent'));
-    key(card('Old agent'), 'ArrowRight'); // wraps
+    expect(checked('Which agent')).toBe(card('Codex')); // wraps
+    key(card('Codex'), 'End');
+    expect(checked('Which agent')).toBe(card('Claude Code'));
+    key(card('Claude Code'), 'Home');
     expect(checked('Which agent')).toBe(card('Codex'));
-    key(card('Codex'), 'ArrowLeft');
-    expect(checked('Which agent')).toBe(card('Old agent'));
-    key(card('Old agent'), 'Home');
-    expect(checked('Which agent')).toBe(card('Codex'));
-    expect(radios('Which agent').map((r) => r.tabIndex)).toEqual([0, -1, -1, -1]);
+    expect(radios('Which agent').map((r) => r.tabIndex)).toEqual([0, -1]);
     group('Which agent').style.direction = 'rtl';
     key(card('Codex'), 'ArrowLeft'); // right to left: left is forward
     expect(checked('Which agent')).toBe(card('Claude Code'));
   });
 });
 
+describe('the start window, the plain terminal', () => {
+  it('is chosen with what to start, apart from the agents, and gives the agent back', async () => {
+    const onStart = await open({ loadKinds: async () => [...KINDS, { kind: 'shell', name: 'Shell', installed: true, level: 1 }] });
+    expect(radios('Which agent').map((r) => r.getAttribute('aria-label'))).not.toContain('Shell');
+    click(card('Claude Code'));
+    const mode = (value: string) => win().querySelector<HTMLButtonElement>(`[data-start-card="${value}"]`);
+    click(mode('shell'));
+    expect(mode('shell')?.getAttribute('aria-checked')).toBe('true');
+    expect(group('Which agent')).toBeNull();
+    click(button('Start')); await flush();
+    expect(onStart.mock.calls[0]?.[2]).toBe('shell');
+    click(mode('new'));
+    expect(checked('Which agent')).toBe(card('Claude Code'));
+  });
+});
+
+describe('the start window, a long list of agents', () => {
+  const many: KindChoice[] = [...KINDS, ...['Aider', 'Cursor CLI', 'goose', 'Kilo CLI'].map((name) => ({ kind: name.toLowerCase().replace(' ', '-'), name, installed: true, level: 2 }))];
+  const names = () => radios('Which agent').map((r) => r.getAttribute('aria-label'));
+  const field = () => win().querySelector<HTMLInputElement>('input[type=search]');
+  const search = (value: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), value);
+    field()!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  it('has a search over both tabs, whose Escape leaves the window open; a short list has none', async () => {
+    await open({ loadKinds: async () => many });
+    search('clı');
+    expect(names()).toEqual(['Cursor CLI', 'Kilo CLI']);
+    expect(tab('missing')?.textContent).toBe('Not installed1');
+    expect(checked('Which agent')).toBeUndefined();
+    key(field()!, 'Enter');
+    expect(checked('Which agent')).toBe(card('Cursor CLI'));
+    search('zzz');
+    expect(group('Which agent').textContent).toContain('No agent matches.');
+    key(field()!, 'Escape');
+    expect(win()).not.toBeNull();
+    expect(names()).toHaveLength(6);
+    act(() => root.unmount()); root = createRoot(host);
+    await open();
+    expect(field()).toBeNull();
+  });
+  it('keeps the pinned agents at the top, also the next time it opens, and choosing is apart from pinning', async () => {
+    await open({ loadKinds: async () => many });
+    const pin = (name: string) => win().querySelector<HTMLButtonElement>(`[data-pin][aria-label="Keep ${name} at the top"]`);
+    click(pin('goose')); click(pin('Aider'));
+    expect(names().slice(0, 3)).toEqual(['goose', 'Aider', 'Codex']);
+    expect(checked('Which agent')).toBe(card('Codex'));
+    expect(document.activeElement).toBe(pin('Aider'));
+    act(() => root.unmount()); root = createRoot(host);
+    await open({ loadKinds: async () => many });
+    expect(names()[0]).toBe('goose');
+    expect(pin('goose')?.getAttribute('aria-pressed')).toBe('true');
+    click(pin('goose'));
+    expect(names()[0]).toBe('Aider');
+  });
+});
+
 describe('the start window, a kind the machine cannot find', () => {
-  it('says why only when that kind is chosen, offers nothing for it and never starts it', async () => {
+  const why = (kind: string) => win().querySelector<HTMLDetailsElement>(`[data-missing-kind="${kind}"]`);
+  it('cannot be chosen: its tab says why for each, and the chosen agent and Start stay as they were', async () => {
     const onStart = await open();
-    const note = () => win().querySelector('[data-start-missing]');
-    expect(note()).toBeNull();
     expect(win().textContent).not.toContain('cannot find');
-    click(card('Gemini CLI'));
-    expect(note()?.textContent).toBe(t('start-not-installed-program', { program: 'gemini' }));
-    expect(button('Start')?.disabled).toBe(true);
-    expect(win().querySelector('[data-start-preview]')).toBeNull();
-    expect(group('How it acts')).toBeNull();
-    expect(win().textContent).not.toContain(t('start-separate-worktree'));
+    click(tab('missing'));
+    expect(group('Which agent')).toBeNull();
+    const [gemini, old] = [...win().querySelectorAll<HTMLDetailsElement>('[data-missing-kind]')];
+    expect(gemini?.open).toBe(false);
+    expect(gemini?.querySelector('[data-start-missing]')?.textContent).toBe(t('start-not-installed-program', { program: 'gemini' }));
+    // A kind from an older machine that does not name its program gets the general sentence.
+    expect(old?.querySelector('[data-start-missing]')?.textContent).toBe(t('start-not-installed-why'));
+    click(gemini?.querySelector('summary'));
     click(button('Start'));
     await flush();
-    expect(onStart).not.toHaveBeenCalled();
-    // A kind from an older machine that does not name its program gets the general sentence.
-    click(card('Old agent'));
-    expect(note()?.textContent).toBe(t('start-not-installed-why'));
-    click(card('Claude Code'));
-    expect(note()).toBeNull();
-    expect(button('Start')?.disabled).toBe(false);
+    expect(onStart.mock.calls[0]?.[2]).toBe('codex');
   });
 
-  it('makes missing program names visible', async () => {
+  it('makes missing program names visible, and opens on its tab when nothing is installed', async () => {
     await open({ loadKinds: async () => [{ kind: 'broken', name: 'Broken', installed: false, level: 2, program: 'ge\u202em\u3164ini' }] });
-    click(card('Broken'));
-    const note = win().querySelector('[data-start-missing]') as HTMLElement;
+    expect(tab('missing')?.getAttribute('aria-selected')).toBe('true');
+    expect(button('Start')?.disabled).toBe(true);
+    const note = why('broken')?.querySelector('[data-start-missing]') as HTMLElement;
     expect(note.textContent).toContain('ge\\u{202e}m\\u{3164}ini');
     expect([...note.textContent].filter((c) => ['\u202e', '\u3164'].includes(c))).toEqual([]);
   });
@@ -176,35 +228,39 @@ describe('the start window, a kind the machine cannot find', () => {
 });
 
 describe('the start window, how it acts (ADR-0059, ADR-0102)', () => {
-  it('starts on Ask; Don\'t ask only opens the confirmation, and turns the control and its note red once confirmed', async () => {
+  const confirm = () => [...document.querySelectorAll<HTMLElement>('[role=dialog]')].find((d) => d.textContent?.includes(t('session-confirm-title')));
+  const answer = (key: string) => click([...(confirm()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === t(key)));
+  const skips = () => win().querySelector<HTMLButtonElement>('[data-start-card=skip-permissions]');
+
+  it('starts on asking; skipping permissions only opens the confirmation, every time, and is red once confirmed', async () => {
     const onStart = await open();
-    const control = () => group('How it acts');
-    expect(checked('How it acts')?.textContent).toBe('Ask before acting');
-    expect(control().className).not.toContain('kit-seg--risk');
-    click(radios('How it acts')[1]);
-    // Not chosen yet: the confirmation is open, Keep asking has the focus, Start waits, nothing is red.
-    const confirm = win().querySelector('[role=alertdialog]') as HTMLElement;
-    expect(confirm.getAttribute('aria-label')).toBe(t('session-confirm-title'));
-    expect(checked('How it acts')?.textContent).toBe('Ask before acting');
-    expect(control().className).not.toContain('kit-seg--risk');
+    const asks = () => expect(checked('Permissions')?.getAttribute('aria-label')).toBe(t('start-permission-ask'));
+    asks();
+    click(skips());
+    // Not chosen yet: the confirmation is open, Keep asking has the focus, Start waits.
+    asks();
     expect(document.activeElement?.textContent).toBe(t('session-confirm-no'));
+    expect(document.activeElement?.className).toContain('kit-btn--primary');
     expect(button('Start')?.disabled).toBe(true);
-    expect(win().querySelector('[data-start-risk]')).toBeNull();
     // The answer that lets it act freely is the red button.
-    expect(button(t('start-confirm-skip-yes'))?.className).toContain('kit-btn--danger');
-    click(button(t('session-confirm-no')));
-    expect(win().querySelector('[role=alertdialog]')).toBeNull();
-    expect(checked('How it acts')?.textContent).toBe('Ask before acting');
-    // The arrow keys open the same confirmation; they never choose Don't ask on their own.
-    key(radios('How it acts')[0]!, 'ArrowRight');
-    expect(win().querySelector('[role=alertdialog]')).not.toBeNull();
-    expect(checked('How it acts')?.textContent).toBe('Ask before acting');
-    click(button(t('start-confirm-skip-yes')));
-    expect(checked('How it acts')?.textContent).toBe("Don't ask");
-    expect(control().className).toContain('kit-seg--risk');
-    const note = win().querySelector('[data-start-risk]') as HTMLElement;
-    expect(note.textContent).toBe(t('start-does-not-ask-note'));
-    expect(note.className).toContain('text-danger');
+    expect([...(confirm()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === t('start-permission-skip-yes'))?.className).toContain('kit-btn--danger');
+    answer('session-confirm-no');
+    expect(confirm()).toBeUndefined();
+    asks();
+    // The arrow keys open the same confirmation; they never choose to skip on their own.
+    key(radios('Permissions')[0]!, 'ArrowDown');
+    expect(confirm()).toBeDefined();
+    asks();
+    answer('start-permission-skip-yes');
+    expect(checked('Permissions')).toBe(skips());
+    expect(skips()?.hasAttribute('data-risk')).toBe(true);
+    expect(win().querySelector('[data-start-summary] strong')?.textContent).toContain(t('start-summary-skips'));
+    // Back to asking and to skipping again: asked again.
+    click(radios('Permissions')[0]);
+    asks();
+    click(skips());
+    asks();
+    answer('start-permission-skip-yes');
     click(button('Start'));
     await flush();
     expect(onStart).toHaveBeenCalledTimes(1);
@@ -213,11 +269,10 @@ describe('the start window, how it acts (ADR-0059, ADR-0102)', () => {
 
   it('sends nothing that skips permissions without the confirmation, and a new kind starts over on Ask', async () => {
     const onStart = await open();
-    click(radios('How it acts')[1]);
-    click(button(t('start-confirm-skip-yes')));
+    skipPermissions();
     click(card('Claude Code'));
     click(card('Codex'));
-    expect(checked('How it acts')?.textContent).toBe('Ask before acting');
+    expect(checked('Permissions')?.getAttribute('aria-label')).toBe(t('start-permission-ask'));
     click(button('Start'));
     await flush();
     expect(onStart.mock.calls[0]![5]).toEqual({ ids: [], confirmed: [], settings: [] });
@@ -231,16 +286,15 @@ describe('the start window, the last choice per kind per machine (ADR-0066 decis
 
   it('preselects the last choice for the kind on the machine, but never how it acts: that starts on Ask every time', async () => {
     const first = await open({ loadKinds: async () => withEffort() });
-    expect(checked('Effort')?.textContent).toBe(t('setting-default'));
+    expect(checked('Effort')?.textContent).toBe(t('setting-default-short'));
     click(radios('Effort').find((r) => r.textContent === 'high'));
-    click(radios('How it acts')[1]);
-    click(button(t('start-confirm-skip-yes')));
+    skipPermissions();
     click(button('Start'));
     await flush();
     expect(first.mock.calls[0]![5]).toEqual({ ids: ['skip-permissions'], confirmed: ['skip-permissions'], settings: [['effort', 'high']] });
     const again = await reopen(withEffort());
     expect(checked('Effort')?.textContent).toBe('high');
-    expect(checked('How it acts')?.textContent).toBe('Ask before acting');
+    expect(checked('Permissions')?.getAttribute('aria-label')).toBe(t('start-permission-ask'));
     click(button('Start'));
     await flush();
     expect(again.mock.calls[0]![5]).toEqual({ ids: [], confirmed: [], settings: [['effort', 'high']] });
@@ -252,7 +306,7 @@ describe('the start window, the last choice per kind per machine (ADR-0066 decis
     click(button('Start'));
     await flush();
     const later = await reopen(withEffort(['low', 'medium']));
-    expect(checked('Effort')?.textContent).toBe(t('setting-default'));
+    expect(checked('Effort')?.textContent).toBe(t('setting-default-short'));
     click(button('Start'));
     await flush();
     expect(later.mock.calls[0]![5]).toEqual({ ids: [], confirmed: [], settings: [] });
@@ -354,7 +408,7 @@ describe('StartAgent', () => {
     expect(button('Use this folder')).toBeUndefined();
     expect(win().textContent).toContain('/w/shop');
     // Changed away from, it stays the person's choice.
-    click(button('Change folder'));
+    click(win().querySelector('[aria-label="Change folder"]'));
     await flush();
     expect(button('Use this folder')).not.toBeUndefined();
     expect(inspect).toHaveBeenCalledTimes(1);
@@ -384,7 +438,7 @@ describe('StartAgent', () => {
         list={() => Promise.resolve({ path: '/Grü\u3164ße', parent: '/', entries: [{ name: 'ça\u2800lış', isGit: false }], truncated: false })}
         onStart={() => Promise.resolve(undefined)} onClose={() => {}} />);
     });
-    const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-browse')));
+    const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-way-browse')));
     await act(async () => { browseBtn!.click(); });
     const shown = win().textContent ?? '';
     expect([...shown].some((c) => ['\u3164', '\u2800'].includes(c))).toBe(false);
@@ -397,7 +451,7 @@ describe('StartAgent', () => {
       root.render(<StartAgent projects={[]} machines={machines.slice(0, 1)} initialNode="n1" loadKinds={() => Promise.resolve([])} inspect={() => Promise.reject(new Error('unused'))}
         list={list} onStart={() => Promise.resolve(undefined)} onClose={() => {}} />);
     });
-    const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-browse')));
+    const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-way-browse')));
     await act(async () => { browseBtn!.click(); });
     expect(win().textContent).toContain('Grü\\u{3164}ße');
     const folder = Array.from(win().querySelectorAll('button')).find((b) => b.textContent?.includes('漢\\u{202e}字'));
@@ -431,7 +485,7 @@ describe('StartAgent', () => {
       );
     });
 
-    const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-browse')));
+    const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-way-browse')));
     await act(async () => { browseBtn!.click(); });
 
     // The machine is a segment of the Machine control, named by the machine alone.
@@ -454,7 +508,7 @@ describe('StartAgent', () => {
             inspect={() => Promise.reject(new Error('unused'))} list={() => Promise.reject(refusal)} onStart={() => Promise.resolve(undefined)} onClose={() => {}} />,
         );
       });
-      const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-browse')));
+      const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-way-browse')));
       await act(async () => { browseBtn!.click(); });
       return document.body.querySelector('[role="alert"]')?.textContent ?? '';
     };
@@ -478,7 +532,7 @@ describe('StartAgent', () => {
           list={() => trusted ? Promise.resolve({ path: '/trusted-now', parent: '/', entries: [], truncated: false }) : Promise.reject(new CommandError('approval.signature_invalid', {}))} onStart={() => Promise.resolve(undefined)} onClose={() => {}} />,
       );
     });
-    const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-browse')));
+    const browseBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-way-browse')));
     await act(async () => { browseBtn!.click(); });
     const alerts = [...document.body.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
     expect(alerts).toContain(t('trust-hint', { machine: 'Node 1' }));
@@ -490,7 +544,7 @@ describe('StartAgent', () => {
     expect(ask).not.toHaveBeenCalled();
     // Once the machine trusts the browser, Browse lists and the notice is gone.
     trusted = true;
-    const again = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-browse')));
+    const again = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes(t('start-way-browse')));
     await act(async () => { again!.click(); });
     expect([...document.body.querySelectorAll('[role="alert"]')].map((a) => a.textContent)).not.toContain(t('trust-hint', { machine: 'Node 1' }));
     expect(document.body.textContent).toContain('trusted-now');
@@ -504,15 +558,16 @@ describe('the start window, the account (ADR-0134 decision 4, M3.10)', () => {
     { id: WORK, label: 'Work', status: 'ready' as const, chosen: true },
     { id: HOME, label: 'Home', status: 'needs-login' as const, chosen: false },
   ];
-  const select = () => win().querySelector('select[aria-label="Account"]') as HTMLSelectElement | null;
-  const pick = (value: string) => act(() => { const s = select()!; s.value = value; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  const field = () => win().querySelector<HTMLButtonElement>('[role=combobox][aria-label="Account"]');
+  const options = () => { if (field()?.getAttribute('aria-expanded') !== 'true') click(field()); return [...win().querySelectorAll<HTMLElement>('[role=option]')]; };
+  const pick = (value: string) => click(options().find((o) => o.dataset.value === value));
 
   it('lists the machine\'s accounts for a kind that takes them, starts with the machine\'s choice by default and sends nothing for it', async () => {
     const loadAccounts = vi.fn(async () => rows);
     const onStart = await open({ loadKinds: async () => withAccounts, loadAccounts });
     expect(loadAccounts).toHaveBeenCalledWith('n1', 'codex');
-    expect([...select()!.options].map((o) => [o.value, o.textContent])).toEqual([
-      ['', "This machine's choice (Work)"], [WORK, 'Work · signed in'], [HOME, 'Home · needs sign-in'], ['none', "The tool's own sign-in"],
+    expect(options().map((o) => [o.dataset.value, ...[...o.querySelectorAll('span')].map((x) => x.textContent)])).toEqual([
+      ['', "This machine's choice (Work)"], [WORK, 'Work', 'signed in'], [HOME, 'Home', 'needs sign-in'], ['none', "The tool's own sign-in"],
     ]);
     click(button('Start'));
     await flush();
@@ -535,8 +590,8 @@ describe('the start window, the account (ADR-0134 decision 4, M3.10)', () => {
 
   it('offers "the tool\'s own sign-in" once when the machine chose no account, as its default', async () => {
     await open({ loadKinds: async () => withAccounts, loadAccounts: async () => rows.map((r) => ({ ...r, chosen: false })) });
-    expect([...select()!.options].map((o) => o.value)).toEqual(['', WORK, HOME]);
-    expect(select()!.options[0]!.textContent).toBe("The tool's own sign-in");
+    expect(options().map((o) => o.dataset.value)).toEqual(['', WORK, HOME]);
+    expect(options()[0]!.textContent).toBe("The tool's own sign-in");
   });
 
   it('has no account row for a kind that cannot take one, for a window that may not list them, or when the machine has none', async () => {
@@ -559,9 +614,9 @@ describe('the start window, the account (ADR-0134 decision 4, M3.10)', () => {
     const onStart = await open({ loadKinds: async () => withAccounts, loadAccounts });
     expect(win().querySelector('[data-start-account="failed"]')?.textContent).toContain('could not be listed');
     fail = false;
-    click(button('Look again'));
+    click(win().querySelector(`button[aria-label="${t('start-account-refresh')}"]`));
     await flush();
-    expect(select()).not.toBeNull();
+    expect(field()).not.toBeNull();
     click(button('Start'));
     await flush();
     expect(onStart.mock.calls[0]![5]).not.toHaveProperty('account');

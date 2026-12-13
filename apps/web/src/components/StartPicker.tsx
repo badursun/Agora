@@ -1,0 +1,78 @@
+// A choice from a list in the start window (a machine, a model, an account): a field that says the chosen one and opens the list under it, or over it
+// when there is more room there. The list is drawn in the dialog itself, above its columns, so a column's edge never cuts it. The focus stays
+// on the field (a select-only combobox): the arrows, Home, End and a typed letter move, Enter or Space takes, Escape closes only the list.
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon, type IconName } from './Icon';
+import { foldName } from './startPins';
+
+export interface PickerItem { value: string; label: string; note?: string; icon?: IconName }
+const GAP = 4, MOST = 288, EDGE = 12;
+
+export function StartPicker({ items, value, onChange, label, disabled }: { items: readonly PickerItem[]; value: string; onChange: (value: string) => void; label: string; disabled?: boolean }) {
+  const id = useId();
+  const field = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const [place, setPlace] = useState<{ host: HTMLElement; style: CSSProperties }>();
+  const [at, setAt] = useState(0);
+  const chosen = items.find((i) => i.value === value) ?? items[0];
+  const open = () => {
+    const host = field.current?.closest<HTMLElement>('[role=dialog]') ?? document.body;
+    if (!field.current || disabled) return;
+    const f = field.current.getBoundingClientRect(), h = host.getBoundingClientRect();
+    const under = h.bottom - f.bottom - GAP - EDGE, over = f.top - h.top - GAP - EDGE;
+    const wants = Math.min(MOST, items.length * 36 + 10);
+    const up = under < wants && over > under;
+    // Measured from the dialog's padding edge, which an absolute box starts from.
+    setPlace({ host, style: {
+      left: f.left - h.left - host.clientLeft, width: f.width, maxHeight: Math.max(96, Math.min(MOST, up ? over : under)),
+      ...(up ? { bottom: h.bottom - f.top + GAP - host.clientTop } : { top: f.bottom - h.top + GAP - host.clientTop }),
+    } });
+    setAt(Math.max(0, items.findIndex((i) => i.value === chosen?.value)));
+  };
+  const close = () => setPlace(undefined);
+  const take = (i: number) => { const item = items[i]; if (item) onChange(item.value); close(); };
+  useEffect(() => {
+    if (!place) return;
+    // The field has moved away from its list: close it, unless it is the list itself that scrolls.
+    const away = (e: Event) => { if (!(e.target instanceof Node && list.current?.contains(e.target))) setPlace(undefined); };
+    window.addEventListener('scroll', away, true);
+    window.addEventListener('resize', away);
+    return () => { window.removeEventListener('scroll', away, true); window.removeEventListener('resize', away); };
+  }, [place]);
+  useLayoutEffect(() => { if (place) list.current?.children[at]?.scrollIntoView?.({ block: 'nearest' }); }, [place, at]);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!place) {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      open();
+    } else if (e.key === 'ArrowDown') setAt(Math.min(at + 1, items.length - 1));
+    else if (e.key === 'ArrowUp') setAt(Math.max(at - 1, 0));
+    else if (e.key === 'Home') setAt(0);
+    else if (e.key === 'End') setAt(items.length - 1);
+    else if (e.key === 'Enter' || e.key === ' ') take(at);
+    else if (e.key === 'Escape') close();
+    else if (e.key.length === 1) {
+      const next = [...items.keys()].map((i) => (at + 1 + i) % items.length).find((i) => foldName(items[i]!.label).startsWith(foldName(e.key)));
+      if (next !== undefined) setAt(next);
+    } else return;
+    e.preventDefault();
+  };
+  return <>
+    <button ref={field} type="button" role="combobox" aria-haspopup="listbox" aria-expanded={!!place} aria-controls={place ? id : undefined} aria-activedescendant={place ? `${id}-${at}` : undefined}
+      aria-label={label} data-start-picker={place ? 'open' : ''} data-value={value} disabled={disabled} className="start-picker" onClick={() => (place ? close() : open())} onBlur={close} onKeyDown={onKey}>
+      {chosen?.icon && <Icon name={chosen.icon} className="size-4 flex-none text-muted" />}
+      <span className="min-w-0 flex-1 truncate">{chosen?.label}</span>
+      {chosen?.note && <span className="flex-none text-caption text-muted">{chosen.note}</span>}
+      <Icon name="chevronDown" className="size-4 flex-none text-muted" />
+    </button>
+    {place && createPortal(<ul ref={list} id={id} role="listbox" aria-label={label} className="start-picker__list" style={place.style} onMouseDown={(e) => e.preventDefault()}>
+      {items.map((item, i) => <li key={item.value} id={`${id}-${i}`} role="option" aria-selected={item.value === value} data-at={i === at ? '' : undefined} data-value={item.value} onMouseEnter={() => setAt(i)} onClick={() => take(i)}>
+        {item.icon && <Icon name={item.icon} className="size-4 flex-none text-muted" />}
+        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        {item.note && <span className="flex-none text-caption text-muted">{item.note}</span>}
+        <Icon name="check" className={`size-4 flex-none text-accent ${item.value === value ? '' : 'invisible'}`} />
+      </li>)}
+    </ul>, place.host)}
+  </>;
+}

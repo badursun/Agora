@@ -57,16 +57,28 @@ describe('start settings (ADR-0066)', () => {
     const html = renderToStaticMarkup(<LaunchSettings settings={specs} chosen={noSettings} onChange={() => {}} />);
     expect(html).toContain('Model');
     expect(html).toContain('Effort');
-    expect(html).toContain('The agent&#x27;s own default (medium)');
-    for (const v of ['low', 'medium', 'high']) expect(html).toContain(`>${v}</button>`);
-    expect(html).not.toContain('>max</button>');
-    expect(html).toMatch(/aria-checked="true"[^>]*>The agent&#x27;s own default/);
+    for (const v of ['low', 'medium', 'high']) expect(html).toContain(`aria-label="${v}"`);
+    expect(html).not.toContain('aria-label="max"');
+    expect(html).toMatch(/aria-checked="true" aria-label="The agent&#x27;s own default \(medium\)"/);
+    // Without a list the value is typed, with what to type in it explained beside it.
     expect(html).toContain('<input');
+    expect(html).toContain(t('setting-model-type').replaceAll("'", '&#x27;'));
+    expect(html).not.toContain('role="combobox"');
+  });
+
+  it('puts listed models, and a long list of any setting, in a list instead of side by side', () => {
+    const many = Array.from({ length: 7 }, (_, i) => `level-${i}`);
+    for (const spec of [{ ...model, values: ['opus', 'sonnet'] }, { ...effort, values: many, defaultValue: '' }]) {
+      const html = renderToStaticMarkup(<LaunchSettings settings={[spec]} chosen={{ [spec.id]: spec.values[1]! }} onChange={() => {}} />);
+      expect(html).toContain('role="combobox"');
+      expect(html).toContain(`data-value="${spec.values[1]}"`);
+      expect(html).not.toContain('role="radiogroup"');
+    }
   });
 
   it('marks the chosen value', () => {
     const html = renderToStaticMarkup(<LaunchSettings settings={[effort]} chosen={{ effort: 'high' }} onChange={() => {}} />);
-    expect(html).toMatch(/aria-checked="true"[^>]*>high</);
+    expect(html).toMatch(/aria-checked="true" aria-label="high"/);
   });
 });
 

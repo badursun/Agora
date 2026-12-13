@@ -18,6 +18,8 @@ const MAP = {
   flow: 'workflow', take: 'arrow-down-to-line', person: 'user-round', wentBack: 'undo-2', stopCircle: 'circle-stop', split: 'split',
   // t-6175: the flow editor's handle for dragging a step.
   grip: 'grip-vertical',
+  // The start window: an agent kept at the top of its list, and what a choice means.
+  pin: 'pin', info: 'info', refresh: 'refresh-cw',
 };
 
 const pkg = process.argv[2];
