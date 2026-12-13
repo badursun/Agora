@@ -1,0 +1,1 @@
+- The Helper presets a person made in Settings follow them to their other devices when they sign in to the same hub: a preset made, changed or removed, and the one chosen as the default, show on the next window. A hub that does not keep them yet leaves them in the browser, as before.

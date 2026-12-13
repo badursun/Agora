@@ -89,7 +89,11 @@ Steps 1 to 4 are built in the web window (branch `claude/helper-agent`), with no
   (2026-12-01), since the board gained its Review column meanwhile, and rebuilt on it the same day (`boardChores.ts`, `BoardColumns`:
   the Review column in both groupings, a subtask found by its parent's title; `docs/ux/task-board.md`).
 - **Step 4.** A person's own presets in Settings → Helper (kinds chosen from what the machines list, a folder rule, model and effort, a
-  first message), one of them used for Helper; kept in the browser (per-person sync waits for #1233).
+  first message), one of them used for Helper. They follow the person to their other devices (t-6771, `net/presetsSync.ts`): the hub keeps
+  them under the fourth `UserSettings` key `ready_presets`, opaque to it, merged by preset (the later change wins, a removal is a mark, the
+  default is its own entry), re-checked on read like a preset from this browser's storage; only the presets go into it, never anything else
+  this browser holds, and a hub that refuses the key leaves them in the browser. A list kept before this moves with no step of its own: it
+  counts as made at time 1, in its order.
 
 A first message for an agent that runs in a terminal: ADR-0145 (the node waits for the agent's ready screen; the window sends it only
 to a machine that offers `prompt.startup`, 2026-12-01). Not built: the "stale or blocked" marks (the board's data has no times or dependencies; counts are shown per

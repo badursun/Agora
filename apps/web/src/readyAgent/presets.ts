@@ -5,6 +5,8 @@
 //
 // The bundled preset is `manifests/agents/presets/helper.json`, reviewed in the repository like a manifest. A person's own presets live
 // in this browser (localStorage, like keybindings and launch memory), validated on every read; they name kinds only, never a command line.
+// They follow the person to their other devices through the hub's `ready_presets` settings value (`net/presetsSync.ts`, ADR-0096): this
+// file keeps, beside the list, when each preset last changed and which ones the person removed, so the merge is by preset.
 import bundledFile from '../../../../manifests/agents/presets/helper.json';
 import { plainValue } from '../components/launchSettingsModel';
 import { replaceHidden } from '../net/hidden';
@@ -37,7 +39,7 @@ export const INSTRUCTION_MAX = 2000;
 const MAX_SETTINGS = 8;
 
 export const kindOk = (k: unknown): k is string => typeof k === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(k) && k !== 'shell';
-const idOk = (k: unknown): k is string => typeof k === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(k);
+export const idOk = (k: unknown): k is string => typeof k === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(k);
 const settingIdOk = (k: unknown): k is string => typeof k === 'string' && /^[a-z0-9-]{1,32}$/.test(k);
 // A person's text loses every character the window shows as hidden everywhere else (ADR-0057): the one list in `net/hidden.ts`,
 // mirrored from `crates/agora-core/src/hidden-characters.txt` — control characters other than a line break and a tab, bidirectional
@@ -145,6 +147,7 @@ export const presetStore = {
   state: (): PresetState => (current ??= readPresets()),
   set: (next: PresetState): boolean => {
     const kept = writePresets(next);
+    stampPresets(presetStore.state(), next);
     current = next;
     listeners.forEach((l) => l());
     return kept;
@@ -153,7 +156,112 @@ export const presetStore = {
   /** Forget what was read (tests, and another tab's change). */
   reload: () => { current = undefined; listeners.forEach((l) => l()); },
 };
-if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === PRESETS_KEY) presetStore.reload(); });
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === PRESETS_KEY || e.key === META_KEY) presetStore.reload(); });
+
+// ---- keeping the list the same on the person's devices ------------------------------------------------------------------------------
+
+/** When each of the person's own presets last changed here, and the ones they removed (so a removal reaches their other devices). */
+export const META_KEY = 'agora.ready-agents.sync.v1';
+/** The most removal marks kept; past it the oldest go first. */
+export const MAX_MARKS = 64;
+/** The map key of the person's choice of default among the entries; no preset id can be it. */
+export const DEFAULT_ENTRY = '~default';
+
+type StoredPreset = Pick<ReadyPreset, 'name' | 'kinds' | 'folder' | 'settings' | 'instruction'>;
+/** One entry of the synced list: a preset of the person's own, a mark that they removed one, or their choice of default. `at` is when
+ *  it last changed (ms); `created` orders the list the same on every device. */
+export type ReadyEntry =
+  | { kind: 'preset'; at: number; created: number; preset: StoredPreset }
+  | { kind: 'removed'; at: number; created: number }
+  | { kind: 'default'; at: number; id: string };
+export type ReadyEntries = ReadonlyMap<string, ReadyEntry>;
+interface Mark { at: number; created: number; removed?: true }
+interface Meta { presets: Record<string, Mark>; defaultAt: number }
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+function readMeta(kv: Pick<Storage, 'getItem'> | undefined = defaultKv()): Meta {
+  const meta: Meta = { presets: {}, defaultAt: 0 };
+  try {
+    const raw: unknown = JSON.parse(kv?.getItem(META_KEY) ?? '{}');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return meta;
+    const r = raw as { presets?: unknown; defaultAt?: unknown };
+    meta.defaultAt = num(r.defaultAt);
+    if (r.presets && typeof r.presets === 'object' && !Array.isArray(r.presets)) {
+      for (const [id, m] of Object.entries(r.presets as Record<string, unknown>)) {
+        if (!idOk(id) || !m || typeof m !== 'object') continue;
+        const { at, created, removed } = m as { at?: unknown; created?: unknown; removed?: unknown };
+        meta.presets[id] = { at: num(at), created: num(created), ...(removed === true ? { removed: true as const } : {}) };
+      }
+    }
+  } catch { /* nothing known: every preset counts as made before this was kept */ }
+  return meta;
+}
+
+function writeMeta(meta: Meta, kv: Pick<Storage, 'setItem'> | undefined = defaultKv()) {
+  const marks = Object.entries(meta.presets).filter(([, m]) => m.removed).sort((a, b) => a[1].at - b[1].at || (a[0] < b[0] ? -1 : 1));
+  for (const [id] of marks.slice(0, Math.max(0, marks.length - MAX_MARKS))) delete meta.presets[id];
+  try { kv?.setItem(META_KEY, JSON.stringify(meta)); } catch { /* holds for this visit */ }
+}
+
+const own = (s: PresetState) => s.presets.filter((p) => !p.bundled);
+const storedOf = (p: ReadyPreset): StoredPreset => ({ name: p.name, kinds: p.kinds, folder: p.folder, settings: p.settings, instruction: p.instruction });
+
+/** Notes what a change made here touched, so the merge can tell: each preset made or edited, each one removed, a new default. */
+function stampPresets(prev: PresetState, next: PresetState, now = Date.now(), kv: KV | undefined = defaultKv()) {
+  const meta = readMeta(kv);
+  const before = new Map(own(prev).map((p) => [p.id, p]));
+  const after = new Map(own(next).map((p) => [p.id, p]));
+  let order = Math.max(0, ...Object.values(meta.presets).map((m) => m.created), before.size);
+  for (const [id, p] of after) {
+    const old = before.get(id);
+    if (old && JSON.stringify(storedOf(old)) === JSON.stringify(storedOf(p)) && !meta.presets[id]?.removed) continue;
+    meta.presets[id] = { at: now, created: meta.presets[id]?.created || ++order };
+  }
+  for (const id of before.keys()) if (!after.has(id)) meta.presets[id] = { at: now, created: meta.presets[id]?.created || 1, removed: true };
+  if (next.defaultId !== prev.defaultId) meta.defaultAt = now;
+  writeMeta(meta, kv);
+}
+
+/** The list as entries: the person's own presets (a preset kept before changes were noted counts as made at time 1, in list order),
+ *  the marks of those removed, and the default once chosen. What the person typed elsewhere in this browser never comes into it. */
+export function presetEntries(state: PresetState = presetStore.state(), kv: Pick<Storage, 'getItem'> | undefined = defaultKv()): Map<string, ReadyEntry> {
+  const meta = readMeta(kv);
+  const out = new Map<string, ReadyEntry>();
+  own(state).forEach((p, i) => {
+    const m = meta.presets[p.id];
+    out.set(p.id, { kind: 'preset', at: m && !m.removed ? m.at || 1 : 1, created: (m && !m.removed ? m.created : 0) || i + 1, preset: storedOf(p) });
+  });
+  for (const [id, m] of Object.entries(meta.presets)) if (m.removed && !out.has(id)) out.set(id, { kind: 'removed', at: m.at || 1, created: m.created || 1 });
+  const first = state.presets[0]?.id;
+  if (meta.defaultAt > 0 || (state.defaultId && state.defaultId !== first)) out.set(DEFAULT_ENTRY, { kind: 'default', at: meta.defaultAt || 1, id: state.defaultId });
+  return out;
+}
+
+/** Takes the merged list in as this browser's: at most 16 presets in the order they were made, each checked again as a stored one is.
+ *  Presets that do not fit stay in what the hub keeps, for devices with room. */
+export function applyPresetEntries(items: ReadyEntries, kv: KV | undefined = defaultKv()): void {
+  const meta: Meta = { presets: {}, defaultAt: 0 };
+  const live: { id: string; created: number; preset: ReadyPreset }[] = [];
+  let chosen = '';
+  for (const [id, e] of items) {
+    if (e.kind === 'default') { chosen = e.id; meta.defaultAt = e.at; continue; }
+    if (e.kind === 'removed') { if (idOk(id)) meta.presets[id] = { at: e.at, created: e.created, removed: true }; continue; }
+    const preset = cleanPreset({ id, ...e.preset });
+    if (!preset || preset.id === BUNDLED?.id) continue;
+    live.push({ id, created: e.created, preset });
+  }
+  live.sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+  const kept = live.slice(0, MAX_PRESETS);
+  for (const { id, created } of kept) meta.presets[id] = { at: items.get(id)?.at ?? 1, created };
+  const presets = [...(BUNDLED ? [BUNDLED] : []), ...kept.map((k) => k.preset)];
+  const prev = presetStore.state();
+  const next: PresetState = { presets, defaultId: presets.some((p) => p.id === chosen) ? chosen : presets.some((p) => p.id === prev.defaultId) ? prev.defaultId : presets[0]?.id ?? '' };
+  writePresets(next, kv);
+  writeMeta(meta, kv);
+  current = next;
+  listeners.forEach((l) => l());
+}
 
 // ---- which kind on which machine --------------------------------------------------------------------------------------------------
 

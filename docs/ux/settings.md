@@ -75,7 +75,8 @@ the same entries when you search from elsewhere in the window.
   other kind under "More agents"), where it works (the project folder or a separate workspace), a model and an effort (used only where the
   agent takes that setting and value), and its first message (at most 2000 characters, sent to agents with a chat view; "never put a
   password or key here"). One is **Used for Helper**: the palette's **Start Helper** and the task picker's first entry. Kept in this
-  browser only (localStorage, validated on every read, at most 16), like keybindings: per-person sync through the hub waits for #1233.
+  browser (localStorage, validated on every read, at most 16) and kept the same on the person's devices through the hub's `ready_presets` value
+  (ADR-0096, t-6771); a hub that does not keep it leaves them in the browser.
   Nothing here can choose an option that skips permission questions. Screens: `docs/ux/screens/helper-settings-{dark,light}.png`,
   `helper-settings-editor-{dark,light}.png` and `helper-phone-settings-{dark,light}.png`.
 - **Projects:** default base branch, merge policy, approval policy, retention.

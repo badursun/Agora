@@ -3,6 +3,7 @@
 import { initThemeSync } from './themes/sync';
 import { initAgentNamesSync } from './net/agentNamesSync';
 import { initProjectsSync } from './net/projectsSync';
+import { initPresetsSync } from './net/presetsSync';
 import { pluginStore } from './plugins/store';
 import { publishPluginCommands } from './plugins/commands';
 import { installDesktopDrop } from './net/desktopDrop';
@@ -15,6 +16,7 @@ export function startWindow(): void {
   initThemeSync();
   initAgentNamesSync();
   initProjectsSync();
+  initPresetsSync();
   // The plugins this browser loaded (none in safe mode).
   void pluginStore.start();
   // The commands of the plugins loaded and allowed `commands.add` (ADR-0114 Amendment B), in the palette and Settings > Keyboard.

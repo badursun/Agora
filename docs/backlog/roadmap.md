@@ -363,7 +363,7 @@ checkpoint and retention decision.
 - [x] **M3.1 The Helper agent** (ADR-0096): the web window's part, no schema change (brought from the archived `claude/helper-agent`, 2026-12-01)
   - [x] the preset format, one bundled preset, start from the palette; tests with `agora-fake-agent` (`scripts/e2e-helper.mjs`)
   - [x] the Helper in the dispatch picker; the empty state that opens "Add an agent"
-  - [x] presets from settings (kept in the browser until #1233)
+  - [x] presets from settings (in the browser; on the person's other devices through the hub's `ready_presets` key, t-6771)
   - [x] board chores in the client (sort, group, filter), rebuilt on the board's Review column
   - [x] the fake sign-in test (T91): `crates/agora/tests/helper_signin.rs`
   - [x] the terminal client's Helper: "Start Helper in a folder" in its commands (the bundled preset, the same signed folder start; the
