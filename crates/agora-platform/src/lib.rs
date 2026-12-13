@@ -2806,6 +2806,25 @@ pub fn system_env() -> Vec<(String, String)> {
     }
 }
 
+/// What a flow's check gets on top of [`system_env`] and `PATH`/`HOME` in its otherwise cleared environment (ADR-0169 decision 4): on
+/// Windows the node's own `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATHEXT`, `COMSPEC`, `CARGO_HOME`, `RUSTUP_HOME`, `SystemDrive`,
+/// `windir`, the program folders (`ProgramData`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramW6432`) and, unless the check is
+/// `confined`, `TEMP` and `TMP`. Without them a check cannot work with `cargo` (no temporary folder: it falls back to `C:\Windows` and is
+/// denied; no way to find the MSVC linker), `rustup`, `.cmd` shims or anything that starts `COMSPEC`. A confined process is never pointed
+/// at the node's own temporary folder. Values come from the node's own environment, never from an agent or a flow; a name the node does
+/// not have is left out. Nothing on Unix.
+pub fn check_env(confined: bool) -> Vec<(String, std::ffi::OsString)> {
+    #[cfg(windows)]
+    {
+        windows::check_env(confined)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = confined;
+        Vec::new()
+    }
+}
+
 /// ADR-0118 decision 8: whether a confined agent can be given one exact file the node wrote below its own folders, read only (its hooks
 /// file): Linux, where a Landlock grant below a closed folder opens just that file (the node refuses only a grant at or above one of its
 /// folders, #1114), and macOS, where the Seatbelt profile reopens the node's own grants ([`Sandbox::node_reads`]) after the deny on its

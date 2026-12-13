@@ -1459,6 +1459,36 @@ pub(crate) fn terminal_size() -> Option<(u16, u16)> {
     (cols > 0 && rows > 0).then_some((cols as u16, rows as u16))
 }
 
+/// See [`crate::check_env`]: the node's own values of the variables programs find their files by.
+pub(crate) fn check_env(confined: bool) -> Vec<(String, std::ffi::OsString)> {
+    const FILES: &[&str] = &[
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PATHEXT",
+        "COMSPEC",
+        "CARGO_HOME",
+        "RUSTUP_HOME",
+        "SystemDrive",
+        "windir",
+        "ProgramData",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+    ];
+    const TEMP: &[&str] = &["TEMP", "TMP"];
+    let temp = if confined { &[][..] } else { TEMP };
+    FILES
+        .iter()
+        .chain(temp)
+        .filter_map(|name| {
+            std::env::var_os(name)
+                .filter(|v| !v.is_empty())
+                .map(|v| ((*name).to_string(), v))
+        })
+        .collect()
+}
+
 /// `std::fs::canonicalize` answers in the verbatim form (`\\?\C:\work`, `\\?\UNC\server\share`), which `cmd.exe` refuses as a current
 /// folder (it falls back to `C:\Windows`) and which some tools cannot open. Gives the ordinary spelling when it means the same file:
 /// a drive path or a UNC share, shorter than `MAX_PATH`, whose parts need no verbatim escaping. Otherwise the path is returned as it is.
@@ -3021,6 +3051,39 @@ mod tests {
         let _ = node.kill();
         let _ = node.wait();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_checks_environment_has_only_the_listed_names_with_the_nodes_values() {
+        std::env::set_var("AGORA_CHECK_ENV_TEST_SECRET", "x");
+        let all = check_env(false);
+        let names: Vec<&str> = all.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(names.contains(&"USERPROFILE"), "{names:?}");
+        assert!(names.iter().all(|n| matches!(
+            *n,
+            "USERPROFILE"
+                | "APPDATA"
+                | "LOCALAPPDATA"
+                | "PATHEXT"
+                | "COMSPEC"
+                | "CARGO_HOME"
+                | "RUSTUP_HOME"
+                | "SystemDrive"
+                | "windir"
+                | "ProgramData"
+                | "ProgramFiles"
+                | "ProgramFiles(x86)"
+                | "ProgramW6432"
+                | "TEMP"
+                | "TMP"
+        )));
+        for (k, v) in &all {
+            assert_eq!(std::env::var_os(k).as_ref(), Some(v), "{k}");
+        }
+        // Confined: the node's own temporary folder stays out.
+        let confined = check_env(true);
+        assert!(confined.iter().all(|(k, _)| k != "TEMP" && k != "TMP"));
+        assert!(confined.iter().any(|(k, _)| k == "USERPROFILE"));
     }
 
     #[test]

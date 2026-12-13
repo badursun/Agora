@@ -3,8 +3,9 @@
 //! run id once, one check per agent); it never sees the request, only the check the signed flow declares and where to run it.
 //!
 //! - The `argv` alone, no shell, in a folder of the agent's checkout that never leads out of it, through a link either.
-//! - A clean environment: `PATH` and `HOME` as the node has them, what the system itself needs ([`agora_platform::system_env`]) and
-//!   the flow's own variables. No input.
+//! - A clean environment: `PATH` and `HOME` as the node has them, what the system itself needs ([`agora_platform::system_env`]),
+//!   on Windows the few variables programs find their own files by ([`agora_platform::check_env`]) and the flow's own variables.
+//!   No input.
 //! - The agent's own confinement when the agent is confined; where that cannot be enforced, the check does not run.
 //! - A time limit: past it the whole process tree is ended and the output dropped. The tree is ended after a normal exit too, so
 //!   nothing it started stays behind.
@@ -208,6 +209,7 @@ fn command(check: &Check, place: &Place, dir: &Path) -> Result<std::process::Com
     let mut cmd = std::process::Command::new(program);
     cmd.args(args).current_dir(dir).env_clear();
     cmd.envs(agora_platform::system_env());
+    cmd.envs(agora_platform::check_env(place.sandbox.is_some()));
     if let Some(p) = &place.path {
         cmd.env("PATH", p);
     }
@@ -887,6 +889,66 @@ mod tests {
             "the node's environment stays out: {:?}",
             o.tail
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// On Windows the clean environment keeps what programs need to find their own files and shims (`cargo`, `rustup`, MSVC, `.cmd`
+    /// files): the user's and temporary folders, `PATHEXT`, `COMSPEC`, the Rust homes and the system and program folders, with the
+    /// node's own values. A check's own variable of the
+    /// same name still wins, and the node's other variables stay out. Names the node does not have are not invented.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_check_keeps_the_variables_programs_need_to_find_their_files() {
+        let d = temp("winenv");
+        let no = AtomicBool::new(false);
+        let node_has = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
+        let mut seen = 0;
+        for name in [
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "TEMP",
+            "TMP",
+            "PATHEXT",
+            "COMSPEC",
+            "CARGO_HOME",
+            "RUSTUP_HOME",
+            "SystemDrive",
+            "windir",
+            "ProgramData",
+            "ProgramFiles",
+        ] {
+            // One check per name: a whole environment can be longer than the tail.
+            let o = ran(run(
+                &check(sh(&format!("echo [%{name}%]"))),
+                &here(&d),
+                &plain,
+                &no,
+            ));
+            let got = o.tail.trim().to_string();
+            match node_has(name) {
+                Some(v) => {
+                    seen += 1;
+                    assert_eq!(got, format!("[{v}]"), "{name} must be the node's own");
+                }
+                None => assert_eq!(got, format!("[%{name}%]"), "{name} is not invented"),
+            }
+        }
+        assert!(seen >= 5, "the test machine has its user folders: {seen}");
+        // The check's own variable wins over the node's.
+        let mut c = check(sh("echo [%USERPROFILE%]"));
+        c.env = vec![("USERPROFILE".into(), "flow-own".into())];
+        let o = ran(run(&c, &here(&d), &plain, &no));
+        assert_eq!(o.tail.trim(), "[flow-own]");
+        // The node's secret stays out of it.
+        std::env::set_var("AGORA_FLOW_CHECK_TEST_SECRET2", "x");
+        let o = ran(run(
+            &check(sh("echo [%AGORA_FLOW_CHECK_TEST_SECRET2%]")),
+            &here(&d),
+            &plain,
+            &no,
+        ));
+        assert_eq!(o.tail.trim(), "[%AGORA_FLOW_CHECK_TEST_SECRET2%]");
         let _ = std::fs::remove_dir_all(&d);
     }
 

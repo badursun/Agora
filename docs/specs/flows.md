@@ -286,8 +286,10 @@ own board, which starts its checks (S3b-3c, [A check](#running-a-flow-on-a-nodes
   reached through a link that leads out, or one that is not there is refused (`flow.check_refused` `reason` `checkout`).
 - **What.** The `argv` alone, never through a shell. The program is found on the clean `PATH`; one that cannot be started is refused
   (`start`).
-- **Environment.** Cleared, then `PATH` and `HOME` as the node has them, what the system itself needs (on Windows `SystemRoot`), and
-  the flow's `env`. No input.
+- **Environment.** Cleared, then `PATH` and `HOME` as the node has them, what the system itself needs (on Windows `SystemRoot`),
+  on Windows the node's own values of `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `PATHEXT`, `COMSPEC`, `CARGO_HOME`,
+  `RUSTUP_HOME`, `SystemDrive`, `windir` and the program folders (`cargo`, `rustup` and MSVC need them; never the agent's or the flow's
+  values), and the flow's `env`. No input.
 - **Confinement.** When the task holder runs confined (ADR-0047), the check runs under the same confinement. Where this machine cannot
   put it on a command the check does not run (`confinement`): never unconfined in its place. On Windows this is every confined agent's
   check in phase (a), since there the confinement is put on an agent's terminal only.
