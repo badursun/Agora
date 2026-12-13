@@ -69,3 +69,9 @@ At such a cut, a piece of a secret shorter than the whole value can remain in th
 - For adapters without `chat.cuts`, mask at the start and end of every string longer than a threshold (cheap, some false masks), or
   leave the residual documented?
 - Should the ACP spec (upstream) get an equivalent, or does it stay an Agora adapter-protocol field?
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- `crates/agora-adapters/src/acp.rs` is now a folder; `fit_line` is in `crates/agora-adapters/src/acp/fit.rs`.

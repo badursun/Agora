@@ -30,3 +30,9 @@ outcome in history, never changes task ownership, and is idempotent while the hi
 ## Verification
 
 Restart the hub while a delivery is pending. Drop a receipt after the node stores the entry and check that a retry produces one delivered outcome. Cover definitive refusal after a later task mutation and unresolved expiry. Verify owner, member and viewer visibility and reconciliation rights, and pin new protocol fixtures. Run the workflow on two machines and check the board in both themes.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- "The shared board is owner-only under current team rules" is out of date for the board: a scoped member gets board events for the projects they hold since t-945. Delivery events and snapshot rows stay owner-only, as decided here.

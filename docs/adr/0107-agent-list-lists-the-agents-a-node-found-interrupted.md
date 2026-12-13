@@ -89,3 +89,9 @@ Option 2.
 - One more field to keep forever. It reuses a published message, so its contents are already defined and fixed.
 - An interrupted helper (ADR-0057) is listed like any interrupted agent; its `parent_agent_id` is in the entry, and the CLI does not
   print it (a later column could).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Decision 5's follow-up is built: `agora agent resume AGENT_ID [--again]` (#1137, `81419b507`; `crates/agora/src/main.rs`), so "There is no `agora agent resume` today" no longer holds.

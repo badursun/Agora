@@ -167,3 +167,10 @@ Notes on the table:
    suggested fix; no Node.js issue, as the bug and the fix are in libuv).
 2. Should a start under `sandbox = worktree` on Windows warn when the agent is Node-based? The node cannot tell today. It would need
    a new manifest field such as `runtime = "node"`, which is a separate decision.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The per-project and per-kind sandbox choice (ADR-0047 decision 1) that decision 3 calls not built is built: `crates/agora-node/src/sandbox.rs`, `Sandboxes`, with `sandbox.project.<id>` and `sandbox.kind.<kind>` lines. A line only raises (an agent runs at the strictest of the default, its project's line and its kind's line), so the Windows workaround is still `sandbox = off` as the node's default, with raising lines for the agents that should stay confined.
+- Decision 4 still waits on a Node or Bun release with the libuv fix (card t-6630).

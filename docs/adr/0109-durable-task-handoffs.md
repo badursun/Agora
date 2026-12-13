@@ -86,3 +86,9 @@ This answers the limits named in decision 6 and the open question above; the res
 - Without a receipt by the deadline, the outcome stays unresolved.
 
 The wire details are in [the protocol spec](../specs/protocol.md#durable-cross-node-task-handoffs-adr-0109).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The open questions were answered when the ADR was accepted (2026-11-24, "Accept and build") and the decisions are built: the spec is in `docs/specs/protocol.md` and the window's reconciliation view is `apps/web/src/components/BoardHandoffs.tsx`.

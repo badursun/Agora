@@ -401,3 +401,9 @@ Codex then reviewed the implementation (PR #1007 at e79a2011); its findings refi
 3. Should the default for a kind nobody has checked be to offer ALWAYS (as proposed), or to require the manifest to opt in? Proposed: offer it;
    the agent chose to offer `allow_always`, and the maintainer's case (WrongStack) is such a kind.
 4. "Deny always": add later if people ask for it (decision 2 keeps the combination reserved).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- `crates/agora-adapters/src/acp.rs` is now a folder, `crates/agora-adapters/src/acp/`: the bridge code and the permission mapping this text places in `acp.rs` (about lines 1690 and 147) are found there.

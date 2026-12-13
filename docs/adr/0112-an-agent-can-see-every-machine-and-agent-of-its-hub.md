@@ -95,3 +95,9 @@ every other agent. Decision 4's node-policy bullet points here.
    link. After a hub restart a machine is left out until it connects again (its agents, being on an offline machine, were not listed
    anyway).
 4. Nothing else changes: the tools, the scope, the caps, the capability, solo mode and the owner's switch stay as decided above.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- `crates/agora-node/src/mesh_server.rs` is now a folder: `list_reply` is in `crates/agora-node/src/mesh_server/replies.rs`. `crates/agora-hub/src/board.rs` is now `crates/agora-hub/src/board/mod.rs` (`call`).

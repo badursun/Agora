@@ -224,3 +224,10 @@ owner's Review decision (ADR-0169) runs only on a board with Review, and Set up 
   flow's "Review is off" reason offers "Turn Review on" with the same confirm. `scripts/e2e-flow-shared.mjs` turns Review on from
   the window and checks the switch and its off confirm.
 
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Amendment A: the heading "Proposed decision" is stale: it is Accepted 2026-12-03 and built. Its open questions (the lines after the decision) are partly answered by it and by Amendments B and C; they are kept as the record of what was asked.
+- Amendment C: "Schema: waits for the maintainer's OK" and "Decision (proposed)" are stale: the maintainer accepted it with its schema on 2026-12-12 ("11 öneriyi de kabul ediyorum", Status above) and it is built (`ef84f6354`, `2b95e5657`, `27a139df7`).

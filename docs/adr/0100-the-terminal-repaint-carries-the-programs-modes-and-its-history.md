@@ -376,3 +376,9 @@ message is unchanged.
 
 **Performance.** (b) adds no work per byte. A repaint costs what a resync costs today. (c) would add a counter to the PTY read path
 and needs a benchmark first.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Amendment A's follow-up tests (the `#[ignore]`d pair in `crates/agora-tui/tests/history_replay.rs`) were renamed when their fix landed: `a_size_the_pane_had_not_read_before_it_asks_for_a_screen_reaches_the_panes_history` and `a_clear_the_node_applied_before_the_pane_asks_for_a_screen_reaches_the_panes_history`. Neither is ignored any more.

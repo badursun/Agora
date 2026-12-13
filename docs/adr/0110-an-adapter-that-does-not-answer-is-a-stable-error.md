@@ -66,3 +66,9 @@ wait, start the agent again, or report a bug.
 
 - Should a prompt that ran out its wait also be marked on the agent (its state `unknown`) or only answered to the caller?
 - Is 10 s still the right answer wait for a prompt, now that the person sees the timeout?
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- `crates/agora-node/src/supervisor.rs` is now `crates/agora-node/src/supervisor/mod.rs`.

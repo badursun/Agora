@@ -678,3 +678,10 @@ and notices drawn by the window under C2 to C4".
 - Should a notice be allowed to name an agent the plugin can see (`agents.read`), shown by the window as that agent's name and avatar?
   Proposed: no in P3.
 - Should a person be able to mute one plugin's notices without taking away `notice.show`? Proposed: yes, a switch in the Plugins list.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Amendment B, B7: the threat-model row landed as T82 (`docs/security/threat-model.md`), not as one of T65 to T69, which other rows took.
+- Amendment C: "built after the current M8 work" is done (`95e3d5d3d`).

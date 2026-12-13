@@ -374,3 +374,10 @@ The maintainer resolved these questions on 2026-11-27.
    when the node answers with the run's mail it prints the tool's hook output: the node's fixed line and a count, nothing else (a line
    added to the model's context, or a blocked stop). The command line is unchanged, so Codex's review of its hooks holds. See
    `docs/specs/mesh-tools.md` and ADR-0175's build status.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Claude Code's `[hooks]` section ships in `manifests/agents/claude-code.toml`, so the lines that say it ships after a check on a real version are out of date. What is still open is the restore of the report token on a verified take-up (card t-6784).
+- `mesh_server.rs` and `daemon.rs` are now the folders `crates/agora-node/src/mesh_server/` and `daemon/`.

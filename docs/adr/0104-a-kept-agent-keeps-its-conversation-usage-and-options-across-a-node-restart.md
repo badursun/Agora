@@ -396,3 +396,11 @@ references are at main `9760e901`.
   the same stop reaching the node again (Ctrl-C on a foreground `agora supervise node`). An adapter that really ended just before the
   stop is not recorded ended by it; the next node learns it from the holder and offers it for Resume. Tested in `hold_node_pipes`,
   `agent_spawn`, `front_door` and `agora-adapters`.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The heading "Decision (proposed)" is stale: the ADR is Accepted (Status above) and built in its five steps.
+- The "Not built" markers for the window's "resumed" and "earlier session" markers and for paging are built (`3ea30140d`, `ebebbc263`, `b4cdffe7a`).
+- `crates/agora-node/src/daemon.rs` and `supervisor.rs` are now the folders `crates/agora-node/src/daemon/` and `supervisor/`.

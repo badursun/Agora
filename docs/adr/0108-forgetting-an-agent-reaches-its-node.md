@@ -135,3 +135,9 @@ then can leave an interrupted agent's conversation and Resume offer on the node 
 1. Option 1 (reuse `AgentForget` with a capability) or option 2 (a new message)?
 2. Should a forget also drop the agent's Resume offer on the node (recommended), or delete only the conversation and leave Resume?
 3. Is unsigned acceptable (recommended), or should a forget that deletes node data need the person's signature like `agent.resume`?
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The open questions were answered when the ADR was accepted (2026-11-23, "Accept as proposed", with an unsigned forget); they are kept as the record of what was asked. The ADR is built (Status above).

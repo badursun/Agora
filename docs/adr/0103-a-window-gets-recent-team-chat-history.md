@@ -227,3 +227,10 @@ than failing the snapshot.
 3. **Web:** `fromSnapshot` folds the tail through the `messagePosted` path; the #1020 test in `hub_dial.rs` (send, then open a window,
    and the window shows the message) and the web view tests; a reload in headless Chromium shows Team chat.
 4. **Docs:** `mesh-tools.md`, the threat model row, and `docs/ux` for open question 2.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The terminal client shows Team chat now (roadmap M8.9), so the sentence that it "does not show Team chat today and ignores the field" no longer holds.
+- The history request the open questions ask about exists: `ChatHistory` (`CommandRequest` 166, answered by `ChatHistoryResult`, `CommandOk` 73; `schema/agora/v1/commands.proto`). The numbers "110 and 32" named there were taken by `DeliverTaskHandoff` and `TaskHandoffReceipt`.

@@ -124,3 +124,10 @@ grant and its release at 09:12:50, so it kept its first end. Why is not known: a
 alone does not explain it. The next version-changing restart renewed as built: on gmktec's 0.3.58 → 0.3.59 update (2026-12-07,
 `systemctl --user restart agora-node.service agora-standby.service`, the agents kept), a lease taken 3 s before the restart (`l-3957`,
 ttl 2400 s) was renewed at half its TTL with a new end 1200 s later, and its release by `l-3957` answered ok.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- `crates/agora-hub/src/hub.rs` is now the folder `crates/agora-hub/src/hub/` (`BoardRuns::for_project`); `mesh_server.rs` is `crates/agora-node/src/mesh_server/`.
+- Amendment A was decided in chat on 2026-11-29 and carries no "Accepted" word in its heading; it is built (`1914893cf`, `b048367b3`). Listed for the lead to give it a Status line.

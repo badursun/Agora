@@ -387,3 +387,11 @@ The maintainer resolved these questions on 2026-11-27.
    released is built (2026-11-30): `Detector::read` takes every region's text under the terminal's lock, `Detector::decide` matches after
    (the paced check, `terminal_readiness` and `screen_check`); with a row read into a pre-sized string the lock is held p50 13.0 µs instead
    of 22.1 (`docs/design/performance.md` "Screen detection").
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The engine numbers in this text ("`min_engine = 7`", "the first of steps 2 to 5 raises `ENGINE_VERSION` to 7") are those of the day it was written. `ENGINE_VERSION` is 36 now; `docs/specs/agent-manifest.md` (the `min_engine` line) says which feature needs which engine.
+- The item "Build and enable signed rule updates only after a release pipeline can sign the list" is Amendment A (Accepted 2026-12-06), which is built.
+- Not built, as before: no shipped manifest uses `[detection]`, hold rules or anchors, and step 5 is not started (cards t-6708, t-6709, t-6711).

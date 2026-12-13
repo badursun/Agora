@@ -443,3 +443,10 @@ New threat-model rows (numbers are the next free ones when built):
 8. Grant defaults: N = 6 running at once (at most 20), 30 starts an hour, until the root run ends (at most 24 hours), this folder
    (or below it, when picked), the kind asked (or any integrated kind, when picked). Other numbers?
 9. Should a grant survive a restart of the target's node (stored and signed), or end with it (proposed, as local grants)?
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The open questions' proposed answers were accepted with the ADR (2026-11-27, "Accept, with the defaults", Status above).
+- `crates/agora-hub/src/server.rs` is now the folder `crates/agora-hub/src/server/`. Step 5: the window is done; the terminal client still offers one start only (card t-6785 asks whether it should offer standing grants).

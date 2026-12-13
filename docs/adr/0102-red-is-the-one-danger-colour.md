@@ -55,3 +55,9 @@ impossible to miss, and a destructive button looks as safe as a primary one.
 - The redesign PRs move errors and deletions from amber to red and change change-count chips to neutral tags (redesign plan PR 3),
   and give destructive dialogs a danger primary (PRs 4, 8, 9).
 - Custom themes keep working: the tints are mixed from theme colours and the fixed red, with no new theme keys.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- ADR-0138 decision 2 makes one exception to decision 2 above: the edit, write, delete and move steps of a conversation's tool log are tinted amber as a kind colour, in the two places ADR-0138 names; everywhere else amber still means only "needs you".
