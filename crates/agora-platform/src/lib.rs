@@ -6639,12 +6639,16 @@ mod ancestry_tests {
         }
         let me = std::process::id();
         assert!(descends_from(me, me, ANCESTRY_DEPTH));
-        let Ok(mut child) = std::process::Command::new(if cfg!(windows) { "cmd" } else { "sh" })
-            .args(if cfg!(windows) {
-                ["/C", "ping -n 30 127.0.0.1 >NUL"]
-            } else {
-                ["-c", "sleep 30"]
-            })
+        // Windows: `ping` itself, not `cmd /C ping ...`: ending the `cmd` left its `ping` running for 30 s, a process of this test that
+        // outlived the run.
+        let (program, args): (&str, &[&str]) = if cfg!(windows) {
+            ("ping", &["-n", "30", "127.0.0.1"])
+        } else {
+            ("sh", &["-c", "sleep 30"])
+        };
+        let Ok(mut child) = std::process::Command::new(program)
+            .args(args)
+            .stdout(std::process::Stdio::null())
             .spawn()
         else {
             return;

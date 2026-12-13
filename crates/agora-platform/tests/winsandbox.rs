@@ -1144,11 +1144,16 @@ fn a_confined_agent_cannot_end_suspend_or_break_a_process_it_did_not_start() {
     };
     // The targets: a medium-integrity process of the user in a process group of its own, an unconfined agent, a confined agent, and
     // this test (standing for the node: same user, medium integrity).
-    let mut medium = std::process::Command::new("cmd.exe")
-        .args(["/c", "ping -n 60 127.0.0.1 > nul"])
-        .creation_flags(0x0000_0200 | 0x0800_0000) // CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-        .spawn()
-        .unwrap();
+    // `ping` itself, not `cmd /c ping`: ending the `cmd` left its `ping` running for 60 s. And a guard, so a failed assertion below
+    // does not leave it either.
+    let mut medium = KillOnDrop(
+        std::process::Command::new("ping.exe")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .creation_flags(0x0000_0200 | 0x0800_0000) // CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+            .spawn()
+            .unwrap(),
+    );
     let plain = held(&c, false);
     let confined = held(&a, true);
     for pid in [medium.id(), plain.pid(), std::process::id()] {
@@ -1229,6 +1234,29 @@ fn a_confined_agent_cannot_end_suspend_or_break_a_process_it_did_not_start() {
         }
     }
     assert!(control.contains("OWN-CHILD-ENDED"), "{control}");
+}
+
+/// A child that is ended and reaped when this is dropped, a failed assertion included.
+struct KillOnDrop(std::process::Child);
+
+impl std::ops::Deref for KillOnDrop {
+    type Target = std::process::Child;
+    fn deref(&self) -> &std::process::Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for KillOnDrop {
+    fn deref_mut(&mut self) -> &mut std::process::Child {
+        &mut self.0
+    }
+}
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// Reads only the launched shell's restriction state and well-known group membership (t-1110).
