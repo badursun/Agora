@@ -290,6 +290,15 @@ own board, which starts its checks (S3b-3c, [A check](#running-a-flow-on-a-nodes
   on Windows the node's own values of `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`, `PATHEXT`, `COMSPEC`, `CARGO_HOME`,
   `RUSTUP_HOME`, `SystemDrive`, `windir` and the program folders (`cargo`, `rustup` and MSVC need them; never the agent's or the flow's
   values), and the flow's `env`. No input.
+- **Programs on Windows.** A check names a program that exists on its machine, as that machine finds it. The program is looked up in the
+  clean `PATH` in order, and with the usual `PATH` a bare `bash` is the system folder's `bash.exe`, the WSL launcher: `["bash",
+  "scripts/check-docs.sh"]` then runs the script inside a Linux distribution (`/mnt/d/...` paths, Linux tools, none of the Windows
+  ones), not in the checkout's own environment. Measured on WHITE, started as the node starts a check (2026-12-14): `["cargo", "fmt",
+  "--all", "--check"]` (exit 1 on a diff), `["git", "diff", "--check"]` (exit 2 on trailing white space), `["powershell", "-NoProfile",
+  "-Command", "..."]`, `["pwsh", "-NoProfile", "-Command", "..."]`, and Git Bash by its full path, `['C:\Program Files\Git\bin\bash.exe',
+  "scripts/check-docs.sh"]` (a TOML literal string keeps the backslashes; use `bin`, not `usr\bin`, whose bash finds no `uname` or other
+  tools under a cleared `PATH`). A bare `bash` is Git's only when Git's `bin` or `usr\bin` comes before the system folder in the node's
+  `PATH` (measured: first, yes; last, no), which a flow cannot count on across machines.
 - **Confinement.** When the task holder runs confined (ADR-0047), the check runs under the same confinement. Where this machine cannot
   put it on a command the check does not run (`confinement`): never unconfined in its place. On Windows this is every confined agent's
   check in phase (a), since there the confinement is put on an agent's terminal only.
