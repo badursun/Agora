@@ -292,3 +292,10 @@ prompt. The guarded Enter (point 3) protects against typing over the person's te
 No schema change: the node already knows each agent's parent and dispatched task.
 
 **Other options.** (b) Off entirely, the code removed with its tests and spec section. (c) Keep it on, with points 2 and 3 only.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The Status lines "default on" (L4 and the proposed default under the node policy) are out of date: `mesh.tell_idle` has defaulted to `false` since Amendment C (2026-12-08), and no notice is typed into an agent a person started (`docs/specs/mesh-tools.md`, "Telling an idle agent"). Amendment C's point 2 is widened by ADR-0167 Amendment A (a terminal agent woken by policy), and ADR-0175 (hooks tell a Claude Code agent of its unread mail instead of typing).
+- Point 5 (the unread count in the window) is built as Amendment A (`98d21ca86`, `ac48feefe`, `748a51d53`); "It needs the maintainer's decision" in Amendment A is stale: Accepted 2026-12-05.

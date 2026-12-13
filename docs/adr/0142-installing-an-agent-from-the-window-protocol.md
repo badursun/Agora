@@ -396,3 +396,12 @@ Built (t-6554), in this order:
 - **One command that plans and installs.** The person would sign something they have not seen; ADR-0087 item 4 forbids it.
 - **Let the hub keep the list.** ADR-0087 keeps the list a node-local source; a hub that could change what is offered could only show a
   wrong button, never sign, but it should not choose what is offered either.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Context: "nothing here is built until the maintainer approves the schema change" is stale: the ADR was accepted 2026-12-01 and is built (`20e8a45bb`, `aa43143d4`, `a08854b5f`).
+- Amendment A (go back to a kept version): no Status line of its own; built (`47aa2d809`). Listed for the lead.
+- Amendment B: "Nothing is built on it until it is accepted" is stale: Accepted 2026-12-03 and built (`5593e5692`, `49f171137`).
+- Amendment C: "waits for the maintainer's explicit OK" and "Schema (needs the maintainer's explicit OK)" are stale: accepted with its schema on 2026-12-12 ("11 öneriyi de kabul ediyorum"). Built: the schema, the installer (S2, S3a, S3b), the release's second signed list `agora-agent-list-2` (`e8137d0f1`), the reviewed Codex entry (`47c98b548`) and the window showing a tree's every file before it is signed (`557a77d86`). Real Codex runs passed on macOS, Linux and Windows (`codex.archive-tree.review.md`); the second list's first publication is at the release (card t-6554).

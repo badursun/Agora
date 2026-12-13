@@ -62,3 +62,9 @@ other report); the hub keeps the latest figures per node and puts them in the sn
 and every disk (low in amber with words, critical in red with words, an offline machine's last figures with when), My machines counts
 the disks running low, and Home's "Needs you" leads with them, on the phone too (its machines screen is the same page). Left
 (follow-ups): the macOS and Windows readers (their sessions) and ADR-0064's clean-up buttons in the window.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The macOS and Windows readers are built (`75827929d`, `084ba4bad`), so "macOS and Windows report nothing until their sessions add theirs" and "Left (follow-ups): the macOS and Windows readers" no longer hold. The workspace clean-up of ADR-0064 is in the window (`apps/web/src/components/WorkspaceCleanup.tsx`).

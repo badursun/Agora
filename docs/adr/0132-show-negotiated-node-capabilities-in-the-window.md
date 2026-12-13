@@ -68,3 +68,9 @@ A machine whose current link is known to take tasks is offered again even if an 
 
 2026-12-01: `workspaces.v1` (ADR-0064) and `prompt.startup` (ADR-0145, t-602) are published too.
 2026-12-02: `agents.install` (ADR-0142), `agent.sign_in.v1` (t-606) and `node.update.v1` (ADR-0019 Amendment A, t-645) are published too.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The list of published words above stops at 2026-12-02. `PUBLISHED_CAPABILITIES` (`crates/agora-hub/src/projection.rs`) now has 30 entries of the compile-time cap of 32 (`const _: () = assert!(... <= 32)`): two slots are left. Listed for the lead.

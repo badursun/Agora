@@ -188,3 +188,9 @@ gets `existing`, and one `TaskPickedUp` is recorded. A reattachment with a real 
 (the claim and the outcome row stay) and starts again with the same run; the new node asks sequence 0 and goes on one past the
 committed one, and gets its claim back as `existing`: the claim is never released at the node's start (ADR-0124 Amendment A, the
 maintainer's decision of 2026-11-29).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- `Hub::take_next` is in `crates/agora-hub/src/hub/` (`hub.rs` is now a folder).

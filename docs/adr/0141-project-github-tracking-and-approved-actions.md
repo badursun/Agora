@@ -67,3 +67,9 @@ wrong-target signatures, expiry, replay, revoked bindings, and unknown write out
 GitHub service. Keep the existing approval authority in [ADR-0020](0020-approval-authority.md).
 See [GitHub App installation authentication](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
 and [GitHub pull request reviews](https://docs.github.com/en/rest/pulls/reviews).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Decisions 1 and 3 describe the GitHub App path. ADR-0172 amends them for reading only: a project's GitHub is read through the machine's own `gh` login, with no App; the write path (approved actions, ADR-0143) is unchanged and still needs the App.

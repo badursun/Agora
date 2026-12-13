@@ -138,3 +138,9 @@ so it only signs `directory-action-v5` against the shared vectors.
   a resume uses the ledger's (`agent.account_unavailable` `removed` when that account is gone), and only a ledger entry from an older
   node, which names none, takes the kind's choice as before. A t-606 sign-in runs in the account its start chose.
 - `AgentStarted.account_id` and `AgentSnapshot.account_id` say which account a run uses, to the owner's full window only.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Amendment A: "Proposal" is stale: it is Accepted 2026-12-01 and built (`ed6538d97`, `23ef8398a`).

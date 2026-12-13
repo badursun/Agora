@@ -243,3 +243,11 @@ get `BoardResult { result_json, is_error }`, so a read needs no new protobuf mes
 - The capability word in `agora_protocol::handshake`, the tool's contract in `docs/specs/mesh-tools.md` and `docs/specs/protocol.md`
   (`BoardCall`'s tools); no new message or field. The word was checked free on `main` at the commit of this note.
 
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- Agents' reads of channel notices are built as Amendment C (`760118c38`); "Agents' reads need their own approved messages" describes the state before it.
+- Amendment C's "Decision (proposed)" is stale: it is Accepted 2026-12-12 and built.
+- Amendment B: `hub.rs` and `mesh_server.rs` are now the folders `crates/agora-hub/src/hub/` and `crates/agora-node/src/mesh_server/`.

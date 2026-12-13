@@ -73,3 +73,10 @@ The web Map groups by machine or project. Both views keep the fixed radial tree,
 branch. Project groups link agents across machines in the same project and take agents without a project under Other. The window
 remembers the grouping and label settings. Screen-space placement uses the Office label clearance and folds crowded agent names into
 a count by group. The TUI keeps the machine tree. See [Fleet map](../ux/fleet-map.md).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- "Decision (proposed)" is stale: the ADR is Accepted (Status above) and built. The terminal client draws the map now (roadmap M8.9), so "the terminal client names it and says open in the window" describes the state before.
+- Amendment (group the map by machine and project): no Status line of its own; built (`8fe40bc06`). Listed for the lead.

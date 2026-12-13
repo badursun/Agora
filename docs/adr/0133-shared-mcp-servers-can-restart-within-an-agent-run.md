@@ -112,3 +112,10 @@ agent's tool closed its side and every request is answered, or the node said sto
 looked at). Tests: `mcpbridge.rs` `the_listen_and_end_requests_carry_the_session_and_no_body`,
 `the_servers_own_stream_is_carried_or_left_and_the_session_ends_with_a_delete`. Threat-model T81.
 
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- `mesh_server.rs` is now the folder `crates/agora-node/src/mesh_server/`.
+- The window's copy that a URL server with a secret "is not given yet" was brought in line by t-6781 (`9ffd8ffe7`).

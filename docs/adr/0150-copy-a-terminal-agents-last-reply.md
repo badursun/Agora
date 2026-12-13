@@ -88,3 +88,10 @@ record with no origin that is not flagged, starts a reply.
 WrongStack is built with engine 30 (`person_result_type = "tool_result"`, t-5520 S4b): 1.8 sometimes writes a note of its own (a text
 part with no origin) beside its tool results in one `user` message, which the plain rule took as the person's and cut the reply there.
 A message holding tool output is never the person's.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The record readers are the `[reply]` section of the manifests and the `[transcript]` formats of ADR-0168 (`docs/specs/agent-manifest.md`); the name `[reply.file]` in this text is `[reply]` in the shipped manifests.
+- "waits" lines about step A and the schema: Accepted 2026-12-03 (Amendment A) and built (`a328546a8`, `9b2c71fe1`, `4252b1cd9`).

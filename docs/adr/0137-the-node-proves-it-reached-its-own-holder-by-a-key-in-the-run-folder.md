@@ -47,3 +47,10 @@ updating. Both versions remain accepted on Unix.
 ## Not decided here
 
 How long a version-1/2 holder is still accepted on Unix (proposed: one release).
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- The proof's prefix is `agora-holder-v1` followed by a NUL byte (`crates/agora-node/src/holder_link.rs`), not the bare words.
+- The Windows flip is done (`HOLDER_BUILT` is true on Unix and Windows). A holder from before version 3 is still taken up on Unix; whether that should end is card t-6783.

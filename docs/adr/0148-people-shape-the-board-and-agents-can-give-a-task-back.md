@@ -115,3 +115,9 @@ An old task-ID cursor continues in the original numeric order. Workspace status 
 other unfinished work. A node-local Review board commits agent give-back and its reason together.
 `LocalTaskBoardRow.fields` (8), `BoardJoinTask.fields` (6), and `BoardJoinTaskV2.fields` (14) preserve permitted
 metadata during publication and board transfer. The hub qualifies a transferred release actor with the authenticated source node.
+
+## Status of the build (2026-12-13, t-6792)
+
+Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
+
+- "It ... waits for the maintainer's decision" is stale: the ADR is Accepted (Status above) and built (roadmap lines for t-942 slices 1 and 2).
