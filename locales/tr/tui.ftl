@@ -1045,3 +1045,12 @@ tui-task-history-age = { $unit ->
        *[d] { $n } gün
     } önce
 tui-task-confirm-narrow = Görev onayını okumak için pencereyi büyütün.
+tui-app-cmd-rename-machine = Bu makineyi adlandır
+tui-rename-title = { $machine } için ad
+tui-rename-keys = Enter kaydeder · Esc adı olduğu gibi bırakır · boş bırakmak adı kaldırır
+tui-rename-role = Makineyi yalnızca sahip adlandırabilir. Hiçbir şey gönderilmedi.
+tui-rename-nowhere = Önce bir ajan ya da makine seçin, sonra makinesini adlandırın.
+tui-rename-done = Makinenin adı artık { $name }.
+tui-rename-cleared = { $machine } artık kendi adına sahip değil.
+tui-rename-failed = Makine adlandırılamadı ({ $code }).
+tui-rename-old-hub = Bu hub henüz makineleri adlandıramıyor. Önce onu güncelleyin.

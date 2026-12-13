@@ -187,8 +187,7 @@ pub(crate) fn started_by(a: &AgentSnapshot, s: &Snapshot, t: Text<'_>) -> Option
         .nodes
         .iter()
         .find(|n| n.node_id == a.parent_node_id)
-        .filter(|n| !n.hostname.is_empty())
-        .map_or(a.parent_node_id.as_str(), |n| n.hostname.as_str());
+        .map_or(a.parent_node_id.as_str(), crate::split::machine_name);
     Some(t(
         key!("tui-started-by-on"),
         &[
@@ -388,13 +387,22 @@ pub fn render(
 
     out.push(format!("{bold}{}{reset}", t(key!("tui-machines"), &[])));
     for n in &s.nodes {
-        let id = if n.hostname.is_empty() {
-            &n.node_id
-        } else {
-            &n.hostname
-        };
         let status = presence_text(n, now_ms, t);
-        out.push(format!("  {}  {dim}{status}{reset}", visible(id)));
+        // The owner's name first; the host name and the id follow it, so the machine is still known by what it calls itself.
+        let also = if n.display_name.trim().is_empty() {
+            String::new()
+        } else {
+            let host = if n.hostname.is_empty() {
+                ""
+            } else {
+                n.hostname.as_str()
+            };
+            format!("{dim}{} · {}{reset}  ", visible(host), visible(&n.node_id))
+        };
+        out.push(format!(
+            "  {}  {also}{dim}{status}{reset}",
+            visible(crate::split::machine_name(n))
+        ));
     }
     out.push(String::new());
     if keys && s.agents.iter().any(|x| x.agent_id == selected) {

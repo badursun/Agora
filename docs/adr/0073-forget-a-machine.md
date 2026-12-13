@@ -123,7 +123,7 @@ changing it means a new machine. Two gaps:
   window shows it beside the id.
 - There is no way to give a machine a name of the owner's choosing ("Build server", "Studio") without a new id.
 
-**Decisions proposed:**
+**Decisions:**
 1. **Command `NodeRename { node_id, display_name }`**, answered by the hub itself (no node is involved, as `NodeForget`).
    - **Owner only:** the unscoped owner; a member, a viewer or a device limited to projects gets `auth.forbidden`. Recorded in the
      audit trail: who, which machine, the name before and after.
@@ -154,7 +154,13 @@ posted on #project before they are written:**
 - `NodeSnapshot.display_name = 30` (string);
 - the hub capability `node.rename.v1`.
 
-**Threat model (a row to add with the build).** A display name is the owner's text, shown to the owner and to members who see that
+**Built (t-6196, t-6752).** The schema, the hub and `agora hub machines rename` are built (t-6196), and so is the window's **Rename…**. The
+terminal client's **Name this machine** (palette and the key `machines.rename`, unbound by default) names the selected agent's or machine's
+machine for the owner (a member or a viewer is told, nothing sent), reads the name a key at a time, and sends `NodeRename` only to a hub
+that offers `node.rename.v1`; an empty name clears it. Its machine rows, the Machines list, "started by" lines and the clean-up list show
+the display name first, with the host name and the id beside it in the Machines list.
+
+**Threat model (rows T144 and T145, t-6752).** A display name is the owner's text, shown to the owner and to members who see that
 machine: data, cleaned as every shown text is (no control or hidden characters, bidi isolated as names are). It cannot impersonate
 another machine where it matters: the id stays beside it wherever a machine is chosen or acted on. Only the owner sets it, audited.
 

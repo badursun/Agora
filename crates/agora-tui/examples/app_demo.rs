@@ -201,6 +201,7 @@ fn run(
                     | Action::Command(_)
                     | Action::Copy(_)
                     | Action::CleanUpOld
+                    | Action::RenameMachine
                     | Action::CleanWorkspaces
                     | Action::RemoveAgentWorkspace
                     | Action::SaveLayout(_)

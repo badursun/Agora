@@ -540,6 +540,10 @@ pub(super) fn console(
                         c.notice = clean_up_old(say, session, c, rx);
                         dirty_since.get_or_insert_with(Instant::now);
                     }
+                    Action::RenameMachine => {
+                        c.notice = rename_machine(say, session, c, rx);
+                        dirty_since.get_or_insert_with(Instant::now);
+                    }
                     Action::CleanWorkspaces => {
                         c.notice = clean_workspaces(say, session, c, rx);
                         dirty_since.get_or_insert_with(Instant::now);

@@ -1111,3 +1111,12 @@ tui-task-history-age = { $unit ->
        *[d] { $n } d
     } ago
 tui-task-confirm-narrow = Enlarge the window to read the task confirmation.
+tui-app-cmd-rename-machine = Name this machine
+tui-rename-title = Name for { $machine }
+tui-rename-keys = Enter saves it · Esc keeps the name · empty clears the name
+tui-rename-role = Only the owner can name a machine. Nothing was sent.
+tui-rename-nowhere = Select an agent or a machine first, then name its machine.
+tui-rename-done = The machine is now called { $name }.
+tui-rename-cleared = { $machine } has no name of its own now.
+tui-rename-failed = Could not name the machine ({ $code }).
+tui-rename-old-hub = This hub cannot name machines yet. Update it first.

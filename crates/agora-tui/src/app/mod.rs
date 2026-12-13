@@ -157,6 +157,8 @@ pub enum Action {
     Copy(Selection),
     /// ADR-0073: forget the old machines (not seen for a day); the caller asks first.
     CleanUpOld,
+    /// ADR-0073 Amendment A: give the selected agent's machine a name of the owner's own; the caller asks for the name.
+    RenameMachine,
     /// ADR-0064 decision 3 (t-617): clean up the workspaces a machine made for agents that ended; the caller asks first.
     CleanWorkspaces,
     /// t-617: remove the one workspace the selected closed agent's machine made for it; the caller asks first.
@@ -284,6 +286,7 @@ enum Command {
     ToggleInspector,
     CloseTab,
     CleanUpOld,
+    RenameMachine,
     CleanWorkspaces,
     RemoveAgentWorkspace,
     /// ADR-0068: the layout's commands.

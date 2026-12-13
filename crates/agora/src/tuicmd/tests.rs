@@ -3836,6 +3836,82 @@ mod viewer_console_tests {
         }
     }
 
+    /// Keys as a person types them, one after another: the console's question takes the first key of a batch, so keys sent together
+    /// would be one key.
+    fn typed_slowly(tx: mpsc::Sender<u8>, keys: &'static [u8]) {
+        std::thread::spawn(move || {
+            for k in keys {
+                std::thread::sleep(Duration::from_millis(120));
+                let _ = tx.send(*k);
+            }
+        });
+    }
+
+    /// ADR-0073 Amendment A: a name is typed a byte at a time. Enter ends it trimmed, Esc drops it, Backspace takes off a letter whole
+    /// (a letter outside ASCII is several bytes), and a control byte types nothing.
+    #[test]
+    fn a_machine_name_is_typed_and_edited_a_key_at_a_time() {
+        let type_all = |keys: &[u8]| {
+            let mut typed = Vec::new();
+            let mut last = NameStep::Typing;
+            for k in keys {
+                last = name_key(&mut typed, *k);
+                if last != NameStep::Typing {
+                    break;
+                }
+            }
+            last
+        };
+        assert_eq!(type_all(b"  Desk \r"), NameStep::Done("Desk".into()));
+        assert_eq!(type_all(b"ab\x7fc\n"), NameStep::Done("ac".into()));
+        assert_eq!(
+            type_all("a\u{e7}\x7f\r".as_bytes()),
+            NameStep::Done("a".into())
+        );
+        assert_eq!(type_all(b"a\x07\x01b\r"), NameStep::Done("ab".into()));
+        assert_eq!(type_all(b"ab\x1b"), NameStep::Cancelled);
+        // Nothing typed ends with an empty name, which clears it; Backspace on nothing stays quiet.
+        assert_eq!(type_all(b"\x7f\r"), NameStep::Done(String::new()));
+    }
+
+    /// ADR-0073 Amendment A: naming a machine is the owner's, as forgetting one is. A member's or viewer's console sends nothing and
+    /// says only the owner can; the owner's sends `NodeRename`, and the hub's refusal (this hub never saw `n1`) is said with its code.
+    #[test]
+    fn renaming_a_machine_is_the_owners_and_says_what_the_hub_answers() {
+        for role in [PersonRoleOnHub::Viewer, PersonRoleOnHub::Member] {
+            let h = hub(role);
+            let say = Say(agora_i18n::Catalog::english());
+            let mut session = Session::connect(&h.hub, "token").unwrap();
+            let mut c = console();
+            connected_role(&mut session, &mut c);
+            let (tx, rx) = mpsc::channel::<u8>();
+            typed_slowly(tx, b"Desk\r");
+            let line = rename_machine(&say, &mut session, &mut c, &rx);
+            assert_eq!(line, say.text(key!("tui-rename-role"), &[]), "{role:?}");
+            assert!(line.contains("owner"), "{role:?}: {line}");
+            assert_eq!(rows(&h), Vec::<(String, String)>::new(), "{role:?}");
+        }
+        let h = hub(PersonRoleOnHub::Owner);
+        let say = Say(agora_i18n::Catalog::english());
+        let mut session = Session::connect(&h.hub, "token").unwrap();
+        let mut c = console();
+        c.selected = "n1/agent-1".into();
+        connected_role(&mut session, &mut c);
+        let (tx, rx) = mpsc::channel::<u8>();
+        // Escape sends nothing.
+        typed_slowly(tx.clone(), &[0x1b]);
+        assert_eq!(rename_machine(&say, &mut session, &mut c, &rx), "");
+        typed_slowly(tx, b"Desk\r");
+        let line = rename_machine(&say, &mut session, &mut c, &rx);
+        assert!(line.contains("Could not name the machine"), "{line}");
+        // Nothing selected names no machine.
+        c.selected = "nothing".into();
+        assert_eq!(
+            rename_machine(&say, &mut session, &mut c, &rx),
+            say.text(key!("tui-rename-nowhere"), &[])
+        );
+    }
+
     /// t-617: the clean-up of a machine's workspaces is the owner's: a member or viewer is told so and nothing is sent; the owner is
     /// told when no machine answers it (before any signing key is made).
     #[test]

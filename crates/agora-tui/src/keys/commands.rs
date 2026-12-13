@@ -40,6 +40,7 @@ pub enum Act {
     Inspector,
     CloseTab,
     CleanUpOld,
+    RenameMachine,
     CleanWorkspaces,
     RemoveAgentWorkspace,
     Quit,
@@ -175,6 +176,7 @@ pub fn commands() -> Vec<CommandDef> {
         def("window.details", Window, Act::Inspector, &["i"]),
         def("tab.close", List, Act::CloseTab, &["w"]),
         def("machines.clean-up", Window, Act::CleanUpOld, &[]),
+        def("machines.rename", Window, Act::RenameMachine, &[]),
         def("machines.workspaces", Window, Act::CleanWorkspaces, &[]),
         def(
             "agent.remove-workspace",

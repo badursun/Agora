@@ -56,8 +56,11 @@ pub fn tree_order(s: &Snapshot) -> Vec<String> {
     out
 }
 
+/// The owner's name for a machine when it has one (ADR-0073 Amendment A), else its host name, else its id.
 fn name(n: &agora_protocol::v1::NodeSnapshot) -> &str {
-    if n.hostname.is_empty() {
+    if !n.display_name.trim().is_empty() {
+        &n.display_name
+    } else if n.hostname.is_empty() {
         &n.node_id
     } else {
         &n.hostname
@@ -2033,5 +2036,20 @@ mod tests {
     fn f450_fit_uses_display_width() {
         let out = fit("あいうえお", 4);
         assert!(crate::app::text_width(&out) <= 4, "{out:?}");
+    }
+    /// ADR-0073 Amendment A: the owner's name for a machine comes first, then its host name, then its id; blank is no name.
+    #[test]
+    fn a_machine_is_known_by_the_owners_name_first() {
+        let mut n = NodeSnapshot {
+            node_id: "n7".into(),
+            hostname: "box".into(),
+            display_name: "Build box".into(),
+            ..Default::default()
+        };
+        assert_eq!(machine_name(&n), "Build box");
+        n.display_name = "  ".into();
+        assert_eq!(machine_name(&n), "box");
+        n.hostname.clear();
+        assert_eq!(machine_name(&n), "n7");
     }
 }

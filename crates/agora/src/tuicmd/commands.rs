@@ -1556,11 +1556,7 @@ pub(super) fn clean_up_old(
                 .iter()
                 .filter(|n| agora_tui::split::is_old(n, now))
                 .map(|n| {
-                    let name = if n.hostname.is_empty() {
-                        &n.node_id
-                    } else {
-                        &n.hostname
-                    };
+                    let name = agora_tui::split::machine_name(n);
                     (
                         n.node_id.clone(),
                         format!(
@@ -1606,6 +1602,117 @@ pub(super) fn clean_up_old(
         }
     }
     say.text(key!("tui-cleanup-done"), &[("count", Arg::Num(forgotten))])
+}
+
+/// What one key does to a name being typed (ADR-0073 Amendment A): a byte at a time, as the question reads them (a letter outside the
+/// ASCII range arrives as its bytes). Enter ends it with what was typed, Esc ends it with nothing, Backspace takes off the last letter
+/// whole, and a control byte types nothing. At most 256 bytes are kept; the hub keeps the name to 64 characters and says so.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum NameStep {
+    Typing,
+    Done(String),
+    Cancelled,
+}
+
+pub(super) fn name_key(typed: &mut Vec<u8>, k: u8) -> NameStep {
+    match k {
+        b'\r' | b'\n' => NameStep::Done(String::from_utf8_lossy(typed).trim().to_string()),
+        0x1b => NameStep::Cancelled,
+        0x7f | 0x08 => {
+            while let Some(b) = typed.pop() {
+                if b & 0xC0 != 0x80 {
+                    break;
+                }
+            }
+            NameStep::Typing
+        }
+        k if k >= 0x20 && typed.len() < 256 => {
+            typed.push(k);
+            NameStep::Typing
+        }
+        _ => NameStep::Typing,
+    }
+}
+
+/// ADR-0073 Amendment A: the owner names the machine of the selected agent (or the selected machine) in the console, as `agora hub
+/// machines rename` and the window do; an empty name clears it. A viewer or a member is told only the owner can, with nothing sent (the
+/// hub refuses `node.rename` to anyone else). Says the line to show.
+pub(super) fn rename_machine(
+    say: &Say,
+    session: &mut Session,
+    c: &mut Console,
+    rx: &mpsc::Receiver<u8>,
+) -> String {
+    match session.person_role() {
+        agora_protocol::v1::PersonRole::Viewer | agora_protocol::v1::PersonRole::Member => {
+            return say.text(key!("tui-rename-role"), &[]);
+        }
+        agora_protocol::v1::PersonRole::Owner | agora_protocol::v1::PersonRole::Unspecified => {}
+    }
+    // The hub offers the action with `node.rename.v1`; an older one has no such command.
+    if !session.supports(agora_protocol::handshake::NODE_RENAME_V1) {
+        return say.text(key!("tui-rename-old-hub"), &[]);
+    }
+    let Some(snapshot) = c.snapshot.clone() else {
+        return say.text(key!("tui-rename-nowhere"), &[]);
+    };
+    let selected = c.selected.clone();
+    let node = snapshot
+        .agents
+        .iter()
+        .find(|a| a.agent_id == selected)
+        .map(|a| a.node_id.clone())
+        .or_else(|| {
+            snapshot
+                .nodes
+                .iter()
+                .find(|n| n.node_id == selected)
+                .map(|n| n.node_id.clone())
+        });
+    let Some(machine) = node.and_then(|id| snapshot.nodes.iter().find(|n| n.node_id == id)) else {
+        return say.text(key!("tui-rename-nowhere"), &[]);
+    };
+    let (id, shown) = (
+        machine.node_id.clone(),
+        agora_tui::split::machine_name(machine).to_string(),
+    );
+    let name = over_console(say, c, session, None, rx, |_, ask| {
+        let mut typed: Vec<u8> = Vec::new();
+        loop {
+            let lines = vec![
+                say.text(
+                    key!("tui-rename-title"),
+                    &[("machine", Arg::Str(plain(&shown)))],
+                ),
+                format!("> {}", plain(&String::from_utf8_lossy(&typed))),
+                say.text(key!("tui-rename-keys"), &[]),
+            ];
+            match name_key(&mut typed, ask.text_key(&lines, Duration::from_secs(120))?) {
+                NameStep::Typing => {}
+                NameStep::Done(name) => return Some(name),
+                NameStep::Cancelled => return None,
+            }
+        }
+    });
+    let Some(name) = name else {
+        return String::new();
+    };
+    let sent = session.command(
+        "",
+        agora_protocol::v1::command_request::Command::NodeRename(agora_protocol::v1::NodeRename {
+            node_id: id.clone(),
+            display_name: name.clone(),
+        }),
+        Duration::from_secs(15),
+    );
+    match sent {
+        Ok(()) if name.is_empty() => say.text(
+            key!("tui-rename-cleared"),
+            &[("machine", Arg::Str(plain(&id)))],
+        ),
+        Ok(()) => say.text(key!("tui-rename-done"), &[("name", Arg::Str(plain(&name)))]),
+        Err(code) => say.text(key!("tui-rename-failed"), &[("code", Arg::Str(code))]),
+    }
 }
 
 /// ADR-0064 decision 3 (t-617): cleans up the workspaces one machine made for agents that ended, as the web window's "Clean up

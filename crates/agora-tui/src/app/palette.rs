@@ -88,6 +88,10 @@ impl App {
             all.push((Command::CleanUpOld, t(key!("tui-app-cmd-cleanup"), &[])));
         }
         all.push((
+            Command::RenameMachine,
+            t(key!("tui-app-cmd-rename-machine"), &[]),
+        ));
+        all.push((
             Command::CleanWorkspaces,
             t(key!("tui-app-cmd-workspaces"), &[]),
         ));
@@ -338,6 +342,7 @@ impl App {
                     Some(Command::ToggleInspector) => self.toggle_inspector(cx.area),
                     Some(Command::CloseTab) => self.close_tab(out),
                     Some(Command::CleanUpOld) => out.push(Action::CleanUpOld),
+                    Some(Command::RenameMachine) => out.push(Action::RenameMachine),
                     Some(Command::CleanWorkspaces) => out.push(Action::CleanWorkspaces),
                     Some(Command::RemoveAgentWorkspace) => out.push(Action::RemoveAgentWorkspace),
                     Some(Command::ToggleBell) => out.push(Action::ToggleBell),

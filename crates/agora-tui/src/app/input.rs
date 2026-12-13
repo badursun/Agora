@@ -266,6 +266,7 @@ impl App {
             Act::Inspector => self.toggle_inspector(cx.area),
             Act::CloseTab => self.close_tab(out),
             Act::CleanUpOld => out.push(Action::CleanUpOld),
+            Act::RenameMachine => out.push(Action::RenameMachine),
             Act::CleanWorkspaces => out.push(Action::CleanWorkspaces),
             Act::RemoveAgentWorkspace => out.push(Action::RemoveAgentWorkspace),
             Act::Quit => out.push(Action::Quit),
