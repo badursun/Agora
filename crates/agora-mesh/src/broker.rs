@@ -2360,7 +2360,11 @@ impl Mesh {
         let mark = self.read_marks.entry(agent.clone()).or_default();
         if n > mark.upto {
             mark.upto = n;
-            mark.also = mark.also.split_off(&(n + 1));
+            // `n` may be the largest number: nothing lies above it.
+            mark.also = match n.checked_add(1) {
+                Some(next) => mark.also.split_off(&next),
+                None => BTreeSet::new(),
+            };
         }
     }
 
@@ -5684,6 +5688,18 @@ mod tests {
             m.send_message(&id("a"), "b", "x", &[], Some(&huge), 3),
             Err(MeshError::BodyTooLarge)
         );
+    }
+
+    /// A read mark can be the largest number: marking up to it empties the also-read set instead of overflowing past it.
+    #[test]
+    fn a_read_mark_at_the_largest_number_does_not_overflow() {
+        let mut m = mesh();
+        m.mark_read_one(&id("a"), 5);
+        m.mark_read_upto(&id("a"), u64::MAX);
+        assert_eq!(m.read_mark(&id("a")), Some(u64::MAX));
+        m.mark_read_one(&id("a"), 7);
+        m.mark_read_upto(&id("a"), u64::MAX);
+        assert_eq!(m.read_mark(&id("a")), Some(u64::MAX));
     }
 
     #[test]
