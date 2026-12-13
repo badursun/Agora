@@ -23,7 +23,8 @@ use crate::store::{write_tx, SqliteStore};
 pub const MAX_VALUE_BYTES: usize = 256 * 1024;
 /// The keys a person may keep. `themes`: their themes, theme packs and theme choice, as the window writes them. `agent_names`
 /// (ADR-0140): the names they gave agents in the agent list. `projects` (ADR-0157): the projects they added to the window's left list.
-pub const KEYS: &[&str] = &["themes", "agent_names", "projects"];
+/// `ready_presets` (ADR-0096): the Helper presets they made, as the window writes them; the hub never reads them.
+pub const KEYS: &[&str] = &["themes", "agent_names", "projects", "ready_presets"];
 
 fn to_i64(v: u64) -> i64 {
     i64::try_from(v).unwrap_or(i64::MAX)
@@ -279,6 +280,9 @@ mod tests {
             "agentNames",
             "project",
             "Projects",
+            "ready-presets",
+            "readyPresets",
+            "ready_agents",
         ] {
             assert_eq!(u.get("eda", key).unwrap_err(), bad, "{key:?}");
             assert_eq!(
@@ -338,6 +342,34 @@ mod tests {
         );
         assert!(users.remove(&eda.id).unwrap());
         assert_eq!(u.get(&eda.id, "projects").unwrap().version, 0);
+    }
+
+    /// ADR-0096: a person's Helper presets are a fourth key, `ready_presets`, a value of its own beside the others, for any person: its own
+    /// version, the same person's tag, refused at a stale version, and forgotten with the person. The hub never reads it.
+    #[test]
+    fn the_ready_presets_are_a_fourth_value_of_their_own() {
+        use crate::users::{Role, Users};
+        let s = store();
+        let users = Users::new(&s);
+        let eda = users.add("Eda", Role::Viewer, 1).unwrap();
+        let u = UserSettings::new(&s);
+        u.set(&eda.id, &set("projects", b"p", 0), 2).unwrap();
+        let presets = u.set(&eda.id, &set("ready_presets", b"r", 0), 3).unwrap();
+        assert_eq!(
+            (presets.key.as_str(), presets.version),
+            ("ready_presets", 1)
+        );
+        assert_eq!(presets.tag, u.get(&eda.id, "projects").unwrap().tag);
+        assert_eq!(u.get(&eda.id, "projects").unwrap().value, b"p");
+        assert_eq!(u.get(&eda.id, "ready_presets").unwrap().value, b"r");
+        assert_eq!(
+            u.set(&eda.id, &set("ready_presets", b"lost", 0), 4)
+                .unwrap_err()
+                .code,
+            ErrorCode::SettingsStale
+        );
+        assert!(users.remove(&eda.id).unwrap());
+        assert_eq!(u.get(&eda.id, "ready_presets").unwrap().version, 0);
     }
 
     /// Removing a person forgets their settings, and nobody else's.
