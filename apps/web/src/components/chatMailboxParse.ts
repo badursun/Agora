@@ -180,6 +180,12 @@ function parseBlocks(lines: string[]): BodyBlock[] {
 
 /** A list row's second line: what the message says beyond its subject, or none when the subject is all of it (t-6063, agent-224's
  * review: a one-sentence message read twice). */
+function safeSlice(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const code = s.charCodeAt(max - 1);
+  return code >= 0xd800 && code <= 0xdbff ? s.slice(0, max - 1) : s.slice(0, max);
+}
+
 export function previewLine(p: Pick<ParsedMailboxMessage, 'subject' | 'preview'>): string | undefined {
   const more = p.preview.trim();
   return more && more !== p.subject.trim() ? more : undefined;
@@ -202,7 +208,7 @@ export function parseMailboxMessage(m: MessageModel): ParsedMailboxMessage {
   let rawSubject = firstClean;
   if (rawSubject.length > 96) {
     const sent = /^.{12,96}?[.!?](?=\s|$)/.exec(rawSubject);
-    rawSubject = sent ? sent[0] : `${rawSubject.slice(0, 95)}…`;
+    rawSubject = sent ? sent[0] : `${safeSlice(rawSubject, 95)}…`;
   }
   const subject = rawSubject;
   const firstIdx = kept.findIndex((l) => l.trim().length > 0);
@@ -213,7 +219,7 @@ export function parseMailboxMessage(m: MessageModel): ParsedMailboxMessage {
   // A first line cut to its first sentence keeps the rest for the preview.
   const cut = subject === firstClean ? '' : firstClean.slice(subject.endsWith('…') ? subject.length - 1 : subject.length).trim();
   const restPreview = [cut, ...nonEmpty.slice(1)].filter(Boolean).join(' ').replace(/\*\*/g, '');
-  const preview = restPreview.length > 120 ? `${restPreview.slice(0, 119)}…` : restPreview;
+  const preview = restPreview.length > 120 ? `${safeSlice(restPreview, 119)}…` : restPreview;
 
   const trimmed = bodyNoChan.trim();
   const explicitDone = ACTIVITY_DONE_RE.test(trimmed) || /^done[.!]?$/i.test(trimmed);
