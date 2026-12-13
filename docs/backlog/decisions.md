@@ -370,7 +370,7 @@ GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has
   black out anything that names the account (an email, an account id) before it goes anywhere; (3) compare it with the shipped fixture
   `manifests/agents/fixtures/antigravity/quota-command.json` for the keys the manifest reads (`command.data.groups[].buckets[]`, each
   with `remaining_fraction`, `window` and `reset_time`, `manifests/agents/antigravity.toml` `[quota.command]`): the same names and
-  types, and the window names the manifest comment lists (`weekly` and `5h`, `remaining_fraction` between 0 and 1, `reset_time` as RFC 3339). If a key differs, send
+  types, and the window names the manifest comment lists (`weekly` and `5h`, `remaining_fraction` between 0 and 1, `reset_time` as RFC 3339). A window with nothing used writes its fraction as the integer `1`, not `1.0`: the reader takes integers and floats alike (`as_f64`), so that is not a difference. If a key differs, send
   the redacted output to an agent: the fixture and the mapping are fixed red first. Unblocks: ticking M2.8's Antigravity line.
 - **GitHub receipts against the real service** (ADR-0143, t-3217): lose a comment's and a review's response with a real App
   installation, then Check on GitHub (`viewerDidAuthor`, `createdAt`, the exact `body`).
