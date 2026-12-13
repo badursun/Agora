@@ -187,9 +187,12 @@ ADRs whose unbuilt parts should be amended away:
     program path, size and modification time), so a slow program slows the picker. (b) A new command and answer, `AgentVersions`,
     asked only by the machine page when it opens (the page's existing "never in the background" rule), answering for each updatable
     kind its probed version (cached the same way) and its last result (`from`, `to`, `at_ms`, the code), kept by the node in its data
-    folder across a restart; its own capability word, so an older machine shows no versions and the window says nothing. Numbers when
-    accepted (schema reservations). Recommendation: (b): the probe cost stays off the start picker, and an older node needs no change
-    to be read safely. No code before the answer. `schema`.
+    folder across a restart; its own capability word, so an older machine shows no versions and the window says nothing. Numbers,
+    checked against `schema/agora/v1/commands.proto` (`CommandRequest`'s highest is 224 and `CommandOk`'s 105; 225 and 106 are item
+    37's, 226 and 107 item 39's): (b) `AgentVersions {}` = `CommandRequest` 227, answered by `AgentVersionsResult { repeated
+    AgentVersion kinds }` = `CommandOk` 108, each `AgentVersion { kind, version, last_from, last_to, last_at_ms, last_code }`,
+    capability `agent.versions.v1`; (a) would take `AgentKind` 16 (`version`) and 17 (`last_update`). Recommendation: (b): the probe
+    cost stays off the start picker, and an older node needs no change to be read safely. No code before the answer. `schema`.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
