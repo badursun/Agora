@@ -1,0 +1,1 @@
+- On Linux, a plain terminal now recognises an agent whose program name is longer than 15 characters (the Corust agent), which the system shows cut. (Evidence audit, T70)

@@ -3354,14 +3354,23 @@ pub fn process_name(pid: u32) -> io::Result<String> {
     }
 }
 
+/// The most bytes of a file name Linux's `/proc/<pid>/comm` holds (`TASK_COMM_LEN` 16, with its NUL): a longer name is only ever seen cut.
+const LINUX_COMM_BYTES: usize = 15;
+
 /// ADR-0094: whether a process's short name (from [`process_name`]) is the program name a manifest lists. Windows file names keep
 /// their case but do not tell it apart (`CLAUDE.EXE` is `claude.exe`), so there the names are compared ignoring ASCII case; elsewhere
-/// they are compared exactly, as the system does.
+/// they are compared exactly, as the system does. Linux's short name is the kernel's `comm`, which cuts a file name at 15 bytes (a
+/// registry kind's `corust-agent-acp` is seen as `corust-agent-ac`), so there a listed name longer than that is also matched by its cut
+/// form: a process whose name is exactly that cut. A name of 15 bytes or less is compared exactly, as before.
 pub fn same_program_name(process: &str, listed: &str) -> bool {
     if cfg!(windows) {
         process.eq_ignore_ascii_case(listed)
     } else {
         process == listed
+            || (cfg!(target_os = "linux")
+                && listed.len() > LINUX_COMM_BYTES
+                && process.len() == LINUX_COMM_BYTES
+                && listed.as_bytes().starts_with(process.as_bytes()))
     }
 }
 
@@ -6456,6 +6465,27 @@ mod program_name_tests {
         assert!(!same_program_name("claude-x", "claude"));
         assert_eq!(same_program_name("CLAUDE", "claude"), cfg!(windows));
         assert_eq!(same_program_name("Codex", "codex"), cfg!(windows));
+    }
+
+    /// Evidence audit T70: Linux cuts a file name at 15 bytes, so a listed name longer than that is matched by its cut form, and only by
+    /// exactly that: not a shorter prefix, not another name, and a name that fits is still compared exactly.
+    #[test]
+    fn a_listed_name_the_kernel_cuts_is_matched_by_its_cut_form_on_linux_only() {
+        let linux = cfg!(target_os = "linux");
+        assert_eq!(
+            same_program_name("corust-agent-ac", "corust-agent-acp"),
+            linux
+        );
+        assert!(same_program_name("corust-agent-acp", "corust-agent-acp"));
+        // Not shorter prefixes (a different program), nor another name that happens to start alike, nor a longer one.
+        assert!(!same_program_name("corust-agent", "corust-agent-acp"));
+        assert!(!same_program_name("corust-agent-ax", "corust-agent-acp"));
+        assert!(!same_program_name("corust-agent-acx", "corust-agent-acp"));
+        // A name that fits (15 bytes or less) is compared exactly: no prefix of it, and no cut applies to it.
+        assert!(!same_program_name("corust-agent-a", "corust-agent-ac"));
+        assert!(!same_program_name("corust-agent-ac", "corust-agent-aX"));
+        assert!(same_program_name("corust-agent-ac", "corust-agent-ac"));
+        assert!(!same_program_name("claud", "claude"));
     }
 }
 

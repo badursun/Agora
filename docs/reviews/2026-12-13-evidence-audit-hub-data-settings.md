@@ -8,8 +8,9 @@ failing first. Audited at `origin/main` ea4ca113f with git 2.53.0, OpenSSH 10.2,
 
 ## Result in one paragraph
 
-One confirmed finding (low): the Clipboard tab's secret detector (T139) misses several shapes of keys and passwords that its own contract
-names; fixed with a test that was red first. Every other claim checked held, and the two probes with an independent oracle (the clone
+Two confirmed findings (both low). F1 (T139): the Clipboard tab's secret detector misses several shapes of keys and passwords that its own
+contract names; fixed with a test that was red first. F2 (T70, round 2): a program name longer than 15 bytes is never matched on Linux, so
+the one registry kind with such a name was never recognised in a plain terminal; fixed, with a real-process proof. Every other claim checked held, and the two probes with an independent oracle (the clone
 address against real git, the machine display name against Unicode's own categories) found no gap. Not every row was examined to the same
 depth; the table says what was done for each, and what was not reached.
 
@@ -24,7 +25,7 @@ depth; the table says what was done for each, and what was not reached.
 | T24 | A metrics token reads only the metrics, never starts a session, is revocable, and its wrong tries count toward the lockout without clearing it | Read the claim against the named tests: `only_the_owner_reads_the_hubs_metrics_…`, `a_metrics_token_reads_the_numbers_until_it_is_revoked_or_expires`, `a_metrics_token_reaches_nothing_but_the_metrics`, `wrong_bearers_on_the_metrics_path_count_toward_the_lockout`, `a_valid_metrics_token_does_not_clear_the_failures_of_wrong_tries` | Each claim has a test; not rerun |
 | T50 | A usage file gives bounded numbers only: percentage clamped, an impossible reset time dropped, the window named from its length, one event per window every 5 s, a bounded table | Read `QuotaRaw::bound` and `QuotaGate` against `usage_quota.rs` and `usage.rs` tests | Holds. One observation: the 30-window bound is shared by every tool, so a hostile file of one tool can evict another tool's `minutes:` windows (never `five_hour` or `seven_day`); the cost is one repeated event, no wrong number |
 | T28 | A launch-setting value is one plain token | Read `valid_setting_value`: ASCII letters and digits first, then `. _ : / @ + -`, at most 128 | Holds by reading |
-| T70 | A manifest's `[process] names` are file names | Read `foreground_names` (1 to 64 bytes, no separator, space, control or hidden character, at most 8) | Holds. The process matcher itself was not examined |
+| T70 | A manifest's `[process] names` are file names, and a plain terminal's foreground program is matched against them exactly | Read `foreground_names` (1 to 64 bytes, no separator, space, control or hidden character, at most 8); then the matcher, with a real process | The names hold; the matcher has **finding F2** below |
 | T122 | An activity line reaches only the windows that see its agent, memory only | Named tests: `an_activity_line_reaches_the_windows_that_see_its_agent_and_no_other`, `an_agreed_link_carries_activity_lines_and_takes_them_away_when_it_ends` | Not examined further |
 | T139 | A secret-looking copy is never sent on its own; a put goes only to a device set this device checked | Secret detector probed with a corpus of 38 shapes and 7 ordinary texts; `share` and `loadDirectory` read against the hub's `put` check | **Finding F1** below; the second part holds, see Observations |
 
@@ -51,6 +52,32 @@ Full web vitest 575 files, 5082 tests, green; tsc green.
 8-character floor is what keeps `the password field is required` unmasked. Masking is a guess; a person who wants one masked sends it with its
 own Send.
 
+## F2 (low, T70): a program name longer than 15 bytes is never matched on Linux
+
+**Contract.** ADR-0094 and T70: a plain terminal's foreground program is read as an agent kind by "the executable's file name compared exactly
+with installed manifests' `[process] names`"; the system's short name is what `agora_platform::process_name` gives.
+
+**Proof, on current code** (`crates/agora-platform/tests/program_name_cut.rs`, a real process under each name; red before): on Linux the short
+name is `/proc/<pid>/comm`, which the kernel cuts at 15 bytes. A process run as `corust-agent` (12 bytes, the control) is `corust-agent` and
+matches; one run as `corust-agent-acp` (16 bytes, the registry kind's program name, taken from its ACP launch by `Manifest::program_names`)
+is `corust-agent-ac` and does **not**. Of the 50 names the shipped manifests give, that is the only one longer than 15 bytes, so the kind
+was never recognised in a plain terminal on Linux.
+
+**Fix.** In `same_program_name`, on Linux, a listed name over 15 bytes is also matched by its exact cut form: a process whose name is exactly
+15 bytes and is a prefix of it. A name of 15 bytes or less is compared exactly, as before; Windows and macOS are untouched. **Second proof:**
+the same real-process test is green, a unit test pins the edges (not a shorter prefix, not another 15-byte name, no cut for a name that fits),
+and with the cut branch switched off both tests are red again.
+
+**Where it is used, and what it lets through.** `same_program_name` has one caller: the supervisor's foreground look
+(`supervisor/lifecycle.rs`), which turns the terminal's foreground program into the kind whose screen rules read that terminal
+(`RunsInside`). No process is signalled, ended or trusted on it: the process identity the node uses for that (pid, group, start time, boot
+and name, `agora_platform::ProcessIdentity`) compares two reads of the same short name with `==` and does not call it. The widened match
+admits a different program whose short name is exactly the 15-byte cut of a listed name; that is no easier than before, since any program
+can set its own `comm` or name itself as a listed kind (the row's residual), and the mark grants nothing: the shell keeps its kind, id and
+policy.
+
+**Not done.** macOS's `proc_name` may also cut long names (its limit differs); not checked, a follow-up line.
+
 ## Observations (not defects)
 
 - `share` (`sharedClipboard.ts`) puts with `directory.membershipRevision` read after the sealing await, while the recipients come from the
@@ -65,7 +92,7 @@ own Send.
 
 T72 and T128 (the node's file writes) were taken by [agent-42's round](2026-12-13-evidence-audit-node-file-writes.md), which also found and
 fixed T133's `.git` folder name (a different part of the row from the address checked here); its "not yet looked at" list is still open.
-Not done here either: T122's hub-side pacing and the process matcher of T70. Nothing here is a statement that these are clean.
+Not done here either: T122's hub-side pacing (the hub's `take_activity` was read: the node's name comes from the link and an agent is kept only for a running agent of that node; the pacing was not). Nothing here is a statement that these are clean.
 
 ## Method files
 
