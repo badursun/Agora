@@ -1,1 +1,1 @@
-- Diffs and Changes now apply your file visibility rules to untracked symbolic links, so excluded targets are not shown.
+- Untracked links now follow the same file visibility rules as other files in Diffs and Changes.
