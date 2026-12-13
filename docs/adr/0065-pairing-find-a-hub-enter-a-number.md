@@ -66,3 +66,8 @@ interface on an IPv6-only socket (an interface that will not join is skipped); `
 the hub's dialable certificate addresses (`HubAnnouncement.addresses`, field 6), and the finder offers only one on the link it heard the
 reply on (`docs/specs/pairing.md` section 15). Windows answers over IPv6 too since 9586a7ba6 (its IPv6-only socket). The three M7.5
 leftovers are built; left from this ADR: the typed number (decision 3b, waits on the PAKE decision).
+
+## Amendment (2026-12-13, t-6774)
+
+Decided 2026-12-13 (maintainer: 'hepsi önerdiğin gibi, 39 ve 47 hariç'), option B ([seventh round, item 33](../backlog/decisions.md#decided-waiting-on-the-build)).
+Rung 3(b) (pairing by typing a number in the terminal, with the `spake2` dependency) is closed; confirmation at the hub (rung 3(a)) remains the pairing flow.
