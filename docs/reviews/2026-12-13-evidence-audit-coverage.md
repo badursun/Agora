@@ -1,6 +1,6 @@
 # Evidence audit: coverage of the threat model and the components (t-6657, 2026-12-13)
 
-Roadmap M1.5's last line: which threat-model rows (`docs/security/threat-model.md`, T1 to T146 as listed) and which components (`crates/*`, `apps/*`) the evidence-audit rounds in `docs/reviews/` have covered, and which not. Built by a script over the repository on origin/main (2026-12-13): it reads the 34 files in `docs/reviews/` whose name holds `audit`, and greps tests.
+Roadmap M1.5's last line: which threat-model rows (`docs/security/threat-model.md`, T1 to T146 as listed) and which components (`crates/*`, `apps/*`) the evidence-audit rounds in `docs/reviews/` have covered, and which not. Built by a script over the repository on origin/main (2026-12-13): it reads the 74 files in `docs/reviews/` whose name holds `audit`, and greps tests.
 
 ## How a row is classed
 
