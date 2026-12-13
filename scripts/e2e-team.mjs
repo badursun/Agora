@@ -51,15 +51,15 @@ for (const a of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-q', '-
 let stack;
 const clients = [];
 try {
-  stack = await startStack({ groupBy: 'project', projects: [dual], ...(process.env.AGORA_TEST_WEB ? { web: process.env.AGORA_TEST_WEB } : {}) });
+  stack = await startStack({ groupBy: 'project', hostname: 'laptop', projects: [dual], ...(process.env.AGORA_TEST_WEB ? { web: process.env.AGORA_TEST_WEB } : {}) });
   const { page, run, bin, env, home, proj, hubDir, addNode, origin } = stack;
   page.setDefaultTimeout(15000);
-  const fake = join(dirname(bin), 'agora-fake-agent');
+  const fake = join(dirname(bin), `agora-fake-agent${process.platform === 'win32' ? '.exe' : ''}`);
   const manifest = (kind, extra = '', engine = 1) => `kind = "${kind}"\ndisplay_name = "${kind}"\nversion = "1"\nmin_engine = ${engine}\n[adapter]\ncommand = [${JSON.stringify(fake)}, "--adapter", "--relay-session"]\n${extra}`;
   writeFileSync(join(home, 'manifests/probe.toml'), manifest('probe'));
   // A kind that takes shared skills (ADR-0122 decision 5), as opencode-acp does: the node writes them to a folder it names in a variable.
   writeFileSync(join(home, 'manifests/skilled.toml'), manifest('skilled', '[skills]\nlayout = "skills_folder"\nenv = "OPENCODE_CONFIG_DIR"\n', 17));
-  const desk = await addNode({ id: 'desk', project: rev, policy: `board.local_review = ${pid}\n` });
+  const desk = await addNode({ id: 'desk', hostname: 'desk', project: rev, policy: `board.local_review = ${pid}\n` });
   const id = (out) => out.match(/agent-\d+/)?.[0];
   const startOn = (node, cwd, kind = 'probe') => id(node.run(['agent', 'start', kind, '--cwd', cwd]));
   const team = (...args) => {
@@ -474,7 +474,7 @@ try {
   // window like a one-machine project's.
   const copy = join(own, 'copy');
   execFileSync('git', ['clone', '--quiet', dual, copy], { env: genv });
-  const far = await addNode({ id: 'far', project: copy });
+  const far = await addNode({ id: 'far', hostname: 'far', project: copy });
   const farAgent = startOn(far, copy);
   startOn({ run }, dual);
   await sleep(2000);
