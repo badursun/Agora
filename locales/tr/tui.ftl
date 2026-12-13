@@ -1053,4 +1053,4 @@ tui-rename-nowhere = Önce bir ajan ya da makine seçin, sonra makinesini adland
 tui-rename-done = Makinenin adı artık { $name }.
 tui-rename-cleared = { $machine } artık kendi adına sahip değil.
 tui-rename-failed = Makine adlandırılamadı ({ $code }).
-tui-rename-old-hub = Bu hub henüz makineleri adlandıramıyor. Önce onu güncelleyin.
+tui-rename-old-hub = Agora’nız henüz makineleri adlandıramıyor. Önce onu güncelleyin.

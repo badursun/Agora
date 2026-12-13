@@ -1119,4 +1119,4 @@ tui-rename-nowhere = Select an agent or a machine first, then name its machine.
 tui-rename-done = The machine is now called { $name }.
 tui-rename-cleared = { $machine } has no name of its own now.
 tui-rename-failed = Could not name the machine ({ $code }).
-tui-rename-old-hub = This hub cannot name machines yet. Update it first.
+tui-rename-old-hub = Your Agora cannot name machines yet. Update it first.
