@@ -548,6 +548,13 @@ impl Runner<'_> {
                         Holder::Task => Some(facts.task),
                         Holder::Review => facts.review,
                     };
+                    if matches!(
+                        (on, fact),
+                        (WaitFor::Reported | WaitFor::GivenBack, Some(TaskFact::Gone))
+                    ) {
+                        run.phase = Phase::Ended(EndWhy::TaskGone);
+                        return Action::End(EndWhy::TaskGone);
+                    }
                     let taken = match (on, fact) {
                         (WaitFor::Reported, Some(TaskFact::Reported)) => {
                             Some((EdgeKey::Next, Some(next)))
@@ -1472,5 +1479,65 @@ next = "take"
         assert_eq!(Budget::resolve(101, 0, 0), None);
         assert_eq!(Budget::resolve(0, 501, 0), None);
         assert_eq!(Budget::resolve(0, 0, 121), None);
+    }
+
+    #[test]
+    fn waiting_on_gone_review_task_ends_run_instead_of_wedging_f2763() {
+        let flow = template();
+        let r = runner(&flow);
+        let mut used = FlowUse::default();
+        let mut run = r.start(&mut used);
+        let _ = r.advance(&mut run, Facts::task(TaskFact::Open), &mut used, NOW);
+        r.complete(
+            &mut run,
+            Done::Given {
+                claim_revision: 1,
+                to: Holder::Task,
+            },
+            &mut used,
+            NOW,
+        );
+        let _ = r.advance(&mut run, Facts::task(TaskFact::Reported), &mut used, NOW);
+        r.complete(&mut run, Done::CheckSent { run_id: ID }, &mut used, NOW);
+        assert!(r.check_result(&mut run, ID, true, None, &mut used));
+        let a = r.advance(&mut run, Facts::task(TaskFact::Reported), &mut used, NOW);
+        assert!(matches!(
+            a,
+            Action::Give {
+                target: GiveTarget::Review,
+                ..
+            }
+        ));
+        r.complete(
+            &mut run,
+            Done::Given {
+                claim_revision: 1,
+                to: Holder::Review,
+            },
+            &mut used,
+            NOW,
+        );
+        let w = r.advance(
+            &mut run,
+            Facts {
+                task: TaskFact::Reported,
+                review: Some(TaskFact::Held),
+            },
+            &mut used,
+            NOW,
+        );
+        assert_eq!(w, Action::Wait { until_ms: None });
+
+        let ended = r.advance(
+            &mut run,
+            Facts {
+                task: TaskFact::Reported,
+                review: Some(TaskFact::Gone),
+            },
+            &mut used,
+            NOW + 100,
+        );
+        assert_eq!(ended, Action::End(EndWhy::TaskGone));
+        assert_eq!(run.phase, Phase::Ended(EndWhy::TaskGone));
     }
 }
