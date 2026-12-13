@@ -142,6 +142,15 @@ ADRs whose unbuilt parts should be amended away:
     shipped). No shipped theme names it, so only a person who picks it, on a device that is behind, meets that. The editor's Icons hint
     says so. A fallback for future words in this one field is a separate, later decision. Recommendation: accept. The code is built and
     gated in agent-226's export `~/.cache/agt-tests-226/x-6699` and is pushed after the decision.
+    **Evidence for the pick (agent-225, 2026-12-13, t-6699 step 1):** all 68 window icons side by side in Lucide today (stroke 2), Lucide at
+    1.5, Tabler outline 3.58.0 and Phosphor regular 2.1.1 (MIT; every name has a counterpart in both), light and dark:
+    [light](../screenshots/icon-sets/second-set-candidates-light.png), [dark](../screenshots/icon-sets/second-set-candidates-dark.png).
+    What the sheet shows: Tabler is nearly Lucide (the same 2-unit rounded stroke and the same shapes, which is what "one glyph per name on
+    the same grid and stroke" asks for), so `rounded` is a small change a person may not notice; Lucide at 1.5 is only a lighter stroke of
+    the same set; Phosphor looks different (rounder, thinner, softer corners), at 6.8 kB gzip for the 68 against Tabler's 2.5 kB, still a lazy
+    chunk, and four of its glyphs read worse than Lucide's (`split`, `board`, `grip`, `flow`). The recommendation stands if "a second set
+    that is a little different" is the goal; if the goal is a set that is plainly different, Phosphor is the candidate, and the build is the
+    same code with another map.
 39. **t-6677** (a Decide card could not be added: the board is full) `FlowList`, a node-local read of the kept flows and the checks
     running here, so `agora flow show|stop` can exist. ADR-0169 decision 7 promises "`agora flow stop` on a machine", and no `agora flow`
     command exists. Nothing is there for a CLI to read: `FlowInfo` is only the answer to `FlowEnable` and `FlowStop`, and `FlowChanged` is
