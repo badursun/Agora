@@ -353,11 +353,15 @@ pub struct MeshOut {
     jobs: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<PostJob>>>,
     anchor_capture: std::sync::Mutex<Option<AnchorCapture>>,
     shared_task_release: std::sync::atomic::AtomicBool,
-    /// ADR-0019 Amendment A (t-601): the release streams this node fetches on the current connection: the hub's frames of each go to
-    /// its fetch (at most [`RELEASE_FRAMES`] waiting; a hub past the node's credit loses the stream).
-    releases: std::sync::Mutex<std::collections::HashMap<u32, std::sync::mpsc::SyncSender<Frame>>>,
-    /// This node's frames on those streams (its credit, its end), sent on the connection while nothing more urgent waits.
-    release_out: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<Frame>>>,
+    releases: Mutex<ReleaseLink>,
+}
+
+/// The release streams and the outgoing sender belong to one uplink connection.
+#[derive(Default)]
+struct ReleaseLink {
+    generation: u64,
+    streams: std::collections::HashMap<u32, std::sync::mpsc::SyncSender<Frame>>,
+    out: Option<tokio::sync::mpsc::UnboundedSender<Frame>>,
 }
 
 #[derive(Clone)]
@@ -385,9 +389,14 @@ impl MeshOut {
 
     fn connect(&self) -> MeshIn {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
         let (out_tx, out_rx) = tokio::sync::mpsc::unbounded_channel();
-        *self.release_out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out_tx);
+        {
+            let mut releases = self.releases.lock().unwrap_or_else(|e| e.into_inner());
+            releases.generation = releases.generation.wrapping_add(1);
+            releases.streams.clear();
+            releases.out = Some(out_tx);
+        }
+        *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
         MeshIn {
             jobs: rx,
             release_out: out_rx,
@@ -403,22 +412,35 @@ impl MeshOut {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = None;
         *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        *self.release_out.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        self.releases
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        let mut releases = self.releases.lock().unwrap_or_else(|e| e.into_inner());
+        releases.out = None;
+        releases.streams.clear();
     }
 
-    /// Holds release stream `stream` for a fetch: the hub's frames on it go to the receiver. An id this node already holds for a
-    /// release is refused (a hub naming it twice would mix two binaries).
-    fn take_release(&self, stream: u32) -> Result<std::sync::mpsc::Receiver<Frame>, Error> {
-        let mut held = self.releases.lock().unwrap_or_else(|e| e.into_inner());
-        if held.contains_key(&stream) {
-            return Err(Error::new(ErrorCode::ProtocolInvalidMessage).with("field", "stream"));
+    fn release_generation(&self) -> Result<u64, Error> {
+        let releases = self.releases.lock().unwrap_or_else(|e| e.into_inner());
+        releases
+            .out
+            .as_ref()
+            .map(|_| releases.generation)
+            .ok_or_else(|| Error::new(ErrorCode::NodeOffline))
+    }
+
+    /// Holds the release stream for this connection. The same id on another link belongs to a different fetch.
+    fn take_release(
+        &self,
+        stream: u32,
+        generation: u64,
+    ) -> Result<std::sync::mpsc::Receiver<Frame>, Error> {
+        let mut releases = self.releases.lock().unwrap_or_else(|e| e.into_inner());
+        if releases.generation != generation || releases.out.is_none() {
+            return Err(Error::new(ErrorCode::NodeOffline));
         }
+        let std::collections::hash_map::Entry::Vacant(slot) = releases.streams.entry(stream) else {
+            return Err(Error::new(ErrorCode::ProtocolInvalidMessage).with("field", "stream"));
+        };
         let (tx, rx) = std::sync::mpsc::sync_channel(RELEASE_FRAMES);
-        held.insert(stream, tx);
+        slot.insert(tx);
         Ok(rx)
     }
 
@@ -427,31 +449,33 @@ impl MeshOut {
         self.releases
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .streams
             .contains_key(&stream)
     }
 
-    /// The hub's frame `f` of a release stream, to its fetch. A close ends the stream; a fetch that does not keep up with its own
-    /// credit (the hub sent past it) loses the stream, and the hub is told.
+    /// The hub's frame `f` of a release stream, to its fetch. A close ends the stream. An overflow closes the stream on this link.
     fn deliver_release(&self, f: Frame) {
         let stream = f.stream_id;
         let closes = f.kind == STREAM_CLOSE;
-        let mut g = self.releases.lock().unwrap_or_else(|e| e.into_inner());
-        let kept = g.get(&stream).is_some_and(|tx| tx.try_send(f).is_ok());
+        let mut releases = self.releases.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(tx) = releases.streams.get(&stream) else {
+            return;
+        };
+        let kept = tx.try_send(f).is_ok();
         if closes || !kept {
-            g.remove(&stream);
+            releases.streams.remove(&stream);
         }
-        drop(g);
         if !kept && !closes {
-            self.send_release(frame(stream, STREAM_CLOSE, Vec::new()));
+            if let Some(out) = &releases.out {
+                let _ = out.send(frame(stream, STREAM_CLOSE, Vec::new()));
+            }
         }
     }
 
-    fn send_release(&self, f: Frame) -> bool {
-        self.release_out
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .is_some_and(|tx| tx.send(f).is_ok())
+    fn send_release(&self, generation: u64, f: Frame) -> bool {
+        let releases = self.releases.lock().unwrap_or_else(|e| e.into_inner());
+        releases.generation == generation
+            && releases.out.as_ref().is_some_and(|tx| tx.send(f).is_ok())
     }
 }
 
@@ -465,6 +489,7 @@ struct MeshIn {
 /// frames arrive on it, this node's go out through it. Dropping it closes the stream toward the hub unless it ended.
 pub struct MeshReleaseStream {
     out: Arc<MeshOut>,
+    generation: u64,
     stream: u32,
     rx: std::sync::mpsc::Receiver<Frame>,
     ended: bool,
@@ -490,21 +515,21 @@ impl MeshReleaseStream {
 
     /// Sends one of this node's frames on the stream; `false` when the connection is gone.
     pub fn send(&mut self, kind: u8, payload: Vec<u8>) -> bool {
-        self.out.send_release(frame(self.stream, kind, payload))
+        self.out
+            .send_release(self.generation, frame(self.stream, kind, payload))
     }
 }
 
 impl Drop for MeshReleaseStream {
     fn drop(&mut self) {
-        self.out
-            .releases
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.stream);
-        if !self.ended {
-            let _ = self
-                .out
-                .send_release(frame(self.stream, STREAM_CLOSE, Vec::new()));
+        let mut releases = self.out.releases.lock().unwrap_or_else(|e| e.into_inner());
+        if releases.generation != self.generation {
+            return;
+        }
+        if releases.streams.remove(&self.stream).is_some() && !self.ended {
+            if let Some(out) = &releases.out {
+                let _ = out.send(frame(self.stream, STREAM_CLOSE, Vec::new()));
+            }
         }
     }
 }
@@ -562,6 +587,7 @@ impl crate::updates::ReleaseSource for Arc<MeshOut> {
         ),
         Error,
     > {
+        let generation = self.release_generation()?;
         let ok = self.ask(
             command_request::Command::ReleaseFetch(agora_protocol::v1::ReleaseFetch {
                 version: version.into(),
@@ -576,9 +602,10 @@ impl crate::updates::ReleaseSource for Arc<MeshOut> {
             return Err(Error::new(ErrorCode::ProtocolInvalidMessage).with("field", "stream"));
         }
         // Taken now: the hub sends nothing on it before this node's first credit.
-        let rx = self.take_release(r.stream)?;
+        let rx = self.take_release(r.stream, generation)?;
         let stream = MeshReleaseStream {
             out: Arc::clone(self),
+            generation,
             stream: r.stream,
             rx,
             ended: false,
@@ -5669,9 +5696,11 @@ mod tests {
     #[test]
     fn a_release_stream_id_is_held_once_and_an_overflow_drops_it() {
         let out = MeshOut::new();
-        let _rx = out.take_release(1000).unwrap();
+        let _connection = out.connect();
+        let generation = out.release_generation().unwrap();
+        let _rx = out.take_release(1000, generation).unwrap();
         assert_eq!(
-            out.take_release(1000).unwrap_err().code,
+            out.take_release(1000, generation).unwrap_err().code,
             ErrorCode::ProtocolInvalidMessage
         );
         for _ in 0..RELEASE_FRAMES {
@@ -5683,9 +5712,37 @@ mod tests {
             !out.holds_release(1000),
             "one frame past what the fetch holds drops the stream"
         );
-        let _rx = out.take_release(1001).unwrap();
+        let _rx = out.take_release(1001, generation).unwrap();
         out.deliver_release(frame(1001, STREAM_CLOSE, Vec::new()));
         assert!(!out.holds_release(1001));
+    }
+
+    #[test]
+    fn dropping_the_previous_release_after_reconnect_preserves_the_new_release_f2728() {
+        let out = MeshOut::new();
+        let _first = out.connect();
+        let generation = out.release_generation().unwrap();
+        let mut previous = MeshReleaseStream {
+            out: Arc::clone(&out),
+            generation,
+            stream: 1000,
+            rx: out.take_release(1000, generation).unwrap(),
+            ended: false,
+        };
+        out.disconnect();
+        assert!(matches!(
+            previous.recv(Duration::ZERO),
+            crate::updates::Received::Ended
+        ));
+        let mut current = out.connect();
+        let current_generation = out.release_generation().unwrap();
+        let _release = out.take_release(1000, current_generation).unwrap();
+
+        assert!(!previous.send(kinds::RELEASE_CREDIT, Vec::new()));
+        drop(previous);
+
+        assert!(out.holds_release(1000));
+        assert!(current.release_out.try_recv().is_err());
     }
 
     /// ADR-0019 Amendment A (t-601): over a real connection, the node lists the hub's releases, fetches the binary on the stream the
@@ -5750,6 +5807,7 @@ mod tests {
             .releases
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .streams
             .is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1,0 +1,1 @@
+- Keep a new update download open when an earlier download finishes disconnecting (F2728).
