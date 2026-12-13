@@ -31,20 +31,37 @@ screenshots is out of date, so most of today's screens could not be looked at. W
   the disk line shows `/ · workspaces 12 GB` (a bare `/` before the product word), and a collapsed section is called "One old machine"
   ("old" may read as "offline"). Both are matters of taste, listed, not changed.
 
-## What stops the rest
+## Second look: the script on the shell frame, and what the pictures show
 
-The script was written before the window shell. **34 of its 62 shots failed on timeouts**: `.fleet-summary`, `[data-layout-root]`, the old
-pane layout and the Ctrl+K palette (`files`, `palette`, `plugin-panel`, `plugin-grant`, `theme-editor` and `theme-import` on desktop,
-`phone-more`). So Home, an agent's header and panes, the shell bar's places, Flows, Team chat, the Clipboard and the palette, which are
-what changed since the 2026-11-26 pass, are exactly the screens it cannot take today. Reading them is the pass; the script has to
-take them first.
+The script (`scripts/screenshots-visual-pass.mjs`) now waits for the shell's icon bar (`nav.shell-bar`) instead of the old frame's markers, has
+one entry for each of the shell's ten places (desktop, both themes), a phone Home, and the Start window opened from the Agents place. A full
+`--part static --audit` takes **62 of 82 shots**; the rest are known gaps, listed so nobody mistakes them for passes: the **Theme editor and
+import on desktop** and the **plugin panel on desktop** (the old layout's panes; the shell reaches Theme and plugins another way), and the
+phone's Tools menu (replaced by the bottom bar, whose "More" opens it). The palette and the plugin-grant dialog are taken by the full run.
+
+Read by eye, desktop and phone, both themes (Home, Needs you, Agents, Board, Team chat, Changes, Usage, Machines, Office, Settings, Start
+window, sign-in, the request card, the phone's Home and approval and changes and usage):
+
+- **Fixed, with the contrast leads:** the request line in the side panel read "8 min ago· Lap…" (a flex item drops the space it starts
+  with); and in the Light theme `Limit 97 %` (4.24:1) and the Agents list's selected row (4.38:1) missed 4.5:1. The commit says which token and
+  the before/after ratios.
+- **The audit's one "internal word", `Blocked`**, is the Board's column of tasks waiting on another task, a documented exception
+  (`vocabulary.test.ts`: an agent's own state is never called blocked, a task's is). Not a finding.
+- **Touch targets under 44 px on the phone** (the audit's `small`): the Terminal and Conversation switch on an agent's screen is 38 px high,
+  the four frame-colour dots on a Machines card are 16 × 16, "Leave safe mode" is 16 px high, and a Settings "Off" button is 39 px wide.
+  Listed in follow-ups, not changed here: each is a layout decision for its screen.
+- **One audit hit that is not ours:** in the theme-import preview the imported theme's own comment colour (`$ npm test`, 3.94:1) is the
+  imported theme's choice, shown as it would draw.
+- **Matters of taste, for a person:** "Home" appears three times at the top of Home (bar, crumb and page title), a bare `/` before
+  "workspaces" in a disk line, and "One old machine" for a collapsed section.
+- **Words:** nothing else to change. The Start window's "Create a shared project identity" and "Clone a repository" are product terms in use.
 
 ## Steps that remain, in order
 
-1. **The script on the shell frame** (test tooling, no product code): the selectors of the failing screens, the palette through the
-   shell's own opener, and the places the shell adds (Flows, Team chat, Clipboard, Usage, the Agents list, the start window), for both
-   themes at 1440 × 900 and 390 × 844. About an hour; its `--audit` then covers them.
-2. **Read every shot** against the glossary and the vocabulary table; write the findings as a dated note, in the form of the 2026-11-26 one.
-3. **Fix `en` keys in batches of at most 20** (tr follows the meaning), each with `i18n-lint`, `agora-i18n`, the **full web vitest**, the
-   Docker visual run and the e2e of every touched screen.
+1. **The three desktop gaps** above, once someone knows where the shell opens Theme and the plugin panel.
+2. **Turkish:** the same pictures with `locale: 'tr-TR'` (the script is fixed to en-US), read for length and words.
+3. **Fix `en` keys in batches of at most 20** if the second pass finds any, each with `i18n-lint`, `agora-i18n`, the full web vitest, the
+   Docker visual run and the e2e of every touched screen. The reading so far found none.
 4. **The terminal client's views** (`locales/en/tui.ftl`, 1,149 lines), read the same way; its screens come from `app_demo`.
+5. **By hand:** run the script's `--audit` before a release and after any change to the window's frame; the shot count in its last line
+   (`N failed`) is the signal that it has gone stale again (docs/screenshots/README.md).

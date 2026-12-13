@@ -182,19 +182,29 @@ const openPalette = async (page, width, words) => {
 };
 
 const STATIC = [
+  { name: 'place-home', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'home' } },
+  { name: 'place-needs', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'needs' } },
+  { name: 'place-agents', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'agents' } },
+  { name: 'place-board', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'board' } },
+  { name: 'place-chat', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'chat' } },
+  { name: 'place-changes', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'changes' } },
+  { name: 'place-usage', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'usage' } },
+  { name: 'place-machines', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'machines' } },
+  { name: 'place-office', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'office' } },
+  { name: 'place-settings', path: '/#/demo', widths: ['desktop'], ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'settings' } },
   { name: 'signin', server: 'dist', path: '/', ready: 'form' },
-  { name: 'home', path: '/#/demo', ready: '.fleet-summary' },
+  { name: 'home', path: '/#/demo', ready: 'nav.shell-bar, .phone' },
   // The "Needs you" card that covers the window when an agent asks (attention.mode left on); on a phone, the request at the bottom.
-  { name: 'needs-you-card', path: '/#/demo', loud: true, ready: '.fleet-summary', setup: async (page, width) => { if (width === 'desktop') await page.waitForSelector('.attention-card'); } },
-  { name: 'start-agent', path: '/#/demo', ready: '.fleet-summary', setup: async (page, width) => {
-    await page.getByRole('button', { name: width === 'phone' ? 'Start' : 'Start an agent', exact: true }).locator('visible=true').first().click();
+  { name: 'needs-you-card', path: '/#/demo', loud: true, ready: 'nav.shell-bar, .phone', setup: async (page) => { await page.waitForTimeout(600); } },
+  { name: 'start-agent', widths: ['desktop'], path: '/#/demo', ready: 'nav.shell-bar', storage: { 'agora.shell': 'on', 'agora.shell.place': 'agents' }, setup: async (page) => {
+    await page.locator('button[title="Start an agent"]').first().click();
     await page.waitForSelector('[role=dialog]');
   } },
   // An agent that needs you with its request beside it, and the Needs you list.
-  { name: 'approval', path: '/#/demo', phonePath: '/#/agent/a1', ready: '[data-layout-root], .phone', storage: { 'agora.workspace.v1': layout(split([0.6, 0.4], pane('p1', 'agent', 'a1'), pane('p2', 'approvals'))) } },
-  { name: 'changes', path: '/#/demo', phonePath: '/#/agent/a1', ready: '[data-layout-root], .phone', storage: { 'agora.workspace.v1': layout(split([0.4, 0.6], pane('p1', 'agent', 'a1'), pane('p2', 'changes', 'a1')), 'p2') },
+  { name: 'approval', path: '/#/demo', phonePath: '/#/agent/a1', ready: 'nav.shell-bar, .phone', storage: { 'agora.workspace.v1': layout(split([0.6, 0.4], pane('p1', 'agent', 'a1'), pane('p2', 'approvals'))) } },
+  { name: 'changes', widths: ['phone'], path: '/#/demo', phonePath: '/#/agent/a1', ready: 'nav.shell-bar, .phone', storage: { 'agora.workspace.v1': layout(split([0.4, 0.6], pane('p1', 'agent', 'a1'), pane('p2', 'changes', 'a1')), 'p2') },
     setup: async (page, width) => { if (width === 'phone') { await page.getByRole('button', { name: /files? changed/ }).first().click(); await page.waitForSelector('[role=dialog]'); } else await page.waitForSelector('[data-pane="p2"] button, [data-pane="p2"] [role=tree], [data-pane="p2"] pre'); } },
-  { name: 'files', path: '/#/demo', phonePath: '/#/agent/a1', ready: '[data-layout-root], .phone', storage: { 'agora.workspace.v1': layout(split([0.5, 0.5], pane('p1', 'files', 'a1'), pane('p2', 'manager', 'a1'))) },
+  { name: 'files', path: '/#/demo', phonePath: '/#/agent/a1', ready: 'nav.shell-bar, .phone', storage: { 'agora.workspace.v1': layout(split([0.5, 0.5], pane('p1', 'files', 'a1'), pane('p2', 'manager', 'a1'))) },
     setup: async (page, width) => {
       if (width === 'phone') { await page.getByRole('button', { name: 'Files', exact: true }).first().click(); await page.waitForSelector('[role=dialog]'); return; }
       // Open one file so the viewer shows code.
@@ -203,14 +213,14 @@ const STATIC = [
     } },
   // The phone's Tools menu (More before f8b21eda8; the board, Team chat and Usage among its items), opened from the bottom bar. A phone
   // only: a larger screen has the side panel. The shot keeps its name, phone-more.
-  { name: 'phone-more', widths: ['phone'], path: '/#/demo', ready: '.phone', setup: async (page) => { await page.getByRole('button', { name: 'Tools', exact: true }).click(); await page.waitForSelector('[role=menu]'); } },
+  { name: 'phone-home', widths: ['phone'], path: '/#/demo', ready: '.phone' },
   // Usage as a phone screen of its own (from Tools), on the demo data.
   { name: 'usage', widths: ['phone'], path: '/#/usage', ready: '.phone h1' },
-  { name: 'palette', path: '/#/demo', ready: '.fleet-summary', setup: async (page, width) => { await openPalette(page, width); await page.waitForTimeout(300); } },
+  { name: 'palette', path: '/#/demo', ready: 'nav.shell-bar, .phone', setup: async (page, width) => { await openPalette(page, width); await page.waitForTimeout(300); } },
   { name: 'settings', path: '/#/gallery/settings', ready: '[data-settings]', context: { permissions: ['notifications'] } },
   { name: 'machines', path: '/#/machines', ready: '.page, main' },
-  { name: 'theme-editor', path: '/#/demo', phonePath: '/#/theme', ready: 'section[aria-label="Theme"]', storage: { 'agora.workspace.v1': layout(split([0.5, 0.5], pane('p1', 'fleet'), pane('p2', 'theme')), 'p2') } },
-  { name: 'theme-import', path: '/#/demo', phonePath: '/#/theme', ready: 'section[aria-label="Theme"]', storage: { 'agora.workspace.v1': layout(split([0.5, 0.5], pane('p1', 'fleet'), pane('p2', 'theme')), 'p2') },
+  { name: 'theme-editor', path: '/#/theme', phonePath: '/#/theme', ready: 'section[aria-label="Theme"]', storage: { 'agora.workspace.v1': layout(split([0.5, 0.5], pane('p1', 'fleet'), pane('p2', 'theme')), 'p2') } },
+  { name: 'theme-import', path: '/#/theme', phonePath: '/#/theme', ready: 'section[aria-label="Theme"]', storage: { 'agora.workspace.v1': layout(split([0.5, 0.5], pane('p1', 'fleet'), pane('p2', 'theme')), 'p2') },
     setup: async (page) => {
       await page.locator('[data-import-other]').setInputFiles({ name: 'harbour-color-theme.json', mimeType: 'application/octet-stream', buffer: readFileSync(join(root, 'apps/web/src/themes/import/fixtures/harbour-color-theme.json')) });
       await page.waitForSelector('[data-theme-import]');
@@ -218,7 +228,7 @@ const STATIC = [
   { name: 'plugin-panel', widths: ['desktop'], path: '/#/demo', ready: 'iframe[data-plugin-frame]', storage: pluginStorage(),
     setup: async (page) => { await page.frameLocator('iframe[data-plugin-frame]').locator('body[data-ready]').waitFor({ timeout: 10000 }).catch(() => {}); } },
   // Loading a plugin from a file: the screen that lists what it asks to see, before the person allows it.
-  { name: 'plugin-grant', path: '/#/demo', ready: '.fleet-summary', setup: async (page, width) => {
+  { name: 'plugin-grant', path: '/#/demo', ready: 'nav.shell-bar, .phone', setup: async (page, width) => {
     const file = join(scratch, 'sample.json');
     writeFileSync(file, samplePlugin());
     await openPalette(page, width, 'Plugins');

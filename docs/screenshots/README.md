@@ -109,6 +109,13 @@ plus the theme editor as a phone screen).
 ![](phone/phone-844x390-home-light.png) ![](phone/phone-844x390-agent-dark.png)
 ![](phone/phone-360x740-home-large-text.png) ![](phone/phone-360x740-agent-large-text.png) ![](phone/phone-390x844-home-high-contrast.png) ![](phone/phone-390x844-theme-editor-large-text.png)
 
+## The visual pass script (by hand)
+`node scripts/screenshots-visual-pass.mjs --out <folder> --part static --audit` takes the window's screens in both themes, desktop and phone, and
+the audit lists internal words, text under 4.5:1, touch targets under 44 px and clipped text for each. Run it before a release and after any
+change to the window's frame, and read the pictures; its last line, `N failed`, is the signal that a screen's selectors have gone stale (it did
+for four weeks after the shell, 2026-12-13). It is not a gate: nothing compares its output, a person reads it. The Home, Agents, Board, Team
+chat, Changes, Usage, Machines, Office and Settings places are the entries named `place-*`.
+
 ## Visual regression baselines
 `apps/web/visual/` holds the reference images that `scripts/visual-regression.mjs` compares against (gallery, sign-in and
 every Settings section on demo data at `#/gallery/settings`, both themes, desktop and phone; the theme packs' three dialogs, `pack-*`, on a desktop). They are the contract for how the shared components look: a pull request that changes them updates the
