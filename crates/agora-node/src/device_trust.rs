@@ -584,16 +584,15 @@ pub fn untrust(file: &Path, id: &str, now_ms: u64) -> Result<bool, String> {
     Ok(was)
 }
 
-fn read_revocations(path: &Path) -> Vec<(String, u64)> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
+fn read_revocations(path: &Path) -> std::io::Result<Vec<(String, u64)>> {
+    Ok(read_text_for_write(path)?
         .lines()
         .filter_map(|l| {
             let (id, at) = l.trim().split_once(' ')?;
             valid_device_id(id).then_some(())?;
             Some((id.to_string(), at.trim().parse().ok()?))
         })
-        .collect()
+        .collect())
 }
 
 fn write_revocations(path: &Path, list: &[(String, u64)]) -> std::io::Result<()> {
@@ -605,7 +604,7 @@ fn write_revocations(path: &Path, list: &[(String, u64)]) -> std::io::Result<()>
 /// before them has expired, so forgetting them cannot bring a device back), then, beyond [`MAX_REVOCATIONS`], the oldest of those older
 /// than any endorsement can last.
 fn remember_revocation(path: &Path, id: &str, at_ms: u64, now_ms: u64) -> std::io::Result<()> {
-    let mut list = read_revocations(path);
+    let mut list = read_revocations(path)?;
     let latest = list
         .iter()
         .filter(|(d, _)| d == id)
@@ -935,10 +934,8 @@ impl DeviceTrust {
     pub fn owner_signer(&self, id: &str, now_ms: u64) -> Result<Vec<u8>, &'static str> {
         let _g = self.lock.lock().unwrap_or_else(|p| p.into_inner());
         let (entries, _) = read_entries(&self.file);
-        if read_revocations(&self.revocations())
-            .iter()
-            .any(|(d, _)| d == id)
-        {
+        let revocations = read_revocations(&self.revocations()).map_err(|_| "revoked")?;
+        if revocations.iter().any(|(d, _)| d == id) {
             return Err("revoked");
         }
         let Some(e) = entries
@@ -978,10 +975,9 @@ impl DeviceTrust {
         let entry = self
             .signer(&entries, id, id, message, signature, now_ms)
             .map_err(|_| ErrorCode::ApprovalSignatureInvalid)?;
-        if read_revocations(&self.revocations())
-            .iter()
-            .any(|(device, _)| device == id)
-        {
+        let revocations = read_revocations(&self.revocations())
+            .map_err(|_| ErrorCode::ApprovalSignatureInvalid)?;
+        if revocations.iter().any(|(device, _)| device == id) {
             return Err(ErrorCode::ApprovalSignatureInvalid);
         }
         self.owner_eligibility(&entries, &entry)
@@ -1049,7 +1045,7 @@ impl DeviceTrust {
             return Err(Error::new(ErrorCode::DeviceEndorsementExpired)
                 .with("device_id", e.device_id.as_str()));
         }
-        let revocations = read_revocations(&self.revocations());
+        let revocations = read_revocations(&self.revocations()).map_err(Self::io)?;
         if revocations
             .iter()
             .any(|(d, at)| *d == e.device_id && *at >= began)
@@ -1255,7 +1251,10 @@ impl DeviceTrust {
             .iter()
             .any(|e| e.id == r.device_id && e.since.unwrap_or(0) <= r.issued_at_ms);
         if applies {
+            read_text_for_write(&owners_path(&self.file)).map_err(Self::io)?;
             write_entries(&self.file, &without(&entries, &r.device_id)).map_err(Self::io)?;
+            // ADR-0086 step 2: its owner mark goes with it (same as `untrust`).
+            set_owner(&self.file, &r.device_id, &[], false).map_err(Self::io)?;
             return Ok(Revoked::Applied);
         }
         Ok(Revoked::Remembered)
@@ -2006,7 +2005,7 @@ mod tests {
             remember_revocation(&path, &format!("old-{i}"), now - 200 * DAY, now).unwrap();
         }
         remember_revocation(&path, "recent", now - DAY, now).unwrap();
-        let list = read_revocations(&path);
+        let list = read_revocations(&path).unwrap();
         assert!(list.len() <= MAX_REVOCATIONS, "{}", list.len());
         assert!(!list.iter().any(|(id, _)| id == "ancient"));
         assert!(
@@ -2252,5 +2251,92 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&d);
             }
         }
+    }
+
+    #[test]
+    fn signed_revoke_clears_owner_mark_f2755() {
+        let d = dir("revoke-owner-f2755");
+        let file = d.join(crate::approvals::TRUSTED_DEVICES_FILE);
+        let a = Key::new();
+        let b = Key::new();
+        confirm(&file, "dev-a", &a.public(), true).unwrap();
+        confirm(&file, "dev-b", &b.public(), false).unwrap();
+        let trust = DeviceTrust::new("node-a", &file);
+        let now = crate::grants::now_ms() + 1_000;
+
+        let mut r = DeviceRevocation {
+            device_id: "dev-a".into(),
+            revoker_device_id: "dev-b".into(),
+            issued_at_ms: now + 1,
+            signature: Vec::new(),
+        };
+        r.signature = b.sign(&revoke_message(&r));
+        assert!(trust.revoke(&r, now + 1).unwrap());
+
+        let mut e = DeviceEndorsement {
+            device_id: "dev-a".into(),
+            public_key: a.public(),
+            endorser_device_id: "dev-b".into(),
+            issued_at_ms: now + 2,
+            expires_at_ms: now + DAY,
+            ..Default::default()
+        };
+        e.signature = b.sign(&endorse_message(&e));
+        trust.endorse(&e, now + 2).unwrap();
+
+        let (entries, _) = read_entries(&file);
+        let entry_a = entries.iter().find(|x| x.id == "dev-a").unwrap();
+        assert!(
+            !is_owner(&file, entry_a),
+            "signed revoke must clear owner mark just like untrust"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn unreadable_revocations_file_fails_closed_and_is_not_overwritten_f2756() {
+        use std::io::Write;
+        let d = dir("revocations-fail-closed-f2756");
+        let file = d.join(crate::approvals::TRUSTED_DEVICES_FILE);
+        let owner = Key::new();
+        let old = Key::new();
+        confirm(&file, "dev-owner", &owner.public(), true).unwrap();
+        let trust = DeviceTrust::new("node-a", &file);
+        let t0 = crate::grants::now_ms() + 1_000;
+
+        let mut e = DeviceEndorsement {
+            device_id: "dev-old".into(),
+            public_key: old.public(),
+            endorser_device_id: "dev-owner".into(),
+            issued_at_ms: t0,
+            expires_at_ms: t0 + DAY,
+            ..Default::default()
+        };
+        e.signature = owner.sign(&endorse_message(&e));
+        trust.endorse(&e, t0).unwrap();
+
+        let mut r = DeviceRevocation {
+            device_id: "dev-old".into(),
+            revoker_device_id: "dev-owner".into(),
+            issued_at_ms: t0 + 1,
+            signature: Vec::new(),
+        };
+        r.signature = owner.sign(&revoke_message(&r));
+        assert!(trust.revoke(&r, t0 + 1).unwrap());
+
+        let rev_path = d.join(REVOCATIONS_FILE);
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&rev_path)
+            .unwrap()
+            .write_all(b"\xff\xfe\n")
+            .unwrap();
+        let before = std::fs::read(&rev_path).unwrap();
+
+        assert!(trust.endorse(&e, t0 + 2).is_err());
+        assert!(trust.owner_signer("dev-owner", t0 + 2).is_err());
+        assert!(untrust(&file, "dev-other", t0 + 2).is_err());
+        assert_eq!(std::fs::read(&rev_path).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

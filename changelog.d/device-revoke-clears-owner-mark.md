@@ -1,0 +1,1 @@
+- A revoked device's owner mark now goes with its trust, and an unreadable list of revoked devices refuses the request instead of being treated as empty.
