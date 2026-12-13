@@ -249,6 +249,18 @@ ADRs whose unbuilt parts should be amended away:
     message and label text free (a message may carry an emoji sequence, whose joiners are Cf). Recommendation (agent-224): (c). It lands in
     `agora_core::flow::parse` with the window's reader kept equal, no schema, and a flow already enabled keeps running (it is read once more
     only when replaced); a TOML that holds one is refused with the existing `invalid` code on that field. `flow format 1` stays.
+46. **Board scale:** The board's card limits, and why every window gets every card ([ADR-0177](../adr/0177-the-boards-limits-say-which-limit-was-hit-and-finished-cards-do-not-crowd-out-new-ones.md),
+    Proposed; the audit and the numbers are in it). Findings: a window gets all the cards of its projects at connect (a card is 106 bytes open, 328 claimed, 3.3 KB
+    at the heaviest the limits allow; 1,000 typical cards are 176 KiB, 4,000 are 703 KiB, under the 1 MiB frame; the window's own work is under 6 ms at 4,000; it
+    draws 50 a lane), so **speed is not the problem**. The limits are: 1,000 active shared cards (finished but unarchived ones count), 5,000 archived (the oldest
+    purged), the legacy join 500/1,500, a machine's own board 4,096 cards / 16 MiB with 500 Done kept per project, and team/flow storage; **one code `board.full`
+    with only `project_id` says all of them**, and the window answers "Archive a task" for every one though archiving helps only the first. An owner's create
+    archives the oldest Done cards to make room; **an agent's create is refused** (spec `mesh-tools.md:509`, verified in code and by the existing mesh test).
+    Options: (a) finished cards stop counting and are archived automatically for any creator (no schema; finished work leaves the history sooner); (b) the window gets
+    the unfinished cards and per-state counts and pages Done and archived cards on demand (schema, a capability for old windows; not needed at today's numbers);
+    (c) `board.full` carries `limit`, `count` and `max` and the words say the right remedy (additive error parameters, schema); (d) change nothing. Recommendation
+    (agent-227): **(c) and (a) together; (b) only when a board passes one frame for typical cards or hub memory passes 1 MiB per window**, with a measurement then.
+    Needs the maintainer's OK for (c)'s schema step. A Turkish plain summary is in `~/.cache/agora-karar-ozeti/pano-tavani.md`. `schema`, `performance`.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendment E (t-6685) comes as its own proposal (Amendment D is item 43); t-6719 needs its check against
