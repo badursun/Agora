@@ -206,9 +206,22 @@ ADRs whose unbuilt parts should be amended away:
     **Automatically**: the other project's done cards go to 0. Loses a project's whole done history because a different project wrote,
     with no warning. Recommendation: (a). A store at its bound with 100 finished cards of every project is a store that needs removing
     work or a second board, not one that should silently lose history. Not schema in (a); (b) is. `data loss`.
+43. **t-6663** ADR-0114 Amendment D (Proposed, fc19ba5b2): P4, plugin link handlers. Text in a terminal that matches a pattern a plugin
+    declares (a ticket id, a build id) becomes a link that opens that plugin's panel with the clicked text. The decision is the first
+    way a plugin learns anything from a terminal, so it is built narrow: matching only in the window, for the one line under the pointer
+    (never output, scrollback, node, hub or event store); a safe pattern subset (printable ASCII, a literal prefix of 2 or more, bounded
+    repeats, no groups or alternation, 200 characters, 8 patterns per plugin) run by the window's own linear matcher with a step cap, not
+    `RegExp`, and ported to the hub's checks and `agora plugin check` from one vectors file; a capability `links.handle` (held when a
+    pattern changes, off in safe mode, counted as terminal reading); the plugin receives only the matched text and the pattern id, once,
+    after the person's trusted click, and no gesture; a dotted underline and a tooltip naming the plugin, the window's own http links win,
+    the first granted plugin wins. Open questions, each with its proposed answer: two plugins matching (first granted, no menu), non-ASCII
+    in a pattern (no), conversation-view links (later). Options: (a) **accept as written**; (b) leave P4 out and keep copy-and-paste.
+    Recommendation: (a), with step 3's benchmark as its gate. Unblocks: t-6655's
+    steps 2 to 4 (the manifest's `links` and its checks, the terminal's link layer with the benchmark, the three desktop webviews). No
+    `schema/` change. `sandbox`.
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
-automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against
+automations) comes after P5; ADR-0114 Amendment E (t-6685) comes as its own proposal (Amendment D is item 43); t-6719 needs its check against
 GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has no recommendation.
 
 ## Decided, waiting on the build
