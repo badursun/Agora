@@ -10,3 +10,9 @@ threads that hand bytes to tokio through bounded channels, so a busy terminal ca
 
 ## Consequences
 Hot paths are isolated and measurable; the domain model remains testable without async.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The node's supervisor and control socket run on OS threads; tokio is used in the node only in `uplink_client.rs`, `pairing_client.rs` and `hub_notify.rs`. The hub runs on tokio.

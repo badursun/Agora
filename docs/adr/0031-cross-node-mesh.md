@@ -42,3 +42,9 @@ the existing `MessagePosted` events each node already records for its own side.
   coordination data and message bodies into the hub for the local-only case too and breaks "nodes are autonomous" (a hub outage
   would stop agents on the same machine from talking). Local stays local; the hub only carries remote hops.
 - Direct node-to-node connections: needs reachability between nodes (often impossible behind NAT) and a second trust path.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- "This is the only command a node may send to the hub" is out of date: nodes also send `BoardCall`, `BoardJoin`, the helper messages, `ReleaseList` and `ReleaseFetch`, `ShareItem*`, `TaskDispatch`, `AgentForget` and `HubRecordOffer` (`crates/agora-hub/src/server/node_calls.rs`). "Channels stay node-local" is now ADR-0039's shared board.

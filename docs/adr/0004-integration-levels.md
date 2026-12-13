@@ -15,3 +15,9 @@ a signed registry, not compiled into the binary.
 - Supporting a new agent never requires a core release.
 - Two UI modes for agents (native terminal and structured view), selectable per agent.
 - The adapter protocol becomes a public, versioned API.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- "Not compiled into the binary" is true of third-party adapters only: the shipped manifests and the ACP registry kinds are compiled in (`crates/agora-node/src/manifests.rs`, `BUILT_IN`), and the signed registry (ADR-0044) adds kinds to them.

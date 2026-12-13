@@ -23,3 +23,10 @@ New agent support ships without a binary release, and a compromised mirror canno
 packages (SHA-256 against the index entry, detached Ed25519 signature under the listed publisher, revoked publishers refused).
 Signed data is the exact bytes of the envelope's `payload` string, so there is no canonicalization. Not yet: fetching, caching,
 the install step with the user's approval, key rotation flow, and the revocation list as a separate signed document.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- "Not yet: fetching, caching, the install step with the user's approval" is built by ADR-0044. ADR-0044 decision 6 narrowed the key rotation flow and the separate revocation list (a revoked flag in the index; rotation is a new publisher entry).
+- "Hubs can run a private registry and allowlist publishers": the allowlist is not built.

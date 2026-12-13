@@ -28,3 +28,9 @@ Local `--release` builds, benchmark builds, and CI keep thin LTO. The longer lin
 ## Consequences
 - A benchmark harness with simulated nodes, clients, and fake agents is built in Phase 0/1, before features.
 - Some features will be designed around budgets (for example local-first clients, direct data path).
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- "CI fails on regressions above 10%" is built (c701b75a2, t-6745): `bench.yml`, started by hand, builds the base too and fails on a regression over 10%. Before it, the compare steps ran only on pull requests, which this project does not use.

@@ -17,3 +17,9 @@ speak HTTP/WebSocket. QUIC offers better multiplexing and connection migration b
 ## Consequences
 - The framing layer is transport-agnostic and must not assume WebSocket semantics.
 - Head-of-line blocking on WSS is mitigated by priorities and small terminal chunks.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- SSH bootstrap became a reverse tunnel in ADR-0032 (and ADR-0034); the line above that says SSH uses the framed protocol over the channel's stdio describes the first design. QUIC is deferred by measurement (roadmap M7.11).

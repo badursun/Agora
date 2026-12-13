@@ -564,3 +564,9 @@ owner when the hub's Welcome carries `hub.restart.plain.v1` (kept Welcome-only i
 and back (`RESTART_BACK_WITHIN_MS`), and shows `node.restart_too_soon` (`retry_after_s`), `update.busy`, and
 `protocol.capability_missing` in words.
 
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The decision bullet that the old node passes the PTY master descriptors to the new process through `SCM_RIGHTS` was replaced: ADR-0075 and ADR-0079 keep agents alive through the terminal holder, with no descriptor handoff (roadmap M2.7).

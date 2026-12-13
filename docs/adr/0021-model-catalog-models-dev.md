@@ -37,3 +37,10 @@ edited with `agora hub prices set|unset` and shown with `agora hub prices show`;
 reports. A running hub takes a change of either file within 5 s. The manifest's `[usage.model_map]` is read (at most 256 entries of at
 most 128 bytes, the value `provider/model`) and the node reports the mapped id with the agent's usage, from a usage file and from an
 adapter alike; the ids of session options are never mapped. Not built: the CI job that validates the live catalog, quota profiles.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- "Subscription quotas are a separate data set: quota profiles" and "Not built: quota profiles" were replaced by ADR-0091 (`docs/design/usage-and-cost.md`); the manifest accepts `quota_profiles` and does not read it.
+- "Not built: the CI job that validates the live catalog" is built: the release workflow has a step that checks the live models.dev catalog still parses as the hub's price table reads it (1dba00bdb, t-6748; a hard step before the tag, report-only after it). The bundled price snapshot is refreshed by `scripts/update-prices.sh` before the release commit.

@@ -24,3 +24,9 @@ mode. Lint schema changes with a breaking-change checker in CI.
 - Wire evolution rules come for free (never reuse field numbers, never change types).
 - One build-time dependency chain for codegen; justified by four target languages.
 - A custom IDL remains possible later because messages are defined declaratively.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- "A breaking-change checker in CI" is `scripts/check-schema.sh`, run locally before each schema push and by the CI and release workflows when they are started.

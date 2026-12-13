@@ -19,3 +19,9 @@ The terminal renderer choice (xterm.js with the WebGL renderer, or a WebAssembly
 budgets in ADR-0022 before Phase 3 screens are built; the adapter interface keeps it swappable.
 
 Measured 2026-11-09 (`docs/design/performance.md`, `scripts/terminal-compare`): xterm.js with its DOM renderer meets the budgets and beat the WebGL addon and a WebAssembly emulator in headless Chromium, so it is the renderer; the adapter interface stays.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The DOM renderer is still the default. A WebGL renderer is built as an opt-in (`apps/web/src/terminal/renderer.ts`, `useGpu`; Settings, Terminal, `gpu`).

@@ -61,3 +61,9 @@ new message in the protocol.
 - An embedded SSH client library: a large dependency with its own key, agent and config handling that users would have to learn
   again. Rejected for the system `ssh`.
 - Always require an inbound route (VPN, public name): fine where available and still the default; this only adds the SSH-only case.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- "Installing the binary on the machine ... separate follow-ups" is done by ADR-0034.

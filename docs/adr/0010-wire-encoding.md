@@ -18,3 +18,10 @@ written by third parties in any language and should not need a protobuf toolchai
 ## Consequences
 - Adapter authors use plain JSON-RPC, like ACP and MCP, which they likely already know.
 - Two encodings of the same messages must stay in sync; enforced by golden fixtures in both forms.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- The local socket carries protobuf binary frames, not JSON (`docs/specs/protocol.md`, "Node-local control socket"); scripts get JSON from the CLI's `--json`.
+- "JSON available with a debug capability": only `debug.json` is named in `docs/specs/protocol.md`; no code uses it.

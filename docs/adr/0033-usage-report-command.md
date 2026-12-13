@@ -71,3 +71,9 @@ alerts (`BudgetThreshold` already exists as a notification trigger) are separate
 - A JSON `GET /api/usage` beside the WebSocket: avoids a schema change but puts client data outside the schema-first protocol
   (ADR-0006) and gives it a second auth path. Rejected.
 - Put cost into `View` snapshots: bloats every snapshot and every reconnect for a figure only one screen reads. Rejected.
+
+## Status of the build (2026-12-13, t-6776)
+
+Corrections to text above, found by the ADR sweep 0001-0099 (`docs/reviews/2026-12-12-adr-sweep-0001-0099.md`); no decision is changed.
+
+- "No automatic background fetch" is true by default: ADR-0056 added `agora hub prices auto on` (off until the owner turns it on).
