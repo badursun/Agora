@@ -300,14 +300,25 @@ fn check_skill(s: &SkillDef) -> Result<(), &'static str> {
         return Err("files");
     }
     let mut total = 0usize;
-    let mut seen = std::collections::HashSet::new();
+    let mut seen_files = std::collections::HashSet::new();
+    let mut seen_dirs = std::collections::HashSet::new();
     for f in &s.files {
         if !valid_skill_path(&f.path)
             || !f.path.split('/').all(portable_part)
-            || !seen.insert(f.path.to_ascii_lowercase())
             || std::str::from_utf8(&f.content).is_err()
         {
             return Err("files");
+        }
+        let lower = f.path.to_ascii_lowercase();
+        if seen_dirs.contains(&lower) || !seen_files.insert(lower.clone()) {
+            return Err("files");
+        }
+        for (idx, _) in lower.match_indices('/') {
+            let dir = &lower[..idx];
+            if seen_files.contains(dir) {
+                return Err("files");
+            }
+            seen_dirs.insert(dir.to_string());
         }
         total = total.saturating_add(f.content.len());
     }
@@ -617,5 +628,15 @@ mod tests {
             kinds: vec!["Claude".into()],
         };
         assert_eq!(check_scope(&s), Err("kinds"));
+    }
+
+    /// Replay of the shared-folder pile: a skill whose files make `a` both a file and a folder (`a` and `a/b`, in either order, any case) cannot be
+    /// written to disk, so it is refused like a duplicate path.
+    #[test]
+    fn a_skill_cannot_hold_a_path_as_both_a_file_and_a_folder() {
+        for paths in [["a", "a/b"], ["a/b", "a"], ["A", "a/b"], ["a/b/c", "a/b"]] {
+            assert_eq!(check_item(&skill(&paths)), Err("files"), "{paths:?}");
+        }
+        assert_eq!(check_item(&skill(&["a/b", "a/c"])), Ok(()));
     }
 }
