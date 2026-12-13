@@ -274,9 +274,10 @@ describe('what is remembered belongs to one connection', () => {
     forgetSkipCapable();
     expect([isSkipCapable('b'), skipAnswerOf('a/ap-1'), approvedHere('a/agent-1', 'mode', 'yolo')]).toEqual([false, undefined, false]);
   });
+  // Not a race: the first import of the whole screens graph takes seconds on a loaded machine (more than vitest's 5 s default).
   it('importing the gallery does not make a machine called "demo" capable', async () => {
     forgetSkipCapable();
     await import('../screens');
     expect(isSkipCapable('demo')).toBe(false);
-  });
+  }, 60_000);
 });
