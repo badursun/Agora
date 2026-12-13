@@ -126,6 +126,12 @@ ADRs whose unbuilt parts should be amended away:
     owner can recover it. STATUS answers them with existence only (`board.unavailable` or `board.recover_not_needed`, never the size
     or hash) for a project in their grant, under a new capability word `board.recover.notice.v1`; EXPORT and RESET stay the owner's.
     No proto change; it changes Amendment E's "anyone else gets `auth.forbidden`" for STATUS inside a grant. Recommendation: accept.
+37. **t-6768** ADR-0089 Amendment B (Proposed): a person downloads a conversation as Markdown. (a) The window writes the file from the
+    redacted history pages it already reads, with its own en/tr labels and a window-side bound (4 MiB or 4000 entries, and it says so in
+    the file): no schema, no node or hub change, and no text made in Rust. (b) A node-made file, as ADR-0089's accepted wording says:
+    `ChatExport` (CommandRequest 225) and `ChatExportResult` (CommandOk 106), capability `chat.export.v1`, fixtures, labels carried in the
+    request so the node makes no user-facing text, and an answer capped under one frame (1 MiB), so a long conversation arrives
+    truncated. Recommendation: (a), which needs the maintainer's word only on "made by the node" becoming "made from what the node sent".
 
 Not asked yet, and why: t-6695 (an unreviewed plugin tier) was answered "wait" and keeps its trigger; t-6686 (node-side plugin
 automations) comes after P5; ADR-0114 Amendments D and E (t-6663, t-6685) come as their own proposals; t-6719 needs its check against

@@ -123,3 +123,51 @@ same redacted entries. No schema change: a follower gets the same messages, with
    task's title, a handoff's summary and refs, and the names, descriptions and hints of the agent's modes, options and commands. Ids
    are kept, and paths in other events (a refused start's or an interrupted agent's folder, a skip card's folder) are not redacted. Not covered: the body of a mesh message an agent sends to an agent on another machine, which the hub relays as written
    (a question for the maintainer: replacing it changes what the other agent is told).
+
+## Amendment B (Proposed, 2026-12-13, t-6768): how a conversation is downloaded as Markdown
+
+Status: **Proposed**, for the maintainer's decision. The open question "Export of a conversation to Markdown from the window (a download
+made by the node)?" was answered "yes, later, as its own small PR" and accepted with the ADR. Nothing is built. This Amendment says how,
+and finds that the accepted wording ("made by the node") costs a schema step and a new error that a window-side export does not.
+
+**What is already true.**
+- `ChatHistory` (CommandRequest 166) and `ChatEarlierHistory` return a conversation's entries newest first in pages of at most 200 entries and
+  256 KiB, redacted by the node as the live conversation is (decision 7, Amendment A), and the hub answers them only for an agent the asking
+  window may see (`scope.rs`: the owner, and a member whose grant covers the agent). The window already reads and shows exactly those
+  entries.
+- A frame carries at most 1 MiB (`DEFAULT_MAX_PAYLOAD`). A conversation may hold up to 32 MiB (decision 2, hard cap 256 MiB).
+- No user-facing text lives in Rust code or API answers (AGENTS.md). A Markdown file has headings and labels ("You", "Agent", "Tool
+  call", "Thinking", "Truncated here").
+
+**(a) The window builds the file from the pages it reads. Recommended.**
+1. The conversation's menu gets **Download as Markdown**. The window reads the pages with the commands above (it asks `ChatHistory`, or
+   `ChatEarlierHistory` for a terminal agent's earlier conversations as it already does), newest first, until `more` is false or a
+   window-side bound is reached: 4 MiB of entry text or 4000 entries, whichever comes first. It then writes the entries oldest first as
+   Markdown and saves them with a download the browser makes (a `Blob`; nothing is uploaded).
+2. The labels and the line that says the file stops early come from `locales/<lang>/web.ftl` (en and tr), so no text is made in Rust.
+   Entry text is data: each line of a tool result is fenced, so a result cannot become a heading or a link of its own.
+3. The data that leaves the node is the data the window already holds: the same redaction, the same scope. A member sees nothing more
+   than the history shows them. No schema, no capability word, no fixture, no error code, no node change, no hub change. Web only: the
+   menu item, the writer, en/tr, vitest (ordering, fencing, the bound, a role's scope), and the screens in both themes.
+4. A conversation past the bound says so at its top ("The earliest part of this conversation is not in this file") rather than failing.
+
+**(b) The node builds the file, as the accepted wording says.** It needs, and the maintainer's explicit OK for:
+- `ChatExport { agent_id = 1; labels = 2 }` as `CommandRequest` field 225 (224 is the highest used), where `labels` carries the window's
+  localised headings (the node must not make user-facing text), each at most 64 characters with no control or hidden characters; and
+  `ChatExportResult { markdown = 1; truncated = 2 }` as `CommandOk` field 106 (105 is the highest used); capability `chat.export.v1`;
+  golden fixtures for the request, the result and a truncated result; the existing `chat.history_unavailable` for a conversation the node cannot build;
+- the answer stays under one frame: about 900 KiB of Markdown, so a long conversation always arrives `truncated`, or the command pages as
+  `ChatHistory` does (a cursor and more schema);
+- the node's redaction reused, the hub's scope as `ChatHistory`'s, and the web's menu item as in (a).
+That is three crates and a schema step for a file the window can already write from what it holds, and it still cannot hold a whole 32 MiB
+conversation in one answer.
+
+**Recommendation: (a).** It keeps the invariants (no text in Rust, the redaction and the scope the history already has), needs no schema,
+and holds as long a conversation as the person wants to bound. It changes the accepted wording ("made by the node") to "made from what the
+node sent", so it still needs the maintainer's word on that one phrase. If the maintainer prefers (b), the numbers above are the ones
+proposed, to be posted on #project before any build. Neither path touches the threat model's rows: nothing reaches the node, and what
+the window writes it already displays.
+
+**Build order, once decided (a):** one web change (the writer and its tests, the menu item, en/tr, screens in both themes, the Docker
+visual run).
+
