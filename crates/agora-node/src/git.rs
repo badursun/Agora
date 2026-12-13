@@ -1475,6 +1475,24 @@ fn is_dirty(worktree: &Path) -> Result<bool, GitError> {
     )
 }
 
+/// Whether the index tells git not to look at a tracked file that may hold an edit: `assume-unchanged` (`git ls-files -v` shows its
+/// letter in lower case), or `skip-worktree` on a file that is on the disk (a sparse checkout leaves its files out, and a flag on a file
+/// that is not there hides nothing). `git status` and `git worktree remove` see neither, so what they call clean could lose an edit
+/// (evidence audit F3, T72). Any such file keeps the worktree.
+fn hides_changes(worktree: &Path) -> Result<bool, GitError> {
+    let listing = git(worktree, &["ls-files", "-v", "-z"])?;
+    Ok(listing.split('\0').any(|entry| {
+        let mut parts = entry.splitn(2, ' ');
+        match (parts.next(), parts.next()) {
+            (Some(tag), Some(path)) if tag.len() == 1 => {
+                tag.chars().all(|c| c.is_ascii_lowercase())
+                    || (tag == "S" && std::fs::symlink_metadata(worktree.join(path)).is_ok())
+            }
+            _ => false,
+        }
+    }))
+}
+
 /// The branch checked out in a worktree (`None` when HEAD is detached).
 fn current_branch(worktree: &Path) -> Result<Option<String>, GitError> {
     let b = git_refs(worktree, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
@@ -1770,7 +1788,7 @@ pub enum Keeps {
 /// link-checked like every read ([`with_links`]). Any answer git could not give is an error, never "nothing".
 pub fn keeps_work(checkout: &Path, worktree: &Path) -> Result<Option<Keeps>, GitError> {
     with_work_tree_links(worktree, || {
-        if is_dirty(worktree)? {
+        if is_dirty(worktree)? || hides_changes(worktree)? {
             return Ok(Some(Keeps::Changes));
         }
         if has_submodules(worktree)? {

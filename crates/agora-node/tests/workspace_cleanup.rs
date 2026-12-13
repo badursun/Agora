@@ -217,6 +217,50 @@ fn uncommitted_and_untracked_work_is_never_removed() {
     );
 }
 
+/// Evidence audit, node file writes (T72, F3): a change git hides is still a change. `git update-index --assume-unchanged` (and
+/// `--skip-worktree` on a file that is there) makes `git status` and `git worktree remove` report nothing for an edited tracked file, so
+/// the clean-up would remove the edit with the worktree. The control: a file a sparse checkout left out (skip-worktree and absent from
+/// the disk) is no change, and a worktree with nothing hidden goes as before.
+#[test]
+fn an_edit_git_status_cannot_see_is_never_removed() {
+    for (flag, name) in [
+        ("--assume-unchanged", "hidden-assume"),
+        ("--skip-worktree", "hidden-skip"),
+    ] {
+        let rig = Rig::new(name);
+        fs::write(rig.work.join("a.txt"), "edited\n").unwrap();
+        run_git(&rig.work, &["update-index", flag, "a.txt"]);
+        assert!(
+            run_git(&rig.work, &["status", "--porcelain"])
+                .trim()
+                .is_empty(),
+            "{flag}: git status sees nothing"
+        );
+        let users = rig.ended(T0);
+        for by_node in [false, true] {
+            assert_eq!(
+                rig.clean(&users, T0 + 1000 * H, by_node),
+                vec![left_behind(Reason::Changes)],
+                "{flag}"
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(rig.work.join("a.txt")).unwrap(),
+            "edited\n",
+            "{flag}"
+        );
+    }
+    // A sparse checkout's file: skip-worktree, not on the disk, nothing hidden.
+    let rig = Rig::new("hidden-sparse");
+    run_git(&rig.work, &["update-index", "--skip-worktree", "a.txt"]);
+    fs::remove_file(rig.work.join("a.txt")).unwrap();
+    let users = rig.ended(T0);
+    assert_eq!(
+        rig.clean(&users, T0 + 1000 * H, false),
+        vec![Action::Removed]
+    );
+}
+
 #[test]
 fn commits_that_exist_nowhere_else_are_never_removed_until_pushed() {
     let rig = Rig::new("unpushed");

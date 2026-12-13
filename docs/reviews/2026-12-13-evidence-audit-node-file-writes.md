@@ -26,6 +26,16 @@ test that fails on current code.
   with `?` and `#`; red: `Ok(Address { repo: "r?token=x" })`). Gate: fmt, clippy `-D warnings` agora-node, `--lib clones` 8/0,
   `--test clones` 15/0.
 
+- **F3 (T72, bug, low to medium): an edit git hides was removed with its worktree.** With real git 2.53: edit a tracked file, run
+  `git update-index --assume-unchanged f` (or `--skip-worktree`): `git status --porcelain` prints nothing and `git worktree remove`
+  without force removes the worktree and the edit. `keeps_work` asked `status` only, so the clean-up, after its grace period, removed it,
+  against the row's "any uncommitted change ... keeps it". Tools use these flags too (a local edit of a tracked config file). Fix: `keeps_work`
+  also asks `git ls-files -v` and keeps the worktree (`changes`) for any assume-unchanged entry (lower-case tag) and any skip-worktree entry
+  whose file is on the disk; a skip-worktree file a sparse checkout left out is no change. Proof, red then green:
+  `tests/workspace_cleanup.rs` `an_edit_git_status_cannot_see_is_never_removed` (red: `[Removed]`, the edit gone; control: the sparse
+  checkout file is removed as before). Gate: fmt, clippy `-D warnings` agora-node, `--test workspace_cleanup` 31/0, `--lib git` 210/0.
+  Not covered: a flag a tool sets on a file git tracks inside a submodule (a checked-out submodule already keeps the worktree).
+
 ## Read and not reproduced (no proof, so no finding)
 
 - **T133 address parser** (`parse_address`, `url_form`, `scp_form`, `github_form`): read for userinfo hidden behind `?`, `#`, `\`, a second
