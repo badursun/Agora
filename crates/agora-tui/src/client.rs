@@ -369,11 +369,16 @@ const MAX_OVERFLOW_BYTES: usize = 16 * 1024 * 1024;
 pub struct Configs {
     pub options: std::collections::HashMap<String, Vec<agora_protocol::v1::SessionConfigOption>>,
     pub modes: std::collections::HashMap<String, (Vec<agora_protocol::v1::SessionOption>, String)>,
+    /// ADR-0090: the slash commands each agent offers (`AgentCommands`; the hub replays the last one right after the snapshot, and a
+    /// later one replaces it). The names, hints and descriptions are the agent's own words: untrusted, shown as plain text.
+    pub commands: std::collections::HashMap<String, Vec<agora_protocol::v1::AgentCommand>>,
 }
 
 /// At most this many agents' options are kept, each at most [`MAX_OPTIONS`] (a hub cannot make the client's memory grow).
 const MAX_CONFIG_AGENTS: usize = 4096;
 const MAX_OPTIONS: usize = 64;
+/// At most this many commands are kept for an agent (the schema's own bound, ADR-0090).
+const MAX_COMMANDS: usize = 100;
 
 impl Seen {
     /// t-6444: a snapshot as it arrives now: the certificate ends still to come are held back from it, and kept to watch.
@@ -652,6 +657,24 @@ impl Seen {
                     );
                 }
                 if options.get(&id) != before.as_ref() {
+                    self.configs_changed = true;
+                }
+            }
+            // ADR-0090: the agent's commands, replaced as a whole; an empty list forgets them. Like the config options they are kept at
+            // any position (the hub replays the last one right after the snapshot), and an unchanged list asks for no redraw.
+            Some((producer, Some(agora_protocol::v1::event::Body::AgentCommands(c)))) => {
+                let id = format!("{producer}/{}", c.agent_id);
+                let commands = &mut self.configs.commands;
+                let before = commands.get(&id).cloned();
+                if c.commands.is_empty() {
+                    commands.remove(&id);
+                } else if commands.len() < MAX_CONFIG_AGENTS || commands.contains_key(&id) {
+                    commands.insert(
+                        id.clone(),
+                        c.commands.iter().take(MAX_COMMANDS).cloned().collect(),
+                    );
+                }
+                if commands.get(&id) != before.as_ref() {
                     self.configs_changed = true;
                 }
             }
@@ -3251,6 +3274,106 @@ mod set_aside_tests {
             )),
             Some(PersonRole::Unspecified)
         );
+    }
+
+    /// ADR-0090 (t-6834): an agent's commands are kept as the last `AgentCommands` said them, by hub-wide agent id; an empty list forgets
+    /// them, an unchanged one asks for no redraw, a second agent's are its own, and no more than the bounds are kept.
+    #[test]
+    fn an_agents_commands_are_kept_replaced_and_forgotten() {
+        let (mut changed, mut kept, mut queue) = (false, None, std::collections::VecDeque::new());
+        let mut asked = false;
+        let mut seen = Seen::default();
+        let frame = |payload: Vec<u8>| Frame {
+            stream_id: STREAM_EVENTS,
+            kind: kinds::POSITIONED_EVENT,
+            seq: None,
+            payload,
+        };
+        let command = |name: &str| agora_protocol::v1::AgentCommand {
+            name: name.into(),
+            description: format!("does {name}"),
+            input_hint: String::new(),
+        };
+        let commands =
+            |producer: &str, agent: &str, list: Vec<agora_protocol::v1::AgentCommand>| {
+                agora_protocol::v1::PositionedEvent {
+                    pos: 7,
+                    event: Some(agora_protocol::v1::Event {
+                        producer_id: producer.into(),
+                        body: Some(agora_protocol::v1::event::Body::AgentCommands(
+                            agora_protocol::v1::AgentCommands {
+                                agent_id: agent.into(),
+                                commands: list,
+                            },
+                        )),
+                        ..Default::default()
+                    }),
+                }
+                .encode_to_vec()
+            };
+        let mut feed = |payload: Vec<u8>, seen: &mut Seen| {
+            set_aside(
+                frame(payload),
+                &mut changed,
+                &mut asked,
+                &mut kept,
+                &mut queue,
+                seen,
+            );
+        };
+        feed(
+            commands(
+                "mac",
+                "agent-1",
+                vec![command("compact"), command("review")],
+            ),
+            &mut seen,
+        );
+        assert_eq!(
+            seen.configs.commands.get("mac/agent-1"),
+            Some(&vec![command("compact"), command("review")])
+        );
+        assert!(
+            std::mem::take(&mut seen.configs_changed),
+            "a view draws again"
+        );
+        // The same list again changes nothing a view shows.
+        feed(
+            commands(
+                "mac",
+                "agent-1",
+                vec![command("compact"), command("review")],
+            ),
+            &mut seen,
+        );
+        assert!(!seen.configs_changed);
+        // Another agent, and the same id on another machine, are separate.
+        feed(commands("mac", "agent-2", vec![command("init")]), &mut seen);
+        feed(
+            commands("gmktec", "agent-1", vec![command("fix")]),
+            &mut seen,
+        );
+        assert_eq!(seen.configs.commands.len(), 3);
+        // A later list replaces it whole.
+        feed(
+            commands("mac", "agent-1", vec![command("clear")]),
+            &mut seen,
+        );
+        assert_eq!(
+            seen.configs.commands.get("mac/agent-1"),
+            Some(&vec![command("clear")])
+        );
+        // An empty one forgets it, and only it.
+        seen.configs_changed = false;
+        feed(commands("mac", "agent-1", Vec::new()), &mut seen);
+        assert!(!seen.configs.commands.contains_key("mac/agent-1"));
+        assert_eq!(seen.configs.commands.len(), 2);
+        assert!(seen.configs_changed);
+        // At most 100 commands are kept for an agent, whatever a hub sends.
+        let many = (0..150).map(|i| command(&format!("c{i}"))).collect();
+        feed(commands("mac", "agent-3", many), &mut seen);
+        assert_eq!(seen.configs.commands["mac/agent-3"].len(), 100);
+        assert_eq!(seen.configs.commands["mac/agent-3"][0].name, "c0");
     }
 
     #[test]
