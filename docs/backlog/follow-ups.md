@@ -8,6 +8,7 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 
 ## Bugs and design gaps
 
+- **A corrupt revocations file blocks endorsing and owner signing** (t-6963, 2026-12-13): since the F2756 fix an unreadable, linked or non-text `device-revocations` file in the node's data folder makes `endorse`, the owner signer and the owner check refuse (and `untrust` too), instead of treating the list as empty and overwriting it. What a person does: the node's log has a line naming the file (`trusted devices: ... not rewritten`); fix or delete the bad line in `device-revocations` (keep the others: they stop an old endorsement coming back) or restore the file from a backup. No window word for it yet; remove this line when one exists.
 - **A machine-board card read's history keeps its rows' `text` for a scoped window** (t-6485, 2026-12-12; latent): `scope.rs`
   `confine_answer` clears a `TaskRead` history row's actors but not its `text`. A machine sends only flow-step lines since t-6661, whose
   text (step, why, loop count) names no one; before it sends any other kind, clear the text of a row whose actor the window may not see,
