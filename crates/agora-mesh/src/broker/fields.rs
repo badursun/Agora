@@ -1231,6 +1231,122 @@ mod tests {
         assert!(bad.is_empty(), "violations: {bad:#?}");
     }
 
+    /// Evidence audit, T76: a fixed-seed sweep of subtask creation with random parents (an open, claimed, done or archived task, one at
+    /// the limit, one that is not there, one of another project) and archives between. After every call no task is deeper than
+    /// `MAX_TASK_TREE_LEVELS`, none has more than `MAX_TASK_CHILDREN` children (archived and done ones count), every parent link
+    /// stays inside one project, and a refused call changes nothing.
+    #[test]
+    fn subtask_trees_stay_within_their_depth_and_fan_out_under_a_fixed_seed_sweep() {
+        use crate::broker::{MAX_TASK_CHILDREN, MAX_TASK_TREE_LEVELS};
+        let mut seed: u64 = 0x1234_5678_9abc_def1;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut mesh = Mesh::new(Limits {
+            tasks_per_window: usize::MAX,
+            ..Limits::default()
+        });
+        let a = agent(&mut mesh, "node/a");
+        mesh.register(AgentInfo {
+            id: AgentId::new("node/z"),
+            kind: "fixture".into(),
+            node: "node".into(),
+            project: "q".into(),
+            label: "z".into(),
+            worktree: String::new(),
+            state: "idle".into(),
+        });
+        let z = AgentId::new("node/z");
+        mesh.enable_review("p");
+        mesh.enable_review("q");
+        let foreign = mesh.task_create(&z, "foreign", "", &[]).unwrap();
+        let mut ids: Vec<String> = vec![mesh
+            .task_create(&a, "root", "", &[])
+            .unwrap()
+            .as_str()
+            .to_owned()];
+        let (mut accepted, mut refused) = (0, 0);
+        for round in 0..3000u32 {
+            let before = mesh.export_tasks().1;
+            let parent = match next() % 20 {
+                0 => "t-999999".to_owned(),
+                1 => foreign.as_str().to_owned(),
+                // The root gets a third of the children, so its fan-out limit is reached.
+                2..=7 => ids[0].clone(),
+                _ => ids[(next() % ids.len() as u64) as usize].clone(),
+            };
+            match next() % 12 {
+                0 => {
+                    let _ = mesh.edit_board(
+                        "p",
+                        "owner",
+                        Edit::Archive(BoardTaskArchive {
+                            // Never the root: its fan-out is what the sweep fills.
+                            task_id: ids[(1 + next() as usize % ids.len()).min(ids.len() - 1)]
+                                .clone(),
+                            archived: true,
+                        }),
+                        u64::from(round),
+                    );
+                }
+                1 => {
+                    let _ = mesh.task_claim(&a, &parent);
+                }
+                _ => match mesh.task_create_subtask(&a, "child", "", &[], &parent) {
+                    Ok(t) => {
+                        accepted += 1;
+                        ids.push(t.as_str().to_owned());
+                    }
+                    Err(_) => {
+                        refused += 1;
+                        assert_eq!(
+                            mesh.export_tasks().1,
+                            before,
+                            "round {round}: a refused subtask changed the board"
+                        );
+                    }
+                },
+            }
+            let rows = mesh.export_tasks().1;
+            let by: std::collections::BTreeMap<_, _> =
+                rows.iter().map(|r| (r.id.as_str().to_owned(), r)).collect();
+            let mut kids = std::collections::BTreeMap::<String, usize>::new();
+            for r in &rows {
+                if let Some(p) = &r.parent_task_id {
+                    *kids.entry(p.as_str().to_owned()).or_default() += 1;
+                    assert_eq!(
+                        by[p.as_str()].project,
+                        r.project,
+                        "round {round}: a parent link crosses projects"
+                    );
+                }
+                let (mut depth, mut cur) = (1usize, r);
+                while let Some(p) = &cur.parent_task_id {
+                    depth += 1;
+                    assert!(
+                        depth <= MAX_TASK_TREE_LEVELS,
+                        "round {round}: {} is {depth} levels deep",
+                        r.id.as_str()
+                    );
+                    cur = by[p.as_str()];
+                }
+            }
+            for (p, n) in kids {
+                assert!(
+                    n <= MAX_TASK_CHILDREN,
+                    "round {round}: {p} has {n} children"
+                );
+            }
+        }
+        assert!(
+            accepted > 200 && refused > 200,
+            "the sweep reached too little: accepted {accepted}, refused {refused}"
+        );
+    }
+
     #[test]
     fn rejects_hidden_labels_and_oversize_fields_before_creating() {
         let mut mesh = Mesh::new(Limits::default());

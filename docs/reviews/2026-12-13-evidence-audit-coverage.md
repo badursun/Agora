@@ -13,7 +13,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 
 ## Result
 
-146 rows: **49 audited**, 6 tested only, 61 adjacent only, **30 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds).
+146 rows: **51 audited**, 6 tested only, 61 adjacent only, **28 none** (updated by agent-42 after the node file writes, snapshot bounds, detection-rule list and held-notice rounds).
 
 ## Threat-model rows
 
@@ -61,7 +61,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T40 | A visitor forges the client address, or the proxy's own address is taken for the owner (AD | audited | 2026-12-09-hub-http |
 | T41 | A page of another site, or a rebinding name, makes a visitor's browser talk to the hub thr | audited | 2026-12-09-hub-http |
 | T42 | The owner turns the proxy on and the hostname is open to the world, or the hub stays reach | adjacent | 2026-12-03-t832, 2026-12-05-office |
-| T43 | The `remote-proxy` file is damaged or hand-edited into trusting more | **none** |  |
+| T43 | The `remote-proxy` file is damaged or hand-edited into trusting more | audited | 2026-12-13-evidence-audit-untrusted-input |
 | T44 | A card that opens over the window ("Needs you") is a click-jacking surface: it can appear  | audited | 2026-12-05-office, 2026-12-06-office-phone, 2026-12-08-desktop-trust-path (+1) |
 | T45 | Argument injection through a batch file on Windows (CVE-2024-24576, "BatBadBut"): an argum | **none** |  |
 | T46 | A program's output or a paste uses the terminal client's pane to act for the person (`crat | audited | 2026-12-09-terminal-escap, 2026-12-09-untrusted-text |
@@ -94,7 +94,7 @@ A T-id match is a lead, not proof that the round examined the row; a reader open
 | T73 | Helpers started on another machine (ADR-0119): a compromised or misled machine (or an agen | adjacent | 2026-12-03-t832, 2026-12-04-k16-k18-k17-k11 |
 | T74 | Task handoff delivery on the shared board (ADR-0121). A node forges a receipt status or a  | **none** |  |
 | T75 | Shared skills and MCP servers (ADR-0122): a compromised hub (or a member) pushes a program | audited | 2026-12-04-opencode-shared-skills., 2026-12-09-shared-items.m |
-| T76 | Nested tasks on a shared board (ADR-0126). A node forges a parent link, an agent names ano | **none** |  |
+| T76 | Nested tasks on a shared board (ADR-0126). A node forges a parent link, an agent names ano | audited | 2026-12-13-evidence-audit-untrusted-input |
 | T77 | A task acceptance notice reaches the wrong agent or a replacement run (ADR-0128) | **none** |  |
 | T78 | Previews through the hub (ADR-0088 Amendment A): one preview reads another's or the window | adjacent | 2026-12-03-t832 |
 | T79 | The terminal holder's endpoint is served by someone else (M2.6, Windows). A pipe name is g | audited | 2026-12-09-holder-link |
