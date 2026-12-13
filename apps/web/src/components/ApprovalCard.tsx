@@ -132,6 +132,9 @@ export function PlainRequest({ approval: x, density, surface, agent, alert, busy
   );
 }
 
+/** The separator before the time and the machine: its space is a no-break space, because the line is a flex row and the plain space at the
+ *  start of a flex item is dropped ("8 min ago· Laptop"). */
+const SEP = '\u00a0· ';
 // t-5391: the side panel card's second line: what the agent wants, the time left (else how long ago it asked), then its machine. The
 // time comes before the machine, so a narrow card cuts the machine's name (whole in the tooltip), never the time left; the time is
 // AskTimes' own, its last minute in the needs colour.
@@ -147,10 +150,10 @@ function WantsLine({ approval: x }: { approval: ApprovalModel }) {
       <span className="min-w-0 truncate">{wants}</span>
       {(times.left || time) && (
         <span className="approval-req__wants-where flex-none whitespace-nowrap">
-          {times.left ? <AskTimes approval={{ expiresAtMs: x.expiresAtMs }} lead=" · " /> : <> · {time}</>}
+          {times.left ? <AskTimes approval={{ expiresAtMs: x.expiresAtMs }} lead={SEP} /> : <>{SEP}{time}</>}
         </span>
       )}
-      {machine && <span className="approval-req__wants-where min-w-0 truncate"> · <bdi>{machine}</bdi></span>}
+      {machine && <span className="approval-req__wants-where min-w-0 truncate">{SEP}<bdi>{machine}</bdi></span>}
     </p>
   );
 }

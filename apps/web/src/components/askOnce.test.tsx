@@ -98,8 +98,10 @@ describe("the side panel's card", () => {
     expect(card.querySelector('.approval-req__where')).toBeNull();
     const wants = card.querySelector('.approval-req__wants') as HTMLElement;
     // The time before the machine: a narrow card cuts the machine's name, never the time left.
-    expect(wants.textContent).toMatch(/^Wants to run a command · \d+ min left · Laptop$/);
-    expect(wants.title).toBe(wants.textContent);
+    // The separators hold a no-break space: a plain one at the start of a flex item is dropped ("8 min ago· Laptop").
+    expect(wants.textContent?.replace(/\u00a0/g, ' ')).toMatch(/^Wants to run a command · \d+ min left · Laptop$/);
+    expect(wants.textContent).toContain('\u00a0· ');
+    expect(wants.title).toBe(wants.textContent?.replace(/\u00a0/g, ' '));
     expect(card.querySelector('.approval-req__cmd')?.textContent).toBe('run_command · ls');
   });
 
@@ -121,6 +123,6 @@ describe("the side panel's card", () => {
     const y = ask('q2', a.id, { action: 'frobnicate', detail: '', requestedAtMs: NOW - 3 * 60_000 });
     expect(askWants(y)).toBe('Asks permission');
     act(() => root.render(<ApprovalCard approval={y} agent={a} onResolve={() => true} twoLines />));
-    expect(host.querySelector('.approval-req__wants')?.textContent).toMatch(/^Asks permission · 3 min ago · Laptop$/);
+    expect(host.querySelector('.approval-req__wants')?.textContent?.replace(/\u00a0/g, ' ')).toMatch(/^Asks permission · 3 min ago · Laptop$/);
   });
 });
