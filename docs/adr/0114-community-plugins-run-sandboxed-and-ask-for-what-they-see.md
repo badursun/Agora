@@ -679,6 +679,187 @@ and notices drawn by the window under C2 to C4".
   Proposed: no in P3.
 - Should a person be able to mute one plugin's notices without taking away `notice.show`? Proposed: yes, a switch in the Plugins list.
 
+## Amendment D (Proposed 2026-12-13, t-6663): P4, link handlers: a pattern a plugin declares opens its panel with the text the person clicked
+
+Proposed by agent-227 for agent-224 (t-6663, parent t-6655). Decisions.md 2026-12-11, third round, item 14 (accepted as recommended): "P4
+next". Nothing here is built until the maintainer accepts it. Roadmap M5.4, step P4; it is Amendment B's "Still not added" list minus
+what Amendment C took, so this one adds terminal reading of a narrow kind and nothing else.
+
+### Context
+
+- **What people want from it:** a ticket id (`ENG-4521`), a build id, a trace id, a short commit name in a terminal's output, and a plugin
+  that opens the thing for it: its own panel, with the text. Today the person selects, copies and pastes.
+- **What must not move:** decision 3's "never" list (no signing, no answers, no typing into a terminal, no prompting on its own, no
+  settings); decision 4 (the window draws, a plugin draws only inside its pane; safe mode cannot be rebound); the rule "terminal reading:
+  never together with any network capability" (decision 3); Amendment B's turn rule (B3): the frame is inert until the person clicks
+  into it, and a click on a terminal link is not a click into the frame.
+- **Terminal text is untrusted data** (`docs/security/threat-model.md`), and a pattern a plugin declares is a program the window runs over it.
+  The two risks are what the plugin learns about the screen, and what its pattern costs the window.
+- **What exists:** the terminal renderer's link layer (`apps/web/src/terminal/renderer.ts`: xterm's web-links addon with the window's own
+  `activateLink`, `hoverLink` and `leaveLink`, which say where an http(s) link really goes, F2540); the manifest checks in the window
+  (`apps/web/src/plugins/package.ts`), the hub's port of them (`crates/agora-hub/src/plugin_package.rs`) and `agora plugin check`
+  (`crates/agora/src/pluginkit.rs`); grants with a held version (`plugins/grants.ts`); `pane.open`'s own action (B1, B4).
+- **Hot path.** Terminal rendering and its pointer handling scale with panes x clients (ADR-0022, `docs/design/performance.md`). A
+  matcher that runs per frame, per output line or over the scrollback does not fit.
+
+### Decision
+
+**D1. Where matching runs: the window only, for the one line under the pointer.**
+
+- The matcher runs in the terminal renderer's link provider, when the pointer moves onto a line (xterm asks for the links of that line)
+  and for no other line. Never on output as it arrives, never over the scrollback or the visible screen in bulk, never in the node, never
+  in the hub, never in the event store (terminal bytes stay out of it).
+- A line longer than 2,000 characters is not matched. The result of a line is kept while the pointer stays on it; it is dropped when the
+  line changes or the pointer leaves.
+- Eight patterns at most per plugin and, with several plugins, at most 32 for a window; the cost of one hover is bounded by the number of
+  patterns times the line's length times a pattern's length, and a cap in steps (D2) ends a match that runs long.
+- The renderer asks nothing of the plugin: no frame is woken, no message is sent, while the person only moves the pointer.
+
+**D2. The pattern language: a safe subset, matched by the window's own matcher, not by `RegExp`.**
+
+A pattern is at most 200 characters and is a sequence of atoms with nothing else:
+
+- a **literal** printable ASCII character, or a backslash and one of `\ . [ ] { } ? # $ ^ * + ( ) |` for that character;
+- a **class** `[...]` of printable ASCII characters and ranges (`[A-Z0-9_]`, `[a-f0-9]`, `[./-]`): no negation, no escapes other than the
+  backslash form above, no named classes;
+- an atom may be followed by `?` or by `{n}` or `{n,m}` with `n <= m <= 128`.
+
+Nothing else: no groups, alternation, backreferences, lookaround, anchors, `*` or `+`, and no flags (matching is case sensitive; a plugin
+that wants both cases writes `[Ee]`).
+
+- **A literal prefix of at least 2 characters is required** (`ENG-`, `#`, `ticket/`): a plugin cannot ask to match every line's every word.
+- **A match is printable ASCII without a space**, because every literal and class is. It can hold no control character, no bidi override
+  and no zero-width character, so what a plugin is handed is plain text by construction. A match is at most 200 characters.
+- **The matcher is linear:** one pass over the line with the pattern's atoms as a small state set (no backtracking), at most 20,000
+  steps for a line; at the cap the line has no links. It is written once, in TypeScript, for the window, with the same rules ported to
+  Rust for the hub and `agora plugin check`, and both are tested against one file of vectors (`apps/web/src/plugins/linkVectors.json`,
+  read by a Rust test too; the same way the other shared vectors are used), including adversarial patterns (`a{1,128}a{1,128}a{1,128}`
+  over a long line of `a`).
+- **The longest match at the leftmost start wins** in a line; matches of one plugin never overlap.
+
+**D3. The grant: a capability `links.handle`, granted like the others, none by default.**
+
+| Capability | What it lets the plugin do | The install screen says (`plugin-cap-*`) |
+| --- | --- | --- |
+| `links.handle` | have text it names in a terminal offered as a link that opens its panel | "Turn text in a terminal that matches its patterns into links to its panel" |
+
+- **Declared** in the manifest's `capabilities` together with `links` (D6); one without the other refuses the package. The install
+  screen lists each pattern under it, as text: the plugin's `label` and its pattern, so the person sees what it will look for.
+- **A version that asks for it, or that changes a pattern,** is held until the person looks again (the existing rule: a plugin that
+  changes what it matches changes what it can learn).
+- **It counts as terminal reading** for decision 3's rule: a plugin with a network capability (none exists today) cannot hold it.
+- **Safe mode turns it off,** like every grant; a held, stopped or removed plugin has no links.
+- **Removable** in the Plugins list like the others; removing it removes its links at the next hover.
+
+**D4. What the plugin receives: the matched text, once, after a click, as data.**
+
+- On the person's click on a link (the window's own pointer event on its own link layer, `isTrusted`), the window opens the plugin's
+  panel (D6, `panel`), then sends the frame one new message `link` with `{ text, pattern_id }`: the matched text (D2, at most 200
+  ASCII characters) and the id of the pattern that made it. Nothing else: not the line, not the lines around it, not the pane, not the
+  agent, not the position.
+- **Never without a click,** not on hover, not on a timer; the plugin learns of a terminal's text only what the person chose to click.
+- **It is not a gesture for the plugin.** The frame stays inert; `open`, `focus` and `prepare` still need B3's turn, which a link click
+  does not start. The plugin cannot do anything with the text but show it in its own pane.
+- If the panel's frame is not ready, the window keeps the one message until the frame has sent `boot` (the loader is ready) and drops it
+  after 5 seconds; a second click replaces a waiting one (a plugin never has a queue of them).
+- The message is rate limited with the others (`plugins/protocol.ts`); an older frame that does not know `link` ignores it.
+
+**D5. How it shows, and which link wins.**
+
+- **A link:** an underline while the pointer is on it, drawn by the window in a style that says "plugin" (a dotted underline), and a
+  tooltip by the window's own words naming the plugin and the pattern's label: "Open in {plugin}: {label}". The plugin's name and label are
+  shown as text; neither can look like the window's own words (the existing rule for plugin words).
+- **The window's own http(s) links win** over a plugin's where the two overlap (the address the person sees is the one that opens,
+  F2540); a plugin never replaces what an http link does.
+- **Two plugins matching the same text: the first granted wins** (the order in the Plugins list, which the person sets, as for status-line
+  segments in Amendment C). No menu in the first version (Open question 1).
+- **Nothing is underlined without the pointer:** the screen does not change while no one hovers.
+- **The phone's terminal and the conversation view have no plugin links** (D7).
+
+**D6. What a click may do, and the manifest's `links`.**
+
+- A click opens that plugin's own panel, as `pane.open` does (B1, B4: beside the pane, or brought forward where it is open already), and
+  posts D4's message. **Nothing else.** The refusals of B4 apply in the window's own words and give the plugin no answer: while an
+  approvals area, a dialog or a Review has the window, or the layout is full (`no-room`), the click does nothing but say so.
+- **The manifest field `links`:** an array of at most 8 objects `{ id, pattern, panel, label }`:
+  - `id`: `[a-z0-9-]`, 1 to 32, unique in the plugin (the `pattern_id` of D4);
+  - `pattern`: D2, at most 200 characters;
+  - `panel`: one of the plugin's own panel ids (as `open`'s `panel`);
+  - `label`: text, 1 to 40 characters, no control or bidi character (the tooltip).
+- **Checked three times, by one rule:** the window's loader (`package.ts`), the hub's port (`plugin_package.rs`) and `agora plugin check`.
+  A package with an unknown pattern construct, too long a pattern, a prefix under 2 characters, a missing `capabilities` entry, or a
+  `panel` the plugin does not have is refused with a stable code and the pattern's id; never run partly.
+- **An older window never loads a plugin that asks for it** (an unknown capability or manifest field refuses the package, B2); the hub's
+  list of capability names and manifest fields grows with the window's, with the vectors file shared.
+
+**D7. What stays out.**
+
+- Links in the conversation view (Markdown from an agent is another untrusted surface with its own link rules, F2540) and on the phone's
+  terminal (no hover; touch is another design).
+- Node-side handlers and anything that reads output as it arrives: that is the node-side automations ADR (after P5).
+- A plugin opening a URL, an agent, a file or another plugin's panel for itself.
+- Handing the plugin the rendered screen, the scrollback or the line around a match.
+- Matching in the terminal of a pane that is not hovered, or while the window is not visible.
+
+### Verification
+
+A red test for each rule, seen failing before the code is written (the pattern and package checks first):
+
+- **Pattern language:** vectors for every accepted and refused construct (each refused one by its code), the prefix rule, the 200 and 128
+  limits, the printable ASCII rule (a match never holds a space, control, bidi or zero-width character), longest-leftmost, and the
+  adversarial vectors under the step cap; the same file read by the window's tests and by a Rust test of the hub's port; a mutation that
+  lets `*` or a group through turns a test red.
+- **Matching scope:** the provider is called for one line; no matching happens on output, on a hover over an empty cell, for a line over
+  2,000 characters, or while a pane is not the hovered one; a long scrollback is never walked (a counter on lines examined).
+- **Grant:** `links.handle` not granted: no link, no hover work; a held version after a changed pattern; safe mode: no links; a plugin
+  with an invalid `links` is refused whole.
+- **Click:** the message carries only `text` and `pattern_id`; none on hover or timer; none for a `click` that is not `isTrusted`; the
+  frame stays inert and an `open` right after still answers `no-gesture`; the panel opens as `pane.open` does and refuses as B4 does;
+  waiting for `boot` and the 5 second drop.
+- **Priority:** an http link and a plugin link on the same text: the http one opens; two plugins: the first granted.
+- **Hover cost, a benchmark:** a 10,000-line scrollback with 8 patterns on one plugin and 32 across four, pointer moved across lines at
+  60 Hz; the number goes in the build's commit message; the gate is no measurable change in `scripts/perf-panes.mjs 16` with the
+  capability granted and a bounded cost per hovered line, set by that measurement before the code is accepted (ADR-0022: a hot-path
+  change needs one).
+- **Browsers:** `scripts/e2e-plugin-actions.mjs` (a new link scenario) in Chromium and in WebKit, the desktop app's webviews on macOS, Windows
+  and Linux (step 4), both themes for the tooltip and underline (screenshots read), and the Docker visual regression if a baseline moves.
+- **Docs:** `docs/ux/plugins.md` "Link handlers", the install screen's words in en and tr (`plugin-cap-links-handle`), a threat-model row
+  (matching cost; a plugin learning the screen; spoofed link text; a click that reaches a decision card), and the manifest spec.
+
+### Build order
+
+1. This amendment (Proposed), then the maintainer's decision. Nothing below before it is Accepted.
+2. **The manifest's `links` and its checks** (t-6655 step 2): the matcher and vectors, `package.ts`, the hub's port and `agora plugin check`,
+   the capability name in the hub's list, no terminal change yet. Risky: the hub's plugin checks; agent-224 reviews.
+3. **Terminal panes offer a plugin's links** (step 3): the link provider, the grant and its install words, `link`, the hover and
+   tooltip, the benchmark. Risky: the sandbox and terminal text into a plugin; agent-224 reviews.
+4. **Proofs in the three desktop webviews** (step 4), then roadmap M5.4 P4 ticked, `plugins.md`, this ADR's build line.
+
+No `schema/` change: the plugin messages are `postMessage` types and the hub's list is code (as Amendments B and C).
+
+### Alternatives considered
+
+- **A full regular expression (`RegExp`):** rejected. Backtracking engines can be made to run for minutes by a short pattern over one
+  line (a plugin would hang the window), the engines differ (the hub's Rust port could not check what a webview runs), and unbounded
+  patterns match a whole line, which is the screen.
+- **Matching in the node, or on output as it arrives:** rejected. It puts a plugin's program on the hot path for every byte of every pane
+  (ADR-0022) and moves terminal text toward the event store, which it never enters.
+- **Highlighting every match on the screen at all times:** rejected. It reads the whole visible screen for a plugin and changes the
+  display with no pointer; a hover reads one line the person is already looking at.
+- **A plugin's own JavaScript matcher in its frame:** rejected. The frame would need the terminal's text, which is exactly "terminal
+  reading"; the pattern keeps the plugin blind to everything the person did not click.
+- **Only a URL scheme (`agora-plugin://...`) that tools print:** rejected as the only way. It needs the tool's cooperation; ticket ids
+  and build names are printed as they are.
+- **A menu when two plugins match:** kept as Open question 1; the first version has none.
+
+### Open questions (the proposed answer stands until the maintainer says otherwise)
+
+1. **Two plugins matching the same text: first granted wins, or a small menu?** Proposed: first granted wins; a menu if people ask.
+2. **Non-ASCII in a pattern** (a name in another script)? Proposed: no, ASCII only in the first version; it would let a match hold a
+   hidden or look-alike character and needs its own review.
+3. **A limit on how many plugins may hold `links.handle` at once?** Proposed: none beyond the 32-pattern window total (D1).
+4. **Links in the conversation view** (a later amendment) and **in the TUI** (it has no plugins). Proposed: not now.
+
 ## Status of the build (2026-12-13, t-6792)
 
 Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
