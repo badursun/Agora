@@ -18,6 +18,7 @@ import "agora/v1/release.proto";
 import "agora/v1/settings.proto";
 import "agora/v1/share.proto";
 import "agora/v1/team.proto";
+import "agora/v1/specialists.proto";
 
 // Commands flow client -> hub -> node (docs/specs/protocol.md section 4). Every request has a request_id
 // and an idempotency_key; the response is Ok or Err.
@@ -308,6 +309,7 @@ message CommandRequest {
     AgentPromptLaunch agent_prompt_launch = 226;
     // ADR-0182, agent.prompt_review.v1. Signed owner read or confirmed fresh restart.
     AgentPromptReview agent_prompt_review = 227;
+    SpecialistRequest specialist_request = 228; // ADR-0185, team.specialists.v1
   }
 }
 
@@ -444,6 +446,7 @@ message CommandOk {
     ProjectGitHubConnectPlanResult project_github_connect_plan = 104; // ADR-0172: what a connect on that machine would bind.
     AgentRestartPlan agent_restart_plan = 106;
     AgentPromptDetails agent_prompt_details = 107;
+    SpecialistCatalogue specialist_catalogue = 108;
     ProjectGitHubConnected project_github_connected = 105; // ADR-0172: the read-only binding the connect wrote.
   }
 }

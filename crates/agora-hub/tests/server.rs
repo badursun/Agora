@@ -2534,6 +2534,7 @@ async fn welcomed(c: &mut Conn<TcpStream>) -> v1::PersonRole {
         capabilities.push(agora_protocol::handshake::TEAM_CHAT_POST_V1);
     }
     if w.person_role() == v1::PersonRole::Owner {
+        capabilities.push(agora_protocol::handshake::TEAM_SPECIALISTS_V1);
         capabilities.push(agora_protocol::handshake::BOUND_PREVIEW_FEEDBACK_V1);
         capabilities.push(agora_protocol::handshake::BOARD_RECOVER_V1);
         capabilities.push(agora_protocol::handshake::QUOTA_SHARE_V1);

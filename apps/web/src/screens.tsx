@@ -38,8 +38,10 @@ import { StartGrantConfirm, StartGrantDialog, StartGrantLines, type StartGrantAs
 import { setStartGrantAccess, START_GRANT_CAPABILITY, type StartGrantAccess, type StartGrantInForce } from './net/startGrant';
 import type { PairingUi } from './components/Pairing';
 import { StateBadge } from './components/StateBadge';
-import { KitGallery } from './components/kit/KitGallery';
-import { PolishGallery } from './components/PolishGallery';
+import { Suspense } from 'react';
+import { PartBoundary, lazyPart } from './components/UpdatedNotice';
+const KitGallery = lazyPart(() => import('./components/kit/KitGallery').then(m => ({ default: m.KitGallery })));
+const PolishGallery = lazyPart(() => import('./components/PolishGallery').then(m => ({ default: m.PolishGallery })));
 import { AgentAvatar, Button, StatusMark } from './components/kit';
 import type { ApprovalModel, MachineModel, MessageModel } from './net/view';
 import { demoSettingsDevices, demoSettingsKinds, demoSettingsMachines, demoSettingsNow, demoSettingsTrustedOn, demoSharedProjects, demoSharedSource } from './fixtures';
@@ -320,7 +322,7 @@ function Themed({ theme, onStart }: { theme: 'dark' | 'light'; onStart?: () => v
   return (
     <section className="theme-panel" data-theme={theme}>
       <h2>{t(`theme-${theme}`)}</h2>
-      <KitGallery />
+      <PartBoundary><Suspense fallback={null}><KitGallery /></Suspense></PartBoundary>
       <div className="gallery__row">{STATES.map((s) => <StateBadge key={s} state={s} />)}</div>
       <AttentionStrip agents={needsAttention(demoAgents)} />
       <div className="fleet">{demoAgents.map((a) => <AgentTile key={a.id} agent={a} />)}</div>
@@ -329,7 +331,7 @@ function Themed({ theme, onStart }: { theme: 'dark' | 'light'; onStart?: () => v
       <ChatActionsContext.Provider value={{ setConfig: async (_a, _c, v) => (v === 'yolo' ? { approvalNeeded: 'demo/9' } : true), cancelTurn: async () => true, approvals: new Set(['demo/9']) }}>
         <div className="h-[52rem] max-w-2xl"><PromptBox agent={demoRichAgent} source={demoRich} send={async () => true} choose={async () => true} approvals={<ApprovalBanner approval={demoApprovals[0] as ApprovalModel} onResolve={() => {}} pinned />} /></div>
       </ChatActionsContext.Provider>
-      <PolishGallery />
+      <PartBoundary><Suspense fallback={null}><PolishGallery /></Suspense></PartBoundary>
       <div className="fleet"><AgentTile agent={demoHelper} /></div>
       <FinishedUnseenDemo />
       {/* ADR-0101: "Allow always" beside Allow and Deny, in the place of Allow when it is all the agent offers, and "Asks less". */}

@@ -1,3 +1,7 @@
+import { useState } from 'react';
+import type { agora } from '../gen/agora.js';
+import type { TeamSource } from './ProjectTeam';
+import { roleOf } from '../net/team';
 import { t } from '../i18n';
 import type { TeamRoleName } from '../net/team';
 import { rolePreset } from '../net/teamStart';
@@ -18,11 +22,49 @@ export function withBrief(role: TeamRoleName, brief: string) {
   return { ...preset, instruction: cleanInstruction(preset.instruction + '\n\n' + brief) };
 }
 
-export function RoleBrief({ role, value, change }: { role: TeamRoleName; value: string; change: (value: string) => void }) {
+export const specialistIcons = ['code', 'check', 'board', 'chat', 'stack', 'palette', 'search', 'branch', 'pencil', 'gauge', 'flow', 'files'] satisfies IconName[];
+export const specialistIcon = (icon: string | null | undefined) => specialistIcons.find(i => i === icon) ?? 'stack';
+
+export type BriefSource = { project: string; node: string; version: string; send: NonNullable<TeamSource['send']> };
+
+function SavedBriefs({ source, role, limit, change }: { source: BriefSource; role: TeamRoleName; limit: number; change: (value: string) => void }) {
+  const [data, setData] = useState<agora.v1.SpecialistCatalogue.$Properties>();
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    setBusy(true);
+    try {
+      const ok = await source.send({ node: source.node, body: { specialistRequest: { projectId: source.project, read: true } } }) as agora.v1.CommandOk.$Properties;
+      const result = ok.specialistCatalogue;
+      if (result?.projectId !== source.project || String(result.teamVersion ?? 0) !== source.version) throw new Error();
+      setData(result);
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'protocol.capability_missing') setData({ definitions: [] });
+      else setFailed(true);
+    }
+    finally { setBusy(false); }
+  }
+  if (!data) return <button className="ide-chip" type="button" disabled={busy} onClick={() => void load()}>
+    <Icon name="stack" />{t(failed ? 'specialists-refresh' : 'specialists-title')}
+  </button>;
+  const options = data.definitions?.filter(d => roleOf(d.base) === role);
+  return options?.length ? <>{options.map(d => {
+    const text = d.name + '\n' + d.instructions;
+    return <button type="button" className="ide-chip" key={String(d.role?.id)} title={d.instructions ?? ''}
+      onClick={() => {
+        if (text.length > limit && !window.confirm(t('specialists-shorten', { limit }))) return;
+        change(text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, ''));
+      }}><Icon name={specialistIcon(d.icon)} />{d.name}{text.length > limit && '…'}</button>;
+  })}</> : <small>{t('specialists-none')}</small>;
+}
+
+export function RoleBrief({ role, value, change, source }: { source?: BriefSource; role: TeamRoleName; value: string; change: (value: string) => void }) {
   const limit = INSTRUCTION_MAX - (rolePreset(role)?.instruction.length ?? 0) - 2;
   return <div className="grid min-w-0 gap-2 rounded-m border border-line bg-surface-0 p-3">
     <strong className="text-sm">{t('brief-title')}</strong>
     <div className="flex flex-wrap gap-1.5">
+      {source && role !== 'leader' && <SavedBriefs key={JSON.stringify([source.project, source.node, source.version])}
+        source={source} role={role} limit={limit} change={change} />}
       {specialties[role].map(id => {
         const name = t(`brief-${id}`);
         const text = name + '\n' + t(`brief-${id}-text`);

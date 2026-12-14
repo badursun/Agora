@@ -158,6 +158,45 @@ impl MeshServer {
         self.shares.set(project, true);
     }
 
+    /// ADR-0185. Use the existing project's writer, version, durable commit
+    /// and TeamChanged invalidation. Assignment was proven by control.
+    pub(crate) fn specialist_request(
+        &self,
+        c: &v1::SpecialistRequest,
+    ) -> Result<v1::SpecialistCatalogue, Error> {
+        use agora_mesh::specialists::{catalogue, change};
+        let project = c.project_id.as_str();
+        let unavailable = || Error::new(ErrorCode::BoardUnavailable).with("project_id", project);
+        if !self.team_writer() || self.is_shared(project) {
+            return Err(unavailable());
+        }
+        let mut boards = self.local_boards.lock().unwrap_or_else(|e| e.into_inner());
+        let board = boards
+            .as_mut()
+            .filter(|b| b.has_project(project))
+            .ok_or_else(unavailable)?;
+        let action = c.action.clone().ok_or_else(|| invalid("change"))?;
+        if !matches!(action, v1::specialist_request::Action::Read(true)) {
+            let change = change(action).map_err(|_| invalid("change"))?;
+            board
+                .change_team(&self.mesh, project, |team| {
+                    team.apply_specialist(c.expected_team_version, change)
+                })
+                .map_err(|e| match e {
+                    TeamWrite::Refused(TeamError::StaleVersion { .. }) => invalid("team_version"),
+                    TeamWrite::Refused(_) => invalid("change"),
+                    TeamWrite::Joining => {
+                        Error::new(ErrorCode::TeamJoining).with("project_id", project)
+                    }
+                    TeamWrite::Full => {
+                        Error::board_full_cause(project, agora_protocol::board_limit::TEAM_STORAGE)
+                    }
+                    TeamWrite::Unavailable => unavailable(),
+                })?;
+        }
+        Ok(catalogue(project, &board.team(project)))
+    }
+
     /// Makes `request` to the team of a project this node alone writes, and answers with the team as written. Each agent whose role or
     /// binding changed and that `is_current` says still runs here under that identity is told with the fixed team notice.
     pub(crate) fn change_team(

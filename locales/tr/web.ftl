@@ -5581,3 +5581,17 @@ terminal-past-failed = Geçmiş yüklenemedi. Bağlantıyı kontrol edip yeniley
 terminal-past-refresh = Terminal geçmişini yenile
 terminal-past-newer = Daha yeni
 terminal-past-older = Daha eski
+
+specialists-title = Proje uzmanlıkları
+specialists-add = Yeni uzmanlık
+specialists-help = Temel rolü seçip görev tanımını yazın. Bu rolde çalışan bir ajana atayabilirsiniz. Talimatlar siz kullanana kadar burada kalır.
+specialists-instructions = Sorumluluklar, sınırlar ve beklenen sonuç
+specialists-icon = Rozet
+specialists-assignee = Çalışan bir ajana ata
+specialists-confirm = Bu rolü değiştirmek veya silmek atamalarını kaldıracak. Devam edilsin mi?
+specialists-error = Roller güncellenemedi. Adı, talimatları ve ekip sürümünü kontrol edin.
+specialists-refresh = Rolleri yeniden yükle
+specialists-unassign = Atamayı kaldır
+specialists-none = Bu rol için kayıtlı uzmanlık yok.
+specialists-shorten = Talimat başlangıç sınırını aşıyor. İlk { $limit } karakteri alıp başlatmadan önce gözden geçirmek ister misiniz?
+audit-action-specialistrequest = Proje uzmanlıklarına erişti

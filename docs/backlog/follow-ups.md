@@ -8,6 +8,15 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 
 ## Bugs and design gaps
 
+- **Project specialists in running flows and agent reads** (t-7148, ADR-0185, 2026-12-14).
+  The owner can assign a specialty to a run and reuse its brief at launch. Carry the separately signed
+  SpecialistFlowEnable through both writers, restarts, relay, checks, claims and queued gives. Pause stale pins.
+  Add run-proven specialist reads for agents and a lossless board handover. BoardCall currently ignores the
+  calling run for team_role. ProjectTeam carries only the base roles. Keep these paths gated until supported.
+- **Additional conversation sources** (t-7148, ADR-0186, 2026-12-14). Add documented adapter event sources
+  and readers with fixtures for ordering, run identity, rotation and redaction. Other terminal agents currently
+  show their retained scrollback in Conversation.
+
 - **The start window gives a member the hub owner's browser trust instructions** (t-7023, 2026-12-14).
   The member sees a command that offers only the owner's devices for interactive approval. The machine owner can trust the
   member's device after comparing its fingerprint, as in the [Team guide](../guides/team.md#4-trust-their-browser-on-the-machine).

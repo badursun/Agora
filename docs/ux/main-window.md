@@ -154,6 +154,17 @@ default, the shell. A window narrower than 700 px keeps the phone's layout eithe
 - The window remembers the place, its item and the bar's form in this browser (`agora.shell.place`, `agora.shell.item`,
   `agora.shell.bar`). Motion uses the motion tokens and stops under reduced motion; none runs in the terminal.
 
+## Project specialists
+
+In a project's **Team** tab an owner can save up to 32 specialties. Choose a badge, a name, a base role and
+instructions. Leadership remains unique. The picker on each card lists running members whose base role matches.
+Remove an existing assignment before moving that agent to another specialty. An assignment ends with the run.
+Editing or removing a specialty clears its assignments. Change the base role only after removing the assignment.
+
+The owner can reuse the brief at [agent start in a flow](flows.md). Assigning a specialty does not type into a
+running terminal or change permissions. A local board with specialties must keep them locally until a compatible
+handover is available. See [the catalogue protocol](../specs/specialists.md).
+
 ## Browsing folders
 
 ![The folder explorer, dark](screens/start-browse-dark.png)

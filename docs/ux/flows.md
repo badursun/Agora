@@ -79,7 +79,11 @@ Owner only, with this device's key; a wide dialog.
   running" in the needs-you colour with **Start** (the role start of the Team page) and **Choose another**. Start opens the Team page's
   start of that role's agent over Set up, which keeps its choices, and is offered where the Team page offers it. The part then follows the
   start (New Reviewer · Starting, then the agent's name with **Give it the role**); giving the role stays the person's click.
-  In Team and Set up, **Specialization** offers editable first-message instructions for the chosen role. A person can also type their own. The instructions apply to this start where the agent accepts a first message. Flow routing still uses the assigned team role or the specific agent.
+  In Team and Set up, **Specialization** offers editable first-message instructions for the chosen role. On a supported
+  board the owner can load **Project specialists** to see saved briefs for that base role. Select one to copy its name
+  and instructions into the draft. A long brief needs confirmation before shortening to the first-message limit.
+  Review the draft before starting an agent. The instructions apply where the agent accepts a first message.
+  Named agents show the current specialty beside their name. Flow routing still uses the assigned team role or the specific agent.
 - **Machines:** each machine of the project with its own choice: **Gives work and runs checks**, **Gives work; runs no checks**, or
   **Off: its agents get no work from the flow**, and a line naming where the checks would run. **Manage** opens the selected
   machine's local permission controls and copyable commands inside Set up a flow. A warning that identifies a machine offers its

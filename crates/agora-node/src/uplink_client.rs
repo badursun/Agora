@@ -1822,6 +1822,7 @@ where
     // ADR-0155 (t-2125 slice 2b-3b): this node writes its node-local boards' teams and tells its hub of them.
     if mesh.as_ref().is_some_and(|mesh| mesh.team_writer()) {
         capabilities.push(agora_protocol::handshake::TEAM_V1);
+        capabilities.push(agora_protocol::handshake::TEAM_SPECIALISTS_V1);
         // ADR-0155 slice 2 (t-2128 S5a): it takes the owner's grant to a project's leader on those boards, and the leader's gives.
         capabilities.push(agora_protocol::handshake::TEAM_LEADER_GIVE_V1);
         // t-2128 S8: and it checks a leader's give on a shared project as the hub carries it (`TaskDispatch.leader_give`).

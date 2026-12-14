@@ -255,6 +255,85 @@ impl StatementAnswers {
 }
 
 impl Hub {
+    /// ADR-0185. A targetless request names the shared writer only. Use its
+    /// existing commit boundary, including the version-only team delta.
+    pub(crate) fn shared_specialists(
+        &self,
+        c: &v1::SpecialistRequest,
+        now: u64,
+    ) -> Result<v1::SpecialistCatalogue, Error> {
+        use agora_mesh::specialists::{catalogue, change};
+        use v1::specialist_request::Action;
+        let project = agora_core::fold_project_id(&c.project_id);
+        let project = project.as_ref();
+        let unavailable = || Error::new(ErrorCode::BoardUnavailable).with("project_id", project);
+        if project.is_empty() || self.superseded().is_some() {
+            return Err(unavailable());
+        }
+        let mut g = self.lock();
+        if !self.boards.has(project)
+            && self
+                .store
+                .setting(&format!("board.{project}"))
+                .ok()
+                .flatten()
+                .is_none()
+        {
+            return Err(unavailable());
+        }
+        let (key, notices) = self.restore_board(&mut g, project, now)?;
+        for notice in &notices {
+            crate::server::board_notice(self, notice);
+        }
+        if self.boards.joining(project, now) {
+            return Err(Error::new(ErrorCode::TeamJoining).with("project_id", project));
+        }
+        let action = c.action.clone().ok_or_else(|| invalid("change"))?;
+        if matches!(action, Action::Read(true)) {
+            return Ok(catalogue(&c.project_id, &self.boards.team(project)));
+        }
+        let change = change(action).map_err(|_| invalid("change"))?;
+        if let agora_core::team::specialists::Change::Assign(id, a) = &change {
+            let key = crate::projection::qualified(id.node.as_str(), id.agent.as_str());
+            if !crate::projection::plain_agent_id(id.agent.as_str())
+                || !g.view.agents.get(&key).is_some_and(|agent| {
+                    agent.node_id == id.node.as_str()
+                        && agora_core::same_project(&agent.project_id, project)
+                        && agent.first_run == Some(*id.first_run.as_bytes())
+                        && agent.running
+                        && agent.run_id == Some(*a.run.as_bytes())
+                })
+            {
+                return Err(invalid("expected_run_id"));
+            }
+        }
+        let checkpoint = self.boards.checkpoint(project);
+        let (before, after, applied) = self
+            .boards
+            .change_team(project, |t| {
+                t.apply_specialist(c.expected_team_version, change)
+            })
+            .map_err(|e| refusal(false, e.into()))?;
+        let delta = crate::board::teams::delta(project, &before, &after);
+        if self
+            .store_board(
+                &mut g,
+                project,
+                &key,
+                vec![Body::TeamChanged(delta)],
+                (&[], None),
+                now,
+            )
+            .is_err()
+        {
+            self.boards.restore(project, checkpoint);
+            return Err(unavailable());
+        }
+        self.tell_team_changed(&g, &applied.changed);
+        self.carry_team_statement(&g, project, None);
+        Ok(catalogue(&c.project_id, &after))
+    }
+
     /// `req`'s answer when it is a team command for a project this hub's shared board writes (one loaded, or stored), `None`
     /// otherwise (it goes to the agent's machine, `dispatch::team_target`).
     /// `user`: the session's person, whose registered devices may sign a grant (t-2128 S7a; dispatch let only the unscoped owner

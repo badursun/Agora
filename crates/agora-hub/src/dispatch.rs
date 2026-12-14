@@ -130,7 +130,7 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
             // ADR-0153: only the unscoped owner may submit or look up reviewed feedback.
             && (!matches!(c, C::AgentPromptBound(_) | C::AgentPromptBoundStatus(_)) || unscoped_owner)
             // ADR-0155: setting a project role is reserved for the owner.
-            && (!matches!(c, C::TeamRoleSet(_) | C::TeamUnbind(_) | C::TeamGrantSet(_)) || unscoped_owner)
+            && (!matches!(c, C::TeamRoleSet(_) | C::TeamUnbind(_) | C::TeamGrantSet(_) | C::SpecialistRequest(_)) || unscoped_owner)
             // ADR-0156: quota groups and a project's quota settings are the unscoped owner's (and signed by an owner device).
             && (!matches!(
                 c,
@@ -251,7 +251,7 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
         Some(C::TeamRoleSet(_) | C::TeamUnbind(_)) => Route::Forward,
         // ADR-0155 slice 2 (t-2128 S5a): the leader's grant goes to the machine whose board writes the project's team
         // ([`team_target`]), only one that agreed on `team.leader_give.v1`.
-        Some(C::TeamGrantSet(_)) => Route::Forward,
+        Some(C::TeamGrantSet(_) | C::SpecialistRequest(_)) => Route::Forward,
         // ADR-0156 slice 1 (t-2809): a project's quota settings are the hub's own; a quota group goes to the machine it names (which
         // checks the signature), and only to one that agreed on `usage.quota_routes.v1` (checked where it is forwarded).
         Some(C::ProjectQuotaSettingsSet(_) | C::ProjectQuotaSettingsGet(_)) if names_a_node => {
@@ -541,6 +541,18 @@ pub fn team_target(
     offers: impl Fn(&str, &str) -> bool,
     writers: impl Fn(&str) -> Vec<String>,
 ) -> Option<Error> {
+    if let Some(C::SpecialistRequest(c)) = &req.command {
+        // Explicit board identity. A stale selection must never mutate a different writer.
+        let cap = agora_protocol::handshake::TEAM_SPECIALISTS_V1;
+        let local = writers(&c.project_id);
+        if req.target_node.is_empty()
+            || !local.contains(&req.target_node)
+            || !offers(&req.target_node, cap)
+        {
+            return Some(Error::new(ErrorCode::ProtocolCapabilityMissing).with("capability", cap));
+        }
+        return None;
+    }
     if let Some(C::TeamGrantSet(c)) = req.command.clone() {
         return grant_target(&c, offers, writers, req);
     }
@@ -826,6 +838,7 @@ mod tests {
     fn team_commands_are_the_owners_and_go_to_a_machine() {
         let owner = who(Role::Owner);
         for command in [
+            C::SpecialistRequest(v1::SpecialistRequest::default()),
             C::TeamRoleSet(v1::TeamRoleSet::default()),
             C::TeamUnbind(v1::TeamUnbind::default()),
         ] {
@@ -834,6 +847,14 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(route(&owner, None, &req), Route::Forward);
+            let scoped = Access {
+                projects: Some(["p".to_owned()].into()),
+                ..who(Role::Owner)
+            };
+            assert!(matches!(
+                route(&scoped, None, &req),
+                Route::Forbidden { .. }
+            ));
             for role in [Role::Member, Role::Viewer] {
                 assert!(matches!(
                     route(&who(role), None, &req),
@@ -841,6 +862,27 @@ mod tests {
                 ));
             }
         }
+    }
+
+    #[test]
+    fn specialist_commands_require_the_selected_writer_and_capability() {
+        let mut req = CommandRequest {
+            target_node: "n".into(),
+            command: Some(C::SpecialistRequest(v1::SpecialistRequest {
+                project_id: "p".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let capable = |node: &str, cap: &str| {
+            node == "n" && cap == agora_protocol::handshake::TEAM_SPECIALISTS_V1
+        };
+        let local = |_: &str| vec!["n".to_owned()];
+        assert!(team_target(&mut req, capable, local).is_none());
+        assert!(team_target(&mut req, |_, _| false, local).is_some());
+        assert!(team_target(&mut req, capable, |_| vec!["other".into()]).is_some());
+        req.target_node.clear();
+        assert!(team_target(&mut req, capable, local).is_some());
     }
 
     /// A team command goes to the machine of the agent it names, and only to one that agreed on `team.v1` and, when the hub has seen

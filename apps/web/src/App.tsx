@@ -1317,6 +1317,8 @@ export function App() {
       // Only the owner changes a team (the writer checks it too).
       ...(api && role === 'owner' ? { send: (request: { node: string; body: CommandBody }) => api.command(request.node, request.body) } : {}),
       speaks: () => hubCapabilities.includes(TEAM_CAPABILITY),
+      // A local board's writer is checked by team_target on the owner read.
+      specialists: hubCapabilities.includes('team.specialists.v1'),
       // ADR-0155 point 11: the Team tab offers the Agora guide where Settings → Shared with agents is (the owner, with a device key).
       ...(sharedSource ? { shared: sharedSource } : {}),
       // ADR-0155 slice 2: the owner signs the leader's permission with this device's key, for a writer that keeps it.

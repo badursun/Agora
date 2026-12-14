@@ -259,7 +259,9 @@ pub(super) fn handle_request(
         ) => Some(cmd),
         Some(cmd @ Cmd::AgentLaunch(a)) if !a.resume_session_id.is_empty() => Some(cmd),
         // Schema-only ADR-0155: refuse before a generic idempotency key can match a different command.
-        Some(cmd @ (Cmd::TeamRoleSet(_) | Cmd::TeamUnbind(_))) => Some(cmd),
+        Some(cmd @ (Cmd::TeamRoleSet(_) | Cmd::TeamUnbind(_) | Cmd::SpecialistRequest(_))) => {
+            Some(cmd)
+        }
         // ADR-0155 slice 2: a signed grant verifies at execute, so no cached answer stands in for its signature.
         Some(cmd @ Cmd::TeamGrantSet(_)) => Some(cmd),
         // ADR-0156 slice 3: a transfer is named by its own id and a probe reads the checkout now, so no cached answer stands in.

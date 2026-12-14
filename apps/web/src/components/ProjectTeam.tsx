@@ -1,4 +1,6 @@
-import { RoleBrief } from './RoleBrief';
+import { Suspense } from 'react';
+import { lazyPart, PartBoundary } from './UpdatedNotice';
+import { RoleBrief, type BriefSource } from './RoleBrief';
 import { roleIcons } from './kit/RoleBadge';
 import * as Dialog from '@radix-ui/react-dialog';
 import { createContext, useContext, useEffect, useId, useState } from 'react';
@@ -25,11 +27,13 @@ import { Icon } from './Icon';
 import { RoleStart, roleStartChoices } from './roleStart';
 import { PermissionDialog, type PermissionChoice } from './TeamPermission';
 import { AgentAvatar, Button, Callout, EmptyState, Pill, StatusPill, Tag } from './kit';
+const Specialists = lazyPart(() => import('./Specialists'));
 
 // ADR-0155 slice 1: the project's team, next to its board. What the window holds of each board's team, the agents it shows, and which
 // boards' writers speak the team protocol (`team.v1`); without a provider the Team tab is not offered.
 export interface TeamSource {
   teams?: ReadonlyMap<string, TeamV>;
+  specialists?: boolean;
   agents: readonly AgentTileModel[];
   online: ReadonlySet<string>;
   /** Whether the team protocol (`team.v1`) is offered for this board; the hub's `Welcome` says it for every board. */
@@ -231,7 +235,7 @@ function StartedMember({ row, machines, busy, give, forget }: { row: RoleStartRo
 }
 
 /** Choose the role a new agent is started for; Continue opens the ordinary start window with that role's preset. */
-function StartRoleDialog({ onPick, onClose }: { onPick: (role: TeamRoleName, brief: string) => void; onClose: () => void }) {
+function StartRoleDialog({ onPick, onClose, source }: { source?: BriefSource; onPick: (role: TeamRoleName, brief: string) => void; onClose: () => void }) {
   const [briefs, setBriefs] = useState<Partial<Record<TeamRoleName, string>>>({});
   const [role, setRole] = useState<TeamRoleName>('developer');
   return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -248,7 +252,7 @@ function StartRoleDialog({ onPick, onClose }: { onPick: (role: TeamRoleName, bri
             {TEAM_ROLES.map((r) => <button key={r} type="button" role="radio" aria-checked={r === role} data-team-role={r}
               className={`kit-tag cursor-pointer pointer-coarse:min-h-11 ${r === role ? 'ring-2 ring-accent text-ink' : ''}`} onClick={() => setRole(r)}><Icon name={roleIcons[r]} className="size-3.5" />{t(`team-role-${r}`)}</button>)}
           </div>
-          <RoleBrief role={role} value={briefs[role] ?? ''} change={value => setBriefs({ ...briefs, [role]: value })} />
+          <RoleBrief source={source} role={role} value={briefs[role] ?? ''} change={value => setBriefs({ ...briefs, [role]: value })} />
           <div className="flex flex-wrap justify-end gap-2">
             <Button onClick={onClose}>{t('team-cancel')}</Button>
             <Button variant="primary" data-team-start-continue="" onClick={() => onPick(role, briefs[role] ?? '')}>{t('team-start-continue')}</Button>
@@ -478,6 +482,10 @@ export function ProjectTeam({ board, machines }: { board: BoardModel; machines: 
   // `data-team-version`: the team's version this window holds, which a change it sends expects (e2e-team waits for the writer's).
   return <div className="mx-auto grid w-full max-w-3xl content-start gap-4 p-4" data-project-team={board.projectId} data-team-version={team?.version ?? ''}>
     <p className="m-0 text-xs text-muted">{t('team-intro')}</p>
+    {act && send && source?.specialists && <PartBoundary><Suspense fallback={null}>
+      <Specialists key={teamKey(target.projectId, target.writer?.id)} project={target.projectId} node={target.writer?.id ?? ''}
+        send={send} rows={rows} version={team?.version ?? '0'} />
+    </Suspense></PartBoundary>}
     {team?.stale && <Callout icon="warn" title={t('team-stale-title')}>{t('team-stale-line')}</Callout>}
     {!target.writer && <TeamKeptNotices refusals={refusedByMachines(source?.refusals, target.projectId)} names={names} />}
     {error && !ask && !allowing && <Callout tone="danger" icon="warn" title={t('team-refused-title')} alert>{t(error)}</Callout>}
@@ -531,7 +539,9 @@ export function ProjectTeam({ board, machines }: { board: BoardModel; machines: 
     {canCoordinate && coordinating && coordinating === coordinatorRun && leaderName && <CoordinatorGrantDialog projectId={coordinatorProject}
       leader={leaderName} machines={coordinatorMachines} onClose={() => setCoordinating(undefined)}
       onDone={() => setGrantsRefresh((n) => n + 1)} />}
-    {canStart && starting === 'choose' && <StartRoleDialog onClose={() => { setStarting(undefined); setStartFromAgent(undefined); }} onPick={(role, text) => { setBrief(text); setStarting(role); }} />}
+    {canStart && starting === 'choose' && <StartRoleDialog
+      source={send && source?.specialists ? { project: target.projectId, node: target.writer?.id ?? '', version: team?.version ?? '0', send } : undefined}
+      onClose={() => { setStarting(undefined); setStartFromAgent(undefined); }} onPick={(role, text) => { setBrief(text); setStarting(role); }} />}
     {canStart && starter && startChoices && starting && starting !== 'choose' && <RoleStart starter={starter} choices={startChoices} target={target}
       projectId={board.projectId} role={starting} brief={brief} initialNode={startFromAgent?.node} initialKind={startFromAgent?.kind}
       onClose={() => { setStarting(undefined); setStartFromAgent(undefined); }} />}

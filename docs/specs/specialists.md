@@ -7,6 +7,17 @@ writer to advertise support.
 
 ## team.specialists.v1
 
+CommandRequest field 228 carries SpecialistRequest. CommandOk field 108
+returns SpecialistCatalogue. A shared board uses an empty target. A local
+board requires an explicit node that writes the project and has negotiated
+the capability. Both writers use the existing TeamChanged version delta to
+invalidate the owner's catalogue, including for changes without member
+updates. This keeps private briefs out of the event stream.
+
+The node uses local board store version 7 when a definition exists. A join
+using ProjectTeam cannot carry definitions, so the node refuses that join
+until the definitions are removed or a lossless transfer is supported.
+
 Only the unscoped owner manages the catalogue. The writer checks project,
 current run and team version before changing state. Each successful write
 advances the same version as ordinary team edits. Reads return the complete
@@ -30,7 +41,7 @@ role command cannot replace a specialist. Grants are independent.
 
 ## flow.specialists.v1
 
-Enable requires the usual valid flow statement at the next team version and
+This capability is not advertised yet. Enable requires the usual valid flow statement at the next team version and
 a nonempty list of pins sorted strictly by slot. Each pin names a slot bound
 to a specific agent. The signing input starts with the ASCII bytes
 `agora-flow-specialists-v1` and one zero byte. Append the usual flow message

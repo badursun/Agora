@@ -596,6 +596,7 @@ pub(crate) fn command_name(c: &Cmd) -> &'static str {
         Cmd::AgentPromptBound(_) => "agent.prompt_bound",
         Cmd::AgentPromptBoundStatus(_) => "agent.prompt_bound_status",
         Cmd::TeamRoleSet(_) => "team.role_set",
+        Cmd::SpecialistRequest(_) => "team.specialists",
         Cmd::TeamUnbind(_) => "team.unbind",
         Cmd::TeamGrantSet(_) => "team.grant_set",
         Cmd::TaskTransfer(_) => "task.transfer",

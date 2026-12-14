@@ -18,7 +18,7 @@ import { edgeAt, edgeKeysOf, type EdgePath } from './flowEdit';
 import { readFlow, type FlowError } from './flowRead';
 import { FlowSetupMachines, FLOW_MACHINE_CHOICE_KEY, type FlowMachineWarning } from './FlowSetupMachines';
 import { FlowEditor } from './FlowEditor';
-import { PartRoleStart } from './PartRoleStart';
+import { PartRoleStart, useAssignmentLabels } from './PartRoleStart';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
 import { SETUP_DEFAULT_LIMITS, flowKeyParts, type FlowLimits, type FlowSource, type FlowState, type FlowTeam, type MachineFlowChoice, type ProjectFlow } from './flowSource';
 import './flows.css';
@@ -274,6 +274,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
     return () => { dialogEl.removeEventListener('scroll', update); observer?.disconnect(); };
   }, [dialogEl, flow?.steps.length, editing, confirmReset]);
   const team = source.team?.(flowKey);
+  const specialties = useAssignmentLabels(flowKey);
   const machines = source.machines(flowKey);
   const slots = partsFlow?.slots ?? [];
   const bindings: FlowBinding[] = slots.flatMap((slot) => {
@@ -457,7 +458,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
                       onChange={(e) => choose(p.slot, e.target.value)}>
                       <option value="">{t('flow-part-unbound')}</option>
                       <optgroup label={t('flow-part-roles')}>{TEAM_ROLES.map((r) => <option key={r} value={`role:${r}`}>{t(`team-role-${r}`)}</option>)}</optgroup>
-                      {!!team?.agents.length && <optgroup label={t('flow-part-agents')}>{team.agents.map((a) => <option key={`${a.node}/${a.agent}`} value={`agent:${a.node}/${a.agent}`}>{visible(a.name)}</option>)}</optgroup>}
+                      {!!team?.agents.length && <optgroup label={t('flow-part-agents')}>{team.agents.map((a) => <option key={`${a.node}/${a.agent}`} value={`agent:${a.node}/${a.agent}`}>{visible([a.name, a.running && specialties?.get(JSON.stringify([a.node, a.agent, a.firstRun]))].filter(Boolean).join(' · '))}</option>)}</optgroup>}
                     </select>
                     <span className="flow-part__who" data-flow-part-running={p.runningCount}>
                       {p.who && <span className="truncate" title={p.whoTitle}>{p.who}</span>}

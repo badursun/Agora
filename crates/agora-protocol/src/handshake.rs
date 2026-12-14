@@ -81,6 +81,8 @@ pub const AGENT_INSTALL_TREE_V1: &str = "agent.install.tree.v1";
 pub const TASK_REVIEW_SET_V1: &str = "task.review.set.v1";
 /// ADR-0155: advertised once the project team writer is available.
 pub const TEAM_V1: &str = "team.v1";
+/// ADR-0185. Owner-managed project specialist catalogue.
+pub const TEAM_SPECIALISTS_V1: &str = "team.specialists.v1";
 pub const BOARD_SUBTASKS_V1: &str = "board.subtasks.v1";
 pub const BOARD_TASK_ANCHORS_V1: &str = "board.task_anchors.v1";
 /// ADR-0131: the link carries `BoardCall { tool: "task_take_next" }` (an idle agent's automatic pickup) with the node's run id and
@@ -359,6 +361,7 @@ pub const NAMED: &[&str] = &[
     FLOW_PERSON_MESSAGE_V1,
     CHAT_EARLIER_HISTORY_V1,
     TEAM_V1,
+    TEAM_SPECIALISTS_V1,
     QUOTA_SHARE_V1,
     QUOTA_ROUTES_V1,
     QUOTA_VIEW_V1,

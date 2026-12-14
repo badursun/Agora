@@ -5832,3 +5832,17 @@ terminal-past-failed = Could not load history. Check the connection and refresh.
 terminal-past-refresh = Refresh terminal history
 terminal-past-newer = Newer
 terminal-past-older = Older
+
+specialists-title = Project specialists
+specialists-add = New specialist
+specialists-help = Choose a base role and write the brief. Assign it to a running member of that role. The brief stays here until you use it.
+specialists-instructions = Responsibilities, limits and expected result
+specialists-icon = Badge
+specialists-assignee = Assign to a running agent
+specialists-confirm = Changing or removing this role clears its assignments. Continue?
+specialists-error = Could not update roles. Check the name, instructions and team version.
+specialists-refresh = Reload roles
+specialists-unassign = Remove assignment
+specialists-none = No saved specialists for this role.
+specialists-shorten = This brief exceeds the launch limit. Use the first { $limit } characters and review them before starting?
+audit-action-specialistrequest = Accessed project specialist roles

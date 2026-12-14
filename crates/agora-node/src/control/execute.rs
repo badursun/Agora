@@ -740,7 +740,9 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
             })
         }
         // ADR-0155: the owner's team commands, for a project this node alone writes (`capability_missing` until the writer is on).
-        Cmd::TeamRoleSet(_) | Cmd::TeamUnbind(_) => super::team::team_command(ctx, cmd),
+        Cmd::TeamRoleSet(_) | Cmd::TeamUnbind(_) | Cmd::SpecialistRequest(_) => {
+            super::team::team_command(ctx, cmd)
+        }
         // ADR-0155 slice 2 (t-2128 S2b): the owner's grant to a project's leader, on the board this node writes (it offers no
         // `team.leader_give.v1` to its hub yet: until then only its own control socket brings one).
         Cmd::TeamGrantSet(_) => super::team::team_command(ctx, cmd),

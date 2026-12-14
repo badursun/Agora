@@ -709,6 +709,40 @@ mod hub_tests {
         assert!(hub.shared_team_command(&end, "owner", now).is_some());
     }
 
+    #[test]
+    fn shared_specialists_use_the_team_version_and_never_publish_the_brief() {
+        use agora_protocol::v1::{self as v, specialist_request::Action};
+        let hub = hub();
+        let now = crate::server::now_ms() + crate::board::JOIN_WAIT_MS + 100;
+        let ask = |expected, action| {
+            hub.shared_specialists(
+                &v::SpecialistRequest {
+                    project_id: "p".into(),
+                    expected_team_version: expected,
+                    action: Some(action),
+                },
+                now,
+            )
+        };
+        assert!(ask(0, Action::Read(true)).is_err());
+        hub.boards
+            .install_team_for_test("p", agora_core::team::TeamState::default());
+        let create = Action::Create(v::SpecialistDefinition {
+            name: "Design".into(),
+            icon: "palette".into(),
+            base: v::TeamRole::Developer as i32,
+            instructions: "private brief".into(),
+            role: None,
+        });
+        let data = ask(0, create.clone()).unwrap();
+        assert_eq!(data.team_version, 1);
+        assert!(ask(0, create).is_err());
+        assert_eq!(data, ask(0, Action::Read(true)).unwrap());
+        for event in hub.store().events_after(0, 1000).unwrap() {
+            assert!(!String::from_utf8_lossy(&event.payload).contains("private brief"));
+        }
+    }
+
     /// ADR-0155 (t-2931 slices 3b, 3c): the hub writes the team of a project its shared board writes. The named agent must be the one
     /// its machine announced under that first run, in that project, and a bound run its live run; the change is stored with the board
     /// and stated by the hub (no writer), so the view and the snapshot hold it. When the bound run ends the hub unbinds it at the

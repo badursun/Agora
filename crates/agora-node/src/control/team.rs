@@ -33,6 +33,21 @@ fn team_command_with(
         .as_ref()
         .filter(|mesh| mesh.team_writer())
         .ok_or_else(|| capability_missing(missing))?;
+    if let Cmd::SpecialistRequest(c) = cmd {
+        if !ctx.has_project(&c.project_id) {
+            return Err(invalid("project_id"));
+        }
+        if let Some(v1::specialist_request::Action::Assign(a)) = &c.action {
+            let id = named(ctx, &c.project_id, a.agent.as_ref())?;
+            let run = run_of(&a.run_id).ok_or_else(|| invalid("expected_run_id"))?;
+            if !attested(ctx, &id) || live(&id.agent) != Some(*run.as_bytes()) {
+                return Err(invalid("expected_run_id"));
+            }
+        }
+        return Ok(v1::CommandOk {
+            result: Some(Ok_::SpecialistCatalogue(mesh.specialist_request(c)?)),
+        });
+    }
     let request = match cmd {
         Cmd::TeamRoleSet(set) => role_set(ctx, set, live)?,
         Cmd::TeamGrantSet(set) => grant_set(ctx, mesh, set, live, crate::grants::now_ms())?,
@@ -604,6 +619,51 @@ pub(super) mod tests {
             );
         }
         assert_eq!(n.store(), None);
+    }
+
+    #[test]
+    fn specialist_assignments_check_live_runs_and_refuse_stale_retries() {
+        use v1::specialist_request::Action;
+        let n = node("specialist");
+        n.run(set(0, who("a", 1), &RUN_A, v1::TeamRole::Developer))
+            .unwrap();
+        let ask = |expected, action| {
+            team_command_with(
+                &n.ctx,
+                &Cmd::SpecialistRequest(v1::SpecialistRequest {
+                    project_id: P.into(),
+                    expected_team_version: expected,
+                    action: Some(action),
+                }),
+                |_| Some(RUN_A),
+            )
+        };
+        let create = Action::Create(v1::SpecialistDefinition {
+            name: "Design".into(),
+            icon: "palette".into(),
+            base: v1::TeamRole::Developer as i32,
+            instructions: "Check focus".into(),
+            role: None,
+        });
+        ask(1, create.clone()).unwrap();
+        assert!(ask(1, create).is_err());
+        let assign = |run| {
+            Action::Assign(v1::SpecialistAssignment {
+                agent: Some(who("a", 1)),
+                run_id: run,
+                role: Some(v1::SpecialistRevision { id: 2, revision: 2 }),
+            })
+        };
+        assert!(ask(2, assign(RUN_B.to_vec())).is_err());
+        ask(2, assign(RUN_A.to_vec())).unwrap();
+        let Some(Ok_::SpecialistCatalogue(data)) = ask(0, Action::Read(true)).unwrap().result
+        else {
+            panic!()
+        };
+        assert_eq!((data.team_version, data.assignments.len()), (3, 1));
+        assert!(n
+            .run(set(3, who("a", 1), &RUN_A, v1::TeamRole::Reviewer))
+            .is_err());
     }
 
     #[test]

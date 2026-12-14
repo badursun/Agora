@@ -903,6 +903,31 @@ where
             })
         }
     };
+    let resp = resp.or_else(|| {
+        let Some(v1::command_request::Command::SpecialistRequest(c)) = &req.command else {
+            return None;
+        };
+        if !req.target_node.is_empty() {
+            return None;
+        }
+        let result = hub.shared_specialists(c, now_ms());
+        audit_command(
+            hub,
+            who,
+            &req,
+            "SpecialistRequest",
+            result.as_ref().map_or_else(|e| e.code.as_str(), |_| "ok"),
+        );
+        Some(match result {
+            Ok(data) => v1::CommandResponse {
+                request_id: client_request_id.clone(),
+                result: Some(command_response::Result::Ok(v1::CommandOk {
+                    result: Some(command_ok::Result::SpecialistCatalogue(data)),
+                })),
+            },
+            Err(e) => refuse(e),
+        })
+    });
     // ADR-0155 (t-2931 slice 3b): a team command for a project the hub's shared board writes is the hub's to answer; the leader's grant
     // too (t-2128 S7a), checked with the session's person's registered devices.
     let resp = resp.or_else(|| {
@@ -967,7 +992,12 @@ where
             return Ok(());
         }
     };
-    if bound.is_some() {
+    if bound.is_some()
+        || matches!(
+            &req.command,
+            Some(v1::command_request::Command::SpecialistRequest(_))
+        )
+    {
         // Only the destination's authenticated input receipt can deduplicate these requests.
         req.idempotency_key.clear();
     }

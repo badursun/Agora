@@ -92,6 +92,9 @@ pub(crate) fn client_welcome(access: &crate::users::Access, now_ms: u64) -> v1::
     if access.role == Role::Owner && access.projects.is_none() {
         welcome
             .capabilities
+            .push(agora_protocol::handshake::TEAM_SPECIALISTS_V1.to_owned());
+        welcome
+            .capabilities
             .push(agora_protocol::handshake::BOUND_PREVIEW_FEEDBACK_V1.to_owned());
         // ADR-0039 Amendment E: only the owner of the whole hub may recover a board.
         welcome
