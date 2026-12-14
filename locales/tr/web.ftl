@@ -5531,3 +5531,7 @@ prompt-none = Sistem talimatı yok
 prompt-private = Yalnızca bu ajan için düzenle
 prompt-snapshot = Araç, devam ederken ilk talimatı koruyabilir. Değişikliği hemen uygulamak için yeni bir konuşma başlatın.
 prompt-launch-failed = Talimat doğrulanamadı veya ajan başlatılamadı. Metni, projeyi ve imzayı kontrol edin.
+install-read-version = Sürümü oku
+install-compare = Sizin sürümünüz { $from } · Sunulan sürüm { $to }
+install-older = Sunulan sürüm sizinkinden daha eski.
+install-personal-known = Yeni ajanlar sunulan kopyayı kullanacak. Sizin kopyanız bu makinede kalacak.

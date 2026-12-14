@@ -85,6 +85,24 @@ describe('installing an agent from the window', () => {
     expect(actions.install).not.toHaveBeenCalled();
   });
 
+  it('checks a personal copy again before confirming a downgrade', async () => {
+    const readVersion = vi.fn(async () => '99.10.0');
+    const actions: InstallActions = {
+      list: async () => [pkg(PLAN.action.name, 'missing', { yours: true })],
+      readVersion, plan: async () => PLAN, install: vi.fn(),
+    };
+    act(() => root.render(<InstallList machine={MACHINE} actions={actions} finished={[]} />));
+    await settle();
+    expect(readVersion).not.toHaveBeenCalled();
+    act(() => button(/^Read version$/)!.click());
+    await until('99.10.0');
+    act(() => button(/^Install$/)!.click());
+    await until('The offered version is older');
+    expect(readVersion).toHaveBeenCalledTimes(2);
+    expect(readVersion).toHaveBeenCalledWith(MACHINE.id, PLAN.action.name);
+    expect(actions.install).not.toHaveBeenCalled();
+  });
+
   it('offers going back where the list names a version below the installed one, and names that version in the plan and the send', async () => {
     const back = { ...PLAN.action, name: 'codex', version: '0.8.0', installedVersion: '0.9.0', change: 4 };
     const backPlan: InstallPlan = { action: back, hash: new Uint8Array(await crypto.subtle.digest('SHA-256', actionBytes(back) as BufferSource)) };

@@ -13,10 +13,39 @@ const CHANGE = agora.v1.AgentInstallChange;
 /** What installing asks of a machine: its list, its plan for one entry, and the install of that plan (signed by this device in the caller;
  * the answer is the machine's id for the attempt). */
 export interface InstallActions {
+  readVersion?: (node: string, kind: string) => Promise<string>;
   list: (node: string) => Promise<Package[]>;
   /** `version`: empty for the list's own; the list's version named outright to go back to it (ADR-0142 item 6). */
   plan: (node: string, name: string, version: string) => Promise<InstallPlan>;
   install: (node: string, plan: InstallPlan, version: string) => Promise<string>;
+}
+
+// Compare complete numeric releases only. A vendor suffix may change precedence.
+function olderOffer(installed: string, offered: string): boolean | undefined {
+  const numeric = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/;
+  const have = installed.match(numeric);
+  const next = offered.match(numeric);
+  if (!have || !next) return undefined;
+  for (let i = 1; i <= 3; i++) {
+    if (Number(have[i]) !== Number(next[i])) return Number(have[i]) > Number(next[i]);
+  }
+  return false;
+}
+
+function PersonalVersion({ actions, node, kind }: { actions: InstallActions; node: string; kind: string }) {
+  const [version, setVersion] = useState<string>();
+  const [reading, setReading] = useState(false);
+  if (!actions.readVersion) return null;
+  const read = async () => {
+    setReading(true);
+    try { setVersion(await actions.readVersion!(node, kind)); }
+    catch { setVersion(''); }
+    finally { setReading(false); }
+  };
+  return <span className="flex flex-wrap items-center gap-1 text-xs">
+    {version !== undefined && <bdi>{version ? t('self-update-last-version', {version: plainText(version, 64)}) : t('self-update-fact-version-unknown')}</bdi>}
+    <Button size="sm" disabled={reading} onClick={() => void read()}>{t(reading ? 'self-update-reading-versions' : 'install-read-version')}</Button>
+  </span>;
 }
 
 const STATE_TONE: Record<string, 'finished' | 'accent' | 'danger' | 'idle' | 'plain'> = {
@@ -61,6 +90,7 @@ export function InstallList({ machine, actions, finished, onList, reload = 0 }: 
                 <span className="truncate font-medium">{plainText(p.display || p.name, 40)}</span>
                 <span className="text-xs text-muted">{t(p.yours && p.state === 'missing' ? 'install-personal-offer' : 'install-row-detail', { publisher: plainText(p.publisher, 32), version: plainText(p.version, 24) })}
                   {p.yours && p.state !== 'missing' && <> · {t('install-row-yours')}</>}</span>
+                {p.yours && p.state === 'missing' && <PersonalVersion key={JSON.stringify([machine.id, p.name, reload, asked])} node={machine.id} kind={p.name} actions={actions} />}
               </span>
               {p.yours && p.state === 'missing' ? <Pill tone="finished">{t('install-personal')}</Pill>
                 : <Pill tone={STATE_TONE[p.state] ?? 'plain'}>{t(`install-state-${p.state}`, { version: plainText(p.installedVersion, 24) })}</Pill>}
@@ -91,6 +121,20 @@ export function InstallDialog({ machine, pkg, goBack, actions, finished, onClose
   // signature.
   const goingBack = !!goBack;
   const [plan, setPlan] = useState<InstallPlan | undefined>(initial);
+  const personal = pkg.yours && pkg.state === 'missing';
+  const [current, setCurrent] = useState<{node: string; kind: string; version: string}>();
+  const version = current?.node === machine.id && current.kind === pkg.name ? current.version : undefined;
+  const reading = personal && !!actions.readVersion && version === undefined;
+  const older = version && plan ? olderOffer(version, plan.action.version) : undefined;
+  useEffect(() => {
+    if (!personal || !actions.readVersion) return;
+    let live = true;
+    const finish = (version: string) => {
+      if (live) setCurrent({node: machine.id, kind: pkg.name, version});
+    };
+    actions.readVersion(machine.id, pkg.name).then(finish, () => finish(''));
+    return () => { live = false; };
+  }, [actions, machine.id, pkg.name, personal]);
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [installId, setInstallId] = useState<string>();
@@ -115,7 +159,7 @@ export function InstallDialog({ machine, pkg, goBack, actions, finished, onClose
   }, [plan, installId]);
   const done = installId ? finished.find((f) => f.node === machine.id && f.installId === installId) : undefined;
   const install = async () => {
-    if (!plan || busyRef.current) return;
+    if (!plan || reading || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setFailure(undefined);
@@ -187,7 +231,12 @@ export function InstallDialog({ machine, pkg, goBack, actions, finished, onClose
           ) : (
             <>
               <KeyValue items={facts} />
-              {pkg.yours && pkg.state === 'missing' && <p className="m-0 text-sm font-medium">{t('install-personal-switch')}</p>}
+              {personal && <div role="status" className="grid gap-1 text-sm font-medium">
+                {reading && <span>{t('self-update-reading-versions')}</span>}
+                {version && <bdi>{t('install-compare', { from: plainText(version, 64), to: plainText(plan.action.version, 64) })}</bdi>}
+                {older && <span className="text-danger">{t('install-older')}</span>}
+                <span>{t(older === undefined ? 'install-personal-switch' : 'install-personal-known')}</span>
+              </div>}
               {tree && a && (
                 <details className="install-files" data-install-files>
                   <summary className="install-files__head">
@@ -207,7 +256,7 @@ export function InstallDialog({ machine, pkg, goBack, actions, finished, onClose
               <p className="m-0 text-xs text-muted">{t('install-running-agents')}</p>
               <div className="flex flex-wrap justify-end gap-2">
                 <Button data-keep disabled={busy} onClick={onClose}>{t('install-not-now')}</Button>
-                <Button variant="primary" disabled={busy} onClick={() => void install()}>
+                <Button variant="primary" disabled={busy || reading} onClick={() => void install()}>
                   <Icon name="download" className="size-3.5" />{t(back ? 'install-go-back' : updating ? 'install-update' : 'install-install', { version: plainText(plan?.action.version ?? pkg.version, 24) })}
                 </Button>
               </div>

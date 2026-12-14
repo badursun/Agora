@@ -49,7 +49,7 @@ import { packagesOf, planOf, signInstall } from './net/agentInstall';
 import { settleInstalls, startInstall } from './net/installing';
 import type { InstallActions } from './components/AgentInstall';
 import type { SelfUpdateActions } from './components/AgentSelfUpdate';
-import { planOf as selfUpdatePlanOf, signSelfUpdate } from './net/agentSelfUpdate';
+import { planOf as selfUpdatePlanOf, planHolds as selfUpdatePlanHolds, signSelfUpdate } from './net/agentSelfUpdate';
 import type { WorkspaceActions } from './components/WorkspaceCleanup';
 import { StartAgent, readyName, type KindChoice } from './components/StartAgent';
 import { ApprovalTrustProvider, type TrustHintProps } from './components/TrustHint';
@@ -497,6 +497,13 @@ export function App() {
   } : undefined), [api, device]);
   // ADR-0142: a machine's list of agents it can install, its plan for one, and the install at this device's signature over that plan.
   const installActions = useMemo<InstallActions | undefined>(() => (api && device ? {
+    readVersion: async (node, kind) => {
+      const ok = await api.command(node, { agentSelfUpdatePlan: { kind, check: false, allowWhileRunning: false } });
+      const plan = selfUpdatePlanOf(ok.agentSelfUpdatePlan);
+      if (!plan || plan.action.kind !== kind || plan.action.check || plan.action.allowWhileRunning
+          || !(await selfUpdatePlanHolds(node, plan))) return '';
+      return plan.action.fromVersion;
+    },
     list: async (node) => {
       // ADR-0142 Amendment C: this window shows a tree's files before it signs, so a tree entry may be offered to it.
       const ok = await api.command(node, { agentPackageList: { tree: true } });

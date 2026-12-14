@@ -45,7 +45,11 @@ the same entries when you search from elsewhere in the window.
   agent" (ADR-0092), Helper's suggested ones first and marked "Suggested for Helper" (ADR-0096 decision 7). On a machine that installs
   from a signed list its owner kept there (`agora agent source add`; it offers `agents.install`), **Install on this machine** comes first
   (owner only, ADR-0142): each entry of that list with how it stands there (not installed, a version installed, installed, not for this
-  machine) and **Install** or **Update** where it helps. That opens the machine's own plan (agent, publisher, version, from where, where
+  machine) and **Install** or **Update** where it helps. A personal installation is marked **Installed by you**. **Read version**
+  asks for a local updater plan without running the update. Opening **Install** asks again before confirmation. It compares the
+  detected version with the offered one and warns when the offer is older. If either version is unknown or cannot be compared,
+  the window warns that the offered copy may be older. New agents use the offered copy after installation.
+  **Install** or **Update** opens the machine's own plan (agent, publisher, version, from where, where
   it goes, how the download is checked) with **Not now** focused; the window signs only a plan whose hash it computed itself from the
   fields shown, and says how the install ended (`settings-agent-install-*.png`). Where the list names a version below the one installed
   (the publisher withdrew a release), **Go back to X** opens the same plan marked as going back (`settings-agent-go-back-*.png`). Where the

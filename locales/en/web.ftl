@@ -5782,3 +5782,7 @@ prompt-none = No system prompt
 prompt-private = Edit for this agent only
 prompt-snapshot = The tool may keep the original prompt when continuing. Start a new conversation to apply a change immediately.
 prompt-launch-failed = Could not verify or start with this prompt. Check the text, project and signature.
+install-read-version = Read version
+install-compare = Your version { $from } · Offered version { $to }
+install-older = The offered version is older than yours.
+install-personal-known = New agents will use the offered copy. Your copy stays on this machine.

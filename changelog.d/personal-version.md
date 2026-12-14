@@ -1,0 +1,1 @@
+- Read the version of a personal agent installation and see a warning before switching to an older offered copy.
