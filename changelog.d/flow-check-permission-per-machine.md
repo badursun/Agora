@@ -1,1 +1,0 @@
-- Flow setup identifies machines that can receive work and need check permission even when another agent in the same role can run checks.

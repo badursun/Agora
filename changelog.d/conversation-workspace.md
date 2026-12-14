@@ -1,2 +1,0 @@
-- Search loaded questions and replies, scrub through them, expand the editor and check context and plan usage in Conversation. Returning from Terminal restores an unsent personal draft within the same connection (ADR-0168).
-- Choose a specialist brief and edit its instructions when starting a role from Team or Set up a flow. Role badges show icons even in narrow panes (ADR-0155).

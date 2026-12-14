@@ -1,1 +1,0 @@
-- Project owners can create specialist roles with a badge and instructions in Team and assign them to running agents with a matching base role. Team and Flow can reuse the brief at launch. Flow lists current specialties beside agent names (ADR-0185).

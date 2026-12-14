@@ -1,1 +1,0 @@
-- Show whether a checked agent is current or has a newer version available when its updater reports one. In Update all agents, you can limit the batch to confirmed updates.

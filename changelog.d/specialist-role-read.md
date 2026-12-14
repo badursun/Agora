@@ -1,1 +1,0 @@
-- Agents can request their current specialist instructions through `team_role` with `include_specialist` enabled. The brief is available only to the assigned run (ADR-0185).

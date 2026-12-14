@@ -6,6 +6,36 @@ Each release lists what a person using Agora can now do. The reasons are in `doc
 
 _Nothing yet._
 
+## 0.3.75
+
+- Update the hub first, then the machines: the hub serves the window, and the specialist, Conversation and update-check features need both sides on 0.3.75.
+- The board's Done column has Archive all Done…, so a board stuck at its 1,000-task limit can be cleared in one go by its owner.
+- A flow's own parked card is no longer taken again once the hub runs this version (restart the hub after updating it).
+- The hub's store stays at version 28: going back to 0.3.74 needs no backup.
+- The desktop app still updates separately from `agora update`: from the installer beside this release, or with
+  `install.sh --desktop` / `install.ps1 -Desktop`.
+- The Done column has Archive all Done… for the owner of a shared board: one confirmation, then every Done task goes to the archive one after another with progress, stopping at the first refusal (t-7127).
+- A flow that takes from Blocked no longer takes again a card it parked itself; it waits until a person returns the card (t-7128).
+- Project owners can create specialist roles with a badge and instructions in Team and assign them to running agents with a matching base role. Team and Flow can reuse the brief at launch. Flow lists current specialties beside agent names (ADR-0185).
+- A narrow pane's head card hides the agent's name sooner (under 20 rem, not 17) and closes up its buttons under 14 rem, so the new Conversation button no longer leaves a sliver of the name or squeezes the grip.
+- See why direct messages are waiting beside an agent’s unread count. The agent menu lets you choose a project leader when one is missing.
+- A handoff no longer moves a task whose dependencies are unfinished, so the receiver cannot be given work the sender could not claim.
+- A folder with more than 2000 uncommitted files now keeps its held-work count when one of those files is committed, so the leader is told the right number (ADR-0173).
+- A fresh edit after a folder's held-work backlog falls below the cap no longer inherits the old backlog's age and is not reported as held for hours it has not been changed.
+- Agents can request their current specialist instructions through `team_role` with `include_specialist` enabled. The brief is available only to the assigned run (ADR-0185).
+- Flow setup lets owners select a running agent by specialty badge and read its brief before starting the flow.
+- When a member starts an agent from an untrusted browser, the window explains how to share the browser's fingerprint with the machine owner.
+- Agents can see when a teammate is busy or waiting for a pause in typing before a message can wake them.
+- Recheck the project leader’s unread message before waking a terminal agent after its first turn. Skip the wake if a hook already handled that message.
+- A hub that has stepped down for a takeover, or whose automatic-takeover lease has lapsed, no longer enrolls new machines or starts a pairing: the attempt is answered that the hub moved, and the enrollment code stays unused.
+- Open Conversation for a running terminal agent even when its tool has no structured transcript. Search and refresh saved terminal lines, then return to the live terminal (ADR-0186).
+- Show whether a checked agent is current or has a newer version available when its updater reports one. In Update all agents, you can limit the batch to confirmed updates.
+- Search loaded questions and replies, scrub through them, expand the editor and check context and plan usage in Conversation. Returning from Terminal restores an unsent personal draft within the same connection (ADR-0168).
+- Choose a specialist brief and edit its instructions when starting a role from Team or Set up a flow. Role badges show icons even in narrow panes (ADR-0155).
+- Recover a new Claude Code agent that crashes before its first input. A saved conversation still requires a successful resume.
+- Flow setup identifies machines that can receive work and need check permission even when another agent in the same role can run checks.
+- Long-running terminal apps keep clicks, dragging and scrolling after a clean node restart even when their output or window resizes exceed the recording limit (ADR-0183).
+
 ## 0.3.74
 
 - Update the hub first, then the machines: the hub serves the window and the new system-prompt and restart commands need both sides on 0.3.74.

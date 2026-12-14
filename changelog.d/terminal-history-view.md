@@ -1,1 +1,0 @@
-- Open Conversation for a running terminal agent even when its tool has no structured transcript. Search and refresh saved terminal lines, then return to the live terminal (ADR-0186).

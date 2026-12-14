@@ -1,1 +1,0 @@
-- Recheck the project leader’s unread message before waking a terminal agent after its first turn. Skip the wake if a hook already handled that message.

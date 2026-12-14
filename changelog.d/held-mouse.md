@@ -1,1 +1,0 @@
-- Long-running terminal apps keep clicks, dragging and scrolling after a clean node restart even when their output or window resizes exceed the recording limit (ADR-0183).

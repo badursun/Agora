@@ -1,1 +1,0 @@
-- A handoff no longer moves a task whose dependencies are unfinished, so the receiver cannot be given work the sender could not claim.
