@@ -1126,13 +1126,32 @@ pub fn open_read_beneath_no_follow(
     }
 }
 
+/// Read a previously private file only while its open handle still has the expected owner,
+/// a single name and private access. Never repair permissions on an exposed key to reuse it.
+pub fn read_private_file(path: &std::path::Path, max: u64) -> io::Result<Vec<u8>> {
+    let file = open_read_no_follow(path)?;
+    #[cfg(unix)]
+    let private = unix::private_file(&file)?;
+    #[cfg(windows)]
+    let private = windows::private_file(&file)?;
+    #[cfg(not(any(unix, windows)))]
+    let private = false;
+    if !private {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    read_bounded_file(file, max)
+}
+
 /// The contents of the regular file at `path`, at most `max` bytes, opened once with [`open_read_no_follow`]: a link at the last
 /// component, a FIFO, a device or a folder there is refused (checked on the open handle, so a swap after a look at the path does not
 /// matter), never waited on, and a file longer than `max` (a sparse file costs no disk) is refused without being read past `max`.
 /// For small files another user or an agent may write, such as git's link files.
 pub fn read_small_regular_file_no_follow(path: &std::path::Path, max: u64) -> io::Result<Vec<u8>> {
+    read_bounded_file(open_read_no_follow(path)?, max)
+}
+
+fn read_bounded_file(file: std::fs::File, max: u64) -> io::Result<Vec<u8>> {
     use std::io::Read;
-    let file = open_read_no_follow(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(io::Error::new(

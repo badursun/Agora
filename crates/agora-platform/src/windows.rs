@@ -476,6 +476,63 @@ fn owned_by_this_user(file: &std::fs::File) -> io::Result<bool> {
         || crate::winconfine::current_owner_sid_text().is_ok_and(|o| o == sid))
 }
 
+/// Require exactly the DACL used by write_private. Compare the system's normalised SDDL for
+/// both descriptors so a null ACL, inherited access or an extra grant cannot pass.
+pub(crate) fn private_file(file: &std::fs::File) -> io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+
+    fn dacl(sd: &Descriptor) -> io::Result<Vec<u16>> {
+        let mut text = null_mut();
+        let mut len = 0;
+        // SAFETY: sd is a live security descriptor. The system allocates the result.
+        if unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd.0,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                &mut len,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: the conversion returned len wide characters, released once after copying.
+        let result = unsafe { std::slice::from_raw_parts(text, len as usize) }.to_vec();
+        unsafe { LocalFree(text.cast()) };
+        Ok(result)
+    }
+
+    if link_facts(file)? != (1, false) || !file.metadata()?.is_file() || !owned_by_this_user(file)?
+    {
+        return Ok(false);
+    }
+    let mut sd = null_mut();
+    let mut acl = null_mut();
+    // SAFETY: the open handle stays live. Descriptor owns the returned allocation.
+    let err = unsafe {
+        GetSecurityInfo(
+            file.as_raw_handle() as HANDLE,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            &mut acl,
+            null_mut(),
+            &mut sd,
+        )
+    };
+    if err != 0 {
+        return Err(os_error(err));
+    }
+    let actual = Descriptor(sd);
+    Ok(!acl.is_null() && dacl(&actual)? == dacl(&owner_only_descriptor(false)?)?)
+}
+
 /// [`set_owner_only`] through an open handle (opened with `WRITE_DAC`), so it applies to exactly the file that was checked.
 fn set_owner_only_handle(file: &std::fs::File, inherit: bool) -> io::Result<()> {
     use std::os::windows::io::AsRawHandle;
@@ -2946,10 +3003,12 @@ mod tests {
         let private = dir.join("private.tmp");
         let f = create_private_new(&private, 0).unwrap();
         let a = acl(&private);
+        drop(f);
+        assert!(crate::read_private_file(&private, 1024).is_ok());
+        assert!(crate::read_private_file(&plain, 1024).is_err());
         assert!(!a.contains("Everyone"), "{a}");
         assert!(!a.contains("(I)"), "inherited entries: {a}");
         assert!(a.contains("SYSTEM"), "{a}");
-        drop(f);
         // Exclusive: an existing name is never opened.
         assert!(create_private_new(&private, 0).is_err());
         let _ = std::fs::remove_dir_all(&dir);

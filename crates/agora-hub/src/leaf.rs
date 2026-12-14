@@ -1,6 +1,6 @@
 //! The hub's own TLS certificate and the names it carries (docs/specs/pairing.md section 5b).
 //!
-//! [`Leaf`] issues the hub's server leaf from the hub's CA with the names [`crate::names::select`] picks, at start and again at every
+//! [`Leaf`] loads or issues the hub's server leaf from the hub's CA with the names [`crate::names::select`] picks, at start and again at every
 //! `agora pair open`. When the names the hub is reachable at are not all in the leaf (a new address from DHCP, a second network card) it
 //! issues a new leaf from the **same CA** (so the CA fingerprint and every enrolled node stay as they are), puts it in the listener's
 //! [`TlsSlot`] and writes it to `server-cert.pem`; connections accepted from then on use it, open connections keep theirs. When that
@@ -34,6 +34,43 @@ pub trait Provision: Send + Sync {
 /// atomically and owner-only through `agora-platform`).
 pub type Persist = Box<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;
 
+/// ADR-0184: private storage for a generated certificate and key. Never send the key to the certificate-only writer.
+pub type SavePair = Box<dyn Fn(&str, &str) -> std::io::Result<()> + Send + Sync>;
+
+/// A cached pair must pass normal TLS server verification under the current authority. The acceptor checks key agreement.
+fn reusable(ca: &Ca, names: &[String], cert: &str, key: &str) -> Option<()> {
+    use rustls::client::{danger::ServerCertVerifier, WebPkiServerVerifier};
+    use rustls::pki_types::{pem::PemObject, CertificateDer, ServerName, UnixTime};
+    use std::sync::Arc;
+    let now = UnixTime::now();
+    if cert_not_after_secs(cert).ok()?
+        <= i64::try_from(now.as_secs()).ok()? + crate::ca::EXPIRY_WARN_DAYS * 86400
+        || crate::ca::cert_names(cert).ok()? != names
+        || !cert.starts_with("-----BEGIN CERTIFICATE-----")
+        || cert.matches("-----BEGIN ").count() != 1
+        || !cert.trim_end().ends_with("-----END CERTIFICATE-----")
+    {
+        return None;
+    }
+    let mut roots = rustls::RootCertStore::empty();
+    roots
+        .add(CertificateDer::from_pem_slice(ca.cert_pem().as_bytes()).ok()?)
+        .ok()?;
+    let verifier = WebPkiServerVerifier::builder_with_provider(
+        Arc::new(roots),
+        Arc::new(rustls::crypto::ring::default_provider()),
+    )
+    .build()
+    .ok()?;
+    let der = CertificateDer::from_pem_slice(cert.as_bytes()).ok()?;
+    let name = ServerName::try_from(names.first()?.as_str()).ok()?;
+    verifier
+        .verify_server_cert(&der, &[], &name, &[], now)
+        .ok()?;
+    acceptor_with(&served(cert, ca.cert_pem()), key, ca.cert_pem(), true).ok()?;
+    Some(())
+}
+
 type Interfaces = Box<dyn Fn() -> Result<Vec<Iface>, String> + Send + Sync>;
 /// More owner names, asked for again at every `provision` (a file the owner's tools write while the hub runs). Every name in it must
 /// already be checked ([`crate::names::checked_name`]).
@@ -55,7 +92,7 @@ pub struct Leaf {
     host: HostName,
     interfaces: Interfaces,
     /// Keeps `server-cert.pem` up to date (`agora doctor` reads it), when there is such a place.
-    persist: Option<Persist>,
+    persist: Option<SavePair>,
     /// Names added while the hub runs (`agora remote tailscale`); read at every `provision`.
     extra: Option<Extra>,
     /// ADR-0086 step 3: the CA before a takeover, also trusted for client certificates until its window ends (each such certificate
@@ -80,6 +117,20 @@ impl Leaf {
         interfaces: Interfaces,
         persist: Option<Persist>,
     ) -> Result<(Self, Option<NamesFailure>), String> {
+        let save = persist.map(|write| -> SavePair { Box::new(move |cert, _| write(cert)) });
+        Self::start_cached(ca, configured, listen, host, interfaces, save, None)
+    }
+
+    /// Like `start`, with optional owner-private storage for the generated pair (ADR-0184).
+    pub fn start_cached(
+        ca: Ca,
+        configured: Vec<String>,
+        listen: IpAddr,
+        host: HostName,
+        interfaces: Interfaces,
+        persist: Option<SavePair>,
+        cached: Option<(String, String)>,
+    ) -> Result<(Self, Option<NamesFailure>), String> {
         let (names, failure) = match wanted(&configured, &host, listen, &interfaces) {
             Ok(n) => (n, None),
             Err(f) if f.reason == "interfaces" => {
@@ -94,13 +145,17 @@ impl Leaf {
             }
             Err(f) => return Err(format!("{}: {}", f.reason, f.names.join(", "))),
         };
-        let (cert, key) = ca.issue_server(&names).map_err(|e| e.to_string())?;
+        let (cert, key) =
+            match cached.filter(|(cert, key)| reusable(&ca, &names, cert, key).is_some()) {
+                Some(pair) => pair,
+                None => ca.issue_server(&names).map_err(|e| e.to_string())?,
+            };
         let hash = leaf_hash(&cert).map_err(|e| e.to_string())?;
         let not_after_secs = cert_not_after_secs(&cert).map_err(|e| e.to_string())?;
         let acceptor = acceptor_with(&served(&cert, ca.cert_pem()), &key, ca.cert_pem(), true)
             .map_err(|e| e.to_string())?;
         if let Some(save) = &persist {
-            save(&cert).map_err(|e| format!("server-cert.pem: {e}"))?;
+            save(&cert, &key).map_err(|e| format!("server-cert.pem: {e}"))?;
         }
         let leaf = Self {
             ca,
@@ -160,7 +215,7 @@ impl Leaf {
         cur.not_after_secs = not_after_secs;
         drop(cur);
         if let Some(save) = &self.persist {
-            save(&cert).map_err(|e| format!("server-cert.pem: {e}"))?;
+            save(&cert, &key).map_err(|e| format!("server-cert.pem: {e}"))?;
         }
         Ok(self)
     }
@@ -206,7 +261,7 @@ impl Leaf {
         cur.not_after_secs = not_after_secs;
         drop(cur);
         if let Some(save) = &self.persist {
-            if let Err(e) = save(&cert) {
+            if let Err(e) = save(&cert, &key) {
                 crate::metrics::saturating_add(&self.persist_failures, 1);
                 crate::log_line!(
                     "warn: the hub's new certificate is in use but server-cert.pem could not be written: {e}"
@@ -277,7 +332,7 @@ impl Leaf {
         cur.hash = hash;
         cur.not_after_secs = not_after_secs;
         if let Some(save) = &self.persist {
-            if let Err(e) = save(&cert) {
+            if let Err(e) = save(&cert, &key) {
                 crate::metrics::saturating_add(&self.persist_failures, 1);
                 crate::log_line!(
                     "warn: the hub's new certificate is in use but server-cert.pem could not be written: {e}"
@@ -373,7 +428,7 @@ impl Provision for Leaf {
         .map_err(|_| failed())?;
         // Saved before it is switched on: when the file cannot be written nothing changes and the owner is told.
         if let Some(save) = &self.persist {
-            save(&cert).map_err(|_| NamesFailure {
+            save(&cert, &key).map_err(|_| NamesFailure {
                 reason: "write",
                 names: names.clone(),
             })?;
@@ -795,6 +850,54 @@ mod tests {
         assert!(
             handshake(&late, &later_pem, &cert, &key).await.is_err(),
             "started after the window"
+        );
+    }
+
+    #[test]
+    fn only_a_current_matching_pair_survives_restart() {
+        let ca = Ca::generate("restart").unwrap();
+        let names = vec!["localhost".to_string(), "127.0.0.1".to_string()];
+        let pair = ca.issue_server(&names).unwrap();
+        let hash = leaf_hash(&pair.0).unwrap();
+        let restart = |cert: String, key: String| {
+            let copy = Ca::from_pem(ca.cert_pem(), &ca.key_pem()).unwrap();
+            Leaf::start_cached(
+                copy,
+                vec![],
+                "127.0.0.1".parse().unwrap(),
+                Box::new(|| None),
+                Box::new(|| Ok(vec![])),
+                None,
+                Some((cert, key)),
+            )
+            .unwrap()
+            .0
+            .hash()
+        };
+        assert_eq!(restart(pair.0.clone(), pair.1.clone()), hash);
+        let other = Ca::generate("restart")
+            .unwrap()
+            .issue_server(&names)
+            .unwrap();
+        assert_ne!(
+            restart(other.0.clone(), other.1.clone()),
+            leaf_hash(&other.0).unwrap()
+        );
+        assert_ne!(restart(pair.0.clone(), other.1), hash);
+        assert_ne!(restart(pair.0.clone(), String::new()), hash);
+        let changed = ca.issue_server(&["example.com".into()]).unwrap();
+        assert_ne!(
+            restart(changed.0.clone(), changed.1),
+            leaf_hash(&changed.0).unwrap()
+        );
+        let short = Ca::from_pem(ca.cert_pem(), &ca.key_pem())
+            .unwrap()
+            .with_lifetime_for_tests(std::time::Duration::from_secs(60))
+            .issue_server(&names)
+            .unwrap();
+        assert_ne!(
+            restart(short.0.clone(), short.1),
+            leaf_hash(&short.0).unwrap()
         );
     }
 

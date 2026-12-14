@@ -1,0 +1,1 @@
+- A hub restart keeps its valid server certificate when its names and authority still match, so a browser can reconnect during an update (#1293).

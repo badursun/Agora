@@ -905,7 +905,22 @@ pub(crate) fn new_leaf(
             all_names.push(n);
         }
     }
-    agora_hub::leaf::Leaf::start(
+    // ADR-0184: the certificate-only file remains the public diagnostic copy. A missing or
+    // different copy (including an interrupted rotation) forces a fresh pair.
+    let pair = dir.join("server-pair.json");
+    let file = dir.join("server-cert.pem");
+    let cached = if persist {
+        (|| {
+            let bytes = agora_platform::read_private_file(&pair, 128 * 1024).ok()?;
+            let (cert, key): (String, String) = serde_json::from_slice(&bytes).ok()?;
+            let published =
+                agora_platform::read_small_regular_file_no_follow(&file, 64 * 1024).ok()?;
+            (published == cert.as_bytes()).then_some((cert, key))
+        })()
+    } else {
+        None
+    };
+    agora_hub::leaf::Leaf::start_cached(
         ca,
         all_names,
         listen,
@@ -924,11 +939,14 @@ pub(crate) fn new_leaf(
                 })
                 .map_err(|e| e.to_string())
         }),
-        persist.then(|| -> agora_hub::leaf::Persist {
-            let file = dir.join("server-cert.pem");
-            // Atomic and owner-only, like the other files of the hub's folder.
-            Box::new(move |pem| agora_platform::write_private(&file, pem.as_bytes()))
+        persist.then(|| -> agora_hub::leaf::SavePair {
+            Box::new(move |pem, key| {
+                let bytes = serde_json::to_vec(&(pem, key))?;
+                agora_platform::write_private_durable(&pair, &bytes)?;
+                agora_platform::write_private(&file, pem.as_bytes())
+            })
         }),
+        cached,
     )
 }
 
@@ -5086,6 +5104,28 @@ fn link_files(
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hub_restarts_reuse_only_an_intact_published_pair() {
+        let dir = std::env::temp_dir().join(format!("leaf-reuse-{}", std::process::id()));
+        agora_platform::ensure_private_dir(&dir).unwrap();
+        let ca = Ca::generate("restart").unwrap();
+        let start = || {
+            let copy = Ca::from_pem(ca.cert_pem(), &ca.key_pem()).unwrap();
+            new_leaf(copy, &dir, "127.0.0.1".parse().unwrap(), &[], true)
+                .unwrap()
+                .0
+                .hash()
+        };
+        let original = start();
+        assert_eq!(start(), original);
+        std::fs::remove_file(dir.join("server-cert.pem")).unwrap();
+        let next = start();
+        assert_ne!(next, original);
+        agora_platform::write_private(&dir.join("server-cert.pem"), b"stale").unwrap();
+        assert_ne!(start(), next);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// ADR-0086 Amendment E (t-3558 S4b): the hub reads an offer only from a regular file of its own user that no other can write, at
     /// most `MAX_BYTES`, never through a link; no file is no offer.

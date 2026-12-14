@@ -1878,6 +1878,27 @@ pub(crate) fn open_private_at(
     Ok(file)
 }
 
+pub(crate) fn private_file(file: &File) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = file.metadata()?;
+    Ok(meta.is_file()
+        && meta.nlink() == 1
+        && meta.mode() & 0o077 == 0
+        && !crate::others_can_write(&meta))
+}
+
+#[test]
+fn a_readable_private_cache_is_discarded_without_changing_its_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::temp_dir().join(format!("owner-read-{}", std::process::id()));
+    crate::write_private(&path, b"example").unwrap();
+    assert_eq!(crate::read_private_file(&path, 8).unwrap(), b"example");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(crate::read_private_file(&path, 8).is_err());
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o644);
+    std::fs::remove_file(path).unwrap();
+}
+
 /// See [`crate::check_own_file`].
 pub(crate) fn check_own_file(path: &std::path::Path) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
