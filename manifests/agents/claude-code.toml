@@ -2,8 +2,8 @@ kind = "claude-code"
 display_name = "Claude Code"
 # ADR-0123: who serves its models.
 provider = "anthropic"
-version = "2026.12.14.1"
-min_engine = 37
+version = "2026.12.14.2"
+min_engine = 38
 # ADR-0057: before Enter, the box between its two rules must hold the typed prompt (and only it), with the mode footer and no dialog.
 input_box = '^─{6,}(?:[^\n]*─)?\n❯[^\S\n]?((?s:.*?))\n─{20,}$'
 # t-3219: a text of more than 800 UTF-16 code units typed at once shows in the box as one `[Pasted text #N]` (no `+K lines` for a
@@ -90,6 +90,7 @@ continue = "This session was cut off by a restart of the machine or of Agora. Be
 # `--model`, `--effort` and `--dangerously-skip-permissions` apply to `claude --resume <id>` as to a new session, so `launch_args`.
 [sessions]
 id_filename = true
+append_system_prompt = true
 glob = "{config_dir}/projects/*/*.jsonl"
 config_dir = "{home}/.claude"
 id = "sessionId"

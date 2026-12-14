@@ -81,9 +81,9 @@ impl Env {
         std::fs::write(
             root.join("manifests/probe.toml"),
             format!(
-                "kind = \"probe\"\ndisplay_name = \"Probe\"\nversion = \"1\"\nmin_engine = 3\n[process]\nlaunch = {launch}\n\
+                "kind = \"probe\"\ndisplay_name = \"Probe\"\nversion = \"1\"\nmin_engine = 38\n[process]\nlaunch = {launch}\n\
                  [session]\nid_args = [\"--fake-sid\", \"{{session_id}}\"]\n[resume]\nargv = {resume}\n\
-                 [sessions]\nglob = \"{{config_dir}}/projects/*/*.jsonl\"\nconfig_dir = \"{{home}}/.probe-{name}\"\n\
+                 [sessions]\nlaunch_args = true\nappend_system_prompt = true\nglob = \"{{config_dir}}/projects/*/*.jsonl\"\nconfig_dir = \"{{home}}/.probe-{name}\"\n\
                  id = \"sessionId\"\ncwd = \"cwd\"\ntime = \"timestamp\"\n"
             ),
         )
@@ -431,6 +431,10 @@ fn signed_restart_keeps_id_and_refuses_a_stale_or_changed_plan() {
     let info = e.inspect();
     e.conversation("restart", SID, &info.path);
     let agent = e.launch(&info, SID).unwrap();
+    verify_restart(&e, &info, agent, None);
+}
+
+fn verify_restart(e: &Env, info: &v1::DirectoryInfo, agent: String, prompt: Option<&str>) {
     let stop = || {
         e.client()
             .call(Cmd::AgentStop(v1::AgentStop {
@@ -474,7 +478,7 @@ fn signed_restart_keeps_id_and_refuses_a_stale_or_changed_plan() {
         }
     };
     let restart = |p: &v1::AgentRestartPlan, new: bool, change: bool| {
-        let data = agora_node::directory::signed_list(&[
+        let mut fields = vec![
             agent.clone(),
             p.run_id.clone(),
             info.path.clone(),
@@ -486,7 +490,11 @@ fn signed_restart_keeps_id_and_refuses_a_stale_or_changed_plan() {
             "0".into(),
             p.session_id.clone(),
             u8::from(new).to_string(),
-        ]);
+        ];
+        if !p.prompt_revision.is_empty() {
+            fields.push(p.prompt_revision.clone());
+        }
+        let data = agora_node::directory::signed_list(&fields);
         let hash = agora_node::device_trust::hex(
             ring::digest::digest(&ring::digest::SHA256, data.as_bytes()).as_ref(),
         );
@@ -505,6 +513,23 @@ fn signed_restart_keeps_id_and_refuses_a_stale_or_changed_plan() {
     };
     e.wait_reports(1);
     let plan = stop();
+    if let Some(revision) = prompt {
+        assert_eq!(plan.prompt_revision, revision);
+        let mut substituted = plan.clone();
+        substituted.prompt_revision.clear();
+        assert!(restart(&substituted, true, false).is_err());
+        assert!(
+            matches!(restart(&plan, true, false).unwrap().result, Some(Ok_::AgentLaunch(r)) if r.agent_id == agent)
+        );
+        let reports = e.wait_reports(2);
+        for argv in reports {
+            assert!(argv
+                .windows(2)
+                .any(|p| p == ["--append-system-prompt", "Check syntax and tests."]));
+        }
+        assert_eq!(stop().prompt_revision, revision);
+        return;
+    }
     assert_eq!(plan.session_id, SID);
     assert_eq!(
         restart(&plan, false, true).unwrap_err().code,
@@ -531,4 +556,133 @@ fn signed_restart_keeps_id_and_refuses_a_stale_or_changed_plan() {
         .unwrap()
         .unwrap();
     assert!(restart(&fresh, true, false).is_err());
+}
+
+#[test]
+fn signed_prompt_launch_rejects_modified_text_and_pins_the_approved_revision() {
+    check_prompt_launch(false);
+    check_prompt_launch(true);
+}
+
+fn check_prompt_launch(private: bool) {
+    use agora_node::directory::signed_list;
+    use agora_protocol::share::{signed_message, Action};
+    if !supported() {
+        return;
+    }
+    let e = Env::new("prompt");
+    let info = e.inspect();
+    let item = v1::ShareItem {
+        name: "review".into(),
+        kind: v1::ShareItemKind::SystemPrompt as i32,
+        system_prompt: Some(Box::new(v1::SystemPromptDef {
+            description: "Review".into(),
+            text: "Check syntax and tests.".into(),
+        })),
+        ..Default::default()
+    };
+    let hash = agora_node::shared_items::item_hash(&item);
+    let scope = v1::ShareScope {
+        project_id: info.project_id.clone(),
+        kinds: vec!["probe".into()],
+    };
+    let now = agora_node::grants::now_ms();
+    let msg = signed_message(Action::Publish, &item.name, &hash, &scope, now);
+    let msg = if private {
+        [b"private-prompt-v1\0".as_slice(), &msg].concat()
+    } else {
+        msg
+    };
+    let signature = e
+        .key
+        .sign(&SystemRandom::new(), &msg)
+        .unwrap()
+        .as_ref()
+        .to_vec();
+    let digest = |data: &[u8]| {
+        agora_node::device_trust::hex(ring::digest::digest(&ring::digest::SHA256, data).as_ref())
+    };
+    let revision = digest(signed_list(&["browser".into(), digest(&msg)]).as_bytes());
+    let word = v1::ShareItemSigned {
+        name: item.name.clone(),
+        signer_device_id: "browser".into(),
+        item: Some(item),
+        item_hash: hash,
+        scope: Some(scope),
+        issued_ms: now,
+        signature,
+    };
+    let launch = |word: v1::ShareItemSigned, rev: &str| {
+        let key = digest(
+            signed_list(&[
+                info.project_id.clone(),
+                "probe".into(),
+                "0".into(),
+                "0".into(),
+                "0".into(),
+                "0".into(),
+                "0".into(),
+                "".into(),
+                "".into(),
+                rev.into(),
+            ])
+            .as_bytes(),
+        );
+        let authorization = e.sign(|n, t| {
+            agora_node::directory::signed_message(
+                NODE,
+                "prompt_launch",
+                &info.path,
+                &key,
+                "",
+                false,
+                false,
+                n,
+                t,
+            )
+        });
+        let launch = v1::AgentLaunch {
+            path: info.path.clone(),
+            project_id: info.project_id.clone(),
+            kind: "probe".into(),
+            authorization: Some(authorization),
+            ..Default::default()
+        };
+        e.client()
+            .call(Cmd::AgentPromptLaunch(Box::new(v1::AgentPromptLaunch {
+                launch: Some(launch),
+                prompt: Some(word),
+            })))
+            .unwrap()
+    };
+    let mut changed = word.clone();
+    changed
+        .item
+        .as_mut()
+        .unwrap()
+        .system_prompt
+        .as_mut()
+        .unwrap()
+        .text
+        .push('!');
+    assert!(launch(changed, &revision).is_err());
+    assert_eq!(
+        launch(word.clone(), "other").unwrap_err().code,
+        "approval.signature_invalid"
+    );
+    assert!(e.reports().is_empty());
+    let Some(Ok_::AgentLaunch(started)) = launch(word, &revision).unwrap().result else {
+        panic!("missing start")
+    };
+    let reports = e.wait_reports(1);
+    assert!(reports[0]
+        .windows(2)
+        .any(|p| p == ["--append-system-prompt", "Check syntax and tests."]));
+    let entry = agora_node::ledger::read_entries(&e.root.join("data"))
+        .unwrap()
+        .into_iter()
+        .find(|r| r.agent_id == started.agent_id)
+        .unwrap();
+    assert_eq!(entry.prompt_revision, revision);
+    verify_restart(&e, &info, started.agent_id, Some(&revision));
 }

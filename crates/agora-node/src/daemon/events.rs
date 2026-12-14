@@ -323,6 +323,10 @@ impl EventSink {
         self.github_receipts.get()
     }
 
+    pub(crate) fn prompt_store(&self) -> Option<&crate::shared_items::SharedItems> {
+        self.shared.get().map(AsRef::as_ref)
+    }
+
     pub fn set_shared(&self, shared: Arc<crate::shared_items::SharedItems>) {
         let _ = self.shared.set(shared);
     }

@@ -102,6 +102,7 @@ pub const CAPABILITIES: &[&str] = &[
     // ADR-0154: answers `AgentSessions` and continues a picked conversation, verified under `directory-action-v6`.
     "agent.sessions.v1",
     "agent.restart.v1",
+    "agent.prompt_launch.v1",
     agora_protocol::handshake::DEFAULT_LOGIN_V1,
     agora_protocol::handshake::BOUND_PREVIEW_FEEDBACK_V1,
     // ADR-0150: answers `AgentLastReply` from the agent's own session file.
@@ -3788,6 +3789,7 @@ fn run_local_on(
             Some(
                 command_request::Command::AgentSessions(_)
                     | command_request::Command::AgentRestart(_)
+                    | command_request::Command::AgentPromptLaunch(_)
             )
         )
     {
@@ -3915,7 +3917,8 @@ fn run_local_on(
             // itself, as the default login is.
             Some(
                 command_request::Command::AgentSessions(_)
-                | command_request::Command::AgentRestart(_),
+                | command_request::Command::AgentRestart(_)
+                | command_request::Command::AgentPromptLaunch(_),
             ) => {}
             // ADR-0142 item 4: an install only at a person's signature over the node's own plan, never a grant.
             Some(command_request::Command::AgentInstall(i)) => {
@@ -4036,6 +4039,7 @@ fn run_local_on(
                 | command_request::Command::AgentPromptBoundStatus(_)
                 | command_request::Command::AgentSessions(_)
                 | command_request::Command::AgentRestart(_)
+                | command_request::Command::AgentPromptLaunch(_)
         )
     ) || matches!(&req.command, Some(command_request::Command::AgentLaunch(a)) if !a.resume_session_id.is_empty());
     let (attempts, deadline) = match req.command {

@@ -112,6 +112,12 @@ impl Supervisor {
             *first = self.launch_program(kind, first);
         }
         argv.extend(extras.options.iter().cloned());
+        if let Some(text) = &extras.prompt {
+            if !self.accepts_prompt(kind) {
+                return Err(SupervisorError::UnknownKind(kind.into()));
+            }
+            argv.extend(["--append-system-prompt".to_string(), text.clone()]);
+        }
         argv.extend(extras.argv.iter().cloned());
         argv.extend(extras.servers.iter().cloned());
         let program = argv.first().cloned();
@@ -762,6 +768,13 @@ impl Supervisor {
             .map(|p| held_again(None, p))
             .transpose()
             .and_then(|held| {
+                if let Some(hook) = &self.restart_prompt_hook {
+                    let pinned = hook(id, &project, &kind)?;
+                    if extras.prompt.is_some() && pinned.is_none() {
+                        return Err(SupervisorError::UnknownKind(kind.clone()));
+                    }
+                    extras.prompt = pinned;
+                }
                 let plan = self
                     .plan_terminal(id, &project, &kind, &argv, &worktree, &extras)?
                     .stamped();

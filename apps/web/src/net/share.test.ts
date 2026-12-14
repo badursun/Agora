@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { toHex } from './approval';
-import { contentBytes, itemHash, parseValues, publishErrorKey, refusalWords, sharedItemsOf, sharedSourceFor, shareSignedMessage, signShareWord, skillFileFrom, validSkillPath, type ShareItemDef } from './share';
+import { promptLaunch, contentBytes, itemHash, parseValues, publishErrorKey, refusalWords, sharedItemsOf, sharedSourceFor, shareSignedMessage, signShareWord, skillFileFrom, validSkillPath, type ShareItemDef } from './share';
 
 type Vector = {
   name: string; action: 'publish' | 'remove'; item_name: string; project_id: string; kinds: string[]; issued_ms: number;
@@ -157,4 +157,18 @@ it('signs the prompt domain, description and exact text and reads it back', asyn
   expect(new TextDecoder().decode(await contentBytes(item))).toBe(expected);
   const items = sharedItemsOf({items: [{ name: item.name, kind: 3, signed: {item} }]});
   expect(items[0]?.systemPrompt).toEqual(item.systemPrompt);
+});
+
+it('a private prompt edit cannot authorize publication to the shared library', async () => {
+  const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const content = { name: 'review', kind: 'system_prompt', systemPrompt: { description: 'Check', text: 'Read' } } as const;
+  const item = { ...content, scope: { projectId: '', kinds: [] }, hash: await itemHash(content), signer: 'owner', issuedMs: 1, refused: [] };
+  const { prompt } = await promptLaunch({ id: 'owner', keys } as never, { item, edit: 'Private' }, 'p', 'cli', [], [], [], '', false);
+  const scope = { projectId: 'p', kinds: ['cli'] };
+  expect(prompt.scope).toEqual(scope);
+  const publicBytes = shareSignedMessage('publish', item.name, String(prompt.itemHash), scope, Number(prompt.issuedMs));
+  const verify = (bytes: Uint8Array) => crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' },
+    keys.publicKey, prompt.signature as BufferSource, bytes as BufferSource);
+  expect(await verify(publicBytes)).toBe(false);
+  expect(await verify(Uint8Array.from([...new TextEncoder().encode('private-prompt-v1\0'), ...publicBytes]))).toBe(true);
 });

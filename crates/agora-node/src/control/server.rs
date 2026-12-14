@@ -253,6 +253,7 @@ pub(super) fn handle_request(
             | Cmd::AgentPromptBound(_)
             | Cmd::AgentPromptBoundStatus(_)
             | Cmd::AgentRestart(_)
+            | Cmd::AgentPromptLaunch(_)
             | Cmd::AgentSessions(_)),
         ) => Some(cmd),
         Some(cmd @ Cmd::AgentLaunch(a)) if !a.resume_session_id.is_empty() => Some(cmd),

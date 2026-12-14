@@ -182,6 +182,7 @@ impl<'a> Target<'a> {
             C::TaskReviewSet(c) => Project(&c.project_id),
             C::TaskTakeBack(c) => Project(&c.project_id),
             C::AgentStart(c) => Project(&c.project_id),
+            C::AgentPromptLaunch(c) => Project(c.launch.as_ref().map_or("", |a| &a.project_id)),
             C::AgentLaunch(c) => Project(&c.project_id),
             C::AgentForget(c) => {
                 let (producer, id) = split_key(&c.agent_id).unwrap_or((&c.agent_id, ""));
@@ -279,6 +280,11 @@ impl<'a> Target<'a> {
             C::AgentPromptBound(c) => c.authorization.as_ref().map(|a| a.device_id.as_str()),
             C::AgentPromptBoundStatus(c) => c.authorization.as_ref().map(|a| a.device_id.as_str()),
             C::GrantCreate(c) => Some(c.signer_device_id.as_str()),
+            C::AgentPromptLaunch(c) => c
+                .launch
+                .as_ref()
+                .and_then(|a| a.authorization.as_ref())
+                .map(|a| a.device_id.as_str()),
             C::AgentLaunch(c) => c.authorization.as_ref().map(|a| a.device_id.as_str()),
             C::AgentResume(c) => c.authorization.as_ref().map(|a| a.device_id.as_str()),
             C::DirectoryList(c) => c.authorization.as_ref().map(|a| a.device_id.as_str()),

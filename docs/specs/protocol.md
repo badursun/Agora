@@ -4687,3 +4687,16 @@ The machine compares the whole plan again while reserving the start. Only ended,
 in ordinary folders with a known account, run identity and supported terminal kind qualify.
 A missing or held session blocks continuation. A new conversation needs its own confirmation.
 Success returns `agent_launch` with the original id. The decision gives no team role.
+
+### Selected system prompt (ADR-0182)
+
+With `agent.prompt_launch.v1` and `AgentKind.system_prompt`, an owner may send
+`AgentPromptLaunch` on a fresh start in the selected folder. The signed
+`prompt_launch` request binds the launch choices and the exact signed item revision.
+The node verifies the item, project, kind and local policy separately. A private edit
+is scoped to this project and kind and is never published. The node stores a private
+copy by revision. Only the revision enters the ledger and `AgentRestartPlan`.
+Continuations verify the saved copy again and fail if it is missing or no longer
+trusted. Updating the library leaves earlier conversations on their saved revision.
+A tool may also retain instructions from the original conversation.
+Private edits sign the publication statement prefixed with the ASCII bytes `private-prompt-v1` and a NUL. Only the launch and saved revision verifiers accept that domain.

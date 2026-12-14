@@ -839,6 +839,40 @@ impl Grants {
         self.account_query("sessions", &q.path, &q.kind, q.authorization.as_ref(), now)
     }
 
+    /// ADR-0182. A grant cannot substitute for either the signed item or the owner's launch decision.
+    pub(crate) fn prompt_launch_action(
+        &self,
+        a: &v1::AgentLaunch,
+        revision: &str,
+        now: u64,
+    ) -> Result<(), Error> {
+        let settings = a
+            .settings
+            .iter()
+            .flat_map(|s| [s.id.clone(), s.value.clone()])
+            .collect::<Vec<_>>();
+        let data = crate::directory::signed_list(&[
+            a.project_id.clone(),
+            a.kind.clone(),
+            u8::from(a.separate_worktree).to_string(),
+            u8::from(a.accept_identity_change).to_string(),
+            crate::directory::signed_list(&a.launch_options),
+            crate::directory::signed_list(&a.confirmed_launch_options),
+            crate::directory::signed_list(&settings),
+            a.account_id.clone(),
+            a.resume_session_id.clone(),
+            revision.to_string(),
+        ]);
+        let hash = ring::digest::digest(&ring::digest::SHA256, data.as_bytes());
+        self.account_query(
+            "prompt_launch",
+            &a.path,
+            &crate::device_trust::hex(hash.as_ref()),
+            a.authorization.as_ref(),
+            now,
+        )
+    }
+
     /// ADR-0179. Bind the complete plan and explicit choice to an owner signature.
     pub fn restart_action(&self, q: &v1::AgentRestart, now: u64) -> Result<(), Error> {
         let Some(p) = &q.plan else {
@@ -855,7 +889,7 @@ impl Grants {
             .iter()
             .flat_map(|s| [s.id.clone(), s.value.clone()])
             .collect::<Vec<_>>();
-        let data = crate::directory::signed_list(&[
+        let mut fields = vec![
             p.agent_id.clone(),
             p.run_id.clone(),
             p.path.clone(),
@@ -867,7 +901,11 @@ impl Grants {
             u8::from(p.skips_permissions).to_string(),
             p.session_id.clone(),
             u8::from(q.new_session).to_string(),
-        ]);
+        ];
+        if !p.prompt_revision.is_empty() {
+            fields.push(p.prompt_revision.clone());
+        }
+        let data = crate::directory::signed_list(&fields);
         let digest = ring::digest::digest(&ring::digest::SHA256, data.as_bytes());
         self.account_query(
             "restart",
@@ -1016,7 +1054,7 @@ impl Grants {
             || kind.len() > 64
             || kind.contains('\0')
             // Sessions name a folder, restarts name a local agent.
-            || path.is_empty() == matches!(operation, "sessions" | "restart_plan" | "restart")
+            || path.is_empty() == matches!(operation, "sessions" | "restart_plan" | "restart" | "prompt_launch")
             || path.len() > 4096
             || path.contains('\0')
             || a.nonce.len() != 32

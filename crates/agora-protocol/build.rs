@@ -30,6 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // fields), so `CommandOk.team` and every `CommandRequest` stay as small as they were.
     // t-3205 S11: so is the leader's hand-on (the same grant), on a dispatch and on a checkpoint probe.
     prost_build::Config::new()
+        .boxed(".agora.v1.CommandRequest.command.agent_prompt_launch")
         .boxed(".agora.v1.ShareItem.system_prompt")
         .boxed(".agora.v1.AgentInstallPlanResult.action")
         .boxed(".agora.v1.CommandOk.result.project_quota_view")

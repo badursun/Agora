@@ -910,6 +910,86 @@ impl SharedItems {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Recheck both signatures and the node's policy, even when reading an older pinned revision.
+    pub(crate) fn checked_prompt(
+        &self,
+        grants: &crate::grants::Grants,
+        word: &ShareItemSigned,
+        project: &str,
+        kind: &str,
+        pinned: bool,
+    ) -> Option<(String, String)> {
+        let now = crate::daemon::now_ms();
+        let scope = word.scope.as_ref()?;
+        let prompt = word.item.as_ref()?.system_prompt.as_ref()?;
+        if !covers(scope, project, kind)
+            || word.issued_ms == 0
+            || word.issued_ms > now.saturating_add(300_000)
+        {
+            return None;
+        }
+        let (policy, latest) = {
+            let st = self.st();
+            if !pinned && st.replaced(word) {
+                return None;
+            }
+            (st.policy.clone(), st.newest.get(&word.name).copied())
+        };
+        let mut data = Vec::new();
+        judge(
+            word,
+            if pinned { None } else { latest },
+            &policy,
+            |device, msg, sig| {
+                let verify = |bytes: &[u8]| {
+                    grants.owner_signed(device, bytes, sig, now).is_ok()
+                        && (self.vouch)(device, bytes, sig, now)
+                };
+                // Only a launch or its saved copy may use the private signature domain.
+                if verify(msg) {
+                    data = msg.to_vec();
+                    return true;
+                }
+                data = [b"private-prompt-v1\0".as_slice(), msg].concat();
+                verify(&data)
+            },
+        )
+        .ok()?;
+        let revision = sha256_hex(
+            crate::directory::signed_list(&[word.signer_device_id.clone(), sha256_hex(&data)])
+                .as_bytes(),
+        );
+        Some((revision, prompt.text.clone()))
+    }
+
+    pub(crate) fn pin_prompt(&self, revision: &str, word: &ShareItemSigned) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        agora_platform::write_private(
+            &self.dir.join(format!("{revision}.prompt")),
+            &word.encode_to_vec(),
+        )
+    }
+
+    pub(crate) fn pinned_prompt(
+        &self,
+        grants: &crate::grants::Grants,
+        revision: &str,
+        project: &str,
+        kind: &str,
+    ) -> Option<String> {
+        if revision.len() != 64 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let data = agora_platform::read_small_regular_file_no_follow(
+            &self.dir.join(format!("{revision}.prompt")),
+            32768,
+        )
+        .ok()?;
+        let word = ShareItemSigned::decode(data.as_slice()).ok()?;
+        let (actual, text) = self.checked_prompt(grants, &word, project, kind, true)?;
+        (actual == revision).then_some(text)
+    }
+
     /// The hub link, set when it is up (the list is asked at the next tick).
     pub fn set_link(&self, link: Arc<crate::uplink_client::MeshOut>) {
         *self.link.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);

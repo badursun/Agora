@@ -150,6 +150,7 @@ pub(super) fn restart_plan(
     let can_continue = (e.launch_options.is_empty() && e.launch_settings.is_empty())
         || sup.picked_session_keeps_options(&e.kind);
     Ok(v1::AgentRestartPlan {
+        prompt_revision: e.prompt_revision,
         agent_id: e.agent_id,
         run_id: crate::ledger::run_hex(&e.run.ok_or_else(unavailable)?),
         path: e.folder,

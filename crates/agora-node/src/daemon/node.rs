@@ -856,6 +856,25 @@ impl Node {
                 .set_restart_shared_hook(Box::new(move |id, project, kind, layout| {
                     for_restart.prune_for_restart(id.as_str(), project, kind, layout);
                 }));
+            // The holder preserves the process but not its launch arguments. Revalidate the original
+            // revision before each automatic restart, including the first after a handoff.
+            let pins = Arc::clone(&shared);
+            let records = Arc::clone(&ledger);
+            let owners = Arc::clone(&grants);
+            supervisor
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .restart_prompt_hook = Some(Box::new(move |id, project, kind| {
+                let Some(e) = records
+                    .get(id.as_str())
+                    .filter(|e| !e.prompt_revision.is_empty())
+                else {
+                    return Ok(None);
+                };
+                pins.pinned_prompt(&owners, &e.prompt_revision, project, kind)
+                    .map(Some)
+                    .ok_or_else(|| crate::supervisor::SupervisorError::UnknownKind(kind.into()))
+            }));
             events.set_shared(Arc::clone(&shared));
             // ADR-0133 decision 4: the bridge reaches the network from the agent's own process, so not for an agent kept off it.
             shared.set_sandboxes(policy.sandbox.clone());

@@ -16,6 +16,7 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
             | Cmd::AgentLaunch(_)
             | Cmd::AgentResume(_)
             | Cmd::AgentRestart(_)
+            | Cmd::AgentPromptLaunch(_)
     ) {
         ctx.reload_manifests();
     }
@@ -361,15 +362,20 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
         }
         Cmd::AgentKinds(_) => {
             // ADR-0154: the kinds whose earlier conversations this node lists and continues (read under the same lock as the kinds).
-            let (kinds, keeps): (Vec<_>, std::collections::HashSet<String>) = {
+            let (kinds, keeps, prompts) = {
                 let sup = ctx.sup();
                 let kinds = sup.kinds();
-                let keeps = kinds
+                let keeps: std::collections::HashSet<_> = kinds
                     .iter()
                     .filter(|k| sup.keeps_sessions(&k.kind))
                     .map(|k| k.kind.clone())
                     .collect();
-                (kinds, keeps)
+                let prompts = kinds
+                    .iter()
+                    .filter(|k| sup.accepts_prompt(&k.kind))
+                    .map(|k| k.kind.clone())
+                    .collect::<std::collections::HashSet<_>>();
+                (kinds, keeps, prompts)
             };
             let kinds = kinds
                 .into_iter()
@@ -394,6 +400,12 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
                         last_reply: k.last_reply,
                         // ADR-0154: this node lists the kind's earlier conversations (`AgentSessions`) and continues a picked one.
                         sessions: keeps.contains(&k.kind),
+                        system_prompt: prompts.contains(&k.kind)
+                            && ctx
+                                .events
+                                .as_ref()
+                                .and_then(|e| e.prompt_store())
+                                .is_some_and(|s| s.on()),
                         // ADR-0168: a terminal agent of the kind has a Chat view, read from its session file.
                         transcript: k.transcript,
                         // ADR-0166 Amendment A: the node would plan the kind's own update, and a check of it.
@@ -637,6 +649,34 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
         }),
         // ADR-0154: a kind's earlier conversations in a folder, only at the owner's signature, verified here and nowhere else (so the
         // local socket is held to it too, and a routed one spends its nonce once).
+        Cmd::AgentPromptLaunch(q) => {
+            let a = q.launch.as_ref().ok_or_else(|| invalid("agent.launch"))?;
+            let word = q.prompt.as_ref().ok_or_else(|| invalid("agent.prompt"))?;
+            let store = ctx
+                .events
+                .as_ref()
+                .and_then(|e| e.prompt_store())
+                .ok_or_else(|| invalid("agent.prompt"))?;
+            let grants = super::sessions::grants(ctx)?;
+            let (revision, text) = store
+                .checked_prompt(grants, word, &a.project_id, &a.kind, false)
+                .ok_or_else(|| invalid("agent.prompt"))?;
+            grants.prompt_launch_action(a, &revision, crate::grants::now_ms())?;
+            if !ctx.sup().accepts_prompt(&a.kind)
+                || ctx.ledger.is_none()
+                || a.separate_worktree
+                || !a.resume_session_id.is_empty()
+            {
+                return Err(invalid("agent.prompt"));
+            }
+            store
+                .pin_prompt(&revision, word)
+                .map_err(|_| invalid("agent.prompt"))?;
+            let started = launch_checked(ctx, a, None, &mut None, None, Some((revision, text)))?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::AgentLaunch(started)),
+            })
+        }
         Cmd::AgentRestart(q) => {
             super::sessions::grants(ctx)?.restart_action(q, crate::grants::now_ms())?;
             let id = AgentId::new(q.agent_id.clone());
@@ -664,7 +704,7 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
                 },
                 ..Default::default()
             };
-            let started = launch_checked(ctx, &launch, Some(&id), &mut None, Some(signed))?;
+            let started = launch_checked(ctx, &launch, Some(&id), &mut None, Some(signed), None)?;
             Ok(v1::CommandOk {
                 result: Some(Ok_::AgentLaunch(started)),
             })
@@ -1848,6 +1888,7 @@ pub(crate) fn resume_agent_as(
     // ADR-0089 decision 5, ADR-0104 C1: a resume continues the conversation its file holds, and a fresh start begins a new file,
     // numbering on after the earlier session's ids. Read here, outside the supervisor's lock; applied only once the resume went through
     // (below), so a refused one leaves both as they were.
+    let prompt = pinned_prompt(ctx, &entry.prompt_revision, &entry.project_id, &entry.kind)?;
     let seed = ctx.chat.read_seed(&id, new_session);
     let restore = crate::supervisor::Restore {
         account: entry.account.clone(),
@@ -1898,14 +1939,21 @@ pub(crate) fn resume_agent_as(
             )
             .map_err(sup_err)?;
         }
+        if prompt.is_some() && !sup.accepts_prompt(&entry.kind) {
+            return Err(invalid("agent.prompt"));
+        }
         if !held {
             sup.restore(restore).map_err(sup_err)?;
             if !new_session {
                 sup.restore_settings(&id, &entry.launch_settings);
             }
+
             if let Some(p) = &parent {
                 sup.set_parent(&id, p);
             }
+        }
+        if let Some((_, text)) = prompt {
+            sup.restore_prompt(&id, text);
         }
         let mut step = match sup.prepare_resume(&id, checked) {
             Ok(step) => step,
@@ -2426,7 +2474,28 @@ pub(super) fn launch_in_folder(
     reuse: Option<&AgentId>,
     needs: &mut Option<NeedsSignIn>,
 ) -> Result<v1::AgentLaunchResult, Error> {
-    launch_checked(ctx, a, reuse, needs, None)
+    launch_checked(ctx, a, reuse, needs, None, None)
+}
+
+fn pinned_prompt(
+    ctx: &ControlContext,
+    revision: &str,
+    project: &str,
+    kind: &str,
+) -> Result<Option<(String, String)>, Error> {
+    if revision.is_empty() {
+        return Ok(None);
+    }
+    let grants = super::sessions::grants(ctx)?;
+    let store = ctx
+        .events
+        .as_ref()
+        .and_then(|e| e.prompt_store())
+        .ok_or_else(|| invalid("agent.prompt"))?;
+    let text = store
+        .pinned_prompt(grants, revision, project, kind)
+        .ok_or_else(|| invalid("agent.prompt"))?;
+    Ok(Some((revision.into(), text)))
 }
 
 fn launch_checked(
@@ -2435,6 +2504,7 @@ fn launch_checked(
     reuse: Option<&AgentId>,
     needs: &mut Option<NeedsSignIn>,
     restart: Option<&v1::AgentRestartPlan>,
+    explicit_prompt: Option<(String, String)>,
 ) -> Result<v1::AgentLaunchResult, Error> {
     // ADR-0134 decision 4 (M3.10): the account the window chose (none named: the kind's, as before), refused before anything else.
     let account = crate::accounts::AccountChoice::from_request(&a.account_id).ok_or_else(|| {
@@ -2448,7 +2518,10 @@ fn launch_checked(
     let held = agora_platform::HeldFolder::open(Path::new(&a.path));
     let (info, project) = crate::directory::inspect(&a.path, &ctx.node_id, false)?;
     // ADR-0115: a launch signed for the folder's id in an older spelling is the same project.
-    if info.path != a.path || !agora_core::same_project(&info.project_id, &a.project_id) {
+    if info.path != a.path
+        || (explicit_prompt.is_some() && info.project_id != a.project_id)
+        || !agora_core::same_project(&info.project_id, &a.project_id)
+    {
         return Err(invalid("directory.project_id"));
     }
     let folder = held
@@ -2474,6 +2547,41 @@ fn launch_checked(
             Path::new(&info.path),
         )?;
         (Some(found), frozen)
+    };
+    let previous = if let Some(plan) = restart {
+        plan.prompt_revision.clone()
+    } else if picked.is_some() {
+        // Continue one keeps the most recent recorded revision for this exact conversation.
+        ctx.ledger
+            .as_ref()
+            .and_then(|l| {
+                l.entries()
+                    .into_iter()
+                    .filter(|e| {
+                        e.kind == a.kind
+                            && e.session_id == a.resume_session_id
+                            && e.folder == a.path
+                            && agora_core::same_project(&e.project_id, &info.project_id)
+                            && match &account {
+                                crate::accounts::AccountChoice::Requested(id) => {
+                                    e.account.as_ref() == Some(id)
+                                }
+                                crate::accounts::AccountChoice::Ordinary => {
+                                    e.account.as_deref() == Some("")
+                                }
+                                _ => false,
+                            }
+                    })
+                    .max_by_key(|e| e.updated_at_ms)
+                    .map(|e| e.prompt_revision)
+            })
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let prompt = match explicit_prompt {
+        Some(p) => Some(p),
+        None => pinned_prompt(ctx, &previous, &info.project_id, &a.kind)?,
     };
     let seed = restart
         .and(reuse)
@@ -2501,6 +2609,9 @@ fn launch_checked(
             return Err(invalid("agent.restart"));
         }
     }
+    if prompt.is_some() && !sup.accepts_prompt(&a.kind) {
+        return Err(invalid("agent.prompt"));
+    }
     // ADR-0154: and no agent of the node may hold it, checked under the lock the start is made under.
     if let Some(found) = &picked {
         super::sessions::refuse_held(ctx, &sup, found)?;
@@ -2510,6 +2621,7 @@ fn launch_checked(
     if let Some(id) = reuse {
         sup.reuse_id_for_next_start(id.clone());
     }
+    sup.prompt_for_next_start(prompt.as_ref().map(|(_, text)| text.clone()));
     sup.account_for_next_start(account);
     let prepared = sup.prepare_selected(
         &req,
@@ -2533,6 +2645,7 @@ fn launch_checked(
     // Taken by the start's first step, under this lock: none of them reaches another start.
     sup.forget_reused_id();
     sup.forget_next_account();
+    sup.prompt_for_next_start(None);
     sup.forget_next_session();
     // t-606: an ACP agent nobody signed in: the caller may keep this start for its sign-in.
     let mut note_sign_in = |e: &SupervisorError| {
@@ -2577,6 +2690,9 @@ fn launch_checked(
     let launch = launch_of(&view);
     let path = view.worktree.to_string_lossy().into_owned();
     let workspace_id = format!("directory:{path}");
+    if let (Some((revision, _)), Some(ledger)) = (prompt, &ctx.ledger) {
+        ledger.prompt_at_start(id.as_str(), revision);
+    }
     if let (Some(_), Some(ledger)) = (restart, &ctx.ledger) {
         ledger.restart_spawned(id.as_str(), picked.is_none());
         ctx.chat

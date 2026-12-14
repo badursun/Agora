@@ -124,7 +124,7 @@ import { boardRecoverApi } from './net/boardRecover';
 import { markPickup, readPickup, savePickup } from './net/pickup';
 import { ChannelNotices } from './components/TeamChat';
 import { catalogAskFor, setCatalogSource } from './themes/catalog';
-import { sharedSourceFor } from './net/share';
+import { promptLaunch, sharedSourceFor, type PromptSelection } from './net/share';
 import { useKnownKinds } from './app/useKnownKinds';
 import { usePreviews } from './app/usePreviews';
 import { BOUND_PREVIEW_FEEDBACK } from './net/previewFeedback';
@@ -386,6 +386,7 @@ export function App() {
       // ADR-0154: the machine lists this kind's earlier conversations and starts a picked one.
       sessions: !!k.sessions,
       // ADR-0166 Amendment A: the machine would plan this kind's own update, and a check of it (both false from an older machine).
+      systemPrompt: !!k.systemPrompt,
       selfUpdate: !!k.selfUpdate,
       updateCheck: !!k.updateCheck,
     }));
@@ -541,7 +542,7 @@ export function App() {
   useEffect(() => { if (finishedInstalls) settleInstalls(finishedInstalls); }, [finishedInstalls]);
   // The ordinary start command (ADR-0052, ADR-0059, ADR-0066), signed by this device: the new agent's id on its machine, or the refusal's
   // locale key. "Start an agent" and "Start a new agent for this task" (ADR-0095 step 3) both start through this and nothing else.
-  const launchAgent = useCallback(async (node: string, info: DirectoryInfo, kind: string, separateWorktree: boolean, acceptIdentityChange: boolean, launch: { ids: string[]; confirmed: string[]; settings: [string, string][]; account?: string; session?: string }): Promise<{ agentId: string } | { failure: string }> => {
+  const launchAgent = useCallback(async (node: string, info: DirectoryInfo, kind: string, separateWorktree: boolean, acceptIdentityChange: boolean, launch: { ids: string[]; confirmed: string[]; settings: [string, string][]; account?: string; session?: string; prompt?: PromptSelection }): Promise<{ agentId: string } | { failure: string }> => {
     try {
       if (!api || !device) return { failure: 'approval-not-trusted' };
       // ADR-0059: the device signs the chosen launch options too, so the hub can neither add nor remove one.
@@ -549,12 +550,19 @@ export function App() {
       const account = launch.account ?? '';
       // ADR-0154: and the earlier conversation it picked (`directory-action-v6`), so the hub can neither add, swap nor drop it.
       const session = launch.session ?? '';
-      const authorization = await signDirectory(device, node, 'launch', info.path, kind, info.projectId, separateWorktree, acceptIdentityChange, launch.ids, launch.confirmed, launch.settings, account, session);
-      const ok = await api.command(node, { agentLaunch: { path: info.path, projectId: info.projectId, kind, separateWorktree, acceptIdentityChange, authorization, launchOptions: launch.ids, confirmedLaunchOptions: launch.confirmed, ...launchSettingsField(launch.settings), ...(account ? { accountId: account } : {}), ...(session ? { resumeSessionId: session } : {}) } });
+      const selected = launch.prompt && !session && !separateWorktree
+        ? await promptLaunch(device, launch.prompt, info.projectId, kind, launch.ids, launch.confirmed, launch.settings, account, acceptIdentityChange)
+        : undefined;
+      if (launch.prompt && !selected) return { failure: 'prompt-launch-failed' };
+      const authorization = selected ? await signDirectory(device, node, 'prompt_launch', info.path, selected.digest)
+        : await signDirectory(device, node, 'launch', info.path, kind, info.projectId, separateWorktree, acceptIdentityChange, launch.ids, launch.confirmed, launch.settings, account, session);
+      const request = { path: info.path, projectId: info.projectId, kind, separateWorktree, acceptIdentityChange, authorization, launchOptions: launch.ids, confirmedLaunchOptions: launch.confirmed, ...launchSettingsField(launch.settings), ...(account ? { accountId: account } : {}), ...(session ? { resumeSessionId: session } : {}) };
+      const ok = await api.command(node, selected ? {agentPromptLaunch: {launch: request, prompt: selected.prompt}} : {agentLaunch: request});
       const id = ok.agentLaunch?.agentId ?? '';
       if (id) rememberStarted(`${node}/${id}`, launch.settings);
       return { agentId: id };
     } catch (e) {
+      if (launch.prompt) return { failure: 'prompt-launch-failed' };
       const code = refusalCode(e, 'AgentLaunch');
       // t-606 (t-621 F4): the machine keeps this start for its sign-in; its card, not the start window, is where that happens.
       if (opensSignInCard(code, live ? machines(live).find((m) => m.id === node) : undefined, ownsMachines(role) && changes)) return { failure: SIGN_IN_CARD };
@@ -572,7 +580,7 @@ export function App() {
       return { failure: startRefusalKey(code) };
     }
   }, [api, device, live, role, changes]);
-  const startAgent = useCallback(async (node: string, info: DirectoryInfo, kind: string, separateWorktree: boolean, acceptIdentityChange: boolean, launch: { ids: string[]; confirmed: string[]; settings: [string, string][]; account?: string; session?: string }, first?: FirstMessage): Promise<string | undefined> => {
+  const startAgent = useCallback(async (node: string, info: DirectoryInfo, kind: string, separateWorktree: boolean, acceptIdentityChange: boolean, launch: { ids: string[]; confirmed: string[]; settings: [string, string][]; account?: string; session?: string; prompt?: PromptSelection }, first?: FirstMessage): Promise<string | undefined> => {
     const r = await launchAgent(node, info, kind, separateWorktree, acceptIdentityChange, launch);
     // t-606 (t-621 F4): the start window steps aside for the sign-in card (shown again even if put off before).
     if ('failure' in r && r.failure === SIGN_IN_CARD) { setSignInLater(new Set()); setStarting(false); return undefined; }
@@ -624,7 +632,7 @@ export function App() {
         if (!p || p.agentId !== agentId || !p.runId || !p.path || !p.projectId || !p.accountId || !p.kind) throw new Error('agent.restart');
         return { agentId, runId: p.runId, path: p.path, projectId: p.projectId, kind: p.kind, accountId: p.accountId,
           settings: (p.settings ?? []).map(s => ({ id: s.id ?? '', value: s.value ?? '' })),
-          launchOptions: p.launchOptions ?? [], skipsPermissions: !!p.skipsPermissions, sessionId: p.sessionId ?? '' };
+          launchOptions: p.launchOptions ?? [], skipsPermissions: !!p.skipsPermissions, promptRevision: p.promptRevision ?? '', sessionId: p.sessionId ?? '' };
       },
       start: async (node, plan, newSession) => {
         const authorization = await signDirectory(device, node, 'restart', plan.agentId, await restartDigest(plan, newSession));
@@ -1722,7 +1730,7 @@ export function App() {
     loadKinds={async () => DEMO_KINDS}
     loadAccounts={async (node) => { rememberAccounts(node, demoAccounts); return demoAccounts; }}
     loadSessions={async (_n, _p, kind) => demoSessionsOf(kind)} onOpenAgent={openStartedAgent}
-    list={demoListOn} inspect={async (_n, path) => demoInspect(path)} onStart={async () => { setStarting(false); return undefined; }} onClose={() => setStarting(false)} /> : starting && live ? <StartAgent initialNode={starting ? starting.node : undefined} initialPath={starting ? starting.path : undefined} initialKind={starting ? starting.kind : undefined} ready={starting ? starting.ready : undefined} again={starting ? starting.again : undefined} onAddAgent={addAgent} trust={device ? { id: device.id, key: device.publicKeyHex } : undefined}
+    list={demoListOn} inspect={async (_n, path) => demoInspect(path)} onStart={async () => { setStarting(false); return undefined; }} onClose={() => setStarting(false)} /> : starting && live ? <StartAgent prompts={sharedSource} initialNode={starting ? starting.node : undefined} initialPath={starting ? starting.path : undefined} initialKind={starting ? starting.kind : undefined} ready={starting ? starting.ready : undefined} again={starting ? starting.again : undefined} onAddAgent={addAgent} trust={device ? { id: device.id, key: device.publicKeyHex } : undefined}
     askApproval={device ? { can: (node) => canBeApprovedOn(live.trusted, node, mine, device.id), ask: askApproval } : undefined} projects={projectChoices(live)} machines={machines(live)} inspect={inspectDirectory} list={listDirectory} folders={folderActions} forgetFolder={role === 'owner' ? forgetFolder : undefined} loadKinds={loadKinds} loadAccounts={loadAccounts} loadSessions={loadAgentSessions} onOpenAgent={openStartedAgent} onStart={startAgent} onClose={() => setStarting(false)} /> : undefined;
 
   // Served by the hub (a production build) and not signed in: ask for the code. Development keeps the demo data.

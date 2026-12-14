@@ -304,6 +304,8 @@ message CommandRequest {
     TaskReviewSet task_review_set = 224;
     // ADR-0179, agent.restart.v1. Owner query without plan, confirmed start with plan.
     AgentRestart agent_restart = 225;
+    // ADR-0182, agent.prompt_launch.v1. The owner signs the launch and the exact prompt revision.
+    AgentPromptLaunch agent_prompt_launch = 226;
   }
 }
 
@@ -1385,6 +1387,7 @@ message AgentKind {
   // ADR-0166 Amendment A: `self_update`, and the manifest's `[update] check` starts with that program too, so a plan with `check`
   // set is not refused for want of one. Old nodes send false.
   bool update_check = 15;
+  bool system_prompt = 16;
 }
 
 // ADR-0066: one `[[launch.setting]]` of a kind, as clients show it. The arguments it adds stay on the node.
@@ -1575,6 +1578,11 @@ message AgentAccountsResult {
   repeated AgentAccount accounts = 1;
 }
 
+message AgentPromptLaunch {
+  AgentLaunch launch = 1;
+  ShareItemSigned prompt = 2;
+}
+
 message AgentRestart {
   string agent_id = 1;
   DirectoryAuthorization authorization = 2;
@@ -1593,6 +1601,7 @@ message AgentRestartPlan {
   repeated string launch_options = 8;
   bool skips_permissions = 9;
   string session_id = 10;
+  string prompt_revision = 11;
 }
 
 // ADR-0154: the earlier sessions of `kind` that ran in the folder `path`, read by the node from the files the tool keeps them in, for a

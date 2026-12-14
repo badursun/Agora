@@ -1531,6 +1531,25 @@ impl Supervisor {
         )
     }
 
+    pub(crate) fn accepts_prompt(&self, kind: &str) -> bool {
+        self.keeps_sessions(kind)
+            && self
+                .kinds
+                .get(kind)
+                .and_then(|k| k.manifest.sessions.as_ref())
+                .is_some_and(|s| s.launch_args && s.append_system_prompt)
+    }
+
+    pub(crate) fn prompt_for_next_start(&mut self, text: Option<String>) {
+        self.next_prompt = text;
+    }
+
+    pub(crate) fn restore_prompt(&mut self, id: &AgentId, text: String) {
+        if let Some(entry) = self.agents.get_mut(id) {
+            entry.extras.prompt = Some(text);
+        }
+    }
+
     /// ADR-0154 (`[sessions] launch_args`): whether a continued conversation keeps the start's launch options and settings.
     pub(crate) fn picked_session_keeps_options(&self, kind: &str) -> bool {
         self.kinds

@@ -177,9 +177,13 @@ type RunHook = Box<dyn Fn(&AgentId, &str, Option<[u8; 16]>) + Send>;
 /// ([`crate::spawn_record`]). Called without the supervisor's lock.
 pub type ProcessHook = Arc<dyn Fn(&AgentId, u32, u64) + Send + Sync>;
 
+pub(crate) type RestartPromptHook =
+    Box<dyn Fn(&AgentId, &str, &str) -> Result<Option<String>, SupervisorError> + Send>;
+
 /// What injection adds to every (re)launch of one agent.
 #[derive(Debug, Clone, Default)]
 struct Extras {
+    prompt: Option<String>,
     read: Vec<PathBuf>,
     argv: Vec<String>,
     env: Vec<(String, String)>,
@@ -1680,6 +1684,7 @@ pub struct Supervisor {
     /// ADR-0154: the earlier conversation the start being made continues (the tool's own id, checked by the caller against the kind's
     /// list for the folder), set and cleared around it by the caller.
     next_session: Option<String>,
+    next_prompt: Option<String>,
     /// ADR-0134 decision 3 (M3.10): the accounts' statuses a window's list was given.
     account_status: std::sync::Arc<crate::accounts::StatusCache>,
     /// t-577: the confinement level each agent's current launch got, as [`Self::note_level`] records it; read into [`AgentView`].
@@ -1711,6 +1716,7 @@ pub struct Supervisor {
     kept_shared: BTreeSet<AgentId>,
     kept_shared_hook: Option<KeptSharedHook>,
     restart_shared_hook: Option<RestartSharedHook>,
+    pub(crate) restart_prompt_hook: Option<RestartPromptHook>,
     /// ADR-0064: the record of the worktrees this node makes, and the clean-up's claims; `None` records nothing (tests).
     workspaces: Option<Arc<crate::workspaces::Workspaces>>,
     /// t-5903: starts making their worktree without the lock, counted among the limits (`StartSlot`).
@@ -1785,6 +1791,7 @@ impl Supervisor {
             launched_accounts: std::sync::Mutex::default(),
             next_account: None,
             next_session: None,
+            next_prompt: None,
             account_status: std::sync::Arc::default(),
             launched_levels: std::sync::Mutex::default(),
             adapters: BTreeMap::new(),
@@ -1800,6 +1807,7 @@ impl Supervisor {
             kept_shared: BTreeSet::new(),
             kept_shared_hook: None,
             restart_shared_hook: None,
+            restart_prompt_hook: None,
             workspaces: None,
             pending_starts: Arc::default(),
             endings: Arc::default(),

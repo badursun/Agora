@@ -55,10 +55,15 @@ export function shareSignedMessage(action: 'publish' | 'remove', name: string, h
 }
 
 /** The `ShareItemSigned` a publish or a removal sends, signed by this device. `item` absent: a removal of `name`. */
+function privateStatement(message: Uint8Array) {
+  return Uint8Array.from([...enc.encode('private-prompt-v1\0'), ...message]);
+}
+
 export async function signShareWord(device: Device, name: string, item: ShareItemDef | undefined, scope: ShareScopeDef, issuedMs: number,
-  subtle: SubtleCrypto = crypto.subtle): Promise<Record<string, unknown>> {
+  subtle: SubtleCrypto = crypto.subtle, privateCopy = false): Promise<Record<string, unknown>> {
   const hash = item ? await itemHash(item, subtle) : '';
-  const message = shareSignedMessage(item ? 'publish' : 'remove', name, hash, scope, issuedMs);
+  const statement = shareSignedMessage(item ? 'publish' : 'remove', name, hash, scope, issuedMs);
+  const message = privateCopy ? privateStatement(statement) : statement;
   const signature = new Uint8Array(await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, device.keys.privateKey, message as BufferSource));
   return {
     ...(item ? { item: wireItem(item) } : {}),
@@ -82,6 +87,7 @@ export const namesSecret = (v: string) => v.includes('{secret:');
 export interface SharedRefusal { node: string; code: string; reason: string }
 /** One item as the hub lists it for the owner, with its content (an MCP server's program or address). */
 export interface SharedItem {
+  signature?: Uint8Array;
   name: string; kind: ShareKind; systemPrompt?: {description: string; text: string}; hash: string; scope: ShareScopeDef; issuedMs: number; signer: string; mcp?: McpServer; refused: SharedRefusal[];
   skill?: { description: string; files: SkillFileDef[] };
 }
@@ -127,7 +133,7 @@ export function sharedItemsOf(result: unknown): SharedItem[] {
       mcp: kind === 'mcp_server' && (m.command || m.url)
         ? { command: str(m.command), args: Array.isArray(m.args) ? m.args.map(str) : [], env: values(m.env), url: str(m.url), headers: values(m.headers) }
         : undefined,
-      ...(kind === 'system_prompt' ? {systemPrompt: {description: str(prompt.description), text: str(prompt.text)}} : {}),
+      ...(kind === 'system_prompt' ? {signature: obj(i.signed).signature as Uint8Array, systemPrompt: {description: str(prompt.description), text: str(prompt.text)}} : {}),
       skill: kind === 'skill' && Array.isArray(sk.files)
         ? { description: str(sk.description), files: sk.files.map((f) => ({ path: str(obj(f).path), content: textOf(obj(f).content) })) }
         : undefined,
@@ -213,4 +219,37 @@ export function parseValues(text: string, sep: '=' | ':'): ShareValue[] | undefi
     out.push({ name, value: line.slice(at + 1).trim() });
   }
   return out;
+}
+
+export interface PromptSelection { item: SharedItem; edit?: string }
+
+export async function promptLaunch(device: Device, selection: PromptSelection, projectId: string, kind: string,
+  ids: string[], confirmed: string[], settings: [string,string][], account: string, identityChange: boolean) {
+  const x = selection.item;
+  if (!x.systemPrompt || x.kind !== 'system_prompt' || (x.scope.projectId && x.scope.projectId !== projectId)
+      || (x.scope.kinds.length && !x.scope.kinds.includes(kind))) throw new Error('share.scope');
+  const content = { name: x.name, kind: x.kind, systemPrompt: x.systemPrompt } as const;
+  if (await itemHash(content) !== x.hash) throw new Error('share.digest');
+  const edited = selection.edit;
+  if (edited !== undefined && (!edited.trim() || enc.encode(edited).length > 8192 || hasHidden(edited)
+      || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(edited))) throw new Error('share.text');
+  const scope = edited === undefined ? x.scope : { projectId, kinds: [kind] };
+  const issued = edited === undefined ? x.issuedMs : Date.now();
+  const prompt = edited === undefined
+    ? { name: x.name, item: wireItem(content), scope, issuedMs: issued, itemHash: x.hash, signerDeviceId: x.signer, signature: x.signature }
+    : await signShareWord(device, x.name, { ...content, systemPrompt: { ...x.systemPrompt, text: edited } }, scope, issued, crypto.subtle, true);
+  const statement = shareSignedMessage('publish', x.name, String(prompt.itemHash), scope, issued);
+  const hash = (bytes: Uint8Array) => sha256Hex(bytes, crypto.subtle);
+  const revision = await promptRevision(String(prompt.signerDeviceId), edited === undefined ? statement : privateStatement(statement));
+  const digest = await hash(enc.encode(signedList([projectId, kind, '0', identityChange ? '1' : '0',
+    signedList(ids), signedList(confirmed), signedList(settings.flat()), account, '', revision])));
+  return { prompt, digest };
+}
+
+async function promptRevision(signer: string, message: Uint8Array) {
+  return sha256Hex(enc.encode(signedList([signer, await sha256Hex(message, crypto.subtle)])), crypto.subtle);
+}
+
+export function sharedRevision(x: SharedItem) {
+  return promptRevision(x.signer, shareSignedMessage('publish', x.name, x.hash, x.scope, x.issuedMs));
 }

@@ -797,6 +797,7 @@ impl Supervisor {
         self.check_limits()?;
         self.refuse_removing(&req.checkout)?;
         let choice = self.launch_choice(&project.to_string(), &req.kind, options)?;
+        let prompt = self.next_prompt.take();
         self.refuse_unconfinable(&project.to_string(), &req.kind)?;
         let kind = self
             .kinds
@@ -946,6 +947,7 @@ impl Supervisor {
                 private_config.as_deref(),
             ) {
                 Ok(e) => Extras {
+                    prompt,
                     options: if keeps_options {
                         choice.args.clone()
                     } else {
@@ -1295,6 +1297,7 @@ impl Supervisor {
         argv.extend(hook_args);
         read.extend(hook_reads);
         Ok(Extras {
+            prompt: None,
             read,
             argv,
             env: plan.env,

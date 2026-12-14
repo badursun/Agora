@@ -44,6 +44,7 @@ export function RestartClosed({ agent, compact }: {agent: AgentTileModel; compac
           <code>{visible(plan.path)}</code>
           {plan.settings.map(s => <span key={s.id}>{visible(s.id)} · {visible(s.value)}</span>)}
           {!!plan.launchOptions.length && <span>{plan.launchOptions.map(visible).join(' · ')}</span>}
+          {plan.promptRevision && <span>{t('shared-prompt')} · {visible(plan.promptRevision.slice(0,10))}</span>}
           {plan.skipsPermissions && <strong className="text-danger">{t('restart-skip')}</strong>}
         </div>}
         {failed ? <span role="alert" className="text-danger">{t('restart-unavailable')}</span> : !plan && <span role="status">{t('loading-label')}</span>}

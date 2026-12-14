@@ -261,15 +261,19 @@ impl Supervisor {
         // A stopped agent left the mesh and its endpoint closed; resuming joins again with a fresh one.
         let config = self.agents.get(id).and_then(|e| e.private_config.clone());
         // ADR-0059: a resumed agent keeps the options it was started with.
-        let options = self
+        let (options, prompt) = self
             .agents
             .get(id)
-            .map(|e| e.extras.options.clone())
+            .map(|e| (e.extras.options.clone(), e.extras.prompt.clone()))
             .unwrap_or_default();
         // A resume that fails after the hook ran gives the endpoint back, as a failed start does.
         let planned = self
             .inject(id, &kind, &project, &worktree, config.as_deref())
-            .map(|extras| Extras { options, ..extras })
+            .map(|extras| Extras {
+                options,
+                prompt,
+                ..extras
+            })
             .and_then(|extras| {
                 let plan = self
                     .plan_terminal(id, &project, &kind, &argv, &worktree, &extras)?

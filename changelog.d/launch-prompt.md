@@ -1,0 +1,1 @@
+- Choose a shared system prompt when starting Claude Code, preview the instructions or edit a private copy for that agent. Resuming keeps the saved revision.

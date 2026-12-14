@@ -161,6 +161,8 @@ pub struct Entry {
     pub picked: bool,
     /// A valid hook for this run reported a different conversation. Do not retain its unverified id.
     pub session_mismatch: bool,
+    /// ADR-0182. The digest of a locally retained signed prompt revision, never its instructions.
+    pub prompt_revision: String,
     /// ADR-0155 decision 1: the run of this agent's first start in this ledger, the third part of its team identity. Set only when the
     /// entry is made by a first start (never by a restatement of a process the node takes up, never from a later run), and kept through
     /// restarts and resumes. `None` in an entry from before: such an agent can hold no role until it is started anew.
@@ -198,6 +200,7 @@ struct State {
     /// ADR-0154: agents whose start is on a conversation the person picked, said before their `AgentStarted` is recorded, so the
     /// entry that start makes is marked in the same write (never on disk unmarked). At most [`MAX_EARLY`].
     early_picked: BTreeSet<String>,
+    early_prompt: BTreeMap<String, String>,
     /// Successful terminal starts awaiting publication under a reused id (true for a new conversation).
     restarting: BTreeMap<String, bool>,
     /// A fast exit must follow the start and terminal open in the event stream too.
@@ -559,6 +562,15 @@ impl Entry {
 
     fn to_json(&self) -> Value {
         let mut v = self.to_json_base();
+        // Keep the normal entry within its existing byte budget.
+        if let Some(o) = v.as_object_mut() {
+            if self.session_mismatch {
+                o.insert("session_mismatch".into(), json!(true));
+            }
+            if !self.prompt_revision.is_empty() {
+                o.insert("prompt_revision".into(), json!(self.prompt_revision));
+            }
+        }
         // t-6322: only for an ended run, and only for a start that said its run, for the same reason (the file's budget).
         if let (false, Some(o)) = (self.end.is_empty(), v.as_object_mut()) {
             o.insert("end".into(), json!(self.end));
@@ -627,7 +639,6 @@ impl Entry {
             "confinement": self.confinement,
             "confinement_next": self.confinement_next,
             "picked": self.picked,
-            "session_mismatch": self.session_mismatch,
             "first_run": self.first_run.map(|r| run_hex(&r)),
         })
     }
@@ -774,6 +785,7 @@ impl Entry {
             confinement_next: level_word(v, "confinement_next"),
             picked: flag(v, "picked"),
             session_mismatch: flag(v, "session_mismatch"),
+            prompt_revision: field(v, "prompt_revision"),
             first_run: v.get("first_run").and_then(Value::as_str).and_then(hex_run),
             run: v.get("run").and_then(Value::as_str).and_then(hex_run),
         };
@@ -1155,6 +1167,10 @@ impl Ledger {
         drop(st);
         let _ = self.flush();
         true
+    }
+
+    pub(crate) fn prompt_at_start(&self, id: &str, revision: String) {
+        self.st().early_prompt.insert(id.into(), revision);
     }
 
     pub(crate) fn restartable(&self, id: &str, now: u64) -> Option<Entry> {
@@ -1807,6 +1823,9 @@ fn apply(st: &mut State, body: &Body, now: u64) -> bool {
             }
             if let Some(state) = st.early_states.remove(&a.agent_id) {
                 e.last_state = state;
+            }
+            if let Some(revision) = st.early_prompt.remove(&a.agent_id) {
+                e.prompt_revision = revision;
             }
             if st.early_picked.remove(&a.agent_id) {
                 e.picked = true;

@@ -1,3 +1,5 @@
+import { PromptChoice } from './PromptChoice';
+import type { PromptSelection, SharedSource } from '../net/share';
 import { StartLimitHint } from './Quota';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
@@ -44,7 +46,7 @@ export function refusalWords(error: string, program: string | undefined): [strin
 }
 
 // ADR-0134 decision 4 (M3.10): `accounts`, the kind can start in one of the machine's accounts (none from an older machine).
-export interface KindChoice { kind: string; name: string; installed: boolean; level?: number; options?: LaunchOptionChoice[]; program?: string; foundOutside?: string; settings?: LaunchSettingChoice[]; provider?: string; accounts?: boolean; lastReply?: boolean; transcript?: boolean;
+export interface KindChoice { systemPrompt?: boolean; kind: string; name: string; installed: boolean; level?: number; options?: LaunchOptionChoice[]; program?: string; foundOutside?: string; settings?: LaunchSettingChoice[]; provider?: string; accounts?: boolean; lastReply?: boolean; transcript?: boolean;
   // ADR-0154: the machine lists the kind's earlier conversations in a folder and starts a picked one.
   sessions?: boolean;
   // ADR-0166 Amendment A: the machine would plan the kind's own update, and a check of it.
@@ -115,7 +117,8 @@ function presetSettings(settings: readonly (readonly [string, string])[], listed
   return state;
 }
 
-export function StartAgent({ projects, machines, initialNode, initialPath, initialKind, forTask, ready, readyIntro, again, onAddAgent, trust, askApproval, loadKinds, loadAccounts, loadSessions, onOpenAgent, inspect, list, folders, forgetFolder, stacked, onStart, onClose }: {
+export function StartAgent({ prompts, projects, machines, initialNode, initialPath, initialKind, forTask, ready, readyIntro, again, onAddAgent, trust, askApproval, loadKinds, loadAccounts, loadSessions, onOpenAgent, inspect, list, folders, forgetFolder, stacked, onStart, onClose }: {
+  prompts?: SharedSource;
   projects: readonly ProjectChoice[];
   machines: readonly MachineModel[];
   initialNode?: string;
@@ -162,7 +165,7 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
   // A failure is a Fluent message id, translated when rendered so an open form follows a language change.
   // `level` is the chosen kind's integration level as the machine listed it (3 ACP, 4 adapter: it has a conversation); it is not sent.
   // `launch.account`: an account id, or `none` (ADR-0134); absent, the machine's own choice as before.
-  onStart: (node: string, info: DirectoryInfo, kind: string, separate: boolean, acceptIdentityChange: boolean, launch: { ids: string[]; confirmed: string[]; settings: [string, string][]; account?: string; session?: string }, first?: FirstMessage) => Promise<string | undefined>;
+  onStart: (node: string, info: DirectoryInfo, kind: string, separate: boolean, acceptIdentityChange: boolean, launch: { ids: string[]; confirmed: string[]; settings: [string, string][]; account?: string; session?: string; prompt?: PromptSelection }, first?: FirstMessage) => Promise<string | undefined>;
   onClose: () => void;
 }) {
   const online = machines.filter(m => m.online);
@@ -447,13 +450,19 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
     // When the machine or its project folder changes, and when the folder was dropped: the kinds reloading (the effect above) clears the
     // choice and forgets that it was made, so it is made again; "Change folder" clears it too but leaves it made, so it stays the person's.
   }, [node, onlyTaskFolder, info]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosenKind = Array.isArray(kinds) ? kinds.find((k) => k.kind === kind) : undefined;
+  const [pickedPrompt, setPickedPrompt] = useState<{key: string; value: PromptSelection}>();
+  const promptKey = prompts && chosenKind?.systemPrompt && info && !forTask && !separate && !resuming
+    ? JSON.stringify([node, kind, info.projectId, info.path]) : '';
+  useEffect(() => { setPickedPrompt(undefined); }, [promptKey]);
+  const prompt = promptKey && pickedPrompt?.key === promptKey ? pickedPrompt.value : undefined;
   const go = async () => {
     if (!info || !chosenKind?.installed || busyRef.current) return;
     busyRef.current = true;
     const gen = chooseGen.current;
     setBusy(true);
     try {
-      const failure = await onStart(node, info, kind, separate && !resuming, acceptIdentityChange, { ids: chosenIds(launch, offered), confirmed: confirmedIds(launch, offered), settings: sending, ...(account && kindTakesAccounts ? { account } : {}), ...(session && kindTakesSessions ? { session } : {}) }, first);
+      const failure = await onStart(node, info, kind, separate && !resuming, acceptIdentityChange, { ids: chosenIds(launch, offered), confirmed: confirmedIds(launch, offered), settings: sending, ...(prompt ? {prompt} : {}), ...(account && kindTakesAccounts ? { account } : {}), ...(session && kindTakesSessions ? { session } : {}) }, first);
       if (chooseGen.current !== gen) return;
       if (!failure) { remember(node, kind, sending, takes); if (ready) rememberKind(ready.id, node, kind); }
       setError(failure);
@@ -464,7 +473,6 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
     }
   };
   // The chosen kind; only one the machine has can be chosen.
-  const chosenKind = Array.isArray(kinds) ? kinds.find((k) => k.kind === kind) : undefined;
   const startable = chosenKind?.installed ? chosenKind : undefined;
   // The plain terminal is not an agent: it is chosen with what to start, and the agents are listed without it.
   const shellKind = Array.isArray(kinds) ? kinds.find((k) => k.kind === 'shell' && k.installed) : undefined;
@@ -692,6 +700,8 @@ export function StartAgent({ projects, machines, initialNode, initialPath, initi
                 onOpen={onOpenAgent ? (agentId) => onOpenAgent(node, agentId) : undefined} disabled={busy} />
             </div>}
             {startable && kindTakesAccounts && loadAccounts && <AccountPick rows={accounts} value={account} onChange={setAccount} onRefresh={loadAccountRows} disabled={busy} />}
+            {prompts && promptKey && <PromptChoice key={promptKey} source={prompts} project={info.projectId} kind={kind} value={prompt}
+              change={value => setPickedPrompt(value ? {key: promptKey, value} : undefined)} disabled={busy} />}
             {takes.length > 0 && <LaunchSettings settings={takes} chosen={chosen} onChange={setChosen} disabled={busy} />}
             {offered.length > 0 && <div className="start-section grid gap-2">
               <h3 className={H}>{t('start-permissions')}</h3>
