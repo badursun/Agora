@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
+import { runtimeLocale } from './localeBuild';
 
 // The release this window is part of (the workspace's version), so a plugin package can say the oldest Agora it runs in (ADR-0114).
 const version = /^version = "([^"]+)"/m.exec(readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8'))?.[1] ?? '0.0.0';
@@ -22,7 +23,17 @@ const longWithoutWasm = {
 };
 
 export default defineConfig({
-  plugins: [longWithoutWasm, react(), tailwindcss()],
+  plugins: [longWithoutWasm, react(), tailwindcss(), {
+    name: 'runtime-locales',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (!/\/locales\/[^/]+\/web\.ftl\?raw$/.test(id)) return null;
+      const path = id.slice(0, -4);
+      this.addWatchFile(path);
+      return `export default ${JSON.stringify(runtimeLocale(readFileSync(path, 'utf8')))};`;
+    },
+  }],
   define: { __AGORA_VERSION__: JSON.stringify(version) },
   server: { fs: { allow: ['../..'] } },
   // Windows: the default (one worker per logical CPU but one) starts so many jsdom forks that tests hit the 5 s limit under load.
