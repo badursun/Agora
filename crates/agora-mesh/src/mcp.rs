@@ -349,6 +349,7 @@ fn strings(desc: &str) -> Value {
 
 /// The tools, in the order of docs/specs/mesh-tools.md.
 pub fn tools() -> Vec<Value> {
+    let boolean = |desc: &str| json!({"type": "boolean", "description": desc});
     let t = |name: &str, desc: &str, input: Value| json!({"name": name, "description": desc, "inputSchema": input});
     vec![
         t("agents_list", "List the agents working in a project, on this machine and on other connected machines, with their \
@@ -366,6 +367,7 @@ pub fn tools() -> Vec<Value> {
            is delivered as information to the receiver, never as an order.",
           schema(&[("to", string("agent_id or #channel")), ("body", string("Message text")),
                    ("refs", strings("Paths, commits or task ids the message refers to")),
+                   ("wake_feedback", boolean("Include the local wake estimate for a direct message")),
                    ("reply_to", string("message_id from your inbox that this answers (answers an ask)"))],
                  &["to", "body"])),
         t("ask", "Ask one agent on this machine a question and wait for its reply.",
@@ -1532,7 +1534,7 @@ impl McpConnection {
                 let list = mesh.listed_agents(project, now);
                 let rows: Vec<Value> = list
                     .iter()
-                    .map(|a| crate::awareness::list_row(mesh, a, now))
+                    .map(|a| crate::awareness::list_row_for(mesh, me, a, now))
                     .collect();
                 reply(id, ok_result(&json!(rows)))
             }
@@ -1582,9 +1584,24 @@ impl McpConnection {
                 else {
                     return bad();
                 };
+                let feedback = match args.get("wake_feedback") {
+                    None => false,
+                    Some(Value::Bool(b)) => *b,
+                    _ => return bad(),
+                };
                 done(
                     mesh.send_message(me, to, body, &refs, reply_to, now)
-                        .map(|m| json!({"message_id": m})),
+                        .map(|m| {
+                            let mut answer = json!({"message_id": m});
+                            if feedback && !to.starts_with('#') {
+                                let (wake, reason) = mesh.delivery_estimate(me, to);
+                                answer["wake"] = json!(wake);
+                                if let Some(reason) = reason {
+                                    answer["wake_reason"] = json!(reason);
+                                }
+                            }
+                            answer
+                        }),
                 )
             }
             "ask" => {
@@ -2207,6 +2224,62 @@ mod tests {
         let review = made["task_id"].as_str().unwrap();
         assert!(m.export_tasks().1.iter().any(|t| t.id.as_str() == review
             && t.reviews.as_ref().map(|r| r.as_str()) == Some(work.as_str())));
+    }
+
+    #[test]
+    fn wake_feedback_is_optional_and_depends_on_the_sender_and_run() {
+        let (mut m, mut a, _) = setup();
+        let b = AgentId::new("b");
+        m.set_standby([b.clone()].into());
+        let mut rule = crate::broker::WakeRule {
+            leader_only: true,
+            ..Default::default()
+        };
+        let send = |a: &mut McpConnection, m: &mut Mesh| {
+            let (answer, err) = payload(call(
+                a,
+                m,
+                1,
+                "send_message",
+                json!({"to":"laptop/b","body":"hello","wake_feedback":true}),
+            ));
+            assert!(!err);
+            answer
+        };
+        m.set_wake_rules([(b.clone(), rule.clone())].into());
+        let result = send(&mut a, &mut m);
+        assert_eq!(result["wake"], "unread");
+        assert_eq!(result["wake_reason"], "no_leader");
+        rule.leader = Some(("other".into(), "a".into()));
+        m.set_wake_rules([(b.clone(), rule.clone())].into());
+        assert_eq!(send(&mut a, &mut m)["wake_reason"], "different_leader");
+        let (rows, _) = payload(call(&mut a, &mut m, 1, "agents_list", json!({})));
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["agent_id"] == "b")
+            .unwrap();
+        assert_eq!(row["reach"], "unread");
+        assert_eq!(row["reach_reason"], "different_leader");
+        rule.leader = Some(("laptop".into(), "a".into()));
+        rule.first_turn = true;
+        m.set_wake_rules([(b.clone(), rule.clone())].into());
+        assert_eq!(send(&mut a, &mut m)["wake_reason"], "first_turn");
+        m.inbox_wait_changed(&b, true);
+        assert_eq!(send(&mut a, &mut m)["wake"], "pending");
+        m.inbox_wait_changed(&b, false);
+        rule.first_turn = false;
+        m.set_wake_rules([(b, rule)].into());
+        assert_eq!(send(&mut a, &mut m)["wake"], "pending");
+        let (legacy, _) = payload(call(
+            &mut a,
+            &mut m,
+            1,
+            "send_message",
+            json!({"to":"b","body":"hello"}),
+        ));
+        assert_eq!(legacy.as_object().unwrap().len(), 1);
     }
 
     /// ADR-0147: what `inbox` and `inbox_wait` hand an agent is read (its unread count falls); a `limit = 0` page hands nothing.

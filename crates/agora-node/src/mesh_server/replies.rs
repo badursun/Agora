@@ -872,7 +872,7 @@ pub(super) fn list_reply(
         let rows: Vec<Value> = m
             .listed_agents(filter, now)
             .iter()
-            .map(|a| agora_mesh::awareness::list_row(&m, a, now))
+            .map(|a| agora_mesh::awareness::list_row_for(&m, conn.agent(), a, now))
             .collect();
         (rows, node)
     };

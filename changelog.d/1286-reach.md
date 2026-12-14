@@ -1,0 +1,1 @@
+- Agents can ask whether a direct message is likely to wake a teammate on this machine. The answer considers who sent it and whether the recipient has started a turn (#1286).

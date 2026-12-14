@@ -153,6 +153,17 @@ pub fn extra_fields(mesh: &Mesh, a: &AgentInfo, now_ms: u64) -> Map<String, Valu
     m
 }
 
+/// A local listing for a known caller, using the same evidence as a direct send.
+pub fn list_row_for(mesh: &Mesh, caller: &AgentId, a: &AgentInfo, now_ms: u64) -> Value {
+    let mut row = list_row(mesh, a, now_ms);
+    let (reach, reason) = mesh.reach_for(caller, &a.id);
+    row["reach"] = json!(reach);
+    if let Some(reason) = reason {
+        row["reach_reason"] = json!(reason);
+    }
+    row
+}
+
 /// One `agents_list` row for an agent registered on this broker: `agent_id`, `kind`, `node`, `state`, `worktree`, `label`, the
 /// [`extra_fields`], and `partial: true` (other machines were not asked; the node sets it `false` per project with
 /// [`list_complete`] or [`merge_shared_list`]).
@@ -311,12 +322,15 @@ pub fn local_status(mesh: &Mesh, caller: &AgentId, now_ms: u64) -> Result<Value,
         .take(MAX_AGENTS)
         .map(|a| {
             let x = extra_fields(mesh, a, now_ms);
-            json!({
+            let (reach, reason) = mesh.reach_for(caller, &a.id);
+            let mut row = json!({
                 "id": a.id.as_str(), "kind": clean(&a.kind, 64), "machine": a.node, "state": a.state,
                 "doing": x["doing"], "since": x["since"], "files_changed": x["files_changed"],
-                "holds": x["holds"], "parent": x["parent"], "reach": x["reach"], "workspace": a.worktree,
+                "holds": x["holds"], "parent": x["parent"], "reach": reach, "workspace": a.worktree,
                 "you": a.id == me.id,
-            })
+            });
+            if let Some(reason) = reason { row["reach_reason"] = json!(reason); }
+            row
         })
         .collect();
     let open_tasks: Vec<Value> = mesh

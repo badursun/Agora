@@ -819,7 +819,15 @@ fn an_agent_a_person_started_is_never_told() {
     env.send(&id, &["hello"]);
     std::thread::sleep(Duration::from_secs(4));
     assert!(!env.screen(&id).contains("[Agora]"), "{}", env.screen(&id));
-    assert_eq!(env.audit(), "");
+    // The default leader-only wake policy records one refusal even for local projects.
+    let audit = env.audit();
+    assert_eq!(audit.lines().count(), 1, "{audit}");
+    assert!(
+        audit.trim_end().ends_with(&format!(
+            "mesh_notice {id} count=1 skipped reason=no_leader"
+        )),
+        "{audit}"
+    );
 }
 
 /// Amendment C point 2 (t-4524 review): an agent a person started that runs a task a dispatch claimed for it is told, as a helper is;
@@ -876,7 +884,15 @@ fn the_rule_is_off_unless_the_policy_turns_it_on() {
     env.send(&id, &["hello"]);
     std::thread::sleep(Duration::from_secs(4));
     assert!(!env.screen(&id).contains("[Agora]"), "{}", env.screen(&id));
-    assert_eq!(env.audit(), "");
+    // The default leader-only wake policy records one refusal even for local projects.
+    let audit = env.audit();
+    assert_eq!(audit.lines().count(), 1, "{audit}");
+    assert!(
+        audit.trim_end().ends_with(&format!(
+            "mesh_notice {id} count=1 skipped reason=no_leader"
+        )),
+        "{audit}"
+    );
 }
 
 /// `mesh.tell_idle = false` stops every notice.
@@ -890,7 +906,15 @@ fn the_policy_off_stops_all_notices() {
     env.send(&id, &["hello"]);
     std::thread::sleep(Duration::from_secs(4));
     assert!(!env.screen(&id).contains("[Agora]"));
-    assert_eq!(env.audit(), "");
+    // The default leader-only wake policy records one refusal even for local projects.
+    let audit = env.audit();
+    assert_eq!(audit.lines().count(), 1, "{audit}");
+    assert!(
+        audit.trim_end().ends_with(&format!(
+            "mesh_notice {id} count=1 skipped reason=no_leader"
+        )),
+        "{audit}"
+    );
 }
 
 /// A structured agent between turns gets the notice as a prompt, once, with nothing of the messages. The adapter is told it comes

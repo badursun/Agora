@@ -1792,11 +1792,12 @@ impl MeshServer {
         );
     }
 
-    pub fn any_direct_unread(&self, agents: &[AgentId]) -> bool {
+    pub fn notice_look_due(&self, agents: &[AgentId]) -> bool {
         let m = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
-        agents
-            .iter()
-            .any(|a| m.unread(a).is_some_and(|u| u.direct > 0))
+        (!agents.is_empty() && m.wake_refresh_due())
+            || agents
+                .iter()
+                .any(|a| m.unread(a).is_some_and(|u| u.direct > 0))
     }
 
     /// ADR-0167 Amendment A: the project each of `agents` registered with (empty when unknown), and that project's bound leader
@@ -1882,13 +1883,6 @@ impl MeshServer {
         kept
     }
 
-    /// t-6321: whether this node knows `project` to be shared with its hub (a board call's answer, or a promoted board), the only
-    /// projects whose missing leader is worth a `skipped reason=no_leader`: a project of this machine alone with no team has no leader
-    /// by design (ADR-0167 Amendment A: an owner who runs no team sees no change).
-    pub fn known_shared(&self, project: &str) -> bool {
-        self.shares.is_promoted(project) || matches!(self.shares.get(project), Some((true, _)))
-    }
-
     /// t-6321 (ADR-0175 decision 6): marks the running agents no mail can reach: a kind given no mesh tools (`[mcp]`) and nothing that
     /// finished MCP `initialize` on the agent's socket within [`NO_ROUTE_AFTER`] of when this look first saw it. `runs` are the running
     /// agents with whether their kind has the tools. The broker says `reach = none` (`no_mesh_tool`) for them; one that connects
@@ -1929,6 +1923,16 @@ impl MeshServer {
         m.unread_direct_from(agent, |p| {
             p.node == *node && (p.from.as_str() == id || p.from.as_str() == carried)
         })
+    }
+
+    pub(crate) fn set_wake_rules(
+        &self,
+        rules: std::collections::BTreeMap<AgentId, agora_mesh::broker::WakeRule>,
+    ) {
+        self.mesh
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_wake_rules(rules);
     }
 
     /// ADR-0167 point 4: tells the broker which agents' runs are enrolled in standby.

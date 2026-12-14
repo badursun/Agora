@@ -8,7 +8,7 @@ the node per MCP connection; agents cannot impersonate each other.
 | `agents_list` | `{ project?: string, scope?: "project"\|"hub" }` | `[{ agent_id, kind, node, state, worktree, label }]` (more fields: see "Awareness"; `scope` is ADR-0112's, see "The hub-wide view") |
 | `workspace_status` | `{}` | `{ workspace, project, machine, machines_online, partial, agents, same_workspace, working, blocked, idle, open_tasks, leases, summary }` (see "Awareness") |
 | `machines_list` | `{}` | `{ machines: [{ id, online, os, build, agents_running, last_seen_ms }], partial }` (ADR-0112; listed only when the node offers it, see "The hub-wide view") |
-| `send_message` | `{ to: agent_id \| "#channel", body: string, refs?: [path\|commit\|task_id] }` | `{ message_id }` |
+| `send_message` | `{ to: agent_id \| "#channel", body: string, refs?: [path\|commit\|task_id], wake_feedback?: boolean }` | `{ message_id, wake?, wake_reason? }` |
 | `ask` | `{ to, question, timeout_s?: number (default 600) }` | `{ reply, from }` or error `mesh.timeout`; an agent on another machine is `mesh.recipient_remote` |
 | `preview_suggest` | `{ port: 1..65535, note?: string (at most 200 bytes) }` | `{ suggested: true, port }`, or `mesh.rate_limited` (ADR-0088: the node raises `PreviewSuggested`, a card with Open for the person; it never opens anything; the same port is said once a minute per agent, at most 10 different an hour; listed only where the node takes it) |
 | `inbox` | `{ since?: message_id, limit?: number }` | `[{ message_id, from, body, refs, at, provenance }]` |
@@ -155,7 +155,8 @@ with any text of a message or of the screen. The outcome is `typed`, `confirmed`
 | `in_turn` | A structured agent not between turns. |
 | `failed` | The adapter refused the prompt or did not take it. |
 | `fault` | The delivery's thread did not start or stopped on an error. |
-| `no_leader` | t-6321: under `mesh.wake_terminal = leader`, direct items wait for a run only the machine's line covers, but this node knows no bound leader for its project, which is shared with the hub, so none of them wakes it (a project of this machine alone with no team stays silent: it has no leader by design). Said once per newest item; `mesh.wake_terminal = any` (or enrolling the run) wakes it for them. |
+| `no_leader` | Direct items wait under the leader rule and no bound leader is known. Recorded for both local and shared projects, once per newest item. |
+| `first_turn` | A standby run needs a first turn before a notice can be sent. Recorded once per newest item. |
 
 A box that shows something other than the kind's empty box is `not_ready`. Claude Code (2.1.346) draws a suggested next prompt dimmed in
 an empty box after a turn, which reads as a person's draft on the screen, so the node starts Claude Code with
@@ -210,6 +211,10 @@ has no signal that a person is composing in a structured agent's prompt box in a
 window's focus; either would be a schema step. In a terminal agent's box a person's text is on the screen, and the empty-box rule
 and the quiet time cover it.
 
+**Continued conversations (ADR-0180).** Under the machine's leader rule a terminal agent started with Continue one can receive a
+notice before its first turn for direct mail from the bound leader. The run must be idle, the terminal quiet and the box empty.
+The node rechecks the leader's unread item before delivery. Fresh starts and per-run enrollment keep their first-turn rule.
+
 **The machine's line (Amendment A).** The node policy line `mesh.wake_terminal = off | leader | any` (default `leader`) is the
 owner's consent to wake this machine's terminal agents of a kind above without a per-run enrollment: under `leader`, only for items
 addressed to the agent whose sender is its project's leader bound to a run (ADR-0155: by the team this node's board writes, else by
@@ -232,6 +237,14 @@ hold; the consent checked right before typing is the run's enrollment or the lin
 direct acknowledgement. While any run is enrolled the node also writes `<data>/mesh-standby/reach` (`<ID> <reach>` for each agent
 its broker knows, only when it changed; removed once none is enrolled, and at the node's start), which `agora agent standby show`
 prints, and logs `mesh standby: <ID> reach <word>` when an enrolled agent's reach changes.
+ADR-0180. For a local direct message, `wake_feedback: true` asks for the last local estimate.
+A successful send still returns `message_id`. The optional `wake` is `pending` when a wake or read might follow,
+or `unread` when no wake is expected. Neither proves a turn began. The optional `wake_reason` can include
+`no_leader`, `different_leader`, `first_turn`, `local_policy`, `no_mesh_tool`, `busy` or `unknown`.
+An absent estimate (including older peers or remote delivery) is unknown. The local rows of `agents_list`
+and `workspace_status` use the same sender and last observed leader. A waiting hook or inbox wait takes priority.
+Delivery rechecks the run's consent. The estimate grants no authority.
+
 A running agent no mail can reach says `reach` `none` with `reach_reason` `no_mesh_tool` (t-6321, ADR-0175 decision 6): its kind is
 given no mesh tools (no `[mcp]`, as antigravity's) and nothing finished MCP `initialize` on its socket within 2 minutes of the node
 first seeing it. It clears as soon as something connects (a person may run an agent in a plain shell), and the node never types a

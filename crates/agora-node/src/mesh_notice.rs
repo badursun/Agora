@@ -190,6 +190,8 @@ pub enum Skip {
     /// `no_leader` (t-6321): under `mesh.wake_terminal = leader`, direct items wait but this node knows no bound leader for the run's
     /// project, so none of them can wake it; noted once per newest item.
     NoLeader,
+    /// ADR-0180: no first turn on a fresh run.
+    FirstTurn,
 }
 
 impl Skip {
@@ -208,6 +210,7 @@ impl Skip {
             Self::Budget => "budget",
             Self::Input => "input",
             Self::NoLeader => "no_leader",
+            Self::FirstTurn => "first_turn",
         }
     }
 
@@ -284,6 +287,7 @@ impl Outcome {
             Self::Skipped(Skip::Budget) => ("budget", None),
             Self::Skipped(Skip::Input) => ("input", None),
             Self::Skipped(Skip::NoLeader) => ("no_leader", None),
+            Self::Skipped(Skip::FirstTurn) => ("first_turn", None),
         };
         format!("skipped reason={reason}{}", seen.unwrap_or_default())
     }
@@ -315,6 +319,8 @@ pub struct Seen {
     /// Amendment C point 3: a first prompt was entered into its current process (ADR-0145's startup rule). With a Working state seen
     /// in the run, this marks a first turn begun; no notice comes before it is over.
     pub turned: bool,
+    /// ADR-0180: a continued conversation with direct mail filtered to its bound leader.
+    pub continued_leader: bool,
     /// ADR-0167: the owner enrolled this run in standby (`crate::mesh_standby`). A structured agent so enrolled is woken for messages
     /// addressed to it alone, whatever `mesh.tell_idle` says; Amendment A: a terminal agent too.
     pub enrolled: bool,
@@ -335,6 +341,7 @@ pub struct Attempt {
     /// ADR-0167: a standby wake (the run is woken because the owner enrolled it, not by `mesh.tell_idle`): its run and consent are
     /// checked again right before it is sent, and a sent one counts against the run's budget.
     pub standby: bool,
+    pub before_first_turn: bool,
     pub agent: AgentId,
     pub run: Option<[u8; 16]>,
     pub text: String,
@@ -390,6 +397,10 @@ struct PerRun {
     seen_at: Option<Instant>,
     /// t-6321: the newest direct item a `skipped reason=no_leader` was recorded for (0: none).
     no_leader_noted: u64,
+    first_turn_noted: u64,
+    // ADR-0180: the hook and terminal take the same lock to claim a first wake.
+    early_claim: Option<u64>,
+    hook_seen: u64,
     /// ADR-0175 decision 6 (t-6332): how the node last tried to reach the run and why it did not, as the words a sender is told
     /// ([`Notices::tried`]).
     tried: Option<(&'static str, &'static str)>,
@@ -760,11 +771,19 @@ impl Notices {
                 ..PerRun::default()
             };
         }
+        let mut input = *seen;
+        if r.early_claim.is_some_and(|newest| input.newest <= newest) {
+            input.direct = 0;
+        }
+        let seen = &input;
         if !commit {
             let (mut hook, mut wakes) = (r.hook, r.wakes.clone());
             return crate::hook_mail::judge(&mut hook, &mut wakes, budget, seen, now);
         }
         let verdict = crate::hook_mail::judge(&mut r.hook, &mut r.wakes, budget, seen, now);
+        if let Some(v) = verdict {
+            r.hook_seen = r.hook_seen.max(v.newest);
+        }
         if let Some(v) = verdict.filter(|v| v.say == crate::hook_mail::Say::Block) {
             r.told = Some((now, v.newest));
         }
@@ -817,6 +836,11 @@ impl Notices {
                 ..PerRun::default()
             };
         }
+        let mut input = *seen;
+        if r.early_claim.is_some_and(|newest| input.newest <= newest) {
+            input.direct = 0;
+        }
+        let seen = &input;
         if !commit {
             let (mut hook, mut wakes) = (r.hook, r.wakes.clone());
             return crate::hook_mail::judge_stand(&mut hook, &mut wakes, budget, seen, now);
@@ -883,7 +907,7 @@ impl Notices {
         runs.retain(|id, _| seen.iter().any(|v| &v.id == id));
         let mut out = Vec::new();
         let mut over_budget = Vec::new();
-        let mut no_leader = Vec::new();
+        let mut skipped = Vec::new();
         for v in seen {
             let r = runs.entry(v.id.clone()).or_default();
             if r.run != v.run {
@@ -933,7 +957,7 @@ impl Notices {
                 Some((count, newest)) if count > 0 && newest > r.no_leader_noted => {
                     r.no_leader_noted = newest;
                     r.tried = Some((route_word(v.route), Skip::NoLeader.word()));
-                    no_leader.push((v.id.clone(), count));
+                    skipped.push((v.id.clone(), count, Skip::NoLeader));
                 }
                 Some(_) => {}
                 None => r.no_leader_noted = 0,
@@ -956,10 +980,29 @@ impl Notices {
             let Some(route) = v.route else {
                 continue;
             };
-            // Amendment C: only a helper or an agent running a dispatched task (or, ADR-0167, a run enrolled in standby), and never
-            // before the run's first turn is over.
+            // ADR-0180 lets a bound leader reach a continued conversation. All other gates still apply.
+            let early = !r.worked
+                && standby
+                && v.continued_leader
+                && v.machine
+                && !v.enrolled
+                && route == Route::Terminal
+                && v.run.is_some()
+                && v.state == AgentState::Idle;
+            if standby
+                && !r.worked
+                && !early
+                && !v.waiting
+                && !v.starting
+                && unread.newest > r.first_turn_noted
+            {
+                r.first_turn_noted = unread.newest;
+                r.tried = Some((route_word(v.route), Skip::FirstTurn.word()));
+                skipped.push((v.id.clone(), unread.count, Skip::FirstTurn));
+            }
             if !(told_by_policy || standby)
-                || !r.worked
+                || (!r.worked && !early)
+                || (early && r.hook_seen >= unread.newest)
                 || !between_turns
                 || v.starting
                 || v.waiting
@@ -1012,6 +1055,7 @@ impl Notices {
             r.last_try = Some(now);
             out.push(Attempt {
                 standby,
+                before_first_turn: early,
                 agent: v.id.clone(),
                 run: v.run,
                 text: TEXT.to_string(),
@@ -1021,18 +1065,66 @@ impl Notices {
             });
         }
         drop(s);
-        if !over_budget.is_empty() || !no_leader.is_empty() {
+        if !over_budget.is_empty() || !skipped.is_empty() {
             let path = self.audit.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(path) = path {
                 for (id, count) in over_budget {
                     audit(&path, now_ms, &id, count, Outcome::Skipped(Skip::Budget));
                 }
-                for (id, count) in no_leader {
-                    audit(&path, now_ms, &id, count, Outcome::Skipped(Skip::NoLeader));
+                for (id, count, reason) in skipped {
+                    audit(&path, now_ms, &id, count, Outcome::Skipped(reason));
                 }
             }
         }
         out
+    }
+
+    /// Reuse this tick's first-turn state. Waiting hooks and inbox waits take precedence in the broker.
+    pub(crate) fn describe_wakes(
+        &self,
+        seen: &[Seen],
+        rules: &mut std::collections::BTreeMap<AgentId, agora_mesh::broker::WakeRule>,
+    ) {
+        let s = self.s();
+        for v in seen.iter().filter(|v| {
+            v.route.is_some() && (v.enrolled || v.machine || (v.helper && s.policy.covers(&v.kind)))
+        }) {
+            let rule = rules.entry(v.id.clone()).or_default();
+            if v.enrolled || (s.policy.covers(&v.kind) && v.helper) {
+                rule.leader_only = false;
+            }
+            rule.first_turn = !(s.runs.get(&v.id).is_some_and(|r| r.worked)
+                || (rule.leader_only
+                    && v.continued_leader
+                    && v.run.is_some()
+                    && v.state == AgentState::Idle));
+            rule.busy = v.starting || !matches!(v.state, AgentState::Idle | AgentState::Done);
+        }
+    }
+
+    // Called at the last consent check. Hooks that already claimed the item take precedence.
+    fn claim_early(&self, attempt: &Attempt) -> bool {
+        if self.wake_terminal() != WakeTerminal::Leader
+            || self.standby_enrolled(&attempt.agent, attempt.run)
+            || self.standby_declined(&attempt.agent, attempt.run)
+        {
+            return false;
+        }
+        let mut state = self.s();
+        let Some(r) = state.runs.get_mut(&attempt.agent) else {
+            return false;
+        };
+        if !r.in_flight
+            || r.run != attempt.run
+            || r.worked
+            || r.told.is_some_and(|(_, newest)| newest >= attempt.newest)
+            || r.hook_seen >= attempt.newest
+            || r.early_claim.is_some_and(|newest| newest >= attempt.newest)
+        {
+            return false;
+        }
+        r.early_claim = Some(attempt.newest);
+        true
     }
 
     /// A notice [`Self::tick`] gave is over: recorded in the audit, and a delivered one starts the repeat time.
@@ -1045,6 +1137,12 @@ impl Notices {
                 .filter(|r| r.run == attempt.run)
             {
                 r.in_flight = false;
+                if attempt.before_first_turn
+                    && matches!(outcome, Outcome::Skipped(_))
+                    && r.early_claim == Some(attempt.newest)
+                {
+                    r.early_claim = None;
+                }
                 r.tried = Some((
                     route_word(Some(attempt.route)),
                     match outcome {
@@ -1230,6 +1328,7 @@ pub fn deliver(
     supervisor: &Arc<Mutex<Supervisor>>,
     chat: &Arc<crate::chat::ChatBoard>,
     notices: &Arc<Notices>,
+    mesh: &Arc<crate::mesh_server::MeshServer>,
     attempt: Attempt,
 ) {
     let (sup, chat, done) = (
@@ -1241,16 +1340,37 @@ pub fn deliver(
         .name("agora-mesh-notice".into())
         .spawn({
             let attempt = attempt.clone();
+            let mesh = Arc::downgrade(mesh);
             move || {
                 // A panic on the way is a skipped try: the run is never left with a notice in flight for good.
-                let outcome =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        match attempt.route {
-                            Route::Terminal => terminal(&sup, &attempt, &done),
-                            Route::Structured => structured(&sup, &chat, &done, &attempt),
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    // Recheck the leader and unread item outside the supervisor lock. A hook or
+                    // inbox_wait may already have taken it since the scheduler made this attempt.
+                    if attempt.before_first_turn {
+                        let still_waiting = mesh.upgrade().is_some_and(|mesh| {
+                            let agent = &attempt.agent;
+                            mesh.leaders_of(std::slice::from_ref(agent))
+                                .pop()
+                                .flatten()
+                                .is_some_and(|leader| {
+                                    let (count, newest, _) =
+                                        mesh.unread_from_leader(agent, &leader);
+                                    count > 0
+                                        && newest == attempt.newest
+                                        && mesh.reach_of(std::slice::from_ref(agent)).get(agent)
+                                            == Some(&agora_mesh::broker::REACH_WAKE)
+                                })
+                        });
+                        if !still_waiting {
+                            return Outcome::Skipped(Skip::Consent);
                         }
-                    }))
-                    .unwrap_or(Outcome::Skipped(Skip::Fault));
+                    }
+                    match attempt.route {
+                        Route::Terminal => terminal(&sup, &attempt, &done),
+                        Route::Structured => structured(&sup, &chat, &done, &attempt),
+                    }
+                }))
+                .unwrap_or(Outcome::Skipped(Skip::Fault));
                 done.finished(&attempt, outcome, Instant::now());
             }
         });
@@ -1282,6 +1402,7 @@ fn terminal(sup: &Mutex<Supervisor>, attempt: &Attempt, notices: &Notices) -> Ou
         if attempt.standby {
             if s.live_run_id(&attempt.agent) != attempt.run
                 || !notices.standby_consents(&attempt.agent, attempt.run, Route::Terminal)
+                || (attempt.before_first_turn && !notices.claim_early(attempt))
             {
                 return Outcome::Skipped(Skip::Consent);
             }
@@ -1432,6 +1553,7 @@ mod tests {
             unread,
             helper: true,
             turned: true,
+            continued_leader: false,
             enrolled: false,
             machine: false,
             input_at: None,
@@ -1456,6 +1578,9 @@ mod tests {
             let mut agent = seen(AgentState::Idle, unread(2, 8, 0));
             agent.route = Some(route);
             assert!(notices.tick(&[agent.clone()], start, 1_000).is_empty());
+            let mut rules = std::collections::BTreeMap::new();
+            notices.describe_wakes(std::slice::from_ref(&agent), &mut rules);
+            assert!(!rules[&agent.id].first_turn);
             let attempts = notices.tick(&[agent], start + 21 * SEC, 21_000);
             let [attempt] = attempts.as_slice() else {
                 panic!("expected one notice for {route:?}");
@@ -2137,6 +2262,84 @@ mod tests {
         let newer = mixed(5, 5, 5, 5);
         n.tick(&[enrolled(newer.clone())], t0 + 130 * SEC, 130_000);
         assert_eq!(n.tick(&[enrolled(newer)], t0 + 160 * SEC, 160_000).len(), 1);
+    }
+
+    #[test]
+    fn only_a_continued_leader_message_may_wake_before_the_first_turn_after_quiet() {
+        let n = Notices::default();
+        let start = Instant::now();
+        let view = |continued_leader, state, input_at| Seen {
+            route: Some(Route::Terminal),
+            helper: false,
+            machine: true,
+            turned: false,
+            continued_leader,
+            input_at,
+            ..seen(state, mixed(1, 8, 1, 8))
+        };
+        let fresh = view(false, AgentState::Idle, None);
+        n.tick(std::slice::from_ref(&fresh), start, 0);
+        assert!(n
+            .tick(std::slice::from_ref(&fresh), start + 121 * SEC, 121000)
+            .is_empty());
+        assert_eq!(n.tried(&fresh.id).unwrap().1, "first_turn");
+        let later = start + 122 * SEC;
+        assert!(n
+            .tick(&[view(true, AgentState::Idle, Some(later))], later, 122000)
+            .is_empty());
+        assert!(n
+            .tick(&[view(true, AgentState::Done, None)], later, 122000)
+            .is_empty());
+        let attempts = n.tick(
+            &[view(true, AgentState::Idle, Some(later))],
+            later + 121 * SEC,
+            243000,
+        );
+        assert_eq!(attempts.len(), 1);
+        assert!(attempts[0].before_first_turn);
+    }
+
+    #[test]
+    fn early_delivery_rechecks_policy_and_only_one_route_claims_the_item() {
+        let start = Instant::now();
+        let view = Seen {
+            route: Some(Route::Terminal),
+            helper: false,
+            machine: true,
+            turned: false,
+            continued_leader: true,
+            ..seen(AgentState::Idle, mixed(1, 8, 1, 8))
+        };
+        let hook = crate::hook_mail::Seen {
+            role: crate::hook_mail::Role::Context,
+            covered: true,
+            direct: 1,
+            newest: 8,
+            stop_hook_active: false,
+            person_started: true,
+            quiet: true,
+        };
+        for hook_first in [true, false] {
+            let n = Notices::default();
+            n.set_standby(true, None);
+            n.set_wake_terminal(WakeTerminal::Leader);
+            n.tick(std::slice::from_ref(&view), start, 0);
+            let now = start + 121 * SEC;
+            let a = n.tick(std::slice::from_ref(&view), now, 121000).remove(0);
+            let report = || n.hook_mail(&a.agent, a.run, &hook, now, 121000, true);
+            n.set_wake_terminal(WakeTerminal::Any);
+            assert!(!n.claim_early(&a));
+            n.set_wake_terminal(WakeTerminal::Leader);
+            if hook_first {
+                assert!(report().is_some());
+                assert!(!n.claim_early(&a));
+            } else {
+                assert!(n.claim_early(&a));
+                assert!(report().is_none());
+                n.finished(&a, Outcome::Skipped(Skip::Busy), now);
+                assert!(report().is_some());
+            }
+        }
     }
 
     /// t-6321: a terminal run only the machine's `leader` line covers, with direct items but no leader known on this node, is never

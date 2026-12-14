@@ -899,12 +899,12 @@ pub(super) fn look_for_notices(
     );
     let running: Vec<&crate::supervisor::AgentView> = views.iter().filter(|v| v.running).collect();
     // ADR-0167 Amendment A: the machine's `mesh.wake_terminal`. Its cheap question asks the broker only: with no unread item addressed
-    // to any running agent, and no new or ended run since the last full look (the reach the window shows), it has nothing to do.
+    // to any running agent, and no new or ended run since the last full look (the reach the window shows), only a periodic refresh of wake estimates is due.
     let wake = notices.wake_terminal();
     let machine_wants = wake != crate::mesh_notice::WakeTerminal::Off && {
         let ids: Vec<AgentId> = running.iter().map(|v| v.id.clone()).collect();
         notices.runs_changed(running.iter().map(|v| (v.id.clone(), v.run_id)))
-            || mesh.any_direct_unread(&ids)
+            || mesh.notice_look_due(&ids)
     };
     // The cheap question first: with the notices off (the default), no standby binding or new request and nothing for the machine's
     // line, the supervisor (whose lock the input path shares) is not asked anything.
@@ -980,12 +980,15 @@ pub(super) fn look_for_notices(
     // ADR-0167: a run enrolled in standby (or, Amendment A, covered by the machine's line) is looked at whatever `mesh.tell_idle`
     // says.
     if !(tell || notices.standby_any() || !covered.is_empty()) || running.is_empty() {
+        mesh.set_wake_rules(Default::default());
         return;
     }
     let now = Instant::now();
     let ids: Vec<AgentId> = running.iter().map(|v| v.id.clone()).collect();
     let mut facts = mesh.unread_of(&ids);
     // t-6321: the covered runs whose direct items can't wake them because no leader is known here, as (count, newest).
+    let mut wake_rules = std::collections::BTreeMap::new();
+    let mut continued_leader = vec![false; running.len()];
     let mut no_leader: Vec<Option<(usize, u64)>> = vec![None; running.len()];
     // Amendment A, `leader`: a run the machine's line covers (and the owner did not enroll) is woken only for its project's leader's
     // items. The leader is read before the broker's lock is taken again.
@@ -1001,9 +1004,8 @@ pub(super) fn look_for_notices(
             let leaders = mesh.leaders_of(&asked);
             for (&i, leader) in only_line.iter().zip(leaders) {
                 if let Some((_, Some(u))) = facts.get_mut(i) {
-                    // t-6321: said only for a project shared with the hub, whose leader this node should know; a project of this
-                    // machine alone with no team has none by design, and stays silent (ADR-0167 Amendment A).
-                    if leader.is_none() && u.direct > 0 && mesh.known_shared(&running[i].project) {
+                    // ADR-0180: the reason matters on a local board too.
+                    if leader.is_none() && u.direct > 0 {
                         no_leader[i] = Some((u.direct, u.direct_newest));
                     }
                     let (direct, newest, oldest) = leader
@@ -1013,6 +1015,15 @@ pub(super) fn look_for_notices(
                     u.direct_newest = newest;
                     u.direct_oldest_at_ms = oldest;
                 }
+                continued_leader[i] = running[i].picked && leader.is_some();
+                wake_rules.insert(
+                    running[i].id.clone(),
+                    agora_mesh::broker::WakeRule {
+                        leader_only: true,
+                        leader,
+                        ..Default::default()
+                    },
+                );
             }
         }
     }
@@ -1020,9 +1031,12 @@ pub(super) fn look_for_notices(
         .iter()
         .zip(routes)
         .zip(facts)
-        .zip(no_leader)
+        .zip(no_leader.into_iter().zip(continued_leader))
         .map(
-            |(((v, (route, entered, input_at)), (waiting, unread)), no_leader)| {
+            |(
+                ((v, (route, entered, input_at)), (waiting, unread)),
+                (no_leader, continued_leader),
+            )| {
                 crate::mesh_notice::Seen {
                     id: v.id.clone(),
                     run: v.run_id,
@@ -1038,6 +1052,8 @@ pub(super) fn look_for_notices(
                     // first turn.
                     helper: v.parent.is_some() || mesh.dispatches().runs_dispatched(&v.id),
                     turned: entered,
+                    // Only this branch filtered direct mail to the bound leader above.
+                    continued_leader,
                     enrolled: notices.standby_enrolled(&v.id, v.run_id),
                     machine: covered.contains(&v.id),
                     input_at,
@@ -1046,8 +1062,11 @@ pub(super) fn look_for_notices(
             },
         )
         .collect();
-    for attempt in notices.tick(&seen, now, now_ms()) {
-        crate::mesh_notice::deliver(sup, chat, notices, attempt);
+    let attempts = notices.tick(&seen, now, now_ms());
+    notices.describe_wakes(&seen, &mut wake_rules);
+    mesh.set_wake_rules(wake_rules);
+    for attempt in attempts {
+        crate::mesh_notice::deliver(sup, chat, notices, mesh, attempt);
     }
 }
 

@@ -715,6 +715,15 @@ pub(crate) fn inbox_message_number(id: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
+/// ADR-0180: the last observation of a run covered by a standby policy. Advisory only.
+#[derive(Clone, Debug, Default)]
+pub struct WakeRule {
+    pub leader_only: bool,
+    pub leader: Option<(String, String)>,
+    pub first_turn: bool,
+    pub busy: bool,
+}
+
 #[derive(Clone)]
 pub struct Mesh {
     outbox: Vec<Outbound>,
@@ -773,6 +782,8 @@ pub struct Mesh {
     /// ADR-0167: the agents whose current run the machine's owner enrolled in standby, as the node last said
     /// ([`Mesh::set_standby`]).
     standby: BTreeSet<AgentId>,
+    wake_rules: BTreeMap<AgentId, WakeRule>,
+    wake_observed: Option<std::time::Instant>,
     /// t-6321: the agents whose MCP client finished `initialize` on their mesh socket since they joined.
     connected: BTreeSet<AgentId>,
     /// t-6321: the agents the node marked as unreachable by mail, and why ([`REACH_NONE`]).
@@ -819,6 +830,8 @@ impl Mesh {
             inbox_waits: BTreeMap::new(),
             stands: BTreeMap::new(),
             standby: BTreeSet::new(),
+            wake_rules: BTreeMap::new(),
+            wake_observed: None,
             connected: BTreeSet::new(),
             no_route: BTreeMap::new(),
             teams: team::Teams::new(),
@@ -1658,6 +1671,7 @@ impl Mesh {
         self.handoff_inboxes.remove(agent);
         self.connected.remove(agent);
         self.no_route.remove(agent);
+        self.wake_rules.remove(agent);
         self.sent.remove(agent);
         self.created.remove(agent);
         self.activity.remove(agent);
@@ -2714,6 +2728,82 @@ impl Mesh {
     /// ADR-0167: the node says which agents' runs are enrolled in standby now (all of them, replacing what it said before).
     pub fn set_standby(&mut self, agents: BTreeSet<AgentId>) {
         self.standby = agents;
+    }
+
+    pub fn set_wake_rules(&mut self, rules: BTreeMap<AgentId, WakeRule>) {
+        self.wake_rules = rules;
+        self.wake_observed = Some(std::time::Instant::now());
+    }
+
+    /// The notice worker refreshes even on an empty inbox so leadership and first turns stay current.
+    pub fn wake_refresh_due(&self) -> bool {
+        self.wake_observed
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(5))
+    }
+
+    /// The sender-specific estimate is never consulted for consent or dispatch.
+    pub fn reach_for(
+        &self,
+        from: &AgentId,
+        agent: &AgentId,
+    ) -> (&'static str, Option<&'static str>) {
+        let reach = self.reach(agent);
+        if !matches!(reach, REACH_WAKE | REACH_UNREAD) {
+            return (reach, self.reach_reason(agent));
+        }
+        let Some(rule) = self.wake_rules.get(agent) else {
+            return (reach, None);
+        };
+        if self
+            .wake_observed
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(10))
+        {
+            return (REACH_UNREAD, Some("unknown"));
+        }
+        if rule.leader_only {
+            let Some((node, id)) = &rule.leader else {
+                return (REACH_UNREAD, Some("no_leader"));
+            };
+            if !self.agent_info(from).is_some_and(|a| {
+                a.node == *node
+                    && (from.as_str() == id
+                        || from
+                            .as_str()
+                            .strip_prefix(node)
+                            .and_then(|s| s.strip_prefix('/'))
+                            == Some(id.as_str()))
+            }) {
+                return (REACH_UNREAD, Some("different_leader"));
+            }
+        }
+        if rule.first_turn {
+            return (REACH_UNREAD, Some("first_turn"));
+        }
+        (REACH_WAKE, rule.busy.then_some("busy"))
+    }
+
+    pub(crate) fn delivery_estimate(
+        &self,
+        from: &AgentId,
+        to: &str,
+    ) -> (&'static str, Option<&'static str>) {
+        let Some(sender) = self.agent_info(from) else {
+            return ("pending", Some("unknown"));
+        };
+        let agent = AgentId::new(self.local_address(sender, to));
+        if !self
+            .agent_info(&agent)
+            .is_some_and(|a| a.node == sender.node)
+        {
+            return ("pending", Some("unknown"));
+        }
+        match self.reach_for(from, &agent) {
+            (_, Some("unknown")) => ("pending", Some("unknown")),
+            (REACH_UNREAD | REACH_NONE, reason) => {
+                ("unread", Some(reason.unwrap_or("local_policy")))
+            }
+            (_, reason) => ("pending", reason),
+        }
     }
 
     /// ADR-0167 point 4: how a message reaches `agent` now: `waiting` (an `inbox_wait` of its own is open, or since t-6331 a stand in
@@ -7572,6 +7662,25 @@ mod tests {
         m.inbox_wait_changed(&id("a"), false);
         m.inbox_wait_changed(&id("a"), false);
         assert!(!m.in_inbox_wait(&id("a")));
+    }
+
+    #[test]
+    fn an_unenrolled_helper_can_be_told_by_policy() {
+        let mut m = mesh();
+        let a = id("a");
+        let b = id("b");
+        assert_eq!(m.reach_for(&b, &a).0, REACH_UNREAD);
+        m.set_wake_rules([(a.clone(), WakeRule::default())].into());
+        assert_eq!(m.reach_for(&b, &a).0, REACH_WAKE);
+        m.inbox_wait_changed(&a, true);
+        assert_eq!(m.reach_for(&b, &a).0, REACH_WAITING);
+        m.inbox_wait_changed(&a, false);
+        assert!(!m.wake_refresh_due());
+        m.wake_observed = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(11));
+        assert!(m.wake_refresh_due());
+        assert_eq!(m.reach_for(&b, &a).1, Some("unknown"));
+        m.set_wake_rules(BTreeMap::new());
+        assert_eq!(m.reach_for(&b, &a).0, REACH_UNREAD);
     }
 
     /// t-6331: a stand in the agent's `Stop` hook makes its reach `waiting` while it is open, beside an `inbox_wait` or alone, and
