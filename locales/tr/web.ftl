@@ -5571,3 +5571,6 @@ brief-writer = Teknik yazar
 brief-writer-text = Hedef kitleye kısa bir kılavuz yaz. Örnekleri güncel davranışla doğrula, ön koşulları belirt ve her değişikliği kaynağına bağla.
 brief-triage = İş sınıflandırma uzmanı
 brief-triage-text = Yinelenen işleri grupla, sorunun nasıl tekrarlandığını belgele, öncelikleri ve bağımlılıkları netleştir. Her iş için doğrulanabilir bir bitiş ölçütü yaz.
+self-update-current = Güncel
+self-update-available = { $version } sürümü mevcut
+self-update-only-known = Yalnızca daha yeni bir sürümü olduğu doğrulanan ajanları güncelle

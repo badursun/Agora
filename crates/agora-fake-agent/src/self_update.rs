@@ -66,6 +66,10 @@ fn update(words: &[String]) -> ExitCode {
         .map(|(k, _)| k.to_string_lossy().into_owned())
         .collect();
     let _ = std::fs::write(beside("fake-update-env.txt"), names.join("\n"));
+    if words == ["--check-only"] {
+        println!("available 1.0.0 -> 2.0.0");
+        return ExitCode::SUCCESS;
+    }
     println!("Checking for updates...");
     eprintln!("note: fake updater");
     let has = |w: &str| words.iter().any(|x| x == w);

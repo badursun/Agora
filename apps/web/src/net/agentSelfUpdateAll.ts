@@ -1,4 +1,4 @@
-import { planHolds, selfUpdateErrorKey, type SelfUpdateFinished, type SelfUpdatePlan } from './agentSelfUpdate';
+import { planHolds, programHash, selfUpdateErrorKey, type SelfUpdateFinished, type SelfUpdatePlan } from './agentSelfUpdate';
 
 // ADR-0166 item 6, t-5518 (1): "Update all agents", on one machine or on every machine that runs agents' own updaters. No new message:
 // each agent's own plan is asked, shown and signed (`agent-self-update-v1`) exactly as one Update is. A machine holds one install or
@@ -24,6 +24,7 @@ export interface FleetRow {
   node: string;
   kinds: { kind: string; name: string; check?: boolean }[];
   plan?: SelfUpdatePlan;
+  programHash?: string;
   running: string[];
   refusal?: Refusal;
 }
@@ -69,7 +70,7 @@ export async function collectPlans(machine: FleetMachine, actions: FleetActions,
       if (same) {
         same.kinds.push({ ...k });
         same.running = [...same.running, ...p.running];
-      } else rows.push({ ...row, plan: p, running: [...p.running] });
+      } else rows.push({ ...row, plan: p, programHash: await programHash(p.action.executable), running: [...p.running] });
     } catch (e) {
       rows.push({ ...row, refusal: refusalOf(e) });
     }
@@ -87,7 +88,7 @@ export const runnable = (r: FleetRow, allow: boolean): boolean => !!r.plan && (a
  *  still be busy), never another's. `stopped` ends the queue before the next start. */
 export async function runMachine(node: string, rows: readonly FleetRow[], actions: FleetActions, allow: boolean,
   waitFor: (node: string, updateId: string) => Promise<SelfUpdateFinished | undefined>,
-  set: (key: string, s: RowState) => void, stopped: () => boolean): Promise<void> {
+  set: (key: string, s: RowState) => void, stopped: () => boolean, stillEligible?: (r: FleetRow) => boolean): Promise<void> {
   let halted = false;
   for (const row of rows) {
     if (halted || stopped() || !row.plan) { set(row.key, { state: 'stopped' }); continue; }
@@ -109,6 +110,11 @@ export async function runMachine(node: string, rows: readonly FleetRow[], action
     const running = fresh.reduce((n, p) => n + p.running.length, 0);
     if (!allow && running > 0) { set(row.key, { state: 'skipped', running }); continue; }
     if (stopped()) { set(row.key, { state: 'stopped' }); continue; }
+    if (stillEligible && (fresh[0]?.action.kind !== row.plan.action.kind
+      || fresh[0].action.fromVersion !== row.plan.action.fromVersion || !stillEligible(row))) {
+      set(row.key, { state: 'failed', refusal: { key: 'self-update-all-changed', pkg: '' } });
+      continue;
+    }
     let updateId: string;
     try {
       updateId = await actions.start(node, fresh[0]!);
@@ -127,10 +133,18 @@ export async function runMachine(node: string, rows: readonly FleetRow[], action
   }
 }
 
-// A completed check only describes the version the program reported at that time.
-// Neither a successful exit nor an unchanged version means "up to date".
-export function checkStatus(supported: boolean | undefined, version: string | undefined, last?: SelfUpdateFinished) {
+// A successful probe alone says nothing about whether a newer version is available.
+export function checkStatus(supported: boolean | undefined, version: string | undefined, last?: SelfUpdateFinished, selectedProgram?: string) {
   if (supported === false) return 'self-update-no-check';
-  return version && last?.check && !last.code && last.exitCode === 0 && last.to === version
-    ? 'self-update-checked' : 'self-update-unchecked';
+  if (!version || !last?.check || last.code || last.exitCode !== 0 || last.to !== version) return 'self-update-unchecked';
+  if (selectedProgram && last.programHash && last.programHash !== selectedProgram) return 'self-update-unchecked';
+  if (!last.programHash || !/^[0-9a-f]{64}$/.test(last.programHash)) return 'self-update-checked';
+  const triple = /^(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){2}$/;
+  if (last.from !== version || !last.latest || !triple.test(last.latest) || !triple.test(version)) return 'self-update-checked';
+  const installed = version.split('.').map(Number);
+  const offered = last.latest.split('.').map(Number);
+  if ([...installed, ...offered].some(n => n > 0xffff_ffff)) return 'self-update-checked';
+  if (last.latest === version) return 'self-update-current';
+  const i = offered.findIndex((part, index) => part !== installed[index]);
+  return i >= 0 && offered[i]! > installed[i]! ? 'self-update-available' : 'self-update-checked';
 }

@@ -557,7 +557,8 @@ impl Runner {
         if wrote.is_err() {
             return fail(ErrorCode::AgentUpdateFailed, "marker", &plan.from_version);
         }
-        let ended = self.exec(id, &plan, &scrub);
+        let mut latest = None;
+        let ended = self.exec(id, &plan, &scrub, &view.spec, &mut latest);
         // t-6307: after every run that started, failed or not, the version is read again. A program that read it before and does
         // not start now is said so (`no_longer_starts`), never called updated.
         let after = (ended.detail != "start")
@@ -586,8 +587,20 @@ impl Runner {
             ),
             (None, Some(_)) => (String::new(), String::new()),
         };
+        let verified = latest.filter(|_| {
+            check && code.is_empty() && to_version.as_ref() == Some(&plan.from_version)
+        });
         finish(v1::AgentSelfUpdateFinished {
             from_version: plan.from_version.clone(),
+            checked_program_sha256: if verified.is_some() {
+                crate::device_trust::hex(
+                    ring::digest::digest(&ring::digest::SHA256, plan.executable.as_bytes())
+                        .as_ref(),
+                )
+            } else {
+                String::new()
+            },
+            latest_version: verified.unwrap_or_default(),
             to_version: to_version.unwrap_or_default(),
             error_code: code,
             detail,
@@ -598,7 +611,14 @@ impl Runner {
     }
 
     /// Runs the planned argv on the resolved program and streams its output.
-    fn exec(&self, id: &str, plan: &Planned, scrub: &[String]) -> Ended {
+    fn exec(
+        &self,
+        id: &str,
+        plan: &Planned,
+        scrub: &[String],
+        spec: &UpdateSpec,
+        latest: &mut Option<String>,
+    ) -> Ended {
         let failed = |detail| Ended {
             code: Some(ErrorCode::AgentUpdateFailed),
             detail,
@@ -641,12 +661,23 @@ impl Runner {
         }
         drop(tx);
         let mut seq = 0u64;
+        let mut stdout_seen = false;
         let mut send = |(stderr, bytes, cut): (bool, Vec<u8>, bool)| {
             seq += 1;
             if seq > MAX_LINES {
+                *latest = None;
                 return;
             }
             let (line, was_cut) = bound_line(&(self.redact)(&String::from_utf8_lossy(&bytes)));
+            // ADR-0181. A single complete, unchanged stdout line is evidence. Never parse a log fragment.
+            if plan.check && !stderr {
+                *latest = if !stdout_seen && !cut && !was_cut && line.as_bytes() == bytes {
+                    spec.checked_latest(&plan.from_version, &line)
+                } else {
+                    None
+                };
+                stdout_seen = true;
+            }
             (self.output)(v1::AgentSelfUpdateOutput {
                 update_id: id.to_string(),
                 node_id: self.node_id.clone(),
@@ -676,8 +707,15 @@ impl Runner {
         };
         // What the readers still hold comes for a moment, never waiting on a pipe a grandchild may keep open.
         let until = Instant::now() + Duration::from_millis(500);
-        while let Ok(l) = rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            send(l);
+        loop {
+            match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(l) => send(l),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    *latest = None;
+                    break;
+                }
+            }
         }
         match status {
             None => Ended {
@@ -777,7 +815,13 @@ fn read_lines(
     let mut skipping = false;
     loop {
         let n = match stream.read(&mut buf) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                // Invalidate a prior result too when the rest of stdout could not be read.
+                let _ = tx.send((stderr, line, true));
+                return;
+            }
             Ok(n) => n,
         };
         for &b in &buf[..n] {
@@ -865,6 +909,22 @@ mod tests {
         let long = "é".repeat(400);
         let (cut, was) = bound_line(&long);
         assert!(was && cut.len() <= MAX_LINE && cut.chars().all(|c| c == 'é'));
+    }
+
+    #[test]
+    fn a_read_error_marks_an_incomplete_check_even_after_a_complete_line() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+        }
+        for bytes in [b"current".as_slice(), b"current\n".as_slice()] {
+            let (tx, rx) = mpsc::channel();
+            read_lines(Box::new(bytes.chain(Broken)), false, &tx);
+            drop(tx);
+            assert!(rx.into_iter().last().is_some_and(|(_, _, cut)| cut));
+        }
     }
 
     #[test]

@@ -90,6 +90,7 @@ fn the_self_update_fixtures_round_trip_and_decode_in_the_typed_messages() {
             "agora.v1.CommandRequest.plan.json",
             "agora.v1.CommandRequest.plan_check_while_running.json",
             "agora.v1.CommandRequest.update.json",
+            "agora.v1.Event.checked.json",
             "agora.v1.Event.finished.json",
             "agora.v1.Event.finished_check.json",
             "agora.v1.Event.finished_failed.json",

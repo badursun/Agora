@@ -2680,6 +2680,15 @@ again, at most 400 per update and 100 at once then 50 a second per link; a windo
 not agree has its kind-8 frames ignored. `AgentSelfUpdateFinished` is kept in the log and sent to the owner's windows only. The node
 queues at most 256 lines for its link (more are dropped) and sends them after its events, 32 per turn of its loop.
 
+ADR-0181 extends the owner-only result under `agent.self_update.v1` with `latest_version` (10).
+A signed, explicit check must succeed, report an exact result under the manifest templates, and
+probe the same installed version before and after the check. Equality means current and a greater
+version means available. An empty field, including on an older node, gives no availability evidence.
+The event time dates the check. Field 11, `checked_program_sha256`, is the lowercase hexadecimal SHA-256
+of the UTF-8 executable path in the checked plan. Reuse requires the same machine, kind, path and version.
+Filtering a batch to known updates still uses freshly reviewed plans and the existing signatures.
+See `schema/fixtures/agent-self-update/agora.v1.Event.checked.json`.
+
 Which kinds update themselves (ADR-0166 Amendment A, t-6441): `AgentKind.self_update` (14) is true when the node would plan the kind's
 update, by the same rule as the plan: its manifest has `[update]` and the command's first word is the program `[process] launch`
 starts. `AgentKind.update_check` (15) is that, and `[update].check` starts with the same program, so a plan with `check` is not refused

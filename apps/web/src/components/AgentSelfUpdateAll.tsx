@@ -73,16 +73,21 @@ export function SelfUpdateAllDialog({ machines, actions, finished, onClose, answ
     waiters.current.set(key, (f) => { clearTimeout(timer); resolve(f); });
   }), [answerWaitMs]);
   const all = rows ? [...rows.values()].flat() : [];
-  const count = all.filter((r) => runnable(r, allow)).length;
+  const [onlyKnown, setOnlyKnown] = useState(false);
+  const available = (row: FleetRow) => rowCheck(row, finished).status === 'self-update-available';
+  const include = (row: FleetRow) => runnable(row, allow) && (!onlyKnown || available(row));
+  const count = all.filter(include).length;
+  const hasNewer = all.some(r => runnable(r, allow) && available(r));
   const anyRunning = all.some((r) => r.plan && r.running.length > 0);
   const go = async () => {
     if (!rows || phase !== 'review' || count === 0) return;
     stop.current = false;
     setPhase('running');
-    setStates(new Map(all.filter((r) => runnable(r, allow)).map((r) => [r.key, { state: 'waiting' } as RowState])));
+    setStates(new Map(all.filter(include).map((r) => [r.key, { state: 'waiting' } as RowState])));
     const set = (key: string, s: RowState) => { if (mounted.current) setStates((prev) => new Map(prev).set(key, s)); };
     await Promise.allSettled([...rows].map(([node, list]) =>
-      runMachine(node, list.filter((r) => runnable(r, allow)), actions, allow, waitFor, set, () => stop.current)));
+      runMachine(node, list.filter(include), actions, allow, waitFor, set, () => stop.current,
+        onlyKnown ? r => rowCheck(r, finishedNow.current).status === 'self-update-available' : undefined)));
     if (mounted.current) setPhase('done');
   };
   const title = machines.length === 1
@@ -118,6 +123,12 @@ export function SelfUpdateAllDialog({ machines, actions, finished, onClose, answ
               })}
             </div>
           )}
+          {rows && phase === 'review' && (hasNewer || onlyKnown) && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={onlyKnown} onChange={(e) => setOnlyKnown(e.target.checked)} />
+              {t('self-update-only-known')}
+            </label>
+          )}
           {rows && phase === 'review' && anyRunning && (
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={allow} onChange={(e) => setAllow(e.target.checked)} />
@@ -128,7 +139,7 @@ export function SelfUpdateAllDialog({ machines, actions, finished, onClose, answ
           <div className="flex flex-wrap justify-end gap-2">
             {phase === 'review' && <>
               <Button data-keep onClick={onClose}>{t('self-update-not-now')}</Button>
-              <Button variant="primary" disabled={!rows || count === 0} onClick={() => void go()}>
+              <Button variant={hasNewer ? 'primary' : 'secondary'} disabled={!rows || count === 0} onClick={() => void go()}>
                 <Icon name="download" className="size-3.5" />{t('self-update-all-go', { count })}
               </Button>
             </>}
@@ -164,15 +175,20 @@ function RefusalText({ refusal, agent, ran }: { refusal: Refusal; agent: string;
   return <p className={`m-0 text-sm ${tone}`}>{t(refusal.key, { agent, package: plainText(refusal.pkg, 80) })}</p>;
 }
 
+function rowCheck(row: FleetRow, finished: readonly SelfUpdateFinished[]) {
+  let last: SelfUpdateFinished | undefined;
+  for (const result of finished) {
+    if (result.node === row.node && result.kind === row.plan?.action.kind) last = result;
+  }
+  const support = row.kinds.find(k => k.kind === row.plan?.action.kind)?.check;
+  return { status: checkStatus(support, row.plan?.action.fromVersion, last, row.programHash), version: last?.latest ?? '' };
+}
+
 /** One row: the agents, the program's version now, and where its run stands (or why it is left out). */
 function Row({ row, allow, state, finished }: { finished: readonly SelfUpdateFinished[]; row: FleetRow; allow: boolean; state: RowState | undefined }) {
   const agent = agentOf(row);
   const from = row.plan?.action.fromVersion ? plainText(row.plan.action.fromVersion, 24) : '';
-  let last: SelfUpdateFinished | undefined;
-  for (const result of finished) {
-    if (result.node === row.node && row.kinds.some(k => k.kind === result.kind)) last = result;
-  }
-  const support = row.kinds.every(k => k.check === false) ? false : undefined;
+  const check = rowCheck(row, finished);
   let status: ReactNode;
   if (row.refusal) status = <RefusalText refusal={row.refusal} agent={agent} ran={false} />;
   else if (!state) status = <p className="muted m-0 text-sm">{runnable(row, allow) ? t('self-update-all-version', { version: from || t('self-update-fact-version-unknown') }) : t('self-update-all-running-skip', { count: row.running.length })}</p>;
@@ -186,7 +202,7 @@ function Row({ row, allow, state, finished }: { finished: readonly SelfUpdateFin
     <li className="grid min-w-0 gap-1 rounded-s border border-line px-3 py-2.5" data-row={row.key.replace('\n', '/')} data-state={state?.state ?? (row.refusal ? 'refused' : 'planned')}>
       <span className="min-w-0 truncate font-medium">{agent}</span>
       {status}
-      {!state && row.plan && <span className="text-xs text-muted">{t(checkStatus(support, from, last))}</span>}
+      {!state && row.plan && <span className="text-xs text-muted">{t(check.status, { version: check.version })}</span>}
     </li>
   );
 }

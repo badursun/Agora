@@ -1,7 +1,7 @@
 kind = "wrongstack"
 display_name = "WrongStack"
-version = "2026.12.13.1"
-min_engine = 36
+version = "2026.12.14.1"
+min_engine = 39
 # #1262: WrongStack's own installer puts `wstack` here and adds it to the PATH in ~/.bashrc only, which a node started from a
 # service or a non-interactive shell does not read.
 install_dirs = ["~/.wrongstack/bin"]
@@ -188,4 +188,7 @@ not = [{ contains = "APPROVAL REQUIRED" }]
 [update]
 command = ["wstack", "update"]
 check = ["wstack", "update", "--check-only"]
-version_regex = '(\d+\.\d+\.\d+)'
+# WrongStack 1e7f699, packages/cli/src/subcommands/handlers/update.ts (checkOnly).
+check_current = "You are on the latest version: v{version}"
+check_available = "Update available: v{version} → v{latest}"
+version_regex = '^(?:WrongStack )?v?([0-9]+\.[0-9]+\.[0-9]+)\s*$'

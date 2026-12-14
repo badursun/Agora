@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
-import { npmAllowCommand, npmUpdateCommand, planHolds, selfUpdateErrorKey, type SelfUpdateFinished, type SelfUpdateLine, type SelfUpdatePlan } from '../net/agentSelfUpdate';
+import { npmAllowCommand, npmUpdateCommand, planHolds, programHash, selfUpdateErrorKey, type SelfUpdateFinished, type SelfUpdateLine, type SelfUpdatePlan } from '../net/agentSelfUpdate';
 import { plainText } from '../net/agentKinds';
 import { visible } from '../net/hidden';
 import { Icon } from './Icon';
@@ -42,26 +42,42 @@ export function SelfUpdateList({ machine, kinds, actions, log, finished }: {
   const [open, setOpen] = useState<{ kind: SelfUpdateKind; check: boolean }>();
   const [all, setAll] = useState(false);
   const [reading, setReading] = useState(false);
-  const [versions, setVersions] = useState(new Map<string, { version: string; after?: string }>());
+  const [versions, setVersions] = useState(new Map<string, { version: string; program?: string; after?: string }>());
   const generation = useRef(0);
   useEffect(() => () => { generation.current++; }, [machine.id]);
   if (kinds.length === 0) return null;
   const latest = new Map<string, SelfUpdateFinished>();
   for (const result of finished) if (result.node === machine.id) latest.set(result.kind, result);
   // One plan at a time per machine. This action never signs or starts a plan.
+  const versionOf = (kind: string) => {
+    const last = latest.get(kind);
+    const read = versions.get(kind);
+    const measured = read && read.after === last?.updateId ? read.version : undefined;
+    return measured ?? (last && plainText(last.to || last.from, 24));
+  };
+  const statusOf = (k: SelfUpdateKind) => {
+    const read = versions.get(k.kind);
+    const last = latest.get(k.kind);
+    return checkStatus(k.check, versionOf(k.kind), last, read && read.after === last?.updateId ? read.program : undefined);
+  };
+  const newer = kinds.some(k => statusOf(k) === 'self-update-available');
   const readVersions = async () => {
     const current = ++generation.current;
     setReading(true);
-    const found = new Map<string, { version: string; after?: string }>();
+    const found = new Map<string, { version: string; program?: string; after?: string }>();
     for (const { kind } of kinds) {
       if (generation.current !== current) return;
       let version = '';
+      let program: string | undefined;
       try {
         const plan = await actions.plan(machine.id, kind, false, false);
         const a = plan.action;
-        if (a.kind === kind && !a.check && !a.allowWhileRunning && await planHolds(machine.id, plan)) version = plainText(a.fromVersion, 24);
+        if (a.kind === kind && !a.check && !a.allowWhileRunning && await planHolds(machine.id, plan)) {
+          program = await programHash(a.executable);
+          version = plainText(a.fromVersion, 24);
+        }
       } catch { /* The other programs may still answer. */ }
-      found.set(kind, { version, after: latest.get(kind)?.updateId });
+      found.set(kind, { version, program, after: latest.get(kind)?.updateId });
     }
     if (generation.current === current) {
       setVersions(found);
@@ -77,7 +93,7 @@ export function SelfUpdateList({ machine, kinds, actions, log, finished }: {
             {t(reading ? 'self-update-reading-versions' : 'self-update-read-versions')}
           </Button>
           {/* t-5518 (1): every agent here, one after another, after one look at all the plans. */}
-          {kinds.length > 1 && <Button size="sm" variant="secondary" disabled={reading} onClick={() => setAll(true)}>{t('self-update-all-machine')}</Button>}
+          {kinds.length > 1 && <Button size="sm" variant={newer ? "primary" : "secondary"} disabled={reading} onClick={() => setAll(true)}>{t('self-update-all-machine')}</Button>}
         </div>
         <p className="muted m-0">{t('self-update-list-desc')}</p>
       </div>
@@ -85,23 +101,22 @@ export function SelfUpdateList({ machine, kinds, actions, log, finished }: {
       <ul className="m-0 grid list-none gap-2 p-0">
         {kinds.map((k) => {
           const last = latest.get(k.kind);
-          const read = versions.get(k.kind);
-          const measured = read && read.after === last?.updateId ? read.version : undefined;
-          const version = measured ?? (last && plainText(last.to || last.from, 24));
+          const version = versionOf(k.kind);
+          const status = statusOf(k);
           return (
             <li key={k.kind} className="install-row flex-wrap">
               {/* A name wraps between words rather than being cut, and keeps room for a word: where the buttons' words are long (Turkish on
                   a phone), the two go under it together. */}
               <div className="min-w-[5.5rem] flex-1 break-words font-medium"><span>{plainText(k.name || k.kind, 40)}</span>
                 <span className="block text-xs font-normal text-muted">
-                  {measured === '' && <>{t('self-update-unreadable-version')} · </>}
+                  {version === '' && <>{t('self-update-unreadable-version')} · </>}
                   {version && <>{t('self-update-last-version', { version })} · </>}
-                  {t(checkStatus(k.check, version, last))}
+                  {t(status, { version: last?.latest ?? '' })}
                 </span>
               </div>
               <span className="ms-auto flex gap-2">
                 {k.check !== false && <Button size="sm" variant="ghost" disabled={reading} onClick={() => setOpen({ kind: k, check: true })}>{t('self-update-check')}</Button>}
-                <Button size="sm" variant="secondary" disabled={reading} onClick={() => setOpen({ kind: k, check: false })}>{t('self-update-update')}</Button>
+                <Button size="sm" variant={status === 'self-update-available' ? 'primary' : 'secondary'} disabled={reading} onClick={() => setOpen({ kind: k, check: false })}>{t('self-update-update')}</Button>
               </span>
             </li>
           );
@@ -270,6 +285,10 @@ export function SelfUpdateDialog({ machine, kind, check, actions, log, finished,
 
 /** How a run ended, in words: the refusal or failure, or what was checked or updated (`agent` already made plain). */
 export function selfUpdateEnded(done: SelfUpdateFinished, agent: string): string {
+  const status = checkStatus(true, done.to, done);
+  if (status === 'self-update-current' || status === 'self-update-available') {
+    return t('self-update-done-check', { agent, version: plainText(done.to, 24) }) + ' ' + t(status, { version: done.latest ?? '' });
+  }
   return done.code ? t(selfUpdateErrorKey(done.code, done.detail), { agent })
     : done.check ? t('self-update-done-check', { agent, version: plainText(done.to || done.from, 24) })
     : done.to && done.to === done.from ? t('self-update-done-same', { agent, version: plainText(done.to, 24) })

@@ -97,6 +97,8 @@ fn bed_npm(extra: &[&str], limit: Duration, shim: Option<&MakeShim>, off: bool, 
         command,
         check: vec!["kk".into(), "update".into(), "--check-only".into()],
         version: vec!["kk".into(), "update-version".into()],
+        check_current: "current {version}".into(),
+        check_available: "available {version} -> {latest}".into(),
         version_regex: r"(\d+\.\d+\.\d+)".into(),
     };
     let running = Arc::new(Mutex::new(Vec::new()));
@@ -290,6 +292,15 @@ fn a_check_runs_the_check_words_and_says_so() {
     assert_eq!(plan.argv, ["kk", "update", "--check-only"]);
     let f = b.run(&plan);
     assert!(f.check);
+    assert_eq!(f.from_version, "1.0.0");
+    assert_eq!(f.to_version, "1.0.0");
+    assert_eq!(f.latest_version, "2.0.0");
+    assert_eq!(
+        f.checked_program_sha256,
+        agora_node::device_trust::hex(
+            ring::digest::digest(&ring::digest::SHA256, plan.executable.as_bytes()).as_ref()
+        )
+    );
     assert_eq!(
         b.file("fake-update-args.txt").as_deref(),
         Some("--check-only")

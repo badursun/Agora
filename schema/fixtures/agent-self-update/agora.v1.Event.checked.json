@@ -1,0 +1,15 @@
+{
+  "producerId": "blackview",
+  "seq": "12",
+  "atMs": "1796888300000",
+  "agentSelfUpdateFinished": {
+    "updateId": "su-9",
+    "nodeId": "blackview",
+    "kind": "wrongstack",
+    "check": true,
+    "fromVersion": "1.8.5",
+    "toVersion": "1.8.5",
+    "latestVersion": "1.8.8",
+    "checkedProgramSha256": "92051518570873cbd337738a4afda87062db8997ade971791ec99c26c6af1ddc"
+  }
+}

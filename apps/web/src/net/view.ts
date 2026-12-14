@@ -1182,6 +1182,8 @@ function applyAt(v: View, pos: number, ev: Ev): void {
         check: !!b.check,
         from: visible(String(b.fromVersion ?? '')).slice(0, 64),
         to: visible(String(b.toVersion ?? '')).slice(0, 64),
+        ...(b.checkedProgramSha256 && /^[0-9a-f]{64}$/.test(b.checkedProgramSha256) ? { programHash: b.checkedProgramSha256 } : {}),
+        ...(b.latestVersion && b.latestVersion.length <= 32 ? { latest: b.latestVersion } : {}),
         code: visible(String(b.errorCode ?? '')).slice(0, 64),
         detail: visible(String(b.detail ?? '')).slice(0, 64),
         exitCode: Number(b.exitCode ?? 0) | 0,

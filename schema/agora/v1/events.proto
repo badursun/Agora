@@ -984,6 +984,9 @@ message AgentSelfUpdateFinished {
   string error_code = 7;            // empty: ran and exited 0; else an agent.update.* code
   string detail = 8;                // the code's stable detail word, never text
   int32 exit_code = 9;              // the updater's exit status when it exited; 0 otherwise
+  // ADR-0181. Only a successful explicit check can report this. Empty when unknown.
+  string latest_version = 10;
+  string checked_program_sha256 = 11; // lowercase hex SHA-256 of the checked executable path, when latest_version is known
 }
 
 // ADR-0171: how a clone the node started (`RepoCloneStarted`) ended. On an error what it cloned so far is removed.

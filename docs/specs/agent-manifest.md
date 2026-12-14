@@ -701,6 +701,12 @@ version = ["wstack", "--version"]              # optional; default: the program 
 version_regex = '(\d+\.\d+\.\d+)'           # optional: the version is its first group (or the whole match); default: the first non-empty line
 ```
 
+Engine 39 adds two optional check templates, `check_current` and `check_available` (ADR-0181).
+Declare both with `check`. Each must contain one `{version}` for the installed version.
+Only the second takes one `{latest}` for a newer version. A template is a single literal line
+of at most 256 bytes. The entire stdout result must match one template. Versions are three
+canonical decimal integers, each fitting in a u32. Unknown output leaves the result unclassified.
+
 Each argv starts with the kind's own program, `[process] launch`'s first word, which must be a bare name (no path). Every other word is
 1 to 64 bytes of `A-Z a-z 0-9 . _ = : / @ + -`, not starting with `@` or `+`: no space, quote or shell character, so a Windows `.cmd`
 shim is given nothing it could read as a command. At most 8 words per argv; `version_regex` at most 256 bytes and a valid regex. A

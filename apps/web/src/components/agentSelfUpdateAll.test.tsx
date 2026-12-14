@@ -5,7 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
-import { actionBytes, type SelfUpdateAction, type SelfUpdateFinished, type SelfUpdatePlan } from '../net/agentSelfUpdate';
+import { actionBytes, programHash, type SelfUpdateAction, type SelfUpdateFinished, type SelfUpdatePlan } from '../net/agentSelfUpdate';
 import type { FleetActions, FleetMachine } from '../net/agentSelfUpdateAll';
 import { SelfUpdateAllDialog } from './AgentSelfUpdateAll';
 
@@ -50,6 +50,69 @@ describe('updating all agents', () => {
     expect(row('three/cli')?.textContent).toContain('Cannot check for updates');
     expect(row('four/cli')?.textContent).toContain('Not checked');
     expect(actions.start).not.toHaveBeenCalled();
+  });
+
+  it('only signs the matching newer plans when the owner filters the batch', async () => {
+    const machines = ['one', 'two', 'three', 'four', 'five'].map(id => ({
+      id, name: id, kinds: [{ kind: 'cli', name: 'CLI', check: true }],
+    }));
+    const hash = await programHash('/home/you/.local/bin/cli');
+    const checks = machines.map(({ id: node }) => ({
+      programHash: hash,
+      node, kind: 'cli', updateId: 'old', check: true, from: '1.0.0', to: '1.0.0',
+      latest: node === 'two' ? '1.0.0' : node === 'four' ? '0.9.9' : node === 'five' ? '2.0.0-rc' : '1.0.10',
+      code: node === 'three' ? 'agent.update.failed' : '', detail: '', exitCode: 0,
+    }));
+    const start = vi.fn(async () => 'new');
+    const actions = { plan: (node: string, kind: string) => planFor(node, kind, false), start };
+    act(() => root.render(<SelfUpdateAllDialog machines={machines} actions={actions} finished={checks} answerWaitMs={10} onClose={() => {}} />));
+    await until(() => !!row('five/cli'));
+    expect(row('one/cli')?.textContent?.replace(/[⁨⁩]/g, '')).toContain('Version 1.0.10 available');
+    expect(row('two/cli')?.textContent).toContain('Up to date');
+    expect(row('three/cli')?.textContent).toContain('Not checked');
+    expect(row('four/cli')?.textContent).toContain('Check completed');
+    expect(row('five/cli')?.textContent).toContain('Check completed');
+    await act(() => document.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+    expect(start).not.toHaveBeenCalled();
+    await act(() => button(/^Update 1 agent$/)!.click());
+    await until(() => start.mock.calls.length > 0);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith('one', expect.anything());
+  });
+
+  it('refuses a confirmed-only update when the selected version changes before signing', async () => {
+    const machines = [{ id: 'one', name: 'one', kinds: [{ kind: 'cli', name: 'CLI', check: true }] }];
+    const checks = [{ node: 'one', kind: 'cli', updateId: 'old', check: true, from: '1.0.0', to: '1.0.0',
+      programHash: await programHash('/home/you/.local/bin/cli'), latest: '2.0.0', code: '', detail: '', exitCode: 0 }];
+    let version = '1.0.0';
+    const actions = { plan: async () => {
+      const p = await planFor('one', 'cli', false);
+      const action = { ...p.action, fromVersion: version };
+      return { ...p, action, hash: new Uint8Array(await crypto.subtle.digest('SHA-256', actionBytes(action) as BufferSource)) };
+    }, start: vi.fn() };
+    act(() => root.render(<SelfUpdateAllDialog machines={machines} actions={actions} finished={checks} onClose={() => {}} />));
+    await until(() => !!row('one/cli'));
+    await act(() => document.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+    version = '2.0.0';
+    await act(() => button(/^Update 1 agent$/)!.click());
+    await until(() => text().includes('Something changed'));
+    expect(text()).toContain('Something changed');
+    expect(actions.start).not.toHaveBeenCalled();
+  });
+
+  it('does not use a check for an alias or a different executable at the same version', async () => {
+    const machines = [{ id: 'one', name: 'one', kinds: [
+      { kind: 'wrongstack', name: 'W', check: true }, { kind: 'wrongstack-chat', name: 'W Chat', check: true },
+    ] }];
+    const check = { node: 'one', kind: 'wrongstack', updateId: 'old', check: true, from: '1.0.0', to: '1.0.0',
+      programHash: await programHash('/opt/wstack'), latest: '2.0.0', code: '', detail: '', exitCode: 0 };
+    const checks = [check, { ...check, kind: 'wrongstack-chat', updateId: 'new', programHash: await programHash('/home/you/.local/bin/wstack') }];
+    const actions = { plan: (node: string, kind: string) => planFor(node, kind, false), start: vi.fn() };
+    act(() => root.render(<SelfUpdateAllDialog machines={machines} actions={actions} finished={checks} onClose={() => {}} />));
+    await until(() => !!row('one/wrongstack'));
+    expect(row('one/wrongstack')?.textContent).toContain('Not checked');
+    expect(text()).not.toContain('available');
+    expect(document.querySelector('input[type=checkbox]')).toBeNull();
   });
 
   it('shows every plan first, then runs them, and says per row how each ended', async () => {

@@ -111,6 +111,23 @@ describe('Machines › a machine', () => {
     expect([...document.querySelectorAll('[data-machine-agent-updates] [data-variant="primary"]')].map((b) => b.textContent)).toEqual([]);
   });
 
+  it('highlights an explicit newer result until a new probe changes the installed version', async () => {
+    const { updates } = fake(async () => [
+      { kind: 'cli', name: 'CLI', installed: true, level: 2, selfUpdate: true, updateCheck: true },
+    ]);
+    const result = { node: 'laptop', kind: 'cli', updateId: 'check', check: true, from: '0.9.0', to: '0.9.0',
+      latest: '1.0.0', programHash: 'a'.repeat(64), code: '', detail: '', exitCode: 0 };
+    const source = { ...updates, selfUpdates: { ...updates.selfUpdates!, finished: [result] } };
+    await act(async () => root.render(<MachineAgentUpdates machine={machine('laptop')} updates={source} />));
+    await until(() => !!button(/^Read versions$/));
+    expect(text()).toContain('Version 1.0.0 available');
+    expect(button(/^Update$/)?.getAttribute('data-variant')).toBe('primary');
+    await act(async () => button(/^Read versions$/)!.click());
+    await until(() => text().includes('Last seen version 1.0.0'));
+    expect(text()).toContain('Not checked');
+    expect(button(/^Update$/)?.getAttribute('data-variant')).toBe('secondary');
+  });
+
   it('reads versions only on request, checks each plan, and never starts an update', async () => {
     const { updates } = fake(async () => ['a', 'b', 'c'].map((kind) => ({ kind, name: kind, installed: true, selfUpdate: true })));
     const calls: string[] = [];

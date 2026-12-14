@@ -36,7 +36,8 @@ use serde::Deserialize;
 /// 36: `[sessions] id_after`, a session id that is the part of the recorded one after a separator (ADR-0154, t-6786).
 /// 37: `[sessions] id_filename`, check a ledger id without scanning session contents (ADR-0179).
 /// 38: [sessions] append_system_prompt, a terminal tool supporting --append-system-prompt.
-pub const ENGINE_VERSION: u32 = 38;
+/// 39: [update] explicit check result templates (ADR-0181).
+pub const ENGINE_VERSION: u32 = 39;
 
 /// Longest stable agent-kind id. Kinds are ASCII, so this is both bytes and characters.
 pub const MAX_KIND_BYTES: usize = 64;
@@ -446,6 +447,10 @@ pub struct UpdateSpec {
     pub version: Vec<String>,
     #[serde(default)]
     pub version_regex: String,
+    #[serde(default)]
+    pub check_current: String,
+    #[serde(default)]
+    pub check_available: String,
 }
 
 /// Most words in one `[update]` argv, and the longest word.
@@ -472,6 +477,55 @@ impl UpdateSpec {
         } else {
             self.version.clone()
         }
+    }
+
+    fn valid_check_templates(&self) -> bool {
+        let current = &self.check_current;
+        let available = &self.check_available;
+        if current.is_empty() && available.is_empty() {
+            return true;
+        }
+        let valid = |s: &str| {
+            s.len() <= MAX_UPDATE_REGEX
+                && !s.chars().any(char::is_control)
+                && s.matches("{version}").count() == 1
+                && !s
+                    .replace("{version}", "")
+                    .replace("{latest}", "")
+                    .contains(['{', '}'])
+        };
+        !self.check.is_empty()
+            && valid(current)
+            && valid(available)
+            && !current.contains("{latest}")
+            && available.matches("{latest}").count() == 1
+    }
+
+    /// ADR-0181. Accept an exact, manifest-declared result for the installed version only.
+    pub fn checked_latest(&self, installed: &str, line: &str) -> Option<String> {
+        fn triple(s: &str) -> Option<[u32; 3]> {
+            let mut pieces = s.split('.');
+            let mut result = [0; 3];
+            for v in &mut result {
+                let piece = pieces.next()?;
+                *v = piece.parse().ok()?;
+                if v.to_string() != piece {
+                    return None;
+                }
+            }
+            pieces.next().is_none().then_some(result)
+        }
+        let before = triple(installed)?;
+        if self.check_current.is_empty() {
+            return None;
+        }
+        if self.check_current.replace("{version}", installed) == line {
+            return Some(installed.to_string());
+        }
+        let template = self.check_available.replace("{version}", installed);
+        let (prefix, suffix) = template.split_once("{latest}")?;
+        let latest = line.strip_prefix(prefix)?.strip_suffix(suffix)?;
+        (triple(latest)? > before).then(|| latest.to_string())
     }
 
     /// The version in a probe's output: `version_regex`'s first group (or whole match) in it, else its first non-empty line, trimmed
@@ -505,6 +559,7 @@ impl UpdateSpec {
             && argv_ok(&self.command)
             && (self.check.is_empty() || argv_ok(&self.check))
             && (self.version.is_empty() || argv_ok(&self.version))
+            && self.valid_check_templates()
             && self.version_regex.len() <= MAX_UPDATE_REGEX
             && (self.version_regex.is_empty() || regex::Regex::new(&self.version_regex).is_ok())
     }
@@ -1714,7 +1769,7 @@ impl Manifest {
                 .first()
                 .map(String::as_str)
                 .unwrap_or("");
-            if !u.valid(program) {
+            if !u.valid(program) || (!u.check_current.is_empty() && self.min_engine < 39) {
                 return Err(invalid("update"));
             }
         }
@@ -5423,6 +5478,8 @@ mod update_tests {
             check: vec![],
             version: vec![],
             version_regex: String::new(),
+            check_current: String::new(),
+            check_available: String::new(),
         };
         assert_eq!(
             plain
@@ -5467,6 +5524,33 @@ mod update_tests {
                 .as_ref()
                 .unwrap_or_else(|| panic!("{file} has no [update]"));
             assert_eq!(u.command[0], program, "{file}");
+            if file == "wrongstack.toml" {
+                assert_eq!(
+                    u.read_version("WrongStack 1.8.8\n").as_deref(),
+                    Some("1.8.8")
+                );
+                assert_eq!(u.read_version("WrongStack 1.8.8-rc"), None);
+                let read = |s| u.checked_latest("1.8.8", s);
+                assert_eq!(
+                    read("You are on the latest version: v1.8.8").as_deref(),
+                    Some("1.8.8")
+                );
+                assert_eq!(
+                    read("Update available: v1.8.8 → v1.8.10").as_deref(),
+                    Some("1.8.10")
+                );
+                for other in [
+                    "You are on the latest version: v1.8.7",
+                    "Update available: v1.8.8 → v1.8.7",
+                    "Update available: v1.8.8 → v1.8.8",
+                    "Update available: v1.8.8 → v1.8.10-beta",
+                    "Update available: v1.8.8 → v1.8.9 extra",
+                    "Update available: v1.8.7 → v1.8.10",
+                    "Update available: v1.8.8 → v1.8.9999999999999999999",
+                ] {
+                    assert_eq!(read(other), None, "{other}");
+                }
+            }
         }
     }
 }

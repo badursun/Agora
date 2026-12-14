@@ -5822,3 +5822,6 @@ brief-writer = Technical writer
 brief-writer-text = Write a short guide for the intended audience. Verify examples against the current behavior, include prerequisites and link each change to its source.
 brief-triage = Triage specialist
 brief-triage-text = Group duplicates, document reproduction evidence and clarify priority and dependencies. Give each actionable item a verifiable completion criterion.
+self-update-current = Up to date
+self-update-available = Version { $version } available
+self-update-only-known = Only update agents with a confirmed newer version

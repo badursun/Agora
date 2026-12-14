@@ -76,6 +76,11 @@ export async function planHolds(node: string, plan: SelfUpdatePlan): Promise<boo
   return own.every((b, i) => b === plan.hash[i]);
 }
 
+/** ADR-0181. A check for another executable is stale even when both print the same version. */
+export async function programHash(path: string) {
+  return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(path))));
+}
+
 /** This device's signed word on `plan` (valid for two minutes; the node accepts at most ten). */
 export async function signSelfUpdate(device: Device, node: string, plan: SelfUpdatePlan) {
   const nonce = toHex(crypto.getRandomValues(new Uint8Array(16)));
@@ -113,7 +118,7 @@ export function keepRecentRuns(log: Map<string, SelfUpdateLine[]>): Map<string, 
 
 /** How an update ended, as the machine recorded it (`AgentSelfUpdateFinished`). */
 export interface SelfUpdateFinished {
-  node: string; updateId: string; kind: string; check: boolean; from: string; to: string; code: string; detail: string; exitCode: number;
+  node: string; updateId: string; kind: string; check: boolean; from: string; to: string; latest?: string; programHash?: string; code: string; detail: string; exitCode: number;
 }
 
 /** An npm package name (`name` or `@scope/name`), the only kind of name put in a command a person copies into a shell. */
