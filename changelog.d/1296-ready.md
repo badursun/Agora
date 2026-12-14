@@ -1,0 +1,1 @@
+- WrongStack 1.8.7 and later show as idle again when the input box says “Ready”. The Send button returns when a turn ends (#1296).

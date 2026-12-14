@@ -6,7 +6,7 @@ min_engine = 36
 # service or a non-interactive shell does not read.
 install_dirs = ["~/.wrongstack/bin"]
 # ADR-0057: before Enter, the input box under the idle header must hold the typed prompt (and only it), with no approval on screen.
-input_box = '^(?P<agora_frame_top>╭─[^╮\n]*WRONGSTACK(?: v[0-9.]+)? [^╮\n]*idle ─╮)[^\n]*\n(?P<agora_frame_rows>│[^\S\n]*(?P<agora_frame_prompt>❯)[^\n]*\n(?:│[^\n]*\n)*)(?P<agora_frame_bottom>╰─[^╯\n]*╯)[^\n]*$'
+input_box = '^(?P<agora_frame_top>╭─[^╮\n]*WRONGSTACK(?: v[0-9.]+)? [^╮\n]*(?:idle|Ready) ─╮)[^\n]*\n(?P<agora_frame_rows>│[^\S\n]*(?P<agora_frame_prompt>❯)[^\n]*\n(?:│[^\n]*\n)*)(?P<agora_frame_bottom>╰─[^╯\n]*╯)[^\n]*$'
 
 [process]
 names = ["wstack", "wrongstack"]
@@ -114,7 +114,7 @@ person_result_type = "tool_result"
 format = "wrongstack.jsonl.v1"
 
 # Screen rules, from screens captured on WrongStack 1.5.3 (manifests/agents/fixtures/wrongstack/). The input box has a title bar
-# that says `idle` when nothing runs and shows a spinner and a verb with an ellipsis (`⠙ bamboozling…`) while a turn runs; side
+# that says `idle` (or `Ready` since 1.8.7, #1296) when nothing runs and shows a spinner and a verb with an ellipsis (`⠙ bamboozling…`) while a turn runs; side
 # panels and a swarm view can push it up the screen, so the region is wider than for the other agents.
 [[rules]]
 id = "approval_prompt"
@@ -161,7 +161,7 @@ id = "prompt_box"
 state = "idle"
 priority = 100
 region = "bottom_non_empty_lines(24)"
-regex = 'WRONGSTACK(?: v[0-9.]+)? .*idle ─╮'
+regex = 'WRONGSTACK(?: v[0-9.]+)? .*(?:idle|Ready) ─╮'
 
 # ADR-0057: the input box under the idle header is empty: only then does the node type a helper's first prompt.
 [[ready]]
@@ -169,7 +169,7 @@ id = "empty_prompt_box"
 state = "idle"
 priority = 100
 region = "bottom_non_empty_lines(12)"
-regex = 'WRONGSTACK(?: v[0-9.]+)? .*idle ─╮[^\n]*\n│[^\S\n]+❯[^\S\n]+│[^\n]*\n╰─[^╯\n]*(?:Enter send|\? shortcuts · / commands · /panels panels)[^╯\n]*╯'
+regex = 'WRONGSTACK(?: v[0-9.]+)? .*(?:idle|Ready) ─╮[^\n]*\n│[^\S\n]+❯[^\S\n]+│[^\n]*\n╰─[^╯\n]*(?:Enter send|\? shortcuts · / commands · /panels panels)[^╯\n]*╯'
 not = [{ contains = "APPROVAL REQUIRED" }]
 
 
@@ -179,7 +179,7 @@ state = "idle"
 priority = 100
 region = "bottom_non_empty_lines(12)"
 # The `Enter send` hint is checked on the box's own bottom border, not anywhere on screen.
-regex = 'WRONGSTACK(?: v[0-9.]+)? .*idle ─╮[^\n]*\n│[^\S\n]+❯[^\S\n]+[^\s│][^\n]*\n(?:│[^\n]*\n)*╰─[^╯\n]*Enter send[^╯\n]*╯'
+regex = 'WRONGSTACK(?: v[0-9.]+)? .*(?:idle|Ready) ─╮[^\n]*\n│[^\S\n]+❯[^\S\n]+[^\s│][^\n]*\n(?:│[^\n]*\n)*╰─[^╯\n]*Enter send[^╯\n]*╯'
 all = [{ contains = "Enter send" }]
 not = [{ contains = "APPROVAL REQUIRED" }]
 
