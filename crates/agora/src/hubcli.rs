@@ -153,6 +153,7 @@ const HUB_CAPABILITIES: &[&str] = &[
     // `agora_node::uplink_client::CAPABILITIES`); the hub routes team commands to it and keeps its statements, and every window is
     // offered it (`agora_hub::server::client::client_welcome`). `the_hub_agrees_on_teams` checks it.
     agora_protocol::handshake::TEAM_V1,
+    agora_protocol::handshake::TEAM_SPECIALISTS_V1,
     // ADR-0155 slice 2 (t-2128 S5a): the owner's grant to a project's leader, forwarded to the machine whose board writes its team.
     agora_protocol::handshake::TEAM_LEADER_GIVE_V1,
     // ADR-0155 slice 2 (t-2128 S7c): the hub takes a leader's `task_give` on a shared board and carries it, with `leader_give`, only to a
