@@ -43,10 +43,12 @@ const agentMatches = (a: AgentTileModel, q: string) =>
  * The rows of the left list. `agents` are the live agents to group (closed ones are the caller's: the list shows them apart); `query`
  * keeps the projects whose name has it, whole, and of the others the agents that match it.
  */
-export function sidebarProjects(agents: readonly AgentTileModel[], list: ProjectList, query = ''): SidebarProjects {
+export function sidebarProjects(agents: readonly AgentTileModel[], list: ProjectList, query = '', fixed = false): SidebarProjects {
   const q = fold(query.trim());
   const groups = new Map<string, AgentTileModel[]>();
-  for (const a of agents) {
+  const ordered = fixed ? [...agents].sort((a, b) => (a.startedMs ?? 0) - (b.startedMs ?? 0)
+    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) : agents;
+  for (const a of ordered) {
     const key = projectKeyOf(a);
     const g = groups.get(key);
     if (g) g.push(a); else groups.set(key, [a]);
@@ -70,6 +72,6 @@ export function sidebarProjects(agents: readonly AgentTileModel[], list: Project
   }
   const pinned = rows.filter((r) => r.row.pinned).map((r) => r.row).sort(compareNames);
   const recent = rows.filter((r) => !r.row.pinned)
-    .sort((a, b) => Number(b.running) - Number(a.running) || b.started - a.started || compareNames(a.row, b.row)).map((r) => r.row);
+    .sort((a, b) => fixed ? compareNames(a.row, b.row) : Number(b.running) - Number(a.running) || b.started - a.started || compareNames(a.row, b.row)).map((r) => r.row);
   return { pinned, recent, other };
 }

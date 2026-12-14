@@ -59,11 +59,12 @@ export function InstallList({ machine, actions, finished, onList, reload = 0 }: 
             <li key={p.name} className="install-row">
               <span className="grid min-w-0 flex-1">
                 <span className="truncate font-medium">{plainText(p.display || p.name, 40)}</span>
-                <span className="text-xs text-muted">{t('install-row-detail', { publisher: plainText(p.publisher, 32), version: plainText(p.version, 24) })}
-                  {p.yours && <> · {t('install-row-yours')}</>}</span>
+                <span className="text-xs text-muted">{t(p.yours && p.state === 'missing' ? 'install-personal-offer' : 'install-row-detail', { publisher: plainText(p.publisher, 32), version: plainText(p.version, 24) })}
+                  {p.yours && p.state !== 'missing' && <> · {t('install-row-yours')}</>}</span>
               </span>
-              <Pill tone={STATE_TONE[p.state] ?? 'plain'}>{t(`install-state-${p.state}`, { version: plainText(p.installedVersion, 24) })}</Pill>
-              {installable(p) && <Button size="sm" variant="primary" onClick={() => setOpen({ pkg: p })}>{t(p.state === 'outdated' ? 'install-update' : 'install-install')}</Button>}
+              {p.yours && p.state === 'missing' ? <Pill tone="finished">{t('install-personal')}</Pill>
+                : <Pill tone={STATE_TONE[p.state] ?? 'plain'}>{t(`install-state-${p.state}`, { version: plainText(p.installedVersion, 24) })}</Pill>}
+              {installable(p) && <Button size="sm" variant={p.yours && p.state === 'missing' ? 'secondary' : 'primary'} onClick={() => setOpen({ pkg: p })}>{t(p.state === 'outdated' ? 'install-update' : 'install-install')}</Button>}
               {p.state === 'newer' ? <Button size="sm" onClick={() => setOpen({ pkg: p, goBack: p.version })}>{t('install-go-back', { version: plainText(p.version, 24) })}</Button>
                 : p.state !== 'broken' && p.kept[0] && <Button size="sm" onClick={() => setOpen({ pkg: p, goBack: p.kept[0] })}>{t('install-go-back', { version: plainText(p.kept[0], 24) })}</Button>}
             </li>
@@ -186,6 +187,7 @@ export function InstallDialog({ machine, pkg, goBack, actions, finished, onClose
           ) : (
             <>
               <KeyValue items={facts} />
+              {pkg.yours && pkg.state === 'missing' && <p className="m-0 text-sm font-medium">{t('install-personal-switch')}</p>}
               {tree && a && (
                 <details className="install-files" data-install-files>
                   <summary className="install-files__head">

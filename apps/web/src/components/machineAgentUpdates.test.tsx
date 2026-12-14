@@ -107,8 +107,8 @@ describe('Machines › a machine', () => {
     // Claude Code, Codex and WrongStack: the demo's chat and fake kinds have no updater.
     expect(document.querySelectorAll('.install-row')).toHaveLength(3);
     expect(button(/^Update all$/)).toBeTruthy();
-    // One filled button per list: "Update all"; each row's Update is the plain one, Check the quiet one.
-    expect([...document.querySelectorAll('[data-machine-agent-updates] [data-variant="primary"]')].map((b) => b.textContent)).toEqual(['Update all']);
+    // #1294: no highlighted update action until a newer version is known.
+    expect([...document.querySelectorAll('[data-machine-agent-updates] [data-variant="primary"]')].map((b) => b.textContent)).toEqual([]);
   });
 
   it("shows one WrongStack row for its terminal and chat kinds, and its Update and Update all ask the terminal kind's plan", async () => {

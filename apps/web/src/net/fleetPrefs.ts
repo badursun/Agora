@@ -35,3 +35,18 @@ export const resetGroupBy = () => { current = undefined; };
 function storage(): Storage | undefined {
   try { return typeof window !== 'undefined' ? window.localStorage : undefined; } catch { return undefined; }
 }
+
+const FIXED = 'fleet.fixedOrder';
+let fixed: boolean | undefined;
+function loadFixedOrder(): boolean {
+  if (fixed !== undefined) return fixed;
+  try { return storage()?.getItem(FIXED) === 'true'; } catch { return false; }
+}
+
+export function saveFixedOrder(value: boolean) {
+  fixed = value;
+  try { storage()?.setItem(FIXED, String(value)); } catch { /* holds for this visit */ }
+  for (const notify of listeners) notify();
+}
+
+export const useFixedOrder = () => useSyncExternalStore(subscribe, loadFixedOrder, loadFixedOrder);

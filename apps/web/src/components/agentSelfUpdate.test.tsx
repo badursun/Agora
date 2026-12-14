@@ -38,10 +38,21 @@ const text = () => document.body.textContent?.replace(/[⁨⁩]/g, '') ?? '';
 const button = (name: RegExp) => [...document.querySelectorAll('button')].find((b) => name.test(b.textContent ?? '')) as HTMLButtonElement | undefined;
 
 describe('updating an agent from the window', () => {
+  it('only uses the last version reported by this machine for this kind', () => {
+    const actions: SelfUpdateActions = { plan: async () => PLAN, start: async () => 'su-1-0' };
+    const f = { node: MACHINE.id, kind: KIND.kind, updateId: '1', check: false, code: '', exitCode: 0, detail: '', from: '1.0', to: '1.1' };
+    act(() => root.render(<SelfUpdateList machine={MACHINE} kinds={[{ ...KIND, check: false }]} actions={actions} log={undefined}
+      finished={[f, { ...f, node: 'other', to: '2.0' }]} />));
+    expect(text()).toContain('Last seen version 1.1');
+    expect(text()).toContain('Cannot check for updates');
+    expect(text()).not.toContain('2.0');
+  });
+
   it('offers Check and Update for each agent the machine has', () => {
     const actions: SelfUpdateActions = { plan: async () => PLAN, start: async () => 'su-1-0' };
     act(() => root.render(<SelfUpdateList machine={MACHINE} kinds={[KIND, { kind: 'codex', name: 'Codex' }]} actions={actions} log={undefined} finished={[]} />));
     expect(text()).toContain('Update agents on this machine');
+    expect(text()).toContain('Not checked');
     // t-5518 (1): with more than one agent, "Update all" too.
     expect([...document.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Update all', 'Check for update', 'Update', 'Check for update', 'Update']);
     act(() => root.render(<SelfUpdateList machine={MACHINE} kinds={[KIND]} actions={actions} log={undefined} finished={[]} />));

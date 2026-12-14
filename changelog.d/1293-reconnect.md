@@ -1,0 +1,1 @@
+- When an update waits for the server to reconnect, you can check the connection in another tab without interrupting the update (#1293).

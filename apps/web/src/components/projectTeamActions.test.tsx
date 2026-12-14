@@ -8,6 +8,8 @@ import type { AgentTileModel } from '../model';
 import type { CommandBody } from '../net/live';
 import { runHex, teamKey, type TeamV } from '../net/team';
 import type { BoardModel } from '../net/view';
+import { CloseAgentMenu } from './CloseAgent';
+import { LeaderMenu, leaderChoices } from './LeaderMenu';
 import { ProjectTeam, TeamContext, type TeamSource } from './ProjectTeam';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -47,6 +49,44 @@ const button = (text: string) => [...document.querySelectorAll('button')].find((
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); };
 
 describe('ADR-0155 the owner changes the team', () => {
+  it('offers the right leader action only to an owner with a current unambiguous team', () => {
+    const source: TeamSource = { teams: new Map([[teamKey('p', ''), team]]), agents, online: new Set(['m1']), speaks: () => true, send: vi.fn() };
+    const choices = leaderChoices(source, [board]);
+    expect(choices.get('m1/agent-1')?.label).toBe('team-remove-leader');
+    expect(choices.get('m1/agent-2')?.label).toBe('team-change-leader');
+    expect(leaderChoices({ ...source, teams: undefined }, [board]).get('m1/agent-5')?.label).toBe('team-make-leader');
+    expect(leaderChoices({ ...source, send: undefined }, [board]).size).toBe(0);
+    expect(leaderChoices({ ...source, online: new Set() }, [board]).size).toBe(0);
+    expect(leaderChoices({ ...source, teams: new Map([[teamKey('p', ''), { ...team, stale: true }]]) }, [board]).size).toBe(0);
+    expect(leaderChoices(source, [board, { ...board, teamWriter: 'm1' }]).get('m1/agent-1')).toBeUndefined();
+    expect(source.send).not.toHaveBeenCalled();
+  });
+
+  it('confirms the menu choice, discards a stale confirmation and sends the selected run', async () => {
+    const draw = (held: TeamV) => {
+      const source: TeamSource = { teams: new Map([[teamKey('p', ''), held]]), agents, online: new Set(['m1']), speaks: () => true,
+        send: async r => { sent.push(r); } };
+      act(() => root.render(<TeamContext.Provider value={source}><LeaderMenu boards={[board]}>
+        <CloseAgentMenu agent={agents[2]!} />
+      </LeaderMenu></TeamContext.Provider>));
+    };
+    const open = async () => {
+      await click(host.querySelector('button'));
+      await click([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('Change leader')));
+    };
+    draw(team);
+    await open();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('agent-5 name');
+    draw({ ...team, version: '9007199254740994' });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(sent).toHaveLength(0);
+    await open();
+    await click(button('Change leader'));
+    expect(sent).toHaveLength(1);
+    const set = agora.v1.CommandRequest.decode(agora.v1.CommandRequest.encode(sent[0]!.body).finish()).teamRoleSet!;
+    expect([String(set.expectedTeamVersion), set.agent?.agentId, runHex(set.expectedRunId)]).toEqual(['9007199254740994', 'agent-5', hex(15)]);
+  });
+
   it('changes the leader only after choosing an agent and confirming, at the version held', async () => {
     show();
     await click(button('Change leader'));

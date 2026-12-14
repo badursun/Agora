@@ -1,0 +1,1 @@
+- Settings recognises agents you installed yourself and explains which copy new agents will use before you install another (#1292).

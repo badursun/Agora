@@ -136,6 +136,14 @@ describe('the left list by project', () => {
   const agent = (id: string, projectId: string | undefined, startedMs: number, extra: Partial<AgentTileModel> = {}): AgentTileModel =>
     ({ id: `m/${id}`, name: id, accent: '', machine: 'm', machineId: 'm', workspace: `/w/${projectId ?? id}`, state: 'idle', preview: '', startedMs, ...(projectId ? { projectId, project: projectId } : {}), ...extra });
 
+  it('keeps projects by name and agents by start across status changes and shuffled snapshots', () => {
+    const fleet = [agent('z', 'zeta', 40), agent('b', 'alpha', 20), agent('a', 'alpha', 10)];
+    for (const snapshot of [fleet, [...fleet].reverse().map(a => ({ ...a, state: a.name === 'b' ? 'working' as const : 'idle' as const }))]) {
+      const rows = sidebarProjects(snapshot, new Map(), '', true);
+      expect(rows.recent.map(p => [p.key, p.agents.map(a => a.name)])).toEqual([['alpha', ['a', 'b']], ['zeta', ['z']]]);
+    }
+  });
+
   it('shows kept projects without agents, pinned ones first by name, then the running ones by newest start; a removed project\'s agents go to Other', () => {
     const list = new Map<string, ProjectEntry>([
       ['docs', entry(50, { name: 'docs-site' })],

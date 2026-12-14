@@ -171,6 +171,7 @@ import { FlowContext, type FlowSource } from './flows/flowSource';
 import { signFlowEnable, type FlowEnableRequestFields } from './net/flowEnable';
 import { liveFlowSource } from './net/flowLive';
 import { demoFlowOn, useDemoFlowSource } from './flows/flowDemo';
+import { LeaderMenu } from './components/LeaderMenu';
 import { TeamContext, type TeamSource } from './components/ProjectTeam';
 import { ProjectAddContext, type ProjectAdding } from './components/SidebarProjects';
 import { ProjectStartContext, useProjectStarter, type ProjectStarting } from './components/ProjectStart';
@@ -1818,7 +1819,7 @@ export function App() {
     <ApprovalTrustProvider value={approvalTrustMap}>
     <ChannelNotices.Provider value={noticeRowList}>
     <GiveContext.Provider value={giveApi}>
-    <TeamContext.Provider value={teamSource}><FlowContext.Provider value={flowSource}>
+    <TeamContext.Provider value={teamSource}><LeaderMenu boards={boardList}><FlowContext.Provider value={flowSource}>
     <ProjectAddContext.Provider value={projectAdding}><ProjectStartContext.Provider value={projectStarting ? projectStarter : undefined}>
       {/* The Start window is drawn by Home only: My machines goes to the window first, as the palette does, so it opens at once. */}
       {hash === '#/gallery' ? <Gallery /> : catalogTab ? <CatalogGallery tab={catalogTab} onTab={(k) => go(k === 'plugins' ? '#/catalog/plugins' : '#/catalog')} onBack={() => go('#/')} /> : githubDemo ? <GitHubConnectDemo /> : settingsDemo ? <SettingsDemo path={hash.split('/').slice(3).join('/')} onBack={() => go('#/gallery')} /> : isMachinesHash(hash) ? <MachinesPage owner={!hub || ownsMachines(role)} focus={machineOfHash(hash)} machines={live ? machines(live) : hub ? [] : demoUpdate() ? withDemoUpdates(demoMachines) : demoRenamed() ? demoMachines.map((m) => m.id === 'laptop' ? { ...m, name: 'Build server', displayName: 'Build server', hostname: 'Laptop' } : m) : demoRestart() ? demoMachines.map((m): MachineModel => m.online ? { ...m, capabilities: [NODE_RESTART_CAPABILITY] } : m) : demoAgentUpdates() ? withAgentUpdates(demoMachines) : demoMachines} agents={agents} onBack={() => go(phone ? PHONE_MORE : '#/')} backLabel={phone ? t('phone-back-more') : undefined} onForget={hub && ownsMachines(role) ? forgetMachines : undefined} rename={hub && ownsMachines(role) && hubCapabilities.includes('node.rename.v1') ? renameMachine : (!hub && demoRenamed() ? demoRenameMachine : undefined)} restart={hub && changes && ownsMachines(role) ? restartMachine : (!hub && demoRestart() ? demoRestartMachine : undefined)} hubCanPlainRestart={hub ? hubCapabilities.includes(HUB_RESTART_PLAIN_CAPABILITY) : demoRestart()} workspaces={hub && changes && ownsMachines(role) ? workspaceActions : undefined} updates={(hub && changes && ownsMachines(role)) || (!hub && demoUpdate()) ? updateActions : undefined} heldGrants={hub && api ? heldGrants : undefined} live={!hub || link === 'live'} revokeHeld={hub && changes ? revokeHeld : undefined} agentUpdates={agentUpdates}
@@ -1901,7 +1902,7 @@ export function App() {
         onSignIn={(m) => sendSignIn(shownSignIn, m)} terminal={api ? (id) => api.terminal(shownSignIn.node, id) : undefined}
         onLater={() => { if (signing) setSigning(undefined); else setSignInLater((l) => new Set(l).add(`${shownSignIn.node}/${shownSignIn.agentId}`)); }} />}
     </ProjectStartContext.Provider></ProjectAddContext.Provider>
-    </FlowContext.Provider></TeamContext.Provider>
+    </FlowContext.Provider></LeaderMenu></TeamContext.Provider>
     </GiveContext.Provider>
     </ChannelNotices.Provider>
     </ApprovalTrustProvider>

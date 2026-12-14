@@ -28,14 +28,18 @@ export const RestartAgentContext = createContext<RestartAgent | undefined>(undef
 
 // The agent's menu: "Copy last reply" opens that agent's last reply (ADR-0150, where it can be read); "Close agent" opens the confirm for the agent of that pane. Not "Stop turn" (that one is in the composer and keeps the
 // agent). While sounds are on in this browser it also mutes this agent's sounds (remembered here; net/sounds.ts).
+export const LeaderActionContext = createContext<((agent: AgentTileModel) => MenuItem | undefined) | undefined>(undefined);
+
 export function CloseAgentMenu({ agent, where = 'pane' }: { agent: AgentTileModel; where?: CloseAsk['where'] }) {
   const can = useCanClose(agent);
   const sounds = useSoundPrefs().on && canPlaySounds() && !agent.closed;
   const muted = useSyncExternalStore(soundPrefs.subscribe, () => soundPrefs.isMuted(agent.id), () => false);
   // ADR-0150: the agent's last reply, where its machine and its kind can read it.
   const reply = !!useContext(LastReplyContext)?.offered(agent);
+  const leader = useContext(LeaderActionContext)?.(agent);
   const items: MenuItem[] = [
     ...(reply ? [{ label: t('last-reply-copy'), icon: 'copy' as const, run: () => lastReplyAsk.ask(agent.id) }] : []),
+    ...(leader ? [leader] : []),
     ...(sounds ? [{ label: t('agent-sounds-mute'), checked: muted, divider: reply, run: () => soundPrefs.setMuted(agent.id, !muted) }] : []),
     ...(can ? [{ label: t('close-agent'), icon: 'close' as const, danger: true, divider: sounds || reply, run: () => closeAsk.ask(agent.id, where) }] : []),
   ];

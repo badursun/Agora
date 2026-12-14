@@ -9,6 +9,12 @@ entries, the `a` key and the palette entry (t-2307: `apps/web/src/components/Pro
 The request (the maintainer, 2026-12-05): add and remove projects, start an agent inside a project straight from the left list, and make
 the list quicker to use, like the project list on the left of a desktop coding tool.
 
+## Fixed order (#1283)
+
+In the project view, the lock beside the filter keeps pinned and other projects in separate alphabetical groups.
+Within each project running agents stay in start order, with agent id breaking ties. The browser remembers the choice.
+Unlock to return to the default order by activity and urgency. Status marks and counts work in either order.
+
 ## What is there today
 
 - The left list (`Explorer.tsx`) groups the live agents by machine, project, kind or state. It has a **Needs you** section on top, a

@@ -70,6 +70,21 @@ describe('installing an agent from the window', () => {
     expect(buttons).toEqual(['Install', 'Update']);
   });
 
+  it('labels a personal install and explains what new agents will use before confirmation', async () => {
+    const actions: InstallActions = {
+      list: async () => [pkg(PLAN.action.name, 'missing', { yours: true })], plan: async () => PLAN, install: vi.fn(),
+    };
+    act(() => root.render(<InstallList machine={MACHINE} actions={actions} finished={[]} />));
+    await settle();
+    expect(text()).toContain('Installed by you');
+    expect(text()).toContain('Offered version 1.4.2');
+    expect(text()).not.toContain('Not installed');
+    act(() => button(/^Install$/)!.click());
+    await until('New agents will use');
+    expect(text()).toContain('may be older');
+    expect(actions.install).not.toHaveBeenCalled();
+  });
+
   it('offers going back where the list names a version below the installed one, and names that version in the plan and the send', async () => {
     const back = { ...PLAN.action, name: 'codex', version: '0.8.0', installedVersion: '0.9.0', change: 4 };
     const backPlan: InstallPlan = { action: back, hash: new Uint8Array(await crypto.subtle.digest('SHA-256', actionBytes(back) as BufferSource)) };

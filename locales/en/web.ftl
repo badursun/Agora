@@ -5750,3 +5750,15 @@ machine-on-card-agents = { $count ->
     [one] 1 agent
    *[other] { $count } agents
 }
+
+install-personal = Installed by you
+install-personal-switch = New agents will use this copy. It may be older than yours. Your copy stays on this machine.
+everything-connection-help = The browser may need to verify a new certificate. Check the connection in another tab and keep this window open.
+everything-open-tab = Open in a new tab
+self-update-last-version = Last seen version { $version }
+self-update-no-check = Cannot check for updates
+self-update-unchecked = Not checked
+self-update-checked = Check completed
+sidebar-fixed-order = Keep projects and agents in a fixed order
+team-confirm-remove-leader = { $agent } will no longer lead this project.
+install-personal-offer = { $publisher } · Offered version { $version }

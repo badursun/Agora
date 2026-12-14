@@ -5499,3 +5499,15 @@ machine-on-card-agents = { $count ->
     [one] 1 ajan
    *[other] { $count } ajan
 }
+
+install-personal = Kendiniz kurdunuz
+install-personal-switch = Yeni ajanlar bu kopyayı kullanacak. Bu sürüm sizinkinden eski olabilir. Kendi kopyanız makinede kalır.
+everything-connection-help = Tarayıcının yeni bir sertifikayı doğrulaması gerekebilir. Bu pencereyi açık tutup bağlantıyı başka bir sekmede kontrol edin.
+everything-open-tab = Yeni sekmede aç
+self-update-last-version = Son görülen sürüm { $version }
+self-update-no-check = Güncelleme kontrolü desteklenmiyor
+self-update-unchecked = Kontrol edilmedi
+self-update-checked = Kontrol tamamlandı
+sidebar-fixed-order = Proje ve ajan sırasını sabit tut
+team-confirm-remove-leader = { $agent } artık bu projenin lideri olmayacak.
+install-personal-offer = { $publisher } · Önerilen sürüm { $version }

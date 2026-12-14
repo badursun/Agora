@@ -31,6 +31,7 @@ import { useCommands } from '../keys/registry';
 import { ProjectPlus, ProjectStartNotes, startMenuItems, useProjectStarterOfWindow } from './ProjectStart';
 import { agentNumberLabels, matchesAgentNumber } from '../net/agentNumber';
 import { AgentNumber } from './AgentNumber';
+import { saveFixedOrder, useFixedOrder } from '../net/fleetPrefs';
 import { GroupTabs, ProjectPicker } from './AgentListHead';
 
 const LARGE_FLEET = 120;
@@ -128,6 +129,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
   // What an agent is doing, for line two of its card: what it asks you, the board task it holds, or what it is doing now (ADR-0161).
   doingOf?: (agent: AgentTileModel) => string | undefined;
 }) {
+  const fixedOrder = useFixedOrder();
   const [filter, setFilter] = useState('');
   // t-2346: each agent's number after its name, with its machine where two shown agents share one.
   const numbers = useMemo(() => agentNumberLabels(fleet), [fleet]);
@@ -210,8 +212,8 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
   const pickable = useMemo(() => projects.filter(([id]) => id === project || !kept.get(id)?.removed), [projects, project, kept]);
   const rows = useMemo(() => {
     if (by !== 'project') return undefined;
-    return sidebarProjects(fleet.filter((a) => !a.closed || !!a.interrupted), kept, filter);
-  }, [fleet, kept, filter, by]);
+    return sidebarProjects(fleet.filter((a) => !a.closed || !!a.interrupted), kept, filter, fixedOrder);
+  }, [fleet, kept, filter, by, fixedOrder]);
   const adding = useProjectAdding();
   // docs/ux/sidebar-projects.md: + and the menu's start entries on a project row, where this window may start agents.
   const starter = useProjectStarterOfWindow();
@@ -339,7 +341,8 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
     const colour = projectColour(row.key);
     const title = visible(row.name) || t('fleet-no-project');
     // The most urgent first: in the window shell no Needs you group above repeats them (t-4238).
-    const live = sortByUrgency(row.agents.filter((a) => !a.closed));
+    const active = row.agents.filter((a) => !a.closed);
+    const live = fixedOrder ? active : sortByUrgency(active);
     const stopped = row.agents.filter((a) => a.closed);
     return <section key={key} data-group={row.key} data-project-kept={row.kept ? 'true' : undefined} className="ide-group">
       <div className="ide-group__head group relative flex items-center">
@@ -388,12 +391,15 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
       <button type="button" className="ide-iconbtn" onClick={onCollapse} aria-label={t('ide-hide-panel')} title={t('ide-hide-panel')}><Icon name="panelLeft" /></button>
     </div>}
     {/* The window shell (t-3977): the filter and the project on one row, then the tabs; the old frame keeps a row each and its select. */}
-    <div className={embedded ? 'agent-list-head flex flex-none items-center gap-2' : 'flex-none p-2'}>
+    <div className={embedded ? 'agent-list-head flex flex-none items-center gap-2' : 'flex flex-none items-center gap-2 p-2'}>
       <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xs border border-line bg-surface-0 px-2 text-muted focus-within:border-accent">
         <Icon name="search" className="size-3.5" />
         <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder={t('filter-short')} aria-label={t('filter-placeholder')}
           className="min-w-0 flex-1 border-0 bg-transparent px-0 py-1.5 text-[0.8125rem] focus-visible:outline-none" />
       </label>
+      {by === 'project' && <button type="button" className="ide-iconbtn flex-none aria-pressed:text-accent"
+        title={t('sidebar-fixed-order')} aria-label={t('sidebar-fixed-order')} aria-pressed={fixedOrder}
+        onClick={() => saveFixedOrder(!fixedOrder)}><Icon name="lock" /></button>}
       {embedded && pickable.length > 0 && <ProjectPicker projects={pickable} project={project} onProject={onProject} onAdd={adding && !watching ? () => setAddOpen(true) : undefined} />}
     </div>
     {embedded && <GroupTabs by={by} onChange={onBy} />}
@@ -414,7 +420,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
       </section>}
       {rows && rows.pinned.length > 0 && heading(t('sidebar-pinned'), 'pinned')}
       {rows?.pinned.map(projectSection)}
-      {rows && rows.pinned.length > 0 && rows.recent.length > 0 && heading(t('sidebar-recent'), 'recent')}
+      {rows && rows.pinned.length > 0 && rows.recent.length > 0 && heading(t(fixedOrder ? 'sidebar-projects-title' : 'sidebar-recent'), 'recent')}
       {rows?.recent.map(projectSection)}
       {rows && rows.other.length > 0 && <section data-sidebar-other className="ide-group" aria-label={t('sidebar-other-agents')}>
         <div className="ide-group__head px-2 py-1 font-medium" data-sidebar-heading="other">{t('sidebar-other-agents')}</div>

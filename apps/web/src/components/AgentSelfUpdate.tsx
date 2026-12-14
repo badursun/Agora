@@ -41,30 +41,40 @@ export function SelfUpdateList({ machine, kinds, actions, log, finished }: {
   const [open, setOpen] = useState<{ kind: SelfUpdateKind; check: boolean }>();
   const [all, setAll] = useState(false);
   if (kinds.length === 0) return null;
+  const latest = new Map<string, SelfUpdateFinished>();
+  for (const result of finished) if (result.node === machine.id) latest.set(result.kind, result);
   return (
     <section className="set-kinds-add" aria-labelledby={`self-update-${machine.id}`}>
       <div className="set-kinds-add__head">
         <div className="flex items-center justify-between gap-2">
           <h4 id={`self-update-${machine.id}`} className="set-kinds-add__title">{t('self-update-list-title')}</h4>
           {/* t-5518 (1): every agent here, one after another, after one look at all the plans. */}
-          {kinds.length > 1 && <Button size="sm" variant="primary" onClick={() => setAll(true)}>{t('self-update-all-machine')}</Button>}
+          {kinds.length > 1 && <Button size="sm" variant="secondary" onClick={() => setAll(true)}>{t('self-update-all-machine')}</Button>}
         </div>
         <p className="muted m-0">{t('self-update-list-desc')}</p>
       </div>
       {/* t-5518 step 2: on the machine's page the list scrolls with the page, not in a box of its own (no install-list height). */}
       <ul className="m-0 grid list-none gap-2 p-0">
-        {kinds.map((k) => (
-          <li key={k.kind} className="install-row flex-wrap">
-            {/* A name wraps between words rather than being cut, and keeps room for a word: where the buttons' words are long (Turkish on
-                a phone), the two go under it together, at the end, instead of splitting it. One filled button per list: "Update all"
-                where there is one. */}
-            <span className="min-w-[5.5rem] flex-1 break-words font-medium">{plainText(k.name || k.kind, 40)}</span>
-            <span className="ms-auto flex gap-2">
-              {k.check !== false && <Button size="sm" variant="ghost" onClick={() => setOpen({ kind: k, check: true })}>{t('self-update-check')}</Button>}
-              <Button size="sm" variant={kinds.length > 1 ? 'secondary' : 'primary'} onClick={() => setOpen({ kind: k, check: false })}>{t('self-update-update')}</Button>
-            </span>
-          </li>
-        ))}
+        {kinds.map((k) => {
+          const last = latest.get(k.kind);
+          const version = last && plainText(last.to || last.from, 24);
+          return (
+            <li key={k.kind} className="install-row flex-wrap">
+              {/* A name wraps between words rather than being cut, and keeps room for a word: where the buttons' words are long (Turkish on
+                  a phone), the two go under it together. */}
+              <div className="min-w-[5.5rem] flex-1 break-words font-medium"><span>{plainText(k.name || k.kind, 40)}</span>
+                <span className="block text-xs font-normal text-muted">
+                  {version && <>{t('self-update-last-version', { version })} · </>}
+                  {t(k.check === false ? 'self-update-no-check' : last?.check && !last.code && last.exitCode === 0 ? 'self-update-checked' : 'self-update-unchecked')}
+                </span>
+              </div>
+              <span className="ms-auto flex gap-2">
+                {k.check !== false && <Button size="sm" variant="ghost" onClick={() => setOpen({ kind: k, check: true })}>{t('self-update-check')}</Button>}
+                <Button size="sm" variant="secondary" onClick={() => setOpen({ kind: k, check: false })}>{t('self-update-update')}</Button>
+              </span>
+            </li>
+          );
+        })}
       </ul>
       {open && <SelfUpdateDialog machine={machine} kind={open.kind} check={open.check} actions={actions} log={log} finished={finished}
         onClose={() => setOpen(undefined)} />}

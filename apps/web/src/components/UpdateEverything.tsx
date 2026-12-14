@@ -46,6 +46,7 @@ export function UpdateEverything({ version, kept, hubVersion, home, machines, ag
   const [keep, setKeep] = useState<Part>({ state: kept ? 'skipped' : 'waiting' });
   const [homePart, setHomePart] = useState<Part>({ state: 'waiting' });
   const [hub, setHub] = useState<Part>({ state: 'waiting' });
+  const [connectionHelp, setConnectionHelp] = useState(false);
   const [summary, setSummary] = useState<{ failed: boolean; text: string }>();
   const homeStep = useRef<FleetStep | undefined>(undefined);
   const liveRef = useRef(machines);
@@ -83,6 +84,8 @@ export function UpdateEverything({ version, kept, hubVersion, home, machines, ag
       if (!mounted.current) return;
       let listed: Awaited<ReturnType<UpdateActions['releases']>> | undefined;
       try { listed = await actions.releases(); } catch { sawDrop.current = true; }
+      if (!mounted.current) return;
+      setConnectionHelp(!listed?.hubVersion && Date.now() - answeredAt >= Math.min(15_000, timing.verdictMs));
       const verdict = hubVerdict(version, listed?.hubVersion, sawDrop.current, Date.now() - answeredAt, timing);
       if (verdict === 'wait') continue;
       if (verdict === 'put_back') {
@@ -183,6 +186,10 @@ export function UpdateEverything({ version, kept, hubVersion, home, machines, ag
             {row('hub', <>{t('everything-row-hub')}{' '}<bdi className="font-mono text-xs">{hubVersion}</bdi> → <bdi className="font-mono text-xs">{version}</bdi></>,
               t('everything-row-hub-detail'), hub)}
           </ol>
+          {connectionHelp && <p role="status" className="m-0 text-sm">
+            {t('everything-connection-help')}{' '}
+            {/^https?:$/.test(location.protocol) && <a className="underline" href={location.origin} target="_blank" rel="noopener noreferrer">{t('everything-open-tab')}</a>}
+          </p>}
           <p className="m-0">{others.length > 0
             ? t('everything-others', { count: others.length, names: others.map((m) => isolated(m.name)).join(', ') })
             : t('everything-others-none')}</p>

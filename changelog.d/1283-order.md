@@ -1,0 +1,1 @@
+- Use the lock beside the project list filter to keep projects in name order and agents in start order (#1283).

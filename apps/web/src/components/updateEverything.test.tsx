@@ -155,6 +155,24 @@ describe('updating everything', () => {
     expect(onMachines).not.toHaveBeenCalled();
   });
 
+  it('offers a separate tab during a disconnect and resumes the same update after recovery', async () => {
+    const { actions } = hub();
+    let offline = true;
+    actions.releases.mockImplementation(async () => {
+      if (offline) throw new Error();
+      return { hubVersion: '0.3.51', releases: [entry('0.3.51')] };
+    });
+    show([{ ...home, build: '0.3.51' }], actions, { kept: true });
+    await act(async () => { button(/^Update everything$/)!.click(); });
+    for (let i = 0; i < 100 && !document.querySelector('a[target="_blank"]'); i++) await settle(1);
+    expect(document.querySelector('a[target="_blank"]')?.getAttribute('href')).toBe(location.origin);
+    offline = false;
+    await settle(20);
+    expect(state('hub')).toBe('done');
+    expect(actions.restartHub).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('a[target="_blank"]')).toBeNull();
+  });
+
   it('takes a restart whose answer was lost as it exited as the restart, and a refusal as a refusal', async () => {
     const lost = hub();
     lost.actions.restartHub.mockImplementationOnce(async () => { lost.set('0.3.51'); throw { code: 'node.offline' }; });
