@@ -25,8 +25,9 @@ The hub stays on the server's own loopback address. Tailscale gives it a real HT
    ```
    agora --ui none
    ```
-   The first run asks one question; answer `1` ("Start Agora here"), then `n` to "Let other machines of yours connect?" (the hub
-   stays on this machine). `--ui none` starts the hub and the node and does not try to open a window, which a server has none of.
+   On the first run, answer `1` ("Start Agora here"), then `n` to "Let other machines of yours connect?" so the hub listens on
+   this machine only. Choose whether to bring agents back after a restart and whether to start at login when prompted.
+   `--ui none` starts the hub and the node without opening a window.
 2. **Set the screen password** (it asks twice and shows nothing as you type; at least 8 characters):
    ```
    agora password set
@@ -88,15 +89,17 @@ it for this address. Do not add the hub's certificate authority (`ca.pem`) to th
 device would then take it for every site, not only the hub (T85 in the threat model). Where Tailscale is possible, section A gives a
 certificate browsers trust.
 
-1. **First run, naming the public address and port**, then stop at the password:
+1. **First run, naming the public address and port.** Use the public IP assigned to a network interface on your server:
    ```
-   agora --ui none --listen 0.0.0.0:7444
+   agora --ui none --listen SERVER-IP:7444
    ```
-   (`[::]:7444` for IPv6 too.) Answer `1`, then `y`. It saves the address and refuses to start the hub, because it would be open to
-   the internet:
+   For IPv6, put the IP in brackets. Answer `1`, then `y` to allow other machines to connect. Choose whether to bring agents
+   back after a restart if asked. Agora saves the public address and refuses to start the hub until you set a screen password:
    ```
    Error remote.password_required: No way in from outside is turned on without a screen password. Set one first with `agora password set`, ...
    ```
+   A wildcard listen address (`0.0.0.0` or `::`) listens across network interfaces. Agora checks their addresses at startup.
+   On a LAN-only server the wildcard can start without this error.
 2. **Set the password**, then start for real:
    ```
    agora password set

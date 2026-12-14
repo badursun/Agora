@@ -476,7 +476,9 @@ checkpoint and retention decision.
   [record](../reviews/2026-12-09-guides-macos.md)): every step works, the guides fixed; 4 min 23 s from an empty home to an agent
   in the window. Linux newcomer walk of install and add a machine (t-5256,
   [record](../reviews/2026-12-09-guides-linux.md)). The first fake agent answered in the window after 41 s on fresh Ubuntu 26.04
-  and 19 s on fresh Debian 13. Terminal pairing and pairing from the window passed.
+  and 19 s on fresh Debian 13. Terminal pairing and pairing from the window passed. The Board and Team guides and the local
+  setup steps for remote access were walked on gmktec-ubuntu at 0.3.71 (t-6680,
+  [record](../reviews/2026-12-14-guides-gmktec.md)).
 
 ## M5. Community: themes and plugins (ADR-0113, ADR-0114; gap review sections 3 and 4)
 

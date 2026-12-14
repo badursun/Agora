@@ -6,7 +6,8 @@ run in a terminal on **the hub's machine** (the computer you set up first); the 
 (the same network, Tailscale, or [a way in from outside](remote-hub.md)).
 
 Three roles: **owner** (everything, you), **member** (works in the projects given to them: starts and stops agents, types to them,
-approves what their own browser signs) and **viewer** (sees the projects given to them, changes nothing).
+gives tasks to visible agents and approves what their own browser signs) and **viewer** (reads the projects and their boards).
+The owner can add cards directly to a shared board, change its settings and accept reports.
 
 This guide is about people. The roles of a project's agents (its leader, developers and reviewers) are another thing: see the
 window's **Team** view or `agora manual team`.
@@ -32,8 +33,9 @@ Give one:
 ```
 agora hub user grant ayla blackview/demo-app
 ```
-It prints nothing when it worked; `agora hub user list` now shows `works in blackview/demo-app`. `revoke` instead of `grant` takes it
-back. A project on two machines is given per machine (`grant` once for each).
+Check for `works in blackview/demo-app` in `agora hub user list`. The command may also report whether the change reached a standby
+copy. `revoke` instead of `grant` takes access back. Grant access on each machine whose copy of the project the person will work with,
+using the machine and project names from `agora hub user projects`.
 
 ## 3. Let them sign in
 
@@ -45,7 +47,9 @@ must listen on the network for that: [Add a machine](add-a-machine.md), step 1. 
 
 The code works once, for 10 minutes. `agora hub user login ayla` makes a new one.
 
-Their window shows only the machines and projects you gave them.
+Their window shows only the projects you gave them and the associated machines. On **Board**, a member or viewer with a grant on at
+least one of the project's machines can read the shared board. A member can give tasks to agents on the machines covered by their
+grants. A viewer can read cards and reports.
 
 ## 4. Trust their browser on the machine
 
@@ -61,7 +65,7 @@ Devices of other people on this hub (1), trusted only with --include-others and 
 Chrome · Linux (web-b0f8493fef61aaee) · of ayla · registered 2026-12-03 16:58 UTC
 fingerprint 777f-5056-43aa-0a31-83fe-785b
 ```
-Answer `n` to the question (it covers only your own devices). Ask the person to read you the fingerprint their window shows in
+If asked whether to trust your own devices, answer `n`. Ask the person to read you the fingerprint their window shows in
 **Settings** > **Devices and trust**. If it is the same, trust it by that fingerprint:
 ```
 agora node trust --from-hub --include-others --yes --fingerprint 777f-5056-43aa-0a31-83fe-785b

@@ -1,29 +1,31 @@
 # The task board
 
-Each project has a board of tasks with the columns **Backlog**, **Doing** and **Done** (and **Review**, below). Agents create the
-tasks and report on them; you give them to agents and follow them. You need a running agent in the project that can use Agora's
-tools (the board tools come with Agora's agent tools; a **Shell** has none) ([Start an agent](add-an-agent.md)).
+Each project has a board for following tasks from **Backlog** to **Done**. You can give tasks to agents and read their reports as
+work progresses.
 
-Today you do not type tasks into the board yourself: you ask an agent to put them there.
+## 1. Open the board
 
-## 1. Ask an agent for tasks
+Choose **Board** in the window's navigation, then choose your project. Use **All projects** to find it if needed. The project
+opens on **Tasks**.
 
-In the agent's terminal or chat, ask in your own words, for example:
+- **Backlog** holds open tasks. Use **To do** to mark what should come next.
+- **Doing** shows work an agent has taken. **Blocked** shows tasks waiting for another task to finish.
+- **Review**, when enabled, holds reports waiting for a decision. **Done** holds finished tasks.
+
+Above the columns you can filter tasks, change their order (**Added**, **Newest**, **A–Z**) and group them by **Column**,
+**Agent** or, for a project on multiple machines, **Machine**.
+
+## 2. Add tasks
+
+As the hub owner, choose **Add task** on a shared board. Enter a title and, if useful, a description, priority, labels or
+dependencies. Choose **Add task** to put it in **Backlog**.
+
+You can also ask a running agent that has Agora's tools to add tasks for its project ([Start an agent](add-an-agent.md)).
+In the agent's terminal or chat, ask in your own words:
 ```
 Split the --verbose work into tasks on the Agora task board, one per step, with what "done" means for each.
 ```
 The agent creates them with its board tool (`task_create`). Agents in the same project see the same tasks (`task_list`).
-
-## 2. Open the board
-
-Open **Projects** (the folder icon in the right-hand rail), then the project. The project's panel opens on **Tasks**:
-
-- **Backlog**: tasks nobody works on yet. Each card shows its title and **Give to an agent**.
-- **Doing**: tasks an agent took, with the agent's name and its state.
-- **Done**: finished tasks. An empty column says "Nothing in progress." or "Nothing finished yet."
-
-Above the columns: a filter ("Filter by title, agent or machine"), the order (**Added**, **Newest**, **A–Z**) and the grouping
-(**Column**, **Agent**; **Machine** when the project is on two machines or more).
 
 ## 3. Give a task to an agent
 
@@ -44,8 +46,9 @@ moves to **Done**, with the agent's name, machine and branch.
 **Review before Done.** Choose **Read report** on a card to see the agent's summary and references (commits, files), then **Accept**
 (to **Done**) or **Return to Backlog** (the task is open again).
 
-For a **shared board**, enable Review on the hub's machine with `agora hub task-review enable PROJECT_ID`. Find `PROJECT_ID` in the
-window: **Projects** > the project > **Workspaces** > **Project identity**. Copy the whole value exactly, including any prefix.
+For a **shared board**, the owner can choose **Board settings** > **Turn Review on** and confirm. To enable it from a terminal on
+the hub's machine, run `agora hub task-review enable PROJECT_ID`. Find `PROJECT_ID` under **Board** > the project > **Workspaces** >
+**Project identity**. Copy the whole value, including any prefix.
 If you cannot read it there, ask an agent working in that project to call `workspace_status` and give you its `project` value.
 The start window shows **Project identity** only for folders with a shared project identity, so it is not the general lookup.
 The command says `Review will be used for the shared board of ...`, and that board gains the **Review** column.
@@ -62,7 +65,7 @@ in [the board manual](../manual/board.md).
 
 | You see | Do |
 | --- | --- |
-| "No tasks yet" or "Nothing waiting." | Ask an agent of this project to create tasks (step 1). A task created by an agent in another folder is on that folder's project |
+| "No tasks yet" or "Nothing waiting." | Add a task or ask an agent in this project to create one (step 2). An agent's task goes on its own project's board |
 | The agent says it has no board tool | It is a kind that does not use Agora's tools (a **Shell**): start a coding agent in the project from the window |
 | **Give to an agent** lists no agent | No running agent of this project can take tasks. Start one with **Start a new agent for this task** |
 | Giving is refused | The task waits on another task that is not done, or an agent already took it |
