@@ -1888,15 +1888,16 @@ pub(crate) fn private_file(file: &File) -> io::Result<bool> {
 }
 
 #[test]
-fn a_readable_private_cache_is_discarded_without_changing_its_mode() {
+fn a_readable_private_cache_is_discarded_without_changing_its_mode() -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let path = std::env::temp_dir().join(format!("owner-read-{}", std::process::id()));
-    crate::write_private(&path, b"example").unwrap();
-    assert_eq!(crate::read_private_file(&path, 8).unwrap(), b"example");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    crate::write_private(&path, b"example")?;
+    assert_eq!(crate::read_private_file(&path, 8)?, b"example");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
     assert!(crate::read_private_file(&path, 8).is_err());
-    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o644);
-    std::fs::remove_file(path).unwrap();
+    assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o644);
+    std::fs::remove_file(path)?;
+    Ok(())
 }
 
 /// See [`crate::check_own_file`].
