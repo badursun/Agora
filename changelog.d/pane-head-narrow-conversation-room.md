@@ -1,0 +1,1 @@
+- A narrow pane's head card hides the agent's name sooner (under 20 rem, not 17) and closes up its buttons under 14 rem, so the new Conversation button no longer leaves a sliver of the name or squeezes the grip.
