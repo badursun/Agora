@@ -5676,6 +5676,102 @@ mod takeover_tests {
         assert_eq!(v1::HubRecord::decode(got.as_slice()).unwrap(), takeover);
     }
 
+    fn enroll_frame(code: String, node: &str) -> Frame {
+        frame(
+            STREAM_COMMANDS,
+            0,
+            v1::CommandRequest {
+                command: Some(command_request::Command::Enroll(v1::EnrollRequest {
+                    code,
+                    node_id: node.into(),
+                    csr_pem: crate::ca::new_device_request().unwrap().1,
+                })),
+                request_id: "enroll".into(),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+    }
+
+    /// What an enrollment attempt on `hub` with `code` is answered, `None` when the connection is closed without one.
+    async fn enroll_answer(hub: Arc<Hub>, code: String) -> Option<v1::CommandResponse> {
+        let ca = crate::ca::Ca::generate("fixture").unwrap();
+        let (client, server) = tokio::io::duplex(8192);
+        let first = enroll_frame(code, "fresh");
+        let task = tokio::spawn(async move {
+            let (conn, _) = agora_protocol::ws::accept_with_token(server).await.unwrap();
+            serve_enroll(conn, &hub, &ca, &Arc::new(Lockout::new()), first).await
+        });
+        let mut c = agora_protocol::ws::connect(client, "ws://localhost/")
+            .await
+            .unwrap();
+        let answer = tokio::time::timeout(Duration::from_secs(10), c.recv())
+            .await
+            .expect("an answer or a close")
+            .ok()
+            .flatten()
+            .map(|f| v1::CommandResponse::decode(f.payload.as_slice()).unwrap());
+        let _ = task.await;
+        answer
+    }
+
+    fn enrolled(answer: &Option<v1::CommandResponse>) -> bool {
+        matches!(
+            answer.as_ref().and_then(|a| a.result.as_ref()),
+            Some(command_response::Result::Ok(_))
+        )
+    }
+
+    /// The code still redeems: the refused attempt did not spend it (redeemed here directly, which fences nothing).
+    fn code_is_unspent(hub: &Hub, code: &str) {
+        let ca = crate::ca::Ca::generate("fixture").unwrap();
+        Enrollment::new(hub.store())
+            .redeem(
+                &ca,
+                code,
+                "fresh",
+                &crate::ca::new_device_request().unwrap().1,
+                now_ms(),
+            )
+            .expect("the refused attempt spent the code");
+    }
+
+    /// F2799 (14b): a hub that stepped down refuses a new enrollment, and the code is not spent. Control: an ordinary hub enrolls.
+    #[tokio::test]
+    async fn a_hub_that_stepped_down_refuses_a_new_enrollment_and_keeps_the_code() {
+        let (open_hub, ..) = setup();
+        let code = Enrollment::new(open_hub.store())
+            .create_code(now_ms())
+            .unwrap();
+        assert!(enrolled(&enroll_answer(Arc::clone(&open_hub), code).await));
+        let (hub, _, _, takeover) = setup();
+        let code = Enrollment::new(hub.store()).create_code(now_ms()).unwrap();
+        assert_eq!(hub.step_down(&takeover, "n1", now_ms()), Ok(true));
+        let answer = enroll_answer(Arc::clone(&hub), code.clone()).await;
+        assert!(
+            !enrolled(&answer),
+            "a hub that stepped down enrolled a machine: {answer:?}"
+        );
+        code_is_unspent(&hub, &code);
+    }
+
+    /// F2799 (14b): the same for a hub whose enforced lease lapsed, until the lease is back.
+    #[tokio::test]
+    async fn a_hub_whose_lease_lapsed_refuses_a_new_enrollment_until_it_is_back() {
+        let (hub, ..) = setup();
+        let code = Enrollment::new(hub.store()).create_code(now_ms()).unwrap();
+        hub.lease_gate().set(true, false);
+        assert!(hub.lease_lapsed(), "the fixture's lease did not lapse");
+        let answer = enroll_answer(Arc::clone(&hub), code.clone()).await;
+        assert!(
+            !enrolled(&answer),
+            "a hub whose lease lapsed enrolled a machine: {answer:?}"
+        );
+        // The lease is back: the same code enrolls.
+        hub.lease_gate().set(true, true);
+        assert!(enrolled(&enroll_answer(Arc::clone(&hub), code).await));
+    }
+
     async fn node_link(
         hub: &Arc<Hub>,
         node: &'static str,

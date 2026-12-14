@@ -27,6 +27,23 @@ where
             .await?;
         return Err(ServeError::Refused);
     };
+    // F2799 (ADR-0086): a hub that stepped down, or whose enforced lease lapsed, makes no new machine: a certificate of its CA would
+    // be one the owner's record no longer stands behind. Refused before the code is looked at, so the code is not spent and the
+    // answer does not depend on it; the person at the machine is told why.
+    let fenced = match hub.superseded() {
+        Some(r) => {
+            Some(Error::new(ErrorCode::HubSuperseded).with("epoch", r.epoch.to_string().as_str()))
+        }
+        None => hub
+            .lease_lapsed()
+            .then(|| Error::new(ErrorCode::HubLeaseLapsed)),
+    };
+    if let Some(error) = fenced {
+        let resp = error_response(&req.request_id, &error);
+        conn.send(&frame(STREAM_COMMANDS, 1, resp.encode_to_vec()))
+            .await?;
+        return Err(ServeError::Refused);
+    }
     let now = now_ms();
     let mut enrollment = Enrollment::with_lockout(hub.store(), Arc::clone(lockout));
     let result = enrollment.redeem(ca, &e.code, &e.node_id, &e.csr_pem, now);
