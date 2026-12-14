@@ -185,14 +185,16 @@ function computeMachineWarnings(
       continue;
     }
     const steps = checkSteps?.get(slot);
-    if (steps && ms.every((m) => m.choice !== 'give_and_check')) {
+    // A machine that can receive work can be picked before the runner reaches its check.
+    const giveOnly = ms.filter((m) => m.choice === 'give');
+    if (steps && giveOnly.length > 0) {
       noChecks.push({
         kind: 'no-checks',
         slot,
-        targets: targets(ms),
+        targets: targets(giveOnly),
         text: t('flow-setup-warn-part-no-checks', {
           part: slotWord(slot),
-          machines: ms.map((m) => visible(m.name)).join(', '),
+          machines: giveOnly.map((m) => visible(m.name)).join(', '),
           steps: steps.join(', '),
           count: steps.length,
         }),

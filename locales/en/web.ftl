@@ -5555,8 +5555,8 @@ flow-setup-warn-no-checks = { $count ->
    *[other] No machine allows checks yet. Set flow = give_and_check in a machine’s policy file so steps { $steps } can run.
 }
 flow-setup-warn-part-no-checks = { $count ->
-    [one] { $part } runs on { $machines }, which does not allow checks. Set flow = give_and_check in that machine’s policy file so step { $steps } can run.
-   *[other] { $part } runs on { $machines }, which does not allow checks. Set flow = give_and_check in that machine’s policy file so steps { $steps } can run.
+    [one] { $part } can receive work on { $machines }, where checks are disabled. Set flow = give_and_check so step { $steps } can run there.
+   *[other] { $part } can receive work on { $machines }, where checks are disabled. Set flow = give_and_check so steps { $steps } can run there.
 }
 flow-sign-title = Sign and start “{ $name }”?
 flow-sign-identity-device = Signed with this device ({ $device }) · project { $project } · { $name } ({ $sha })

@@ -372,7 +372,7 @@ describe('Set up a flow (t-6005)', () => {
     expect(warnings.map((w) => w.getAttribute('data-flow-machine-warn'))).toEqual(['off', 'no-checks']);
     const messages = warnings.map((w) => w.querySelector('[role="alert"]')?.textContent);
     expect(messages[0]).toContain('Reviewer runs on Build server');
-    expect(messages[1]).toContain('so step 4 can run.');
+    expect(messages[1]).toContain('so step 4 can run there.');
     expect(warnings.map((w) => w.querySelector('button')?.textContent)).toEqual(['Manage Build server', 'Manage Windows PC']);
     for (const [index, choice] of ['off', 'give'].entries()) {
       act(() => warnings[index]!.querySelector('button')!.click());
@@ -383,6 +383,27 @@ describe('Set up a flow (t-6005)', () => {
     }
     await openConfirm();
     expect([...document.querySelectorAll('[data-flow-sign-warn]')].map((w) => w.textContent)).toEqual(messages);
+  });
+
+  it('points to a give-only machine even when the same role can run checks elsewhere', async () => {
+    const team = {
+      ...DEMO_TEAM,
+      roles: [
+        { role: 'developer' as const, agent: { node: 'laptop', name: 'Dev 1', machine: 'Laptop', running: true } },
+        { role: 'developer' as const, agent: { node: 'winpc', name: 'Dev 2', machine: 'Windows PC', running: true } },
+        { role: 'developer' as const, agent: { node: 'build', name: 'Dev 3', machine: 'Build server', running: true } },
+        { role: 'reviewer' as const, agent: { node: 'laptop', name: 'Rev', machine: 'Laptop', running: true } },
+      ],
+    };
+    mount({ ...fixedFlowSource('p', AT), team: () => team });
+    const warnings = [...document.querySelectorAll('[data-flow-machine-warn]')];
+    expect(warnings.map((w) => w.getAttribute('data-flow-machine-warn'))).toEqual(['no-checks']);
+    const warning = warnings[0]!;
+    const message = 'Developer can receive work on Windows PC, where checks are disabled. Set flow = give_and_check so step 4 can run there.';
+    expect(warning.querySelector('[role="alert"]')?.textContent).toBe(message);
+    expect([...warning.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Manage Windows PC']);
+    await openConfirm();
+    expect(q('[data-flow-sign-warn="no-checks"]')?.textContent).toBe(message);
   });
 
   it.each([
@@ -416,7 +437,7 @@ describe('Set up a flow (t-6005)', () => {
     }));
 
     const warning = q('[data-flow-machine-warn="no-checks"]')!;
-    expect(warning.textContent).toContain(`so ${stepsText} can run.`);
+    expect(warning.textContent).toContain(`so ${stepsText} can run there.`);
     const manage = warning.querySelector<HTMLButtonElement>('button')!;
     expect(manage.textContent).toBe('Manage Windows PC');
     act(() => manage.click());

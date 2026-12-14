@@ -5311,8 +5311,8 @@ flow-setup-warn-no-checks = { $count ->
    *[other] Henüz hiçbir makine denetime izin vermiyor. { $steps }. adımların çalışması için bir makinenin politika dosyasında flow = give_and_check ayarlayın.
 }
 flow-setup-warn-part-no-checks = { $count ->
-    [one] { $part }, denetime izin vermeyen { $machines } üzerinde çalışıyor. { $steps }. adımın çalışması için o makinenin politika dosyasında flow = give_and_check ayarlayın.
-   *[other] { $part }, denetime izin vermeyen { $machines } üzerinde çalışıyor. { $steps }. adımların çalışması için o makinenin politika dosyasında flow = give_and_check ayarlayın.
+    [one] { $part }, denetimlerin kapalı olduğu { $machines } üzerinde görev alabilir. { $steps }. adımın orada çalışabilmesi için flow = give_and_check ayarlayın.
+   *[other] { $part }, denetimlerin kapalı olduğu { $machines } üzerinde görev alabilir. { $steps }. adımların orada çalışabilmesi için flow = give_and_check ayarlayın.
 }
 flow-sign-title = “{ $name }” akışı imzalanıp başlatılsın mı?
 flow-sign-identity-device = Bu cihazla imzalanır ({ $device }) · proje: { $project } · { $name } ({ $sha })

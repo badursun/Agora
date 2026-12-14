@@ -83,8 +83,9 @@ Owner only, with this device's key; a wide dialog.
   **Off: its agents get no work from the flow**, and a line naming where the checks would run. **Manage** opens the selected
   machine's local permission controls and copyable commands inside Set up a flow. A warning that identifies a machine offers its
   **Manage** shortcut. The setup and signing confirmation show the warnings for each affected part together. Check permission
-  warnings follow the possible assignments on each path through the flow and name the affected check steps. Opening or closing the
-  controls keeps the draft intact.
+  warnings follow the possible assignments on each path through the flow and name the affected check steps. When a role can receive
+  work on several machines, the warning names the ones that can receive that work and still need check permission. Opening or closing
+  the controls keeps the draft intact.
   ADR-0169 decision 6 and ADR-0178 apply to how the permission is set.
 - **Limits:** **Tasks** (10), **Steps a task** (50), **Checks an hour** (20), **For** (4 hours, 1 to 24). **Also give tasks to agents
   that act without asking** is off unless ticked.
