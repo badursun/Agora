@@ -1969,7 +1969,10 @@ impl Boards {
         // t-6692: the node's own held-work look asks which leases cover the paths it names (never an agent's tool).
         let covering = tool == agora_mesh::awareness::LEASES_COVERING_TOOL;
         // ADR-0155 (t-3069): the board writes the project's team, so it answers the team tools too.
-        let team = matches!(tool, TEAM_STATUS_TOOL | TEAM_ROLE_TOOL);
+        let team = matches!(
+            tool,
+            TEAM_STATUS_TOOL | TEAM_ROLE_TOOL | agora_mesh::mcp::SPECIALIST_READ
+        );
         if !channel && !status && !covering && !team && !BOARD_TOOLS.contains(&tool) {
             return bad("tool");
         }
@@ -2087,20 +2090,43 @@ impl Boards {
         } else {
             // ADR-0155 (t-3069): who the caller is in the team, as its own machine announced it (`AgentStarted.first_run_id`, from
             // that machine's connection only): never a word of the call.
-            let identity = view
+            let announced = view
                 .agents
                 .get(&crate::projection::qualified(node, agent))
-                .filter(|a| a.node_id == node && agora_core::same_project(&a.project_id, project))
-                .and_then(|a| a.first_run)
-                .map(|first| agora_core::team::AgentIdentity {
-                    node: agora_core::NodeId::new(node),
-                    agent: AgentId::new(agent),
-                    first_run: agora_core::RunId::new(first),
-                });
-            let Some(result) = team_board_tool(&caller, tool, &args, mesh, now_ms, identity) else {
-                return bad("arguments_json");
-            };
-            result
+                .filter(|a| a.node_id == node && agora_core::same_project(&a.project_id, project));
+            let identity =
+                announced
+                    .and_then(|a| a.first_run)
+                    .map(|first| agora_core::team::AgentIdentity {
+                        node: agora_core::NodeId::new(node),
+                        agent: AgentId::new(agent),
+                        first_run: agora_core::RunId::new(first),
+                    });
+            if tool == agora_mesh::mcp::SPECIALIST_READ {
+                let Some(run) = announced.filter(|a| a.running).and_then(|a| a.run_id) else {
+                    return bad("from_agent");
+                };
+                let Some(id) = identity.filter(|id| {
+                    args["first_run"] == json!(id.first_run.as_bytes()) && args["run"] == json!(run)
+                }) else {
+                    return bad("from_agent");
+                };
+                let Some(language) = args["language"].as_str() else {
+                    return bad("arguments_json");
+                };
+                agora_mesh::mcp::ok_tool_result(&agora_mesh::mcp::specialist_role(
+                    &mesh.team(project),
+                    Some(&id),
+                    Some(run),
+                    Some(language),
+                ))
+            } else {
+                let Some(result) = team_board_tool(&caller, tool, &args, mesh, now_ms, identity)
+                else {
+                    return bad("arguments_json");
+                };
+                result
+            }
         };
         let is_error = result
             .get("isError")

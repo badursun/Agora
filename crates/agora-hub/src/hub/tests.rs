@@ -881,6 +881,24 @@ mod hub_tests {
                 .find(|a| a.agent_id == "n2/lead")
                 .unwrap();
             assert_eq!(lead.team_role(), v::TeamRole::Leader);
+            let read = |first: u8, run: u8| {
+                let call = v::BoardCall {
+                    tool: agora_mesh::mcp::SPECIALIST_READ.into(),
+                    arguments_json: serde_json::json!({
+                        "first_run": vec![first; 16], "run": vec![run; 16], "language": "en"
+                    })
+                    .to_string(),
+                    ..list.clone()
+                };
+                hub.board_call("n2", &call, now)
+            };
+            assert_eq!(
+                board_result(read(1, 2)).get("specialist"),
+                Some(&serde_json::Value::Null)
+            );
+            for stale in [read(1, 3), read(3, 2)] {
+                assert!(matches!(stale.verdict, crate::board::Verdict::Invalid(_)));
+            }
             // The machine starts again keeping the agent (its `NodeOnline` names the run, its `AgentStarted` takes it up): the binding
             // stays.
             let mut kept = Event::decode(online("n2", 4).as_slice()).unwrap();

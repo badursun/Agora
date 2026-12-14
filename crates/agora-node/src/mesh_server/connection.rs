@@ -785,6 +785,16 @@ pub(super) fn route(
         .flatten();
     // Kept for `task_transfer`'s listing below.
     s.conn.set_team(team, identity.clone());
+    // Endpoint reuse must not let yesterday's connection read a replacement
+    // run's assignment. Do not query the supervisor on ordinary tool calls.
+    if team && identity.is_some() && text.contains("include_specialist") && team_tool_call(text) {
+        if let Some(run) = s
+            .github_reporting_run
+            .filter(|r| links.take_next.github_reporting_run(s.conn.agent()) == Ok(*r))
+        {
+            s.conn.set_specialist_run(run);
+        }
+    }
     let gives_from_here = links
         .leader_gives
         .as_ref()

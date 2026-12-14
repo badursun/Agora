@@ -39,6 +39,16 @@ and clear name the exact team identity, bound run and revision. The member
 must already have the base role. A run exit clears the assignment. A legacy
 role command cannot replace a specialist. Grants are independent.
 
+Agents can request their own brief with `team_role(include_specialist=true)`.
+The extra `specialist` field contains decimal strings for id and revision,
+name, icon, instructions and instructions_author (owner), or null when no
+assignment matches. The node checks the connection's original run against
+its live process. On shared boards the node builds an internal
+`team_role.specialists.v1` request from the verified run and ledger identity.
+The writer checks both against the calling node's current announcement.
+An older writer may refuse this request. Ordinary team reads remain available.
+A role change notice asks the agent to read again and contains no brief.
+
 ## flow.specialists.v1
 
 This capability is not advertised yet. Enable requires the usual valid flow statement at the next team version and

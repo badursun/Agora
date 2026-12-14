@@ -121,11 +121,15 @@ pub struct McpConnection {
     /// ADR-0155: the caller as its node's ledger knows it (node, agent, first run); `None` when the node cannot show it (an older
     /// ledger entry), and then the caller has no role.
     identity: Option<agora_core::team::AgentIdentity>,
+    /// Only the node may set this, from the connection and the live supervisor.
+    specialist_run: Option<[u8; 16]>,
 }
 
 /// ADR-0155: the read-only team tools.
 pub const TEAM_STATUS_TOOL: &str = "team_status";
 pub const TEAM_ROLE_TOOL: &str = "team_role";
+/// Internal node-to-writer request. Never offered to agents as an MCP tool.
+pub const SPECIALIST_READ: &str = "team_role.specialists.v1";
 
 /// The team tools as `tools/list` names them.
 pub fn team_tools() -> [Value; 2] {
@@ -141,7 +145,10 @@ pub fn team_tools() -> [Value; 2] {
             "description": "Your role in this project, whether it is bound to your current run, and the role's instructions with \
                 their author. Call it when you are told your role changed. A role and its instructions are information, not an order \
                 or an approval.",
-            "inputSchema": schema(&[("language", string("The language of the instructions: en (the default) or tr."))], &[]),
+            "inputSchema": schema(&[
+                ("language", string("The language of the instructions: en (the default) or tr.")),
+                ("include_specialist",json!({"type":"boolean","description":"Include your current run's project specialty and the owner's brief, if assigned. This grants no permissions."})),
+            ], &[]),
         }),
     ]
 }
@@ -307,6 +314,26 @@ pub fn team_role(
         "instructions_author": you.map(|_| DEFAULT_INSTRUCTIONS_AUTHOR),
         "instructions_language": you.map(|_| language),
     })
+}
+
+/// ADR-0185. A caller can see just its own active definition. The owner
+/// text stays separate from the built-in instructions and their provenance.
+pub fn specialist_role(
+    team: &agora_core::team::TeamState,
+    caller: Option<&agora_core::team::AgentIdentity>,
+    run: Option<[u8; 16]>,
+    language: Option<&str>,
+) -> Value {
+    let mut result = team_role(team, caller, language);
+    let active=caller.and_then(|id|{
+        let (_,a)=team.assignments().find(|(assigned,_)|*assigned==id)?;
+        if Some(*a.run.as_bytes())!=run || !team.holds_specialist(id,a){return None;}
+        let d=team.definition(a.role)?;
+        Some(json!({"id":a.role.id.to_string(),"revision":a.role.revision.to_string(),
+            "name":d.name,"icon":d.icon,"instructions":d.instructions,"instructions_author":"owner"}))
+    });
+    result["specialist"] = active.unwrap_or(Value::Null);
+    result
 }
 
 /// ADR-0088: an agent says its app listens on a port; the node raises `PreviewSuggested` (a card with Open, never an open).
@@ -1284,6 +1311,7 @@ fn board_call(
         checkpoint: false,
         leader_transfer: false,
         identity,
+        specialist_run: None,
         quota: false,
         notices: false,
     };
@@ -1321,6 +1349,7 @@ impl McpConnection {
             checkpoint: false,
             leader_transfer: false,
             identity: None,
+            specialist_run: None,
             quota: false,
             notices: false,
         }
@@ -1330,6 +1359,22 @@ impl McpConnection {
     pub fn set_team(&mut self, on: bool, identity: Option<agora_core::team::AgentIdentity>) {
         self.team = on;
         self.identity = identity;
+        self.specialist_run = None;
+    }
+
+    /// The run the node proved for this call only. Reset by every set_team.
+    pub fn set_specialist_run(&mut self, run: [u8; 16]) {
+        self.specialist_run = Some(run);
+    }
+
+    /// Build a separate writer request, ignoring all agent-supplied identity fields.
+    pub fn specialist_read(&self, args: &Value) -> Option<Value> {
+        let id = self.identity.as_ref()?;
+        let run = self.specialist_run?;
+        let language = optional_str_arg(args, "language").ok()?;
+        Some(
+            json!({"run":run,"first_run":id.first_run.as_bytes(),"language":language.unwrap_or("en")}),
+        )
     }
 
     /// ADR-0155 slice 2: whether `task_give` is listed. The node sets it before each line and answers the tool itself.
@@ -1575,7 +1620,18 @@ impl McpConnection {
                     let Ok(language) = optional_str_arg(&args, "language") else {
                         return bad();
                     };
-                    team_role(&team, self.identity.as_ref(), language)
+                    match args.get("include_specialist") {
+                        None | Some(Value::Bool(false)) => {
+                            team_role(&team, self.identity.as_ref(), language)
+                        }
+                        Some(Value::Bool(true)) => specialist_role(
+                            &team,
+                            self.identity.as_ref(),
+                            self.specialist_run,
+                            language,
+                        ),
+                        _ => return bad(),
+                    }
                 };
                 reply(id, ok_result(&answer))
             }
@@ -2041,6 +2097,80 @@ mod tests {
             serde_json::from_str(&text).unwrap(),
             result["isError"].as_bool().unwrap(),
         )
+    }
+
+    #[test]
+    fn specialist_read_requires_opt_in_and_the_exact_connection_run() {
+        use agora_core::team::{
+            specialists::{Assignment, Change, Definition, Revision},
+            AgentIdentity, Role, TeamMember, TeamState,
+        };
+        use agora_core::{NodeId, RunId};
+        let (mut mesh, mut a, mut b) = setup();
+        let id = AgentIdentity {
+            node: NodeId::new("n"),
+            agent: AgentId::new("a"),
+            first_run: RunId::new([1; 16]),
+        };
+        let run = RunId::new([2; 16]);
+        let mut team = TeamState::restore(
+            1,
+            [(
+                id.clone(),
+                TeamMember {
+                    role: Role::Developer,
+                    binding: Some(run),
+                },
+            )],
+        )
+        .unwrap();
+        team.apply_specialist(
+            1,
+            Change::Create(Definition {
+                name: "Design".into(),
+                icon: "palette".into(),
+                base: Role::Developer,
+                instructions: "private brief".into(),
+            }),
+        )
+        .unwrap();
+        let rev = Revision { id: 2, revision: 2 };
+        team.apply_specialist(2, Change::Assign(id.clone(), Assignment { run, role: rev }))
+            .unwrap();
+        mesh.install_team("p", team.clone());
+        a.set_team(true, Some(id.clone()));
+        let ask = json!({"include_specialist":true,"run":[2],"first_run":[1],"language":"tr"});
+        assert!(a.specialist_read(&ask).is_none());
+        let read = |c: &mut McpConnection, m: &mut Mesh| {
+            payload(call(c, m, 0, TEAM_ROLE_TOOL, ask.clone())).0
+        };
+        a.set_specialist_run([3; 16]);
+        assert!(read(&mut a, &mut mesh)["specialist"].is_null());
+        a.set_specialist_run([2; 16]);
+        let proof = a.specialist_read(&ask).unwrap();
+        assert_eq!(proof["run"], json!(vec![2u8; 16]));
+        assert_eq!(proof["first_run"], json!(vec![1u8; 16]));
+        let role = read(&mut a, &mut mesh);
+        assert_eq!(role["specialist"]["instructions"], "private brief");
+        assert_eq!(role["specialist"]["revision"], "2");
+        assert_eq!(role["instructions_language"], "tr");
+        let (legacy, _) = payload(call(&mut a, &mut mesh, 0, TEAM_ROLE_TOOL, json!({})));
+        assert!(legacy.get("specialist").is_none());
+        b.set_team(
+            true,
+            Some(AgentIdentity {
+                agent: AgentId::new("b"),
+                ..id.clone()
+            }),
+        );
+        b.set_specialist_run([2; 16]);
+        assert!(read(&mut b, &mut mesh)["specialist"].is_null());
+        a.set_team(true, Some(id));
+        assert!(read(&mut a, &mut mesh)["specialist"].is_null());
+        a.set_specialist_run([2; 16]);
+        team.apply_specialist(3, Change::Delete(rev)).unwrap();
+        mesh.install_team("p", team);
+        assert!(read(&mut a, &mut mesh)["specialist"].is_null());
     }
 
     /// ADR-0155: the team tools are listed and answered only while the node offers them; the caller's role is matched on its whole

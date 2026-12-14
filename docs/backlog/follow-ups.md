@@ -8,11 +8,10 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 
 ## Bugs and design gaps
 
-- **Project specialists in running flows and agent reads** (t-7148, ADR-0185, 2026-12-14).
+- **Project specialists in running flows and board handover** (t-7148, ADR-0185, 2026-12-14).
   The owner can assign a specialty to a run and reuse its brief at launch. Carry the separately signed
   SpecialistFlowEnable through both writers, restarts, relay, checks, claims and queued gives. Pause stale pins.
-  Add run-proven specialist reads for agents and a lossless board handover. BoardCall currently ignores the
-  calling run for team_role. ProjectTeam carries only the base roles. Keep these paths gated until supported.
+  Add lossless board handover before permitting joins with definitions. ProjectTeam carries only base roles.
 - **Additional conversation sources** (t-7148, ADR-0186, 2026-12-14). Add documented adapter event sources
   and readers with fixtures for ordering, run identity, rotation and redaction. Other terminal agents currently
   show their retained scrollback in Conversation.

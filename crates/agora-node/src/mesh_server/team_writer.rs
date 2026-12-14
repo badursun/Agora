@@ -163,6 +163,7 @@ impl MeshServer {
     pub(crate) fn specialist_request(
         &self,
         c: &v1::SpecialistRequest,
+        is_current: impl Fn(&AgentIdentity) -> bool,
     ) -> Result<v1::SpecialistCatalogue, Error> {
         use agora_mesh::specialists::{catalogue, change};
         let project = c.project_id.as_str();
@@ -176,9 +177,10 @@ impl MeshServer {
             .filter(|b| b.has_project(project))
             .ok_or_else(unavailable)?;
         let action = c.action.clone().ok_or_else(|| invalid("change"))?;
+        let mut changed = Vec::new();
         if !matches!(action, v1::specialist_request::Action::Read(true)) {
             let change = change(action).map_err(|_| invalid("change"))?;
-            board
+            changed = board
                 .change_team(&self.mesh, project, |team| {
                     team.apply_specialist(c.expected_team_version, change)
                 })
@@ -192,9 +194,20 @@ impl MeshServer {
                         Error::board_full_cause(project, agora_protocol::board_limit::TEAM_STORAGE)
                     }
                     TeamWrite::Unavailable => unavailable(),
-                })?;
+                })?
+                .changed;
         }
-        Ok(catalogue(project, &board.team(project)))
+        let answer = catalogue(project, &board.team(project));
+        let node = board.node().to_string();
+        drop(boards);
+        // Notify after the durable write and outside both locks, as for base roles.
+        for id in changed {
+            if id.node.as_str() == node && is_current(&id) {
+                let mut mesh = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
+                mesh.team_notice(&id.agent, now_ms());
+            }
+        }
+        Ok(answer)
     }
 
     /// Makes `request` to the team of a project this node alone writes, and answers with the team as written. Each agent whose role or

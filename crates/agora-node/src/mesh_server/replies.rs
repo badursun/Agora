@@ -373,7 +373,15 @@ pub(super) fn board_reply_with_team(
     let released = (name == "lease_release")
         .then(|| args.get("lease_id").and_then(Value::as_str))
         .flatten();
-    let mut sent = args.clone();
+    let specialist = name == agora_mesh::mcp::TEAM_ROLE_TOOL && args["include_specialist"] == true;
+    let mut sent = if specialist {
+        let Some(proof) = conn.specialist_read(&args) else {
+            return Some(unavailable());
+        };
+        proof
+    } else {
+        args.clone()
+    };
     if let Some(current) = released.and_then(|id| {
         renewals
             .lock()
@@ -394,7 +402,13 @@ pub(super) fn board_reply_with_team(
     link.board(
         conn.agent().as_str(),
         &project,
-        if probe { "task_list" } else { name },
+        if probe {
+            "task_list"
+        } else if specialist {
+            agora_mesh::mcp::SPECIALIST_READ
+        } else {
+            name
+        },
         &sent.to_string(),
         Box::new(move |r| {
             let _ = tx.send(r);
@@ -458,6 +472,8 @@ pub(super) fn board_reply_with_team(
             }
             subtask.then(subtasks_unavailable)
         }
+        // An older hub may support ordinary team reads only.
+        Ok(Err(error)) if specialist => Some(refused(&error)),
         Ok(Err(error)) if team_tool => {
             // A hub that does not answer the team tools refuses the call itself: none are listed on this link from now on.
             // Only from ON: a late answer of an older link must not turn the tools off on the link that followed it. Only a refusal

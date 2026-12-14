@@ -45,7 +45,9 @@ fn team_command_with(
             }
         }
         return Ok(v1::CommandOk {
-            result: Some(Ok_::SpecialistCatalogue(mesh.specialist_request(c)?)),
+            result: Some(Ok_::SpecialistCatalogue(
+                mesh.specialist_request(c, |id| attested(ctx, id))?,
+            )),
         });
     }
     let request = match cmd {
@@ -655,7 +657,9 @@ pub(super) mod tests {
             })
         };
         assert!(ask(2, assign(RUN_B.to_vec())).is_err());
+        let before = n.notices("a");
         ask(2, assign(RUN_A.to_vec())).unwrap();
+        assert_eq!(n.notices("a"), before + 1);
         let Some(Ok_::SpecialistCatalogue(data)) = ask(0, Action::Read(true)).unwrap().result
         else {
             panic!()
