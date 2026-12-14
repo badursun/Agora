@@ -1726,8 +1726,12 @@ mod tests {
         }
         term.feed(b"\x1b[?1002h\x1b[?1006h");
         assert!(term.take_handoff().is_none());
-        let mut restored =
-            AlacrittyTerminal::from_handoff(mouse_redraw(&term).unwrap(), 0).unwrap();
+        let Some(redraw) = mouse_redraw(&term) else {
+            panic!("missing mouse modes after replay overflow");
+        };
+        let Some(mut restored) = AlacrittyTerminal::from_handoff(redraw, 0) else {
+            panic!("could not restore the mouse redraw");
+        };
         assert_eq!(restored.size(), term.size());
         assert_eq!(restored.modes(), term.modes());
         assert!(restored.line(0).trim().is_empty());
