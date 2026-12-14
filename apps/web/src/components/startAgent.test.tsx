@@ -8,6 +8,7 @@ import { CommandError } from '../net/live';
 import type { MachineModel } from '../net/view';
 import { StartAgent, refusalWords, type KindChoice } from './StartAgent';
 import { missingNote } from './startChoice';
+import { MemberStartTrust } from './TrustHint';
 
 // The start window with the widget kit (redesign PR 10): agent cards, the machine as a segmented control, "How it acts" with its red risk
 // state and its confirmation (ADR-0059), the not-installed note only for the chosen kind (finding L9), and the name preview.
@@ -49,11 +50,11 @@ const skipPermissions = () => {
   click([...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === t('start-permission-skip-yes')));
 };
 
-async function open(over: Partial<Parameters<typeof StartAgent>[0]> = {}) {
+async function open(over: Partial<Parameters<typeof StartAgent>[0]> = {}, member = false) {
   const onStart = vi.fn<OnStart>(async () => undefined);
-  act(() => root.render(<StartAgent projects={[{ node: 'n1', projectId: 'p', label: 'shop', path: '/w/shop' }]} machines={machines}
+  act(() => root.render(<MemberStartTrust.Provider value={member}><StartAgent projects={[{ node: 'n1', projectId: 'p', label: 'shop', path: '/w/shop' }]} machines={machines}
     loadKinds={async () => KINDS} inspect={async (_n, path) => ({ path, projectId: 'p', gitRoot: path, branch: 'main', portable: false })}
-    onStart={onStart} onClose={() => {}} {...over} />));
+    onStart={onStart} onClose={() => {}} {...over} /></MemberStartTrust.Provider>));
   await flush();
   // A start for a task chooses its project's folder by itself.
   if (button('Use this folder')) click(button('Use this folder'));
@@ -370,6 +371,17 @@ describe('the start window, machine, preview and errors', () => {
     const failed = [...win().querySelectorAll('[role=alert]')].find((a) => a.textContent === t('device-ask-failed'));
     expect(failed?.className).toContain('text-danger');
     expect(win().textContent).toContain('agora node trust --from-hub');
+  });
+
+  it('tells a member how to share their fingerprint when choosing a folder needs browser trust', async () => {
+    const onStart = await open({
+      inspect: async () => { throw new CommandError('approval.signature_invalid', {}); },
+      trust: { id: 'd', key: 'k' },
+    }, true);
+    expect(win().querySelector('[role=alert]')?.textContent).toBe(t('trust-hint-member', { machine: 'laptop' }));
+    expect(win().textContent).toContain('Settings > Devices and trust');
+    expect(win().textContent).not.toContain('agora node trust --from-hub');
+    expect(onStart).not.toHaveBeenCalled();
   });
 });
 

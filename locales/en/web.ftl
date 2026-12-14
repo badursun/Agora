@@ -1632,6 +1632,7 @@ trust-how = How?
 approval-trust-hint = { $machine } has to trust this browser once before it accepts answers from it, so that only your own devices can answer requests there. In a terminal on { $machine }, run this command, check that the fingerprint it shows matches the one in Settings > Devices and trust, and answer y. Then answer the request again:
 approval-trust-hint-binary = { $machine } has to trust this browser once before it accepts answers from it, so that only your own devices can answer requests there. Agora runs there from { $where }, which is not on its PATH: in that folder, in a terminal (on Windows, PowerShell), run this command, check that the fingerprint matches the one in Settings > Devices and trust, and answer y. Then answer the request again:
 approval-trust-hint-file = { $machine } has to trust this browser once before it accepts answers from it, so that only your own devices can answer requests there. Its Agora program ({ $file }) is not on its PATH: in the folder where that file is, in a terminal (on Windows, PowerShell), run this command, check that the fingerprint matches the one in Settings > Devices and trust, and answer y. Then answer the request again:
+trust-hint-member = Share the fingerprint for this browser from Settings > Devices and trust with the owner of { $machine }. Once they have trusted this browser, choose the folder again.
 trust-show-path = Show the whole path
 trust-copy = Copy
 trust-copied = Copied

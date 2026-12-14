@@ -54,8 +54,8 @@ grants. A viewer can read cards and reports.
 ## 4. Trust their browser on the machine
 
 Before a machine starts an agent for them, it must trust their browser, as it trusts yours ([Start an agent](add-an-agent.md),
-step 2). The person sees "... has to trust this browser once ..." when they choose a folder. They cannot do this step: you do, on that
-machine. First see their browser's fingerprint:
+step 2). When the person chooses a folder, the window asks them to share their browser's fingerprint with the machine owner.
+On that machine, list the devices:
 ```
 agora node trust --from-hub
 ```

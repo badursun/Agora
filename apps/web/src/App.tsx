@@ -52,7 +52,7 @@ import type { SelfUpdateActions } from './components/AgentSelfUpdate';
 import { planOf as selfUpdatePlanOf, planHolds as selfUpdatePlanHolds, signSelfUpdate } from './net/agentSelfUpdate';
 import type { WorkspaceActions } from './components/WorkspaceCleanup';
 import { StartAgent, readyName, type KindChoice } from './components/StartAgent';
-import { ApprovalTrustProvider, type TrustHintProps } from './components/TrustHint';
+import { ApprovalTrustProvider, MemberStartTrust, type TrustHintProps } from './components/TrustHint';
 import { defaultPreset, presetStore, type ReadyPreset } from './readyAgent/presets';
 import { leftTyped, notSent, readyStarted, settleInstruction, takeDue, type FirstMessage } from './readyAgent/instruction';
 import { quotaObs, approvalList, boards, costByProject, projectBoard, projectChoices, projectChannels, projectLocations, recentMessages, HELD_MESSAGES, machines, machinesOnline, shown, tiles, type ApprovalModel, type MachineModel, type View } from './net/view';
@@ -1868,6 +1868,7 @@ export function App() {
     <BoardRecoverContext.Provider value={boardRecover}>
     <ProjectGitHubContext.Provider value={projectGitHub}>
     <PublicNames.Provider value={publicNames}>
+    <MemberStartTrust.Provider value={role === 'member'}>
     <ApprovalTrustProvider value={approvalTrustMap}>
     <ChannelNotices.Provider value={noticeRowList}>
     <GiveContext.Provider value={giveApi}>
@@ -1958,6 +1959,7 @@ export function App() {
     </GiveContext.Provider>
     </ChannelNotices.Provider>
     </ApprovalTrustProvider>
+    </MemberStartTrust.Provider>
     </PublicNames.Provider>
     </ProjectGitHubContext.Provider>
     </BoardRecoverContext.Provider>

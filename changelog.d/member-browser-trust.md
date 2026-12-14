@@ -1,0 +1,1 @@
+- When a member starts an agent from an untrusted browser, the window explains how to share the browser's fingerprint with the machine owner.

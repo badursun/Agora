@@ -14,6 +14,9 @@ export interface TrustHintProps {
   variant?: 'start' | 'approval';
 }
 
+/** A member's start window needs to send their browser fingerprint to the machine owner. */
+export const MemberStartTrust = createContext(false);
+
 // The command a machine's owner runs once so the machine trusts this device (ADR-0020), with a Copy button: no hunting for it on another page.
 export function TrustCommand({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
@@ -52,8 +55,15 @@ export function AskApproval({ ask }: { ask: () => Promise<boolean> }) {
 
 /** Untrusted-device guidance shared by StartAgent and approval cards (t-6194). */
 export function TrustHint({ machine, os, binary, fingerprint, askApproval, variant = 'start' }: TrustHintProps) {
+  const member = useContext(MemberStartTrust);
   const [wholePath, setWholePath] = useState(false);
   useEffect(() => { setWholePath(false); }, [binary]);
+  if (member && variant === 'start') {
+    return <>
+      <p role="alert" className="m-0 text-danger">{t('trust-hint-member', { machine })}</p>
+      {askApproval && <AskApproval ask={askApproval} />}
+    </>;
+  }
   const prefix = variant === 'approval' ? 'approval-trust-hint' : 'trust-hint';
   const detailHint = binary
     ? isBareName(binary)

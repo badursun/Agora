@@ -17,10 +17,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   and readers with fixtures for ordering, run identity, rotation and redaction. Other terminal agents currently
   show their retained scrollback in Conversation.
 
-- **The start window gives a member the hub owner's browser trust instructions** (t-7023, 2026-12-14).
-  The member sees a command that offers only the owner's devices for interactive approval. The machine owner can trust the
-  member's device after comparing its fingerprint, as in the [Team guide](../guides/team.md#4-trust-their-browser-on-the-machine).
-  Show that route when a member's browser needs trust.
 - **The Windows terminal-end fix is proven only on Windows 11 24H2+** (t-6965, 2026-12-13, **win**). `5081c7d6a` was run on WHITE
   (Windows 11 build 26300): there `ClosePseudoConsole` returns at once. On Windows 10 and Windows 11 before 24H2 it can wait
   indefinitely when the output is not drained; the waiter thread helps, but a reader stalled on a full queue can still keep the close
