@@ -398,8 +398,8 @@ struct PerRun {
     /// t-6321: the newest direct item a `skipped reason=no_leader` was recorded for (0: none).
     no_leader_noted: u64,
     first_turn_noted: u64,
-    // ADR-0180: the hook and terminal take the same lock to claim a first wake.
-    early_claim: Option<u64>,
+    // ADR-0180: the hook and terminal take the same lock to claim a leader wake.
+    leader_claim: Option<u64>,
     hook_seen: u64,
     /// ADR-0175 decision 6 (t-6332): how the node last tried to reach the run and why it did not, as the words a sender is told
     /// ([`Notices::tried`]).
@@ -772,7 +772,7 @@ impl Notices {
             };
         }
         let mut input = *seen;
-        if r.early_claim.is_some_and(|newest| input.newest <= newest) {
+        if r.leader_claim.is_some_and(|newest| input.newest <= newest) {
             input.direct = 0;
         }
         let seen = &input;
@@ -837,7 +837,7 @@ impl Notices {
             };
         }
         let mut input = *seen;
-        if r.early_claim.is_some_and(|newest| input.newest <= newest) {
+        if r.leader_claim.is_some_and(|newest| input.newest <= newest) {
             input.direct = 0;
         }
         let seen = &input;
@@ -894,7 +894,7 @@ impl Notices {
         let mut s = self.s();
         let State {
             policy,
-            wake: _,
+            wake,
             resume: _,
             plan_windows: _,
             plan_kept: _,
@@ -1000,9 +1000,12 @@ impl Notices {
                 r.tried = Some((route_word(v.route), Skip::FirstTurn.word()));
                 skipped.push((v.id.clone(), unread.count, Skip::FirstTurn));
             }
+            // A context hook records hook_seen without a terminal delivery. Do not retry
+            // the same leader item every minute while it remains unread.
+            let leader_only = standby && v.machine && !v.enrolled && *wake == WakeTerminal::Leader;
             if !(told_by_policy || standby)
                 || (!r.worked && !early)
-                || (early && r.hook_seen >= unread.newest)
+                || ((early || leader_only) && r.hook_seen >= unread.newest)
                 || !between_turns
                 || v.starting
                 || v.waiting
@@ -1102,28 +1105,40 @@ impl Notices {
         }
     }
 
+    // Per-run enrollment has its own consent. The early exception always needs the leader.
+    fn needs_leader(&self, attempt: &Attempt) -> bool {
+        attempt.before_first_turn
+            || (attempt.standby
+                && attempt.route == Route::Terminal
+                && self.wake_terminal() == WakeTerminal::Leader
+                && !self.standby_enrolled(&attempt.agent, attempt.run))
+    }
+
     // Called at the last consent check. Hooks that already claimed the item take precedence.
-    fn claim_early(&self, attempt: &Attempt) -> bool {
-        if self.wake_terminal() != WakeTerminal::Leader
-            || self.standby_enrolled(&attempt.agent, attempt.run)
+    fn claim_leader(&self, attempt: &Attempt) -> bool {
+        if self.standby_enrolled(&attempt.agent, attempt.run)
             || self.standby_declined(&attempt.agent, attempt.run)
         {
             return false;
         }
         let mut state = self.s();
+        if state.wake != WakeTerminal::Leader {
+            return false;
+        }
         let Some(r) = state.runs.get_mut(&attempt.agent) else {
             return false;
         };
         if !r.in_flight
             || r.run != attempt.run
-            || r.worked
+            || r.worked == attempt.before_first_turn
             || r.told.is_some_and(|(_, newest)| newest >= attempt.newest)
             || r.hook_seen >= attempt.newest
-            || r.early_claim.is_some_and(|newest| newest >= attempt.newest)
+            || r.leader_claim
+                .is_some_and(|newest| newest >= attempt.newest)
         {
             return false;
         }
-        r.early_claim = Some(attempt.newest);
+        r.leader_claim = Some(attempt.newest);
         true
     }
 
@@ -1137,11 +1152,9 @@ impl Notices {
                 .filter(|r| r.run == attempt.run)
             {
                 r.in_flight = false;
-                if attempt.before_first_turn
-                    && matches!(outcome, Outcome::Skipped(_))
-                    && r.early_claim == Some(attempt.newest)
+                if matches!(outcome, Outcome::Skipped(_)) && r.leader_claim == Some(attempt.newest)
                 {
-                    r.early_claim = None;
+                    r.leader_claim = None;
                 }
                 r.tried = Some((
                     route_word(Some(attempt.route)),
@@ -1346,7 +1359,8 @@ pub fn deliver(
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     // Recheck the leader and unread item outside the supervisor lock. A hook or
                     // inbox_wait may already have taken it since the scheduler made this attempt.
-                    if attempt.before_first_turn {
+                    let leader_checked = done.needs_leader(&attempt);
+                    if leader_checked {
                         let still_waiting = mesh.upgrade().is_some_and(|mesh| {
                             let agent = &attempt.agent;
                             mesh.leaders_of(std::slice::from_ref(agent))
@@ -1366,7 +1380,7 @@ pub fn deliver(
                         }
                     }
                     match attempt.route {
-                        Route::Terminal => terminal(&sup, &attempt, &done),
+                        Route::Terminal => terminal(&sup, &attempt, &done, leader_checked),
                         Route::Structured => structured(&sup, &chat, &done, &attempt),
                     }
                 }))
@@ -1392,7 +1406,12 @@ impl<F: FnOnce()> Drop for OnDrop<F> {
 
 /// The terminal path: the startup rule, with the agent marked as having a notice typed into it from the first look until the Enter
 /// (review F3: a person's `AgentPrompt` waits for it and a held dispatch prompt is not pasted, so neither lands in the box with it).
-fn terminal(sup: &Mutex<Supervisor>, attempt: &Attempt, notices: &Notices) -> Outcome {
+fn terminal(
+    sup: &Mutex<Supervisor>,
+    attempt: &Attempt,
+    notices: &Notices,
+    leader_checked: bool,
+) -> Outcome {
     let lock = || sup.lock().unwrap_or_else(|e| e.into_inner());
     {
         let mut s = lock();
@@ -1402,7 +1421,8 @@ fn terminal(sup: &Mutex<Supervisor>, attempt: &Attempt, notices: &Notices) -> Ou
         if attempt.standby {
             if s.live_run_id(&attempt.agent) != attempt.run
                 || !notices.standby_consents(&attempt.agent, attempt.run, Route::Terminal)
-                || (attempt.before_first_turn && !notices.claim_early(attempt))
+                || leader_checked != notices.needs_leader(attempt)
+                || (leader_checked && !notices.claim_leader(attempt))
             {
                 return Outcome::Skipped(Skip::Consent);
             }
@@ -2300,14 +2320,20 @@ mod tests {
     }
 
     #[test]
-    fn early_delivery_rechecks_policy_and_only_one_route_claims_the_item() {
+    fn leader_delivery_rechecks_policy_and_only_one_route_claims_the_item() {
+        for turned in [false, true] {
+            leader_delivery_race(turned);
+        }
+    }
+
+    fn leader_delivery_race(turned: bool) {
         let start = Instant::now();
         let view = Seen {
             route: Some(Route::Terminal),
             helper: false,
             machine: true,
-            turned: false,
-            continued_leader: true,
+            turned,
+            continued_leader: !turned,
             ..seen(AgentState::Idle, mixed(1, 8, 1, 8))
         };
         let hook = crate::hook_mail::Seen {
@@ -2326,15 +2352,29 @@ mod tests {
             n.tick(std::slice::from_ref(&view), start, 0);
             let now = start + 121 * SEC;
             let a = n.tick(std::slice::from_ref(&view), now, 121000).remove(0);
+            assert_eq!(a.before_first_turn, !turned);
+            assert!(n.needs_leader(&a));
             let report = || n.hook_mail(&a.agent, a.run, &hook, now, 121000, true);
             n.set_wake_terminal(WakeTerminal::Any);
-            assert!(!n.claim_early(&a));
+            assert_eq!(n.needs_leader(&a), !turned);
+            assert!(!n.claim_leader(&a));
             n.set_wake_terminal(WakeTerminal::Leader);
             if hook_first {
                 assert!(report().is_some());
-                assert!(!n.claim_early(&a));
+                assert!(!n.claim_leader(&a));
+                n.finished(&a, Outcome::Skipped(Skip::Consent), now);
+                assert!(n
+                    .tick(std::slice::from_ref(&view), now + 121 * SEC, 242000)
+                    .is_empty());
+                let newer = Seen {
+                    unread: mixed(2, 9, 2, 9),
+                    ..view.clone()
+                };
+                let next = n.tick(&[newer], now + 122 * SEC, 243000);
+                assert_eq!(next.len(), 1);
+                assert_eq!(next[0].newest, 9);
             } else {
-                assert!(n.claim_early(&a));
+                assert!(n.claim_leader(&a));
                 assert!(report().is_none());
                 n.finished(&a, Outcome::Skipped(Skip::Busy), now);
                 assert!(report().is_some());
