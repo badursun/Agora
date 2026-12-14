@@ -1528,6 +1528,32 @@ impl Supervisor {
             .is_some_and(|s| s.launch_args)
     }
 
+    /// A node-chosen id alone does not prove a conversation was saved (ADR-0179).
+    pub(crate) fn check_before_resume(&self, kind: &str) -> bool {
+        self.keeps_sessions(kind)
+            && self
+                .kinds
+                .get(kind)
+                .and_then(|k| k.manifest.sessions.as_ref())
+                .is_some_and(|s| s.id_filename)
+    }
+
+    /// ADR-0179: after restore and before spawning, only for a terminal kind that accepts settings on resume.
+    pub(crate) fn restore_settings(&mut self, id: &AgentId, saved: &[(String, String)]) {
+        let Some(entry) = self.agents.get(id) else {
+            return;
+        };
+        let kind = &entry.agent.kind;
+        if saved.is_empty() || !self.picked_session_keeps_options(kind) {
+            return;
+        }
+        if let (Some(k), Some(entry)) = (self.kinds.get(kind), self.agents.get_mut(id)) {
+            let choice = crate::launch_options::resume_settings(&k.manifest, saved);
+            entry.extras.options.clone_from(&choice.args);
+            entry.launch = choice;
+        }
+    }
+
     /// ADR-0134 decision 5 (M3.10): an agent brought back from the session ledger keeps the account its run started with.
     pub(super) fn recall_account(&self, id: &AgentId, account: &str) {
         self.note_account(id, Some(account));

@@ -190,6 +190,26 @@ pub fn choose(
     Ok(choice)
 }
 
+/// ADR-0179: only the two non-permission settings are eligible. Resolve values afresh, never replay saved argv.
+/// A setting removed by a manifest update must not discard the other one.
+pub(crate) fn resume_settings(manifest: &Manifest, saved: &[(String, String)]) -> LaunchChoice {
+    let mut choice = LaunchChoice::default();
+    for setting in &manifest.launch.setting {
+        if !matches!(setting.id.as_str(), "model" | "effort") {
+            continue;
+        }
+        let mut matches = saved.iter().filter(|(id, _)| id == &setting.id);
+        let Some(pair) = matches.next() else { continue };
+        if matches.next().is_none() {
+            if let Some(args) = setting.args_for(&pair.1) {
+                choice.settings.push(pair.clone());
+                choice.args.extend(args);
+            }
+        }
+    }
+    choice
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -253,6 +273,27 @@ mod tests {
                 .map(|(i, x)| ((*i).to_string(), (*x).to_string()))
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_resume_rechecks_values_and_never_takes_an_option_from_the_ledger() {
+        let saved = settings(&[
+            ("effort", "high"),
+            ("skip-permissions", "true"),
+            ("model", "m"),
+        ]);
+        let choice = resume_settings(&with_settings(), &saved.settings);
+        assert_eq!(choice.args, ["--model", "m", "--effort", "high"]);
+        assert!(!choice.skips_permissions && choice.ids.is_empty());
+        let bad = settings(&[("effort", "obsolete"), ("model", "m")]);
+        assert_eq!(
+            resume_settings(&with_settings(), &bad.settings).args,
+            ["--model", "m"]
+        );
+        let duplicate = settings(&[("model", "a"), ("model", "b")]);
+        assert!(resume_settings(&with_settings(), &duplicate.settings)
+            .args
+            .is_empty());
     }
 
     #[test]

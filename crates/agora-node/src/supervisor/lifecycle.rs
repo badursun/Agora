@@ -544,6 +544,8 @@ impl Supervisor {
                 && self
                     .kinds
                     .get(&entry.agent.kind)
+                    // ADR-0179: a failed resume of a listable conversation is never a request to start over.
+                    .filter(|k| k.manifest.sessions.is_none())
                     .and_then(|k| k.manifest.resume.as_ref())
                     .is_some_and(|r| !r.fresh_argv.is_empty());
             if status.success() {

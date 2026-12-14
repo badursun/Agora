@@ -34,7 +34,8 @@ use serde::Deserialize;
 /// t-6331).
 /// 35: `[quota.command]`, a tool's plan windows read from a command it offers (ADR-0091 Amendment A, t-6515).
 /// 36: `[sessions] id_after`, a session id that is the part of the recorded one after a separator (ADR-0154, t-6786).
-pub const ENGINE_VERSION: u32 = 36;
+/// 37: `[sessions] id_filename`, check a ledger id without scanning session contents (ADR-0179).
+pub const ENGINE_VERSION: u32 = 37;
 
 /// Longest stable agent-kind id. Kinds are ASCII, so this is both bytes and characters.
 pub const MAX_KIND_BYTES: usize = 64;
@@ -947,6 +948,9 @@ pub struct SessionsSpec {
     /// passes the command-line check ([`MAX_SESSIONS_ID_AFTER`] bytes at most, no NUL).
     #[serde(default)]
     pub id_after: Option<String>,
+    /// The file is `<session id>.jsonl` one level below the store.
+    #[serde(default)]
+    pub id_filename: bool,
 }
 
 /// The longest `[sessions] id_after`.
@@ -2029,6 +2033,12 @@ impl Manifest {
                     (false, dir) => sp.glob.starts_with("{home}/") && dir.is_none(),
                 };
             let ok = glob_ok
+                && (!sp.id_filename
+                    || (self.min_engine >= 37
+                        && sp
+                            .glob
+                            .strip_suffix("/*/*.jsonl")
+                            .is_some_and(|root| !root.contains('*'))))
                 && sp.id_after.as_ref().is_none_or(|a| {
                     !a.is_empty() && a.len() <= MAX_SESSIONS_ID_AFTER && !a.contains('\0')
                 })

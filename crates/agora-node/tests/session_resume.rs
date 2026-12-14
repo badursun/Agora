@@ -802,6 +802,31 @@ const BAD_IDS: &[&str] = &[
 ];
 
 #[test]
+fn a_missing_listable_session_needs_an_explicit_new_start() {
+    if !supported() {
+        return;
+    }
+    let mut e = Env::new("missing-listable");
+    let path = e.root.join("manifests/probe.toml");
+    let manifest = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("min_engine = 2", "min_engine = 37")
+        .replace(
+            "[session]",
+            "fresh_argv = [\"probe\", \"--new\", \"{session_id}\"]\n[session]",
+        );
+    std::fs::write(path, format!("{manifest}\n[sessions]\nid_filename = true\nglob = \"{{config_dir}}/projects/*/*.jsonl\"\nconfig_dir = \"{{home}}/.fake-missing-session-store\"\nid = \"sessionId\"\ncwd = \"cwd\"\ntime = \"timestamp\"\n")).unwrap();
+    e.start();
+    let id = e.launch("probe");
+    e.wait("the original id", |e| !e.session(&id).is_empty());
+    let original = e.session(&id);
+    e.start();
+    assert_eq!(e.resume(&id, false).unwrap_err(), "agent.session_missing");
+    assert_eq!(e.session(&id), original);
+    assert_eq!(e.resume(&id, true).unwrap().agent_id, id);
+}
+
+#[test]
 fn start_again_gives_a_kind_that_chooses_its_ids_a_new_one_it_can_resume_later() {
     if !supported() {
         return;

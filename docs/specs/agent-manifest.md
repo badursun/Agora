@@ -63,7 +63,7 @@ kind = "example-agent"          # stable id, lowercase, used in protocol and UI
 display_name = "Example Agent"  # brand name, not translated
 provider = "example-provider"   # ADR-0123: who serves its models, [a-z0-9-] at most 32; omit when it can use many
 version = "2026.11.06.1"        # manifest version
-min_engine = 2                  # 36 with `[sessions] id_after` (ADR-0154, t-6786), 35 with `[quota.command]` (ADR-0091 Amendment A, t-6515), 34 with `[hooks] stand` (ADR-0175, t-6331), 33 with `[[hooks.event]] mail` (ADR-0175, t-6330), 32 with `[hooks] settings` (t-6321), 30 with `[reply] person_result_type` (t-5520 S4b), 29 with `[transcript] format = "wrongstack.jsonl.v1"` (ADR-0168, t-5520), 28 with `[transcript] format = "codex.rollout.v1"` (ADR-0168, t-5520), 27 with `[transcript]` (ADR-0168, t-5520), 26 with `[hooks] windows_shell = "git_bash"` (t-5183), 25 with `[accounts] credential_fd_env` (ADR-0162, t-5251), 24 with `[skills] env = "WRONGSTACK_SKILLS_DIRS"` (t-4539), 22 with `[mcp] shared_in_config` (t-2318), 21 with `[hooks] windows_shell` (t-2569), 20 with `[skills] layout = "codex_plugin_cache"` (t-2316), 19 with `[hooks] format = "codex_config_flags"` (t-2321), 18 with `[status_line] windows_bash_env` (t-823), 17 with `[skills] env` or `layout = "skills_folder"` (M8.4), 13 with `install_dirs` (#1262), 12 with `[accounts] default_login` (ADR-0149), 11 with `[mcp] server_flag` (ADR-0122), 10 with [status_line] (ADR-0091), 9 with [[anchor]] (ADR-0117), 8 with `state = "hold"` rules (ADR-0117), 7 with `[mcp] shared_flag` (ADR-0122), 6 with `[structured] allow_always` (ADR-0101), 5 with `[quota]` (ADR-0091), 4 with `[accounts] credential_env` (ADR-0084), 3 with [[launch.setting]] (ADR-0066), 2 with [[launch.option]] (ADR-0059); 1 otherwise
+min_engine = 2                  # 37 with `[sessions] id_filename` (ADR-0179), 36 with `[sessions] id_after` (ADR-0154, t-6786), 35 with `[quota.command]` (ADR-0091 Amendment A, t-6515), 34 with `[hooks] stand` (ADR-0175, t-6331), 33 with `[[hooks.event]] mail` (ADR-0175, t-6330), 32 with `[hooks] settings` (t-6321), 30 with `[reply] person_result_type` (t-5520 S4b), 29 with `[transcript] format = "wrongstack.jsonl.v1"` (ADR-0168, t-5520), 28 with `[transcript] format = "codex.rollout.v1"` (ADR-0168, t-5520), 27 with `[transcript]` (ADR-0168, t-5520), 26 with `[hooks] windows_shell = "git_bash"` (t-5183), 25 with `[accounts] credential_fd_env` (ADR-0162, t-5251), 24 with `[skills] env = "WRONGSTACK_SKILLS_DIRS"` (t-4539), 22 with `[mcp] shared_in_config` (t-2318), 21 with `[hooks] windows_shell` (t-2569), 20 with `[skills] layout = "codex_plugin_cache"` (t-2316), 19 with `[hooks] format = "codex_config_flags"` (t-2321), 18 with `[status_line] windows_bash_env` (t-823), 17 with `[skills] env` or `layout = "skills_folder"` (M8.4), 13 with `install_dirs` (#1262), 12 with `[accounts] default_login` (ADR-0149), 11 with `[mcp] server_flag` (ADR-0122), 10 with [status_line] (ADR-0091), 9 with [[anchor]] (ADR-0117), 8 with `state = "hold"` rules (ADR-0117), 7 with `[mcp] shared_flag` (ADR-0122), 6 with `[structured] allow_always` (ADR-0101), 5 with `[quota]` (ADR-0091), 4 with `[accounts] credential_env` (ADR-0084), 3 with [[launch.setting]] (ADR-0066), 2 with [[launch.option]] (ADR-0059); 1 otherwise
 install_dirs = ["~/.example/bin"]  # where the tool's own installer puts its program (see "Install folders" below)
 
 [process]
@@ -459,8 +459,10 @@ non-empty arguments without NUL, at least one with `{value}`, none a known "do n
 value and none repeated; `default` one a start could choose; unknown keys are an error. The shipped Claude Code and Codex manifests
 declare `model` and `effort`, checked against those tools' own `--help`.
 
-A setting chosen at the start lasts while the node runs (a restart after a crash keeps it). It is not in the session ledger, so an
-agent resumed after the node itself restarted (ADR-0060) starts with the tool's defaults, as its launch options do.
+The session ledger records launch settings. On a terminal conversation resume after a node restart, a kind with
+`[sessions] launch_args = true` gets its saved model and effort if each still passes the current manifest's checks
+(ADR-0179). The node logs omissions. A new conversation uses the defaults. Permission options need fresh confirmation.
+
 
 ## Manifests converted from the ACP registry (ADR-0092)
 The package entry it writes is a draft of an entry in the signed agent-package list; the differences are in `docs/specs/agent-packages.md`.
@@ -743,6 +745,10 @@ uses it for one restart after a resume (its own, a person's or a crash restart) 
 goes back to `argv`. It needs a program (a plain name, no placeholder) and `{session_id}` in an argument, and takes no `{continue}`; otherwise the manifest is invalid. Only declare it
 for a tool that refuses to start a new session over an id that already exists, so a failed resume of a real conversation is never
 overwritten. A kind without it is resumed as before.
+Under ADR-0179, a kind with both `[sessions]` and `fresh_argv` never uses the fresh fallback.
+For stores with `[sessions] id_filename = true` (engine 37, glob ending in `/*/*.jsonl` with no earlier wildcards),
+the node looks for `<session id>.jsonl` in the account's project directories. Only a complete lookup proving absence returns
+`agent.session_missing`. On an incomplete lookup the native resume command decides. The owner can still choose a new conversation.
 
 The node holds a session id only when it learned one:
 

@@ -168,6 +168,55 @@ fn read_head(
 const MAX_ENTRIES: usize = 5000;
 const MAX_FILES: usize = 5000;
 
+/// ADR-0179: only a complete negative lookup proves absence. Never read conversation text or use
+/// the picker's head/file limits. On a timeout, unreadable directory or link, let the native tool try.
+pub(crate) fn definitely_missing(glob: &str, session: &str) -> bool {
+    let Some(root) = glob.strip_suffix("/*/*.jsonl") else {
+        return false;
+    };
+    if root.contains('*')
+        || session.is_empty()
+        || !session
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return false;
+    }
+    missing_in(
+        Path::new(root),
+        session,
+        Instant::now() + MAX_TIME,
+        MAX_ENTRIES,
+    )
+}
+
+fn missing_in(root: &Path, session: &str, deadline: Instant, limit: usize) -> bool {
+    let dirs = match std::fs::read_dir(root) {
+        Ok(dirs) => dirs,
+        Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
+    };
+    let name = format!("{session}.jsonl");
+    for (i, dir) in dirs.enumerate() {
+        if i >= limit || Instant::now() >= deadline {
+            return false;
+        }
+        let Ok(dir) = dir else { return false };
+        let Ok(ty) = dir.file_type() else {
+            return false;
+        };
+        if ty.is_symlink() {
+            return false;
+        }
+        if ty.is_dir()
+            && !std::fs::symlink_metadata(dir.path().join(&name))
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// The files a glob matches (`*` within one path component). The fixed folder before the first `*` is taken as the owner set it up (it
 /// may be a link, such as a tool folder kept elsewhere); below it, only real folders and regular files count, so a link in the store
 /// never leads out of it (F2455). Unlike [`crate::usage_files::expand`], no link is followed there.
@@ -539,6 +588,34 @@ title_skip = ["<"]
         std::fs::create_dir_all(&p).expect("mkdir");
         // Plain: a verbatim Windows path (`\\?\C:\…`) takes `/` as part of a name, so a glob built on it would match nothing.
         Tmp(agora_platform::canonicalize_plain(&p).expect("canon"))
+    }
+
+    #[test]
+    fn resume_requires_complete_evidence_of_absence() {
+        let root = tmp();
+        let dir = root.path().join("project");
+        std::fs::create_dir(&dir).unwrap();
+        let glob = format!("{}/*/*.jsonl", root.path().display());
+        assert!(definitely_missing(&glob, "abc-123"));
+        assert!(!missing_in(
+            root.path(),
+            "abc-123",
+            Instant::now() + MAX_TIME,
+            0
+        ));
+        assert!(!missing_in(
+            root.path(),
+            "abc-123",
+            Instant::now(),
+            MAX_ENTRIES
+        ));
+        assert!(!definitely_missing(&glob, "../invalid"));
+        std::fs::write(
+            dir.join("abc-123.jsonl"),
+            vec![b'x'; HEAD_BYTES as usize + 1],
+        )
+        .unwrap();
+        assert!(!definitely_missing(&glob, "abc-123"));
     }
 
     fn manifest() -> Manifest {

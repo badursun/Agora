@@ -312,11 +312,9 @@ fn a_picked_conversation_that_fails_at_once_is_never_started_fresh() {
     );
 }
 
-/// ADR-0154 (agent-187's review): the same after a restart of the node: an agent the session ledger marks as on a picked
-/// conversation is restored with the mark, so its resume never falls back to a new conversation; one without the mark does (which
-/// shows the fallback is there to be refused).
+/// ADR-0179: even a session chosen by the node may have been switched in the terminal.
 #[test]
-fn a_restored_picked_conversation_that_fails_at_once_is_never_started_fresh() {
+fn a_restored_listable_conversation_that_fails_at_once_is_never_started_fresh() {
     for picked in [true, false] {
         let launches = fails_at_once(&format!("restored-{picked}"), |sup, project, e| {
             let id = agora_core::AgentId::new("agent-restored");
@@ -336,17 +334,10 @@ fn a_restored_picked_conversation_that_fails_at_once_is_never_started_fresh() {
             .unwrap();
             sup.resume(&id, Instant::now()).unwrap();
         });
-        if picked {
-            assert!(
-                launches.iter().all(|l| l == &format!("R {SID}")),
-                "only ever resumed: {launches:?}"
-            );
-        } else {
-            assert!(
-                launches.iter().any(|l| l.starts_with('F')),
-                "unmarked, it falls back: {launches:?}"
-            );
-        }
+        assert!(
+            launches.iter().all(|l| l == &format!("R {SID}")),
+            "only ever resumed: {launches:?}"
+        );
     }
 }
 

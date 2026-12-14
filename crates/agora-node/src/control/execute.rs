@@ -1788,6 +1788,23 @@ pub(crate) fn resume_agent_as(
                 .ok_or_else(folder_changed)
         })
         .transpose()?;
+    // ADR-0179: before accepting a resume that used to fall back to a blank session, rule out absence
+    // in the original account. Keep the bounded directory scan outside the supervisor lock.
+    if !new_session && ctx.sup().check_before_resume(&entry.kind) {
+        let choice = entry.account.as_deref().map_or(
+            crate::accounts::AccountChoice::Kind,
+            crate::accounts::AccountChoice::recorded,
+        );
+        let source = ctx
+            .sup()
+            .sessions_source(&entry.kind, &choice)
+            .map_err(sup_err)?;
+        if source.is_some_and(|src| {
+            crate::session_list::definitely_missing(&src.glob, &entry.session_id)
+        }) {
+            return Err(Error::new(ErrorCode::AgentSessionMissing).with("agent_id", agent_id));
+        }
+    }
     // ADR-0089 decision 5, ADR-0104 C1: a resume continues the conversation its file holds, and a fresh start begins a new file,
     // numbering on after the earlier session's ids. Read here, outside the supervisor's lock; applied only once the resume went through
     // (below), so a refused one leaves both as they were.
@@ -1843,6 +1860,9 @@ pub(crate) fn resume_agent_as(
         }
         if !held {
             sup.restore(restore).map_err(sup_err)?;
+            if !new_session {
+                sup.restore_settings(&id, &entry.launch_settings);
+            }
             if let Some(p) = &parent {
                 sup.set_parent(&id, p);
             }
@@ -1894,6 +1914,14 @@ pub(crate) fn resume_agent_as(
     // waited for here, off the supervisor's lock (never in the tick), at most `FIRST_REPORT_WAIT`.
     crate::supervisor::await_first_reports(&ctx.supervisor, &id).map_err(sup_err)?;
     // Said once for this interruption: the ledger remembers it (so it is not sent again), and the node's log says it was sent.
+    if let Some(view) = views.iter().find(|view| view.id == id) {
+        if entry.skips_permissions && !view.skips_permissions {
+            crate::log_line!("resume: {agent_id} skip-permissions omitted");
+        }
+        if !new_session && view.launch_settings.len() < entry.launch_settings.len() {
+            crate::log_line!("resume: {agent_id} unsupported launch settings omitted");
+        }
+    }
     if carried {
         ledger.mark_continue_sent(agent_id, crate::daemon::now_ms());
         crate::log_line!(
