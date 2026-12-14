@@ -13,6 +13,7 @@ import { hubNow } from '../net/hubClock';
 import { resetShortText } from '../net/quota';
 import { visible } from '../net/hidden';
 import { commandLine, slotWord, type Flow, type FlowBinding } from './flow';
+import { checksByHolder } from './flowCheckHolders';
 import { edgeAt, edgeKeysOf, type EdgePath } from './flowEdit';
 import { readFlow, type FlowError } from './flowRead';
 import { FlowSetupMachines, FLOW_MACHINE_CHOICE_KEY, type FlowMachineWarning } from './FlowSetupMachines';
@@ -182,12 +183,8 @@ function computeMachineWarning(
   if (machines.every((m) => m.choice === 'off')) {
     return { kind: 'off', targets: soleMachine, text: t('flow-setup-warn-no-machines') };
   }
-  if (checks.length > 0) {
-    const lastCheck = checks[checks.length - 1]! - 1;
-    const checkSlots = new Set<string>();
-    flow?.steps.forEach((s, i) => { if (s.kind === 'give' && i < lastCheck) checkSlots.add(s.slot); });
-    const slotsToCheck = checkSlots.size > 0 ? [...checkSlots] : slots;
-    for (const slot of slotsToCheck) {
+  if (flow && checks.length > 0) {
+    for (const [slot, steps] of checksByHolder(flow)) {
       const b = bindings.find((x) => x.slot === slot);
       const ms = boundRunningMachines(b, team, machines);
       if (ms.length > 0 && ms.every((m) => m.choice !== 'give_and_check')) {
@@ -197,8 +194,8 @@ function computeMachineWarning(
           text: t('flow-setup-warn-part-no-checks', {
             part: slotWord(slot),
             machines: ms.map((m) => visible(m.name)).join(', '),
-            steps: checks.join(', '),
-            count: checks.length,
+            steps: steps.join(', '),
+            count: steps.length,
           }),
         };
       }

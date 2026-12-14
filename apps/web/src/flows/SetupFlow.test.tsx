@@ -8,6 +8,8 @@ import { SetupFlowDialog } from './SetupFlow';
 import { DEMO_TEAM, fixedFlowSource } from './flowDemo';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
 import type { FlowEnableRequest, FlowSource } from './flowSource';
+import type { FlowStep } from './flow';
+import { writeFlow } from './flowWrite';
 
 const AT = new Date(2026, 11, 11, 14, 0).getTime();
 let host: HTMLDivElement;
@@ -355,6 +357,44 @@ describe('Set up a flow (t-6005)', () => {
     expect(checkWarn.textContent).toContain('step 4');
     await openConfirm();
     expect(q('[data-flow-sign-warn="no-checks"]')).not.toBeNull();
+  });
+
+  it.each([
+    { restrictedRole: 'developer', stepsText: 'step 3' },
+    { restrictedRole: 'reviewer', stepsText: 'steps 3, 6' },
+  ] as const)('shows only check steps that the $restrictedRole can run', ({ restrictedRole, stepsText }) => {
+    const team = {
+      ...DEMO_TEAM,
+      roles: (['developer', 'reviewer'] as const).map((role) => ({
+        role,
+        agent: role === restrictedRole
+          ? { node: 'winpc', name: role, machine: 'Windows PC', running: true }
+          : { node: 'laptop', name: role, machine: 'Laptop', running: true },
+      })),
+    };
+    const check = (id: string, to: number): FlowStep =>
+      ({ id, kind: 'check', argv: ['cargo', 'test'], dir: '.', timeoutS: 600, env: [], next: { to } });
+    const steps: FlowStep[] = [
+      { id: 'take', kind: 'take', column: 'todo', next: { to: 1 } },
+      { id: 'assign-developer', kind: 'give', slot: 'developer', next: { to: 2 } },
+      check('developer-check', 3),
+      { id: 'developer-result', kind: 'branch', ifTrue: { to: 0 }, ifFalse: { to: 1, max: 1, exhausted: { to: 4 } } },
+      { id: 'assign-reviewer', kind: 'give', slot: 'reviewer', next: { to: 5 } },
+      check('reviewer-check', 6),
+      { id: 'reviewer-result', kind: 'branch', ifTrue: { to: 0 }, ifFalse: { to: 2, max: 1 } },
+    ];
+    mount({ ...fixedFlowSource('p', AT), team: () => team });
+    act(() => q<HTMLButtonElement>('[data-flow-edit-text]')!.click());
+    setText(q<HTMLTextAreaElement>('[data-flow-text]')!, writeFlow({
+      name: 'reassigned-checks', slots: ['developer', 'reviewer'], steps,
+    }));
+
+    const warning = q('[data-flow-machine-warn="no-checks"]')!;
+    expect(warning.textContent).toContain(`so ${stepsText} can run.`);
+    const manage = warning.querySelector<HTMLButtonElement>('button')!;
+    expect(manage.textContent).toBe('Manage Windows PC');
+    act(() => manage.click());
+    expect(document.activeElement).toBe(q('[data-flow-machine="give"] button'));
   });
 
   it('localizes the signing confirmation and machine warnings in Turkish (t-6976)', async () => {
