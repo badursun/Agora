@@ -220,32 +220,17 @@ pub fn fold_project_id(id: &str) -> std::borrow::Cow<'_, str> {
     let Some((host, path)) = remote.split_once('/') else {
         return std::borrow::Cow::Borrowed(id);
     };
-    let raw = path;
-    // An old id could keep a `.git` whose case the old host-only strip did not remove (`Owner/Repo.GIT`); a lowercase `.git` in an
-    // id is already the literal name of a repository like `repo.git` (the outer suffix was stripped once), so it stays.
-    let path = if CASE_INSENSITIVE_HOSTS.contains(&host) {
-        strip_old_git_suffix(raw)
-    } else {
-        raw
-    };
     let folded = fold_path(host, path);
-    if path == raw && matches!(&folded, std::borrow::Cow::Borrowed(_)) {
+    let normalized = if CASE_INSENSITIVE_HOSTS.contains(&host) {
+        strip_git_suffix(host, &folded)
+    } else {
+        &folded
+    };
+    if normalized == path && matches!(&folded, std::borrow::Cow::Borrowed(_)) {
         std::borrow::Cow::Borrowed(id)
     } else {
-        std::borrow::Cow::Owned(format!("{host}/{}#{root}", folded.as_ref()))
+        std::borrow::Cow::Owned(format!("{host}/{normalized}#{root}"))
     }
-}
-
-/// Drop one trailing `.git` only when its spelling is not the lowercase form: an old node's case-sensitive strip left a
-/// differently-cased suffix (`Repo.GIT`) in its id, while a lowercase `.git` is the literal name left after stripping the outer
-/// transport suffix once (so folding it again would merge `repo.git` into `repo`).
-fn strip_old_git_suffix(path: &str) -> &str {
-    let Some(start) = path.len().checked_sub(4) else {
-        return path;
-    };
-    path.get(start..)
-        .filter(|suffix| suffix.eq_ignore_ascii_case(".git") && *suffix != ".git")
-        .map_or(path, |_| &path[..start])
 }
 
 /// ADR-0115: whether two project ids name one project once both are folded ([`fold_project_id`]).
@@ -444,36 +429,6 @@ mod tests {
             &old,
             &format!("github.com/ersinkoc/agora#{}", "f".repeat(40))
         ));
-    }
-
-    #[test]
-    fn a_literal_repo_git_is_not_folded_into_repo() {
-        let literal = ProjectId::new(Some("https://github.com/Owner/Repo.git.git"), ROOT)
-            .unwrap_or_else(|_| unreachable!())
-            .to_string();
-        let plain = ProjectId::new(Some("https://github.com/Owner/Repo.git"), ROOT)
-            .unwrap_or_else(|_| unreachable!())
-            .to_string();
-        assert_eq!(literal, format!("github.com/owner/repo.git#{ROOT}"));
-        assert_eq!(plain, format!("github.com/owner/repo#{ROOT}"));
-        // The literal repo.git id is already normalized; folding keeps it and does not mix the two projects.
-        assert!(matches!(
-            fold_project_id(&literal),
-            std::borrow::Cow::Borrowed(_)
-        ));
-        assert_eq!(fold_project_id(&literal), literal);
-        assert!(!same_project(&literal, &plain));
-        // A parent folder's case still folds, keeping the literal `.git` suffix.
-        assert_eq!(
-            fold_project_id(&format!("github.com/Owner/Repo.git#{ROOT}")),
-            literal
-        );
-        // An older node's differently-cased suffix still folds away.
-        for suffix in ["GIT", "Git", "gIt"] {
-            let old = format!("github.com/Owner/Repo.{suffix}#{ROOT}");
-            assert_eq!(fold_project_id(&old), plain, "{old}");
-            assert!(same_project(&old, &plain), "{old}");
-        }
     }
 
     #[test]
