@@ -2,7 +2,7 @@
 // the tests until the window reads TOML itself.
 import { useMemo, useSyncExternalStore } from 'react';
 import type { Flow, FlowBinding, TaskFlowRun } from './flow';
-import { DEFAULT_LIMITS, flowKeyParts, type FlowEnableRequest, type FlowSource, type FlowTeam, type MachineFlowChoice, type ProjectFlow } from './flowSource';
+import { DEFAULT_LIMITS, flowKeyParts, type FlowEnableRequest, type FlowMachine, type FlowSource, type FlowTeam, type ProjectFlow } from './flowSource';
 import { readFlow } from './flowRead';
 
 export const LEAD_DEV_REVIEW: Flow = {
@@ -63,7 +63,11 @@ export const DEMO_TEAM: FlowTeam = {
 };
 let demoTeam: FlowTeam = DEMO_TEAM;
 
-const DEMO_MACHINES: { id: string; name: string; choice: MachineFlowChoice }[] = [{ id: 'laptop', name: 'Laptop', choice: 'give_and_check' }, { id: 'winpc', name: 'Windows PC', choice: 'give' }, { id: 'build', name: 'Build server', choice: 'off' }];
+const DEMO_MACHINES: FlowMachine[] = [
+  { id: 'laptop', name: 'Laptop', choice: 'give_and_check', online: true, os: 'macos' },
+  { id: 'winpc', name: 'Windows PC', choice: 'give', online: true, os: 'windows' },
+  { id: 'build', name: 'Build server', choice: 'off', online: true, os: 'linux' },
+];
 
 /** A still source for the gallery: one project's flow at a fixed time, nothing to stop. */
 export function fixedFlowSource(projectId: string, now: number, over: Partial<ProjectFlow> = {}): FlowSource {

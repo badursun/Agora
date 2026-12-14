@@ -80,8 +80,9 @@ Owner only, with this device's key; a wide dialog.
   start of that role's agent over Set up, which keeps its choices, and is offered where the Team page offers it. The part then follows the
   start (New Reviewer · Starting, then the agent's name with **Give it the role**); giving the role stays the person's click.
 - **Machines:** each machine of the project with its own choice: **Gives work and runs checks**, **Gives work; runs no checks**, or
-  **Off: its agents get no work from the flow**, and a line naming where the checks would run. Each choice is set in that machine's
-  local policy file (ADR-0169 decision 6). The Flow page links to the machine's management page for the commands and file path.
+  **Off: its agents get no work from the flow**, and a line naming where the checks would run. **Manage** opens the selected
+  machine's local permission controls and copyable commands inside Set up a flow. Opening or closing them keeps the draft intact.
+  ADR-0169 decision 6 and ADR-0178 apply to how the permission is set.
 - **Limits:** **Tasks** (10), **Steps a task** (50), **Checks an hour** (20), **For** (4 hours, 1 to 24). **Also give tasks to agents
   that act without asking** is off unless ticked.
 - **When a flow is in force**, a needs-you line says this replaces it and that tasks it gave stay with their agents.

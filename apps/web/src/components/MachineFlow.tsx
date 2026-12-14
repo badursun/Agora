@@ -4,7 +4,7 @@ import { copyOrSay } from '../net/copyRefused';
 import { desktopFlow } from '../net/desktopFlow';
 import { machineFlowChoice } from '../net/flowLive';
 import type { MachineModel } from '../net/view';
-import type { MachineFlowChoice } from '../flows/flowSource';
+import type { FlowMachine, MachineFlowChoice } from '../flows/flowSource';
 import { Icon } from './Icon';
 import { Button, Pill } from './kit';
 
@@ -17,17 +17,24 @@ const modes: MachineFlowChoice[] = ['off', 'give', 'give_and_check'];
 const commandFor = (mode: MachineFlowChoice) => `agora node flow ${mode}`;
 
 export function MachineFlow({ machine, owner, live }: { machine: MachineModel; owner: boolean; live: boolean }) {
+  return <MachineFlowPermission machine={{
+    id: machine.id, name: machine.name, os: machine.os, online: machine.online && live,
+    choice: machineFlowChoice(machine.capabilities),
+  }} owner={owner} />;
+}
+
+export function MachineFlowPermission({ machine, owner }: { machine: FlowMachine; owner: boolean }) {
   const [copied, setCopied] = useState<MachineFlowChoice>();
-  const current = machineFlowChoice(machine.capabilities);
-  const known = machine.online && live;
+  const current = machine.choice;
+  const known = machine.online !== false;
   const [local, setLocal] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
   useEffect(() => {
-    if (!known || !owner) return;
+    if (!machine.online || !owner) return;
     let active = true;
     void desktopFlow(machine.id, false).then((available) => { if (active) setLocal(available); });
     return () => { active = false; };
-  }, [known, owner, machine.id]);
+  }, [machine.online, owner, machine.id]);
   const path = machine.os === 'windows' ? '%USERPROFILE%\\.agora\\data\\policy' : '~/.agora/data/policy';
   return <section className="kit-card grid min-w-0 content-start gap-3" aria-label={t('machine-flow-title')}>
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -35,7 +42,7 @@ export function MachineFlow({ machine, owner, live }: { machine: MachineModel; o
       <Pill tone={known && current !== 'off' ? 'finished' : 'plain'}>{t(known ? modeLabel[current] : 'machine-flow-unavailable')}</Pill>
     </div>
     {owner && <>
-      {known && local && <div className="flex flex-wrap items-center gap-2">
+      {machine.online && local && <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={async () => {
           setOpenFailed(!await desktopFlow(machine.id, true));
         }}>{t('flow-setup-change-open')}</Button>

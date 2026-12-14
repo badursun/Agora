@@ -199,12 +199,33 @@ describe('Set up a flow (t-6005)', () => {
     expect(q<HTMLButtonElement>('[data-flow-start]')!.disabled).toBe(false);
   });
 
-  it('names the machine policy file instead of UI settings (t-6971)', () => {
+  it('opens the selected machine’s permission and preserves the flow draft', () => {
     mount(fixedFlowSource('p', AT));
-    const dialogText = q('[data-flow-setup]')!.textContent ?? '';
-    expect(dialogText).toContain('policy file');
-    expect(dialogText).toContain('flow = give');
-    expect(dialogText).not.toContain('in its own settings');
+    act(() => q<HTMLButtonElement>('[data-flow-edit-step="0"]')!.click());
+    const label = q<HTMLInputElement>('[data-flow-edit-field="label"]')!;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => { setValue.call(label, 'docs'); label.dispatchEvent(new Event('input', { bubbles: true })); });
+    act(() => label.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    const tasks = q<HTMLSelectElement>('[data-flow-limit="tasks"]')!;
+    act(() => { tasks.value = '5'; tasks.dispatchEvent(new Event('change', { bubbles: true })); });
+    act(() => q<HTMLInputElement>('[data-flow-skip]')!.click());
+    const windows = q<HTMLButtonElement>('[aria-label="Manage Windows PC"]')!;
+    const laptop = q<HTMLButtonElement>('[aria-label="Manage Laptop"]')!;
+    act(() => windows.click());
+    expect(windows.getAttribute('aria-expanded')).toBe('true');
+    const panel = () => q('[aria-label="Flow permission"]');
+    expect(panel()?.textContent).toContain('agora node flow give_and_check');
+    expect(panel()?.textContent).toContain('%USERPROFILE%\\.agora\\data\\policy');
+
+    act(() => laptop.click());
+    expect(windows.getAttribute('aria-expanded')).toBe('false');
+    expect(panel()?.textContent).toContain('~/.agora/data/policy');
+    act(() => laptop.click());
+    expect(panel()).toBeNull();
+    expect(label.value).toBe('docs');
+    expect(tasks.value).toBe('5');
+    expect(q<HTMLInputElement>('[data-flow-skip]')!.checked).toBe(true);
+    expect(q('[data-flow-setup]')).not.toBeNull();
   });
 
   it('keeps the text editor and Who does each part visible, and disables Show the steps while text is invalid (t-6971)', () => {

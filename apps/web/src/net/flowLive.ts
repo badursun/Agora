@@ -81,7 +81,7 @@ export interface LiveFlowInputs<A extends TeamAgentLike & { name: string; machin
       fields?: { archived?: boolean | null; waits?: boolean | null; waitsOnArchived?: boolean | null; releaseReason?: string | null; labels?: readonly string[] | null } | null;
     }[] }[];
   hubCapabilities: readonly string[];
-  machines: readonly { id: string; name: string; online: boolean; capabilities?: readonly string[] }[];
+  machines: readonly { id: string; name: string; online: boolean; os?: string; capabilities?: readonly string[] }[];
   teams?: ReadonlyMap<string, TeamV>;
   agents: readonly A[];
   /** The owner's window: it alone enables and stops a flow (the writer checks it too). */
@@ -135,7 +135,7 @@ export function liveFlowSource<A extends TeamAgentLike & { name: string; machine
       const ids = writer ? [writer] : [...new Set(boardOf(key)?.folders.map((f) => f.nodeId) ?? [])];
       return ids.flatMap((id) => {
         const m = o.machines.find((x) => x.id === id);
-        return m ? [{ id, name: m.name, choice: machineFlowChoice(m.capabilities) }] : [];
+        return m ? [{ id, name: m.name, online: m.online, os: m.os, choice: machineFlowChoice(m.capabilities) }] : [];
       });
     },
     owner: () => o.owner,

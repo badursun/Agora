@@ -1,6 +1,6 @@
 // t-6005 (ADR-0169 decisions 5 to 7, docs/ux/flows.md "Set up a flow"): the owner sets a flow up for a project. The steps are drawn from
 // the exact text that is signed (flowRead.ts, checked against the node's own reading); each part is given to a role or one agent, with a
-// way on when nobody runs it; each machine's own choice is shown, never changed here; the limits and the time are the owner's. Start flow
+// way on when nobody runs it; machine permissions are available beside their status; the limits and the time are the owner's. Start flow
 // stays off, with its reason beside it, while the text is refused or a part has no running agent (agent-224's review).
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -15,6 +15,7 @@ import { visible } from '../net/hidden';
 import { commandLine, slotWord, type Flow, type FlowBinding } from './flow';
 import { edgeAt, edgeKeysOf, type EdgePath } from './flowEdit';
 import { readFlow, type FlowError } from './flowRead';
+import { FlowSetupMachines, FLOW_MACHINE_CHOICE_KEY } from './FlowSetupMachines';
 import { FlowEditor } from './FlowEditor';
 import { PartRoleStart } from './PartRoleStart';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
@@ -26,7 +27,6 @@ export const DEFAULT_FLOW_HOURS = 4;
 const TASKS: readonly number[] = [1, 3, 5, 10, 20, 50, 100];
 const STEPS: readonly number[] = [20, 50, 100, 200, 500];
 const CHECKS: readonly number[] = [5, 10, 20, 60, 120];
-const CHOICE_KEY: Record<MachineFlowChoice, string> = { give_and_check: 'flow-machine-give-and-check', give: 'flow-machine-give', off: 'flow-machine-off' };
 const enc = new TextEncoder();
 
 const FRIENDLY_KEY: Record<string, string> = {
@@ -465,13 +465,9 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
               </fieldset>}
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted">{t('flow-machines-title')}</span>
-                <ul className="m-0 grid list-none p-0">{machines.map((m) => <li key={m.id} className="flow-row" data-flow-machine={m.choice}>
-                  <Icon name={m.choice === 'off' ? 'shieldOff' : 'machine'} className="size-4 text-muted" />
-                  <span className="grid min-w-0"><span className="truncate">{visible(m.name)}</span><span className="truncate text-caption text-muted">{t(CHOICE_KEY[m.choice])}</span></span>
-                  {m.choice !== 'off' && <Icon name="check" className="size-4 text-finished" />}
-                </li>)}</ul>
-                <span className="text-caption text-muted">{t('flow-machines-own')}{checks.length > 0 && <> {t('flow-setup-checks-where', { steps: checks.join(', '), count: checks.length })}</>}</span>
                 {machineWarn && <p role="alert" className="flow-replace m-0" data-flow-machine-warn={machineWarnKind}><Icon name="warn" className="size-4 flex-none text-danger" />{machineWarn}</p>}
+                <FlowSetupMachines machines={machines} owner={source.owner(flowKey)} />
+                <span className="text-caption text-muted">{t('flow-machines-own')}{checks.length > 0 && <> {t('flow-setup-checks-where', { steps: checks.join(', '), count: checks.length })}</>}</span>
               </div>
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted">{t('flow-setup-limits')}</span>
@@ -617,7 +613,7 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
                   ? <span>{t('flow-sign-machines-none')}</span>
                   : machines.map((m) => (
                     <span key={m.id} data-flow-sign-machine={m.choice}>
-                      {t('flow-sign-machine', { machine: visible(m.name), choice: t(CHOICE_KEY[m.choice]) })}
+                      {t('flow-sign-machine', { machine: visible(m.name), choice: t(FLOW_MACHINE_CHOICE_KEY[m.choice]) })}
                     </span>
                   ))}
               </dd>

@@ -87,7 +87,7 @@ function inputs(over: Partial<LiveFlowInputs<{ id: string; name: string; machine
   return {
     boards: [{ projectId: P, writer: { id: 'alpha' }, folders: [{ nodeId: 'alpha' }], tasks: [] }, { projectId: 'p2', folders: [{ nodeId: 'alpha' }, { nodeId: 'beta' }], tasks: [] }],
     hubCapabilities: [], agents: [], owner: true, version: 0,
-    machines: [{ id: 'alpha', name: 'Laptop', online: true, capabilities: ['flow.v1', 'flow.give.v1'] }, { id: 'beta', name: 'Server', online: true, capabilities: [] }],
+    machines: [{ id: 'alpha', name: 'Laptop', online: true, os: 'macos', capabilities: ['flow.v1', 'flow.give.v1'] }, { id: 'beta', name: 'Server', online: true, capabilities: [] }],
     teams: new Map([[teamKey(P, 'alpha'), { projectId: P, writer: 'alpha', version: '3', members: [] }]]),
     ...over,
   };
@@ -118,8 +118,8 @@ describe('the live flow source (t-6005 S5b)', () => {
     expect(src.offered('p2')).toBe(false);
     expect(liveFlowSource(inputs({ hubCapabilities: ['flow.v1'] })).offered('p2')).toBe(true);
     expect(liveFlowSource(inputs({ machines: [{ id: 'alpha', name: 'Laptop', online: true }] })).offered(alpha)).toBe(false);
-    expect(src.machines(alpha)).toEqual([{ id: 'alpha', name: 'Laptop', choice: 'give' }]);
-    expect(src.machines('p2')).toEqual([{ id: 'alpha', name: 'Laptop', choice: 'give' }, { id: 'beta', name: 'Server', choice: 'off' }]);
+    expect(src.machines(alpha)).toEqual([{ id: 'alpha', name: 'Laptop', online: true, os: 'macos', choice: 'give' }]);
+    expect(src.machines('p2')).toEqual([{ id: 'alpha', name: 'Laptop', online: true, os: 'macos', choice: 'give' }, { id: 'beta', name: 'Server', online: true, choice: 'off' }]);
   });
 
   it('offers the Review switch for a shared board only, where the hub answers it (t-6479)', async () => {

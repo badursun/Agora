@@ -9,6 +9,14 @@ export type FlowState = 'enabled' | 'stopped' | 'budget_spent' | 'expired' | 're
 /** A machine's own choice (`flow = off | give | give_and_check`, ADR-0169 decision 6), as its capabilities say. */
 export type MachineFlowChoice = 'off' | 'give' | 'give_and_check';
 
+export interface FlowMachine {
+  id: string;
+  name: string;
+  choice: MachineFlowChoice;
+  online?: boolean;
+  os?: string;
+}
+
 export interface FlowLimits { tasks: number; stepsPerTask: number; checksPerHour: number }
 export const DEFAULT_LIMITS: FlowLimits = { tasks: 10, stepsPerTask: 50, checksPerHour: 20 };
 /** t-6990: what Set up a flow starts from: a first run takes few cards, so a wrong label or column costs little. */
@@ -68,7 +76,7 @@ export interface FlowSource {
   offered: (key: string) => boolean;
   flow: (key: string) => ProjectFlow | undefined;
   /** Each machine of the project with its own choice. */
-  machines: (key: string) => readonly { id: string; name: string; choice: MachineFlowChoice }[];
+  machines: (key: string) => readonly FlowMachine[];
   /** This window may set up and stop the project's flow (the owner, with a device key). */
   owner: (key: string) => boolean;
   /** Whether the board has Review: a flow that waits for the owner's review decision runs only there (its writer refuses it otherwise). */

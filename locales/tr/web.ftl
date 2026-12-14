@@ -5246,7 +5246,7 @@ flow-machine-give-and-check = İş verir ve denetim çalıştırır
 flow-machine-give = İş verir; denetim çalıştırmaz
 flow-machine-off = Kapalı: ajanları akıştan iş almaz
 flow-machines-title = Makineler
-flow-machines-own = Her makine bunu kendi politika dosyasında ayarlar (flow = give veya flow = give_and_check). Dosya yolunu Makineler → Yönet bölümünde bulabilirsiniz.
+flow-machines-own = Makinenin akış iznini nasıl değiştireceğinizi görmek için Yönet’i açın.
 flow-use-of = { $limit } içinden { $used }
 flow-use-up-to = en çok { $limit }
 flow-use-tasks = Alınan görevler

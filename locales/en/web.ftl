@@ -5490,7 +5490,7 @@ flow-machine-give-and-check = Gives work and runs checks
 flow-machine-give = Gives work; runs no checks
 flow-machine-off = Off: its agents get no work from the flow
 flow-machines-title = Machines
-flow-machines-own = Each machine sets this in its policy file (flow = give or flow = give_and_check). Find the file under Machines → Manage.
+flow-machines-own = Open Manage to see how to set a machine’s permission.
 flow-use-of = { $used } of { $limit }
 flow-use-up-to = up to { $limit }
 flow-use-tasks = Tasks taken
