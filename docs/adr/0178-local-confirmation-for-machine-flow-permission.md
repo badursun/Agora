@@ -1,6 +1,8 @@
 # ADR-0178: Change flow permission with confirmation on the machine
 
-Status: Proposed
+Status: Accepted
+
+Accepted by the maintainer on 2026-12-14.
 
 ## Context
 
@@ -8,7 +10,7 @@ ADR-0169 requires the project owner to enable a flow and the machine owner to ch
 The management page can show that choice and explain how to edit the local policy. People who administer their own machines should
 be able to use the same three choices without looking up a file path or changing the policy by hand.
 
-## Proposal
+## Decision
 
 1. On a desktop installation, the **Flow permission** section offers **Off**, **Receive tasks**, and **Receive tasks and run checks**
    for the machine whose local policy that installation can edit. Show the machine name and the effect of the chosen value before
@@ -18,8 +20,11 @@ be able to use the same three choices without looking up a file path or changing
    before applying a choice made against an earlier value.
 3. For remote or headless machines, keep the same status in Machines and provide an equivalent command to run as the local machine
    user. The hub continues to learn permissions from the node's connection capabilities.
-4. Hub messages, project-owner signatures, browser code, plugins and agents cannot use the local confirmation to write a machine's
-   policy. ADR-0169's signed flow and per-machine enforcement remain the gates for work and checks.
+4. The hub's page may ask whether a selected machine is local and open a packaged desktop confirmation. The request names only the
+   selected machine. The desktop app compares it with its own enrollment and the connected hub's pinned CA, and the request never
+   carries a policy value or a file path. A separate local window, opened on a single bundled page, chooses and saves the value.
+   Browser pages and plugins have no permission for the local window's commands. ADR-0169's signed flow and per-machine enforcement
+   remain the gates for work and checks.
 
 ## Acceptance checks
 
