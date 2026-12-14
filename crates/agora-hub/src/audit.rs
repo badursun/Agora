@@ -188,6 +188,7 @@ impl<'a> Target<'a> {
                 target.node = producer;
                 Agent(id)
             }
+            C::AgentRestart(c) => Agent(&c.agent_id),
             C::AgentResume(c) => Agent(&c.agent_id),
             C::AgentStop(c) => Agent(&c.agent_id),
             C::AgentPrompt(c) => Agent(&c.agent_id),
@@ -283,6 +284,7 @@ impl<'a> Target<'a> {
             C::DirectoryList(c) => c.authorization.as_ref().map(|a| a.device_id.as_str()),
             C::DirectoryInspect(c) => c.authorization.as_ref().map(|a| a.device_id.as_str()),
             // ADR-0154
+            C::AgentRestart(c) => c.authorization.as_ref().map(|a| a.device_id.as_str()),
             C::AgentSessions(c) => c.authorization.as_ref().map(|a| a.device_id.as_str()),
             _ => None,
         };

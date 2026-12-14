@@ -1199,6 +1199,7 @@ audit-action-directorylist = Browsed folders
 audit-action-agentforget = Removed a closed agent
 audit-action-agentsetmodel = Changed an agent's model
 audit-action-agentresume = Resumed an agent
+audit-action-agentrestart = Requested a closed agent restart
 audit-action-deviceregister = Added a device
 audit-action-devicelist = Listed devices
 audit-action-deviceendorse = Approved another device
@@ -5765,3 +5766,8 @@ install-personal-offer = { $publisher } · Offered version { $version }
 self-update-read-versions = Read versions
 self-update-reading-versions = Reading versions…
 self-update-unreadable-version = Version unavailable
+
+restart-last = Continue last conversation
+restart-ordinary = Usual login
+restart-skip = This agent will run commands and change files without asking you first.
+restart-unavailable = Could not start again. Check the machine and conversation in Start an agent.

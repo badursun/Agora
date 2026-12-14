@@ -268,6 +268,7 @@ const HUB_CAPABILITIES: &[&str] = &[
     "agent.accounts",
     // ADR-0154: the hub routes `AgentSessions` and a launch that picked an earlier conversation to nodes that verify them.
     "agent.sessions.v1",
+    "agent.restart.v1",
     agora_protocol::handshake::DEFAULT_LOGIN_V1,
     agora_protocol::handshake::BOUND_PREVIEW_FEEDBACK_V1,
     // ADR-0150: the hub routes `AgentLastReply` to nodes that answer it.

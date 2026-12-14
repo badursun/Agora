@@ -1,0 +1,60 @@
+import { useContext, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { t } from '../i18n';
+import type { AgentTileModel } from '../model';
+import type { ClosedPlan } from '../net/directory';
+import { visible } from '../net/hidden';
+import { localAgentId } from '../net/restartAgent';
+import { RestartAgentContext } from './CloseAgent';
+import { Icon } from './Icon';
+
+export function RestartClosed({ agent, compact }: {agent: AgentTileModel; compact?: boolean}) {
+  const closed = useContext(RestartAgentContext)?.closed;
+  const [open, setOpen] = useState(false);
+  const [plan, setPlan] = useState<ClosedPlan>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const node = agent.machineId;
+  if (!node || !agent.closed || agent.interrupted || !closed?.available(node)) return null;
+  const confirm = async (fresh: boolean) => {
+    if (!plan || busy) return;
+    setBusy(true);
+    try { await closed.start(node, plan, fresh); setOpen(false); }
+    catch { setFailed(true); }
+    finally { setBusy(false); }
+  };
+  return <Dialog.Root open={open} onOpenChange={value => {
+    if (busy) return;
+    setOpen(value);
+    if (!value) return;
+    setFailed(false);
+    setPlan(undefined);
+    void closed.inspect(node, localAgentId(agent.id)).then(setPlan, () => setFailed(true));
+  }}>
+    <Dialog.Trigger className={compact ? 'ide-iconbtn size-6' : 'button button--primary justify-self-start'} title={t('action-start-again')} aria-label={t('action-start-again')}>
+      <Icon name="play" className="size-4" />{!compact && t('action-start-again')}
+    </Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-40 bg-surface-0/70 backdrop-blur-sm" />
+      <Dialog.Content className="fixed left-1/2 top-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-auto rounded-l border border-line bg-surface-raised p-5 text-ink shadow-pop">
+        <Dialog.Title className="m-0 break-words text-title font-semibold">{t('restart-title', { name: visible(agent.name) })}</Dialog.Title>
+        <Dialog.Description className="m-0 break-all text-muted">{visible(agent.machine)} · {visible(node)} · {visible(localAgentId(agent.id))}</Dialog.Description>
+        {plan && <div className="grid gap-2 break-all">
+          <strong>{visible(plan.kind)} · {plan.accountId === 'none' ? t('restart-ordinary') : visible(plan.accountId)}</strong>
+          <code>{visible(plan.path)}</code>
+          {plan.settings.map(s => <span key={s.id}>{visible(s.id)} · {visible(s.value)}</span>)}
+          {!!plan.launchOptions.length && <span>{plan.launchOptions.map(visible).join(' · ')}</span>}
+          {plan.skipsPermissions && <strong className="text-danger">{t('restart-skip')}</strong>}
+        </div>}
+        {failed ? <span role="alert" className="text-danger">{t('restart-unavailable')}</span> : !plan && <span role="status">{t('loading-label')}</span>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Dialog.Close disabled={busy} className="button">{t('start-cancel')}</Dialog.Close>
+          {plan && !failed && <>
+            <button type="button" disabled={busy} className="button" onClick={() => void confirm(true)}>{t('start-session-new')}</button>
+            {plan.sessionId && <button type="button" disabled={busy} className="button button--primary" onClick={() => void confirm(false)}>{t('restart-last')}</button>}
+          </>}
+        </div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}

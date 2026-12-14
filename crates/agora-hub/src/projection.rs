@@ -105,6 +105,7 @@ pub(crate) fn typing_kept(
 /// ADR-0132: the capabilities the hub publishes to windows, of those a node's link negotiated. A capability is added here when a client
 /// uses it.
 pub const PUBLISHED_CAPABILITIES: &[&str] = &[
+    "agent.restart.v1",
     "task.dispatch",
     // ADR-0064 decision 3: the window offers a machine's workspace clean-up only where the machine answers it.
     "workspaces.v1",

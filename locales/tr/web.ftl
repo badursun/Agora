@@ -1135,6 +1135,7 @@ audit-action-directorylist = Klasörlere göz attı
 audit-action-agentforget = Kapatılmış bir ajanı kaldırdı
 audit-action-agentsetmodel = Bir ajanın modelini değiştirdi
 audit-action-agentresume = Bir ajanı devam ettirdi
+audit-action-agentrestart = Kapalı ajan için yeniden başlatma istedi
 audit-action-deviceregister = Bir cihaz ekledi
 audit-action-devicelist = Cihazları listeledi
 audit-action-deviceendorse = Başka bir cihazı onayladı
@@ -5514,3 +5515,8 @@ install-personal-offer = { $publisher } · Önerilen sürüm { $version }
 self-update-read-versions = Sürümleri oku
 self-update-reading-versions = Sürümler okunuyor…
 self-update-unreadable-version = Sürüm okunamadı
+
+restart-last = Son konuşmaya devam et
+restart-ordinary = Olağan oturum
+restart-skip = Bu ajan size sormadan komut çalıştıracak ve dosyaları değiştirecek.
+restart-unavailable = Yeniden başlatılamadı. Ajan başlat penceresinden makineyi ve konuşmayı kontrol edin.

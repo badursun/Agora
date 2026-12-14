@@ -839,6 +839,45 @@ impl Grants {
         self.account_query("sessions", &q.path, &q.kind, q.authorization.as_ref(), now)
     }
 
+    /// ADR-0179. Bind the complete plan and explicit choice to an owner signature.
+    pub fn restart_action(&self, q: &v1::AgentRestart, now: u64) -> Result<(), Error> {
+        let Some(p) = &q.plan else {
+            return self.account_query(
+                "restart_plan",
+                &q.agent_id,
+                "plan",
+                q.authorization.as_ref(),
+                now,
+            );
+        };
+        let settings = p
+            .settings
+            .iter()
+            .flat_map(|s| [s.id.clone(), s.value.clone()])
+            .collect::<Vec<_>>();
+        let data = crate::directory::signed_list(&[
+            p.agent_id.clone(),
+            p.run_id.clone(),
+            p.path.clone(),
+            p.project_id.clone(),
+            p.kind.clone(),
+            p.account_id.clone(),
+            crate::directory::signed_list(&settings),
+            crate::directory::signed_list(&p.launch_options),
+            u8::from(p.skips_permissions).to_string(),
+            p.session_id.clone(),
+            u8::from(q.new_session).to_string(),
+        ]);
+        let digest = ring::digest::digest(&ring::digest::SHA256, data.as_bytes());
+        self.account_query(
+            "restart",
+            &q.agent_id,
+            &crate::device_trust::hex(digest.as_ref()),
+            q.authorization.as_ref(),
+            now,
+        )
+    }
+
     /// ADR-0149: the default login has its own signing operation and can never use a grant.
     pub fn default_login_action(&self, q: &v1::AgentDefaultLogin, now: u64) -> Result<(), Error> {
         let operation = if q.kind.is_empty() {
@@ -976,8 +1015,8 @@ impl Grants {
             || kind.is_empty() != (operation == "default_login_kinds")
             || kind.len() > 64
             || kind.contains('\0')
-            // ADR-0154: only `sessions` names a folder, and always one.
-            || path.is_empty() != (operation != "sessions")
+            // Sessions name a folder, restarts name a local agent.
+            || path.is_empty() == matches!(operation, "sessions" | "restart_plan" | "restart")
             || path.len() > 4096
             || path.contains('\0')
             || a.nonce.len() != 32

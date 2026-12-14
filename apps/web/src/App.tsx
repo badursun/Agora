@@ -41,7 +41,7 @@ import { TypingRestoreCard } from './terminal/TypingRestoreCard';
 import { useGrantRereads } from './terminal/TypingGrantChip';
 import { useGrantFlow } from './net/useGrantFlow';
 import type { TerminalSource } from './terminal/source';
-import { parentPath, signDirectory, signWorkspacesClean, type DirectoryInfo, type DirectoryListing } from './net/directory';
+import { parentPath, restartDigest, signDirectory, signWorkspacesClean, type DirectoryInfo, type DirectoryListing } from './net/directory';
 import { CloneBoard, signFolderCreate, signRepoClone, type FolderActions } from './net/repoClone';
 import { demoFolderActions, withFolderActions } from './demoClone';
 import { outcomesOf, workspacesOf } from './net/workspaces';
@@ -614,7 +614,24 @@ export function App() {
   }, [api]);
   // t-4126: a pane's Restart…. Before the stop it reads which conversation the agent holds (its folder's list names the agent only while it
   // runs; the owner's window only, as the list), and once the agent is seen closed it opens the start window with what it ran with.
+  const restartNodes = live ? machines(live).filter(m => m.online && m.capabilities?.includes('agent.restart.v1')).map(m => m.id).join('\n') : '';
   const restartAgent = useMemo<RestartAgent | undefined>(() => (hub && api && changes ? {
+    ...(device && ownsMachines(role) ? { closed: {
+      available: node => restartNodes.split('\n').includes(node),
+      inspect: async (node, agentId) => {
+        const authorization = await signDirectory(device, node, 'restart_plan', agentId, 'plan');
+        const p = (await api.command(node, { agentRestart: { agentId, authorization } })).agentRestartPlan;
+        if (!p || p.agentId !== agentId || !p.runId || !p.path || !p.projectId || !p.accountId || !p.kind) throw new Error('agent.restart');
+        return { agentId, runId: p.runId, path: p.path, projectId: p.projectId, kind: p.kind, accountId: p.accountId,
+          settings: (p.settings ?? []).map(s => ({ id: s.id ?? '', value: s.value ?? '' })),
+          launchOptions: p.launchOptions ?? [], skipsPermissions: !!p.skipsPermissions, sessionId: p.sessionId ?? '' };
+      },
+      start: async (node, plan, newSession) => {
+        const authorization = await signDirectory(device, node, 'restart', plan.agentId, await restartDigest(plan, newSession));
+        const ok = await api.command(node, { agentRestart: { agentId: plan.agentId, authorization, plan, newSession } });
+        if (ok.agentLaunch?.agentId !== plan.agentId) throw new Error('agent.restart');
+      },
+    } } : {}),
     plan: async (agent: AgentTileModel): Promise<RestartPlan | undefined> => {
       const base = restartPlan(agent);
       if (!base || !loadAgentSessions) return base;
@@ -626,7 +643,7 @@ export function App() {
       startedAsTerminal.current = false;
       setStarting({ node: p.node, path: p.path, kind: p.kind, again: { ...(p.account ? { account: p.account } : {}), settings: p.settings, ...(p.session ? { session: p.session } : {}) } });
     },
-  } : undefined), [hub, api, changes, loadAgentSessions]);
+  } : undefined), [hub, api, changes, loadAgentSessions, device, role, restartNodes]);
   // Asks the hub to forget a closed agent for every client (ADR-0053). The answer is undefined when it did, else the error code.
   const forgetAgent = useCallback(async (agentId: string): Promise<string | undefined> => {
     if (!api) return 'hub.unreachable';

@@ -421,3 +421,114 @@ fn a_picked_conversation_is_listed_resumed_and_then_held() {
         "{reports:?}"
     );
 }
+
+#[test]
+fn signed_restart_keeps_id_and_refuses_a_stale_or_changed_plan() {
+    if !supported() {
+        return;
+    }
+    let e = Env::new("restart");
+    let info = e.inspect();
+    e.conversation("restart", SID, &info.path);
+    let agent = e.launch(&info, SID).unwrap();
+    let stop = || {
+        e.client()
+            .call(Cmd::AgentStop(v1::AgentStop {
+                agent_id: agent.clone(),
+                stop_helpers: false,
+            }))
+            .unwrap()
+            .unwrap();
+        let start = Instant::now();
+        loop {
+            let query = Cmd::AgentRestart(v1::AgentRestart {
+                agent_id: agent.clone(),
+                authorization: Some(e.sign(|n, t| {
+                    agora_node::directory::signed_message(
+                        NODE,
+                        "restart_plan",
+                        &agent,
+                        "plan",
+                        "",
+                        false,
+                        false,
+                        n,
+                        t,
+                    )
+                })),
+                ..Default::default()
+            });
+            let reply = e.client().call(query).unwrap();
+            if let Ok(v1::CommandOk {
+                result: Some(Ok_::AgentRestartPlan(p)),
+            }) = &reply
+            {
+                return p.clone();
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "{reply:?} {:?}",
+                agora_node::ledger::read_entries(&e.root.join("data"))
+            );
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    };
+    let restart = |p: &v1::AgentRestartPlan, new: bool, change: bool| {
+        let data = agora_node::directory::signed_list(&[
+            agent.clone(),
+            p.run_id.clone(),
+            info.path.clone(),
+            info.project_id.clone(),
+            "probe".into(),
+            "none".into(),
+            "0".into(),
+            "0".into(),
+            "0".into(),
+            p.session_id.clone(),
+            u8::from(new).to_string(),
+        ]);
+        let hash = agora_node::device_trust::hex(
+            ring::digest::digest(&ring::digest::SHA256, data.as_bytes()).as_ref(),
+        );
+        e.client()
+            .call(Cmd::AgentRestart(v1::AgentRestart {
+                agent_id: agent.clone(),
+                authorization: Some(e.sign(|n, t| {
+                    agora_node::directory::signed_message(
+                        NODE, "restart", &agent, &hash, "", false, false, n, t,
+                    )
+                })),
+                plan: Some(p.clone()),
+                new_session: new ^ change,
+            }))
+            .unwrap()
+    };
+    e.wait_reports(1);
+    let plan = stop();
+    assert_eq!(plan.session_id, SID);
+    assert_eq!(
+        restart(&plan, false, true).unwrap_err().code,
+        "approval.signature_invalid"
+    );
+    assert!(
+        matches!(restart(&plan,false,false).unwrap().result,Some(Ok_::AgentLaunch(r)) if r.agent_id==agent)
+    );
+    e.wait_reports(2);
+    assert!(restart(&plan, false, false).is_err());
+    let next = stop();
+    assert_ne!(plan.run_id, next.run_id);
+    assert!(restart(&plan, false, false).is_err());
+    assert!(
+        matches!(restart(&next,true,false).unwrap().result,Some(Ok_::AgentLaunch(r)) if r.agent_id==agent)
+    );
+    e.wait_reports(3);
+    let fresh = stop();
+    assert_ne!(fresh.session_id, SID);
+    e.client()
+        .call(Cmd::AgentForget(v1::AgentForget {
+            agent_id: agent.clone(),
+        }))
+        .unwrap()
+        .unwrap();
+    assert!(restart(&fresh, true, false).is_err());
+}

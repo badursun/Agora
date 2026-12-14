@@ -302,6 +302,8 @@ message CommandRequest {
     KnownFolderForget known_folder_forget = 223;
     // ADR-0125 Amendment C: the unscoped owner turns a shared board's Review on or off. Answered by the hub, naming no node.
     TaskReviewSet task_review_set = 224;
+    // ADR-0179, agent.restart.v1. Owner query without plan, confirmed start with plan.
+    AgentRestart agent_restart = 225;
   }
 }
 
@@ -436,6 +438,7 @@ message CommandOk {
     FlowInfo flow = 102; // ADR-0169 (t-6001): the flow `FlowEnable` or `FlowStop` left.
     FlowCheckResult flow_check_result = 103; // ADR-0169 decision 4: a check's outcome.
     ProjectGitHubConnectPlanResult project_github_connect_plan = 104; // ADR-0172: what a connect on that machine would bind.
+    AgentRestartPlan agent_restart_plan = 106;
     ProjectGitHubConnected project_github_connected = 105; // ADR-0172: the read-only binding the connect wrote.
   }
 }
@@ -1570,6 +1573,26 @@ message AgentAccount {
 message AgentAccountsResult {
   // At most 64, in the order the node keeps them.
   repeated AgentAccount accounts = 1;
+}
+
+message AgentRestart {
+  string agent_id = 1;
+  DirectoryAuthorization authorization = 2;
+  AgentRestartPlan plan = 3;
+  bool new_session = 4;
+}
+
+message AgentRestartPlan {
+  string agent_id = 1;
+  string run_id = 2;
+  string path = 3;
+  string project_id = 4;
+  string kind = 5;
+  string account_id = 6;
+  repeated LaunchSetting settings = 7;
+  repeated string launch_options = 8;
+  bool skips_permissions = 9;
+  string session_id = 10;
 }
 
 // ADR-0154: the earlier sessions of `kind` that ran in the folder `path`, read by the node from the files the tool keeps them in, for a

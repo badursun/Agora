@@ -967,16 +967,7 @@ impl EventSink {
                     }));
                 }
                 SupervisorEvent::Exited { agent, status } => {
-                    self.record(Body::AgentExited(v1::AgentExited {
-                        agent_id: agent.as_str().to_string(),
-                        exit_code: exit_code(status),
-                    }));
-                    // #902: a chat agent the node gave up on never had a terminal.
-                    if !is_chat(views, agent) {
-                        self.record(Body::TerminalClosed(v1::TerminalClosed {
-                            terminal_id: crate::control::terminal_id_of(agent),
-                        }));
-                    }
+                    self.record_exit(agent, exit_code(status), !is_chat(views, agent));
                 }
                 SupervisorEvent::Adapter { agent, event } => match event {
                     AdapterEvent::Usage {
@@ -1055,15 +1046,11 @@ impl EventSink {
                 } => {
                     // Stopped on request: the exit code is not known (same convention as the terminal exit frame). One whose process
                     // had ended already (a restart was pending) said its exit and its terminal's close then: nothing is said twice.
-                    self.record(Body::AgentExited(v1::AgentExited {
-                        agent_id: agent.as_str().to_string(),
-                        exit_code: crate::ledger::STOPPED_ON_REQUEST,
-                    }));
-                    if !is_chat(views, agent) {
-                        self.record(Body::TerminalClosed(v1::TerminalClosed {
-                            terminal_id: crate::control::terminal_id_of(agent),
-                        }));
-                    }
+                    self.record_exit(
+                        agent,
+                        crate::ledger::STOPPED_ON_REQUEST,
+                        !is_chat(views, agent),
+                    );
                 }
                 _ => {}
             }
@@ -1152,6 +1139,26 @@ impl EventSink {
                 v1::ApprovalScope::Once as i32
             },
         }));
+    }
+
+    pub(crate) fn record_exit(&self, agent: &AgentId, exit_code: i32, terminal: bool) {
+        if terminal
+            && self
+                .ledger
+                .get()
+                .is_some_and(|l| l.defer_restart_exit(agent.as_str(), exit_code))
+        {
+            return;
+        }
+        self.record(Body::AgentExited(v1::AgentExited {
+            agent_id: agent.as_str().into(),
+            exit_code,
+        }));
+        if terminal {
+            self.record(Body::TerminalClosed(v1::TerminalClosed {
+                terminal_id: crate::control::terminal_id_of(agent),
+            }));
+        }
     }
 
     /// Right after a start's `AgentStarted`: the agent's session id (ADR-0060: one the node chose at launch, or one an adapter agent

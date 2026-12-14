@@ -1,3 +1,4 @@
+import { RestartClosed } from './RestartClosed';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAgentMenu } from './agentMenu';
 import { mergeHandlers } from '../layout/ContextMenu';
@@ -504,6 +505,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
               <span className="flex-none text-xs font-normal text-muted">{a.endedMs ? agoShort(a.endedMs, now) : ''}</span>
               <StatusMark state="finished" failed={endedWithError(a)} />
             </button>
+            <RestartClosed agent={a} compact />
             <button type="button" className="ide-iconbtn size-6 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => onDismiss([a.id])} aria-label={t(everyone ? 'closed-forget' : 'closed-dismiss')} title={t(everyone ? 'closed-forget' : 'closed-dismiss')}><Icon name="close" className="size-3.5" /></button>
           </li>} />}
         </div>}

@@ -4664,3 +4664,21 @@ replays its first answer. The build plan is `docs/reviews/2026-12-06-t3205-check
 - **What never moves**: the conversation or session file, the source's history, tokens, the account or its login, the source's
   uncommitted files. The target starts in its own checkout from the refs.
 - Golden fixtures: `schema/fixtures/v1/` for the new messages.
+
+### Restart a closed directory agent (ADR-0179)
+
+Only an unscoped owner can send `AgentRestart` to a machine advertising `agent.restart.v1`.
+Both steps use a fresh owner device signature under `directory-action-v1`, with the local agent id as path,
+empty project and both flags false. Without a plan the operation is `restart_plan` and kind is `plan`.
+The result is `agent_restart_plan`. With a plan the operation is `restart` and kind is the lowercase
+hex SHA-256 of the UTF-8 bytes of the v3 signed list of these fields, in order:
+
+1. Agent id, run id (lowercase hex), folder, project id, kind and account id (`none` for the ordinary login).
+2. A nested signed list of alternating setting ids and values and a nested signed list of launch option ids.
+3. Skip-permissions bit, recorded session id (empty when continuation is unavailable) and new-session bit.
+   Each bit is the string `1` or `0`.
+
+The machine compares the whole plan again while reserving the start. Only ended, retained user starts
+in ordinary folders with a known account, run identity and supported terminal kind qualify.
+A missing or held session blocks continuation. A new conversation needs its own confirmation.
+Success returns `agent_launch` with the original id. The decision gives no team role.

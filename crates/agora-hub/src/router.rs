@@ -1231,6 +1231,14 @@ impl Router {
         }
         // ADR-0154: a kind's earlier conversations, and a launch that picked one, go only to a node that verifies a signature over the
         // pick; an older node would start a new conversation instead, so it is refused here, never dropped.
+        if matches!(
+            &request.command,
+            Some(command_request::Command::AgentRestart(_))
+        ) && !link.capabilities.iter().any(|c| c == "agent.restart.v1")
+        {
+            return Err(Error::new(ErrorCode::ProtocolCapabilityMissing)
+                .with("capability", "agent.restart.v1"));
+        }
         let sessions = match &request.command {
             Some(command_request::Command::AgentLaunch(a)) => !a.resume_session_id.is_empty(),
             Some(command_request::Command::AgentSessions(_)) => true,

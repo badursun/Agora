@@ -1,0 +1,29 @@
+{
+  "agentId": "x",
+  "authorization": {
+    "deviceId": "x",
+    "nonce": "x",
+    "expiresAtMs": "1",
+    "signature": "AQID"
+  },
+  "plan": {
+    "agentId": "x",
+    "runId": "x",
+    "path": "x",
+    "projectId": "x",
+    "kind": "x",
+    "accountId": "x",
+    "settings": [
+      {
+        "id": "x",
+        "value": "x"
+      }
+    ],
+    "launchOptions": [
+      "x"
+    ],
+    "skipsPermissions": true,
+    "sessionId": "x"
+  },
+  "newSession": true
+}

@@ -196,6 +196,10 @@ struct State {
     /// ADR-0154: agents whose start is on a conversation the person picked, said before their `AgentStarted` is recorded, so the
     /// entry that start makes is marked in the same write (never on disk unmarked). At most [`MAX_EARLY`].
     early_picked: BTreeSet<String>,
+    /// Successful terminal starts awaiting publication under a reused id (true for a new conversation).
+    restarting: BTreeMap<String, bool>,
+    /// A fast exit must follow the start and terminal open in the event stream too.
+    publishing: BTreeMap<String, Option<i32>>,
     /// ADR-0093 (#932): what each adapter agent last reported of its session, as the node recorded it, in `kept-<id>.pb` beside the
     /// ledger (not in it: a full set of config options is larger than the ledger may be). Filled as the node records, or from the file
     /// when an agent is taken up from the holder.
@@ -1133,6 +1137,42 @@ impl Ledger {
         true
     }
 
+    pub(crate) fn restartable(&self, id: &str, now: u64) -> Option<Entry> {
+        let st = self.st();
+        st.entries
+            .get(id)
+            .filter(|e| {
+                e.ended
+                    && now.saturating_sub(e.last_touched()) <= KEEP_MS
+                    && !st.publishing.contains_key(id)
+            })
+            .cloned()
+    }
+
+    pub(crate) fn restarting(&self, id: &str) -> bool {
+        self.st().publishing.contains_key(id)
+    }
+
+    /// The caller still holds the supervisor lock after a successful spawn. No disk IO here.
+    pub(crate) fn restart_spawned(&self, id: &str, fresh: bool) {
+        let mut st = self.st();
+        st.restarting.insert(id.into(), fresh);
+        st.publishing.insert(id.into(), None);
+    }
+
+    pub(crate) fn defer_restart_exit(&self, id: &str, code: i32) -> bool {
+        let mut st = self.st();
+        let Some(slot) = st.publishing.get_mut(id) else {
+            return false;
+        };
+        slot.get_or_insert(code);
+        true
+    }
+
+    pub(crate) fn restart_published(&self, id: &str) -> Option<i32> {
+        self.st().publishing.remove(id).flatten()
+    }
+
     /// ADR-0154: the start of `agent_id` that is about to be recorded is on a conversation the person picked: the entry its
     /// `AgentStarted` makes or updates is marked in that same write.
     pub fn picked_at_start(&self, agent_id: &str) {
@@ -1645,6 +1685,13 @@ fn apply(st: &mut State, body: &Body, now: u64) -> bool {
             let fresh = !st.entries.contains_key(&a.agent_id);
             let e = st.entries.entry(a.agent_id.clone()).or_default();
             let before = e.clone();
+            if let Some(new_session) = st.restarting.remove(&a.agent_id) {
+                e.run = None;
+                if new_session {
+                    e.session_id.clear();
+                    e.picked = false;
+                }
+            }
             if fresh {
                 e.agent_id = a.agent_id.clone();
                 e.started_at_ms = now;
@@ -1750,7 +1797,11 @@ fn apply(st: &mut State, body: &Body, now: u64) -> bool {
             }
             changed
         }
-        Body::AgentSessionReported(r) => match st.entries.get_mut(&r.agent_id) {
+        Body::AgentSessionReported(r) => match if st.restarting.contains_key(&r.agent_id) {
+            None
+        } else {
+            st.entries.get_mut(&r.agent_id)
+        } {
             None if crate::session_files::argv_safe(&r.session_id)
                 && (st.early_sessions.len() < MAX_EARLY
                     || st.early_sessions.contains_key(&r.agent_id)) =>
@@ -3033,6 +3084,43 @@ mod tests {
 
     /// Review of #1221 (F1620): exits held for agents whose start never comes (more than [`MAX_EARLY`] of them) do not keep a new
     /// one out: the oldest goes, and an agent whose exit is recorded just before its start still ends.
+    #[test]
+    fn new_conversation_invalidates_old_identity_and_defers_fast_exit() {
+        let l = Ledger::in_memory();
+        let id = "agent-1";
+        let report = |session: &str| {
+            Body::AgentSessionReported(v1::AgentSessionReported {
+                agent_id: id.into(),
+                session_id: session.into(),
+            })
+        };
+        let exit = Body::AgentExited(v1::AgentExited {
+            agent_id: id.into(),
+            exit_code: 1,
+        });
+        l.picked_at_start(id);
+        l.observe(&started(id, "/wt/a", ""), 1);
+        l.observe(&report("old"), 2);
+        l.observe(&exit, 3);
+        l.st().entries.get_mut(id).unwrap().run = Some([3; 16]);
+        assert!(l.restartable(id, 4).is_some());
+        assert!(l.restartable(id, KEEP_MS + 4).is_none());
+        l.restart_spawned(id, true);
+        assert!(l.restartable(id, 5).is_none());
+        assert!(l.defer_restart_exit(id, 1));
+        l.observe(&report("new"), 6);
+        l.observe(&started(id, "/wt/a", ""), 7);
+        let e = l.get(id).unwrap();
+        assert_eq!(e.run, None);
+        assert_eq!(e.session_id, "new");
+        assert!(!e.picked);
+        assert!(l.restarting(id));
+        assert_eq!(l.restart_published(id), Some(1));
+        assert!(!l.defer_restart_exit(id, 1));
+        l.observe(&exit, 8);
+        assert!(l.get(id).unwrap().ended);
+    }
+
     #[test]
     fn an_early_exit_is_held_after_many_orphaned_ones() {
         let exited = |id: &str| {

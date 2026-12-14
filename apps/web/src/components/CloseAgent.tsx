@@ -23,7 +23,13 @@ export const useCanClose = (agent: AgentTileModel): boolean => !!useContext(Clos
 
 // t-4126: what "Restart…" needs besides the stop: what the agent ran with (asked before the stop, since its conversation is listed as held
 // by it only while it runs), and opening the start window with it. Absent where the window cannot start agents: no Restart… there.
-export interface RestartAgent { plan: (agent: AgentTileModel) => Promise<RestartPlan | undefined>; open: (plan: RestartPlan) => void }
+export interface RestartAgent {
+  closed?: {
+    available: (node: string) => boolean;
+    inspect: (node: string, id: string) => Promise<import('../net/directory').ClosedPlan>;
+    start: (node: string, plan: import('../net/directory').ClosedPlan, fresh: boolean) => Promise<void>;
+  };
+  plan: (agent: AgentTileModel) => Promise<RestartPlan | undefined>; open: (plan: RestartPlan) => void }
 export const RestartAgentContext = createContext<RestartAgent | undefined>(undefined);
 
 // The agent's menu: "Copy last reply" opens that agent's last reply (ADR-0150, where it can be read); "Close agent" opens the confirm for the agent of that pane. Not "Stop turn" (that one is in the composer and keeps the

@@ -11,7 +11,11 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
     };
     if matches!(
         cmd,
-        Cmd::AgentKinds(_) | Cmd::AgentStart(_) | Cmd::AgentLaunch(_) | Cmd::AgentResume(_)
+        Cmd::AgentKinds(_)
+            | Cmd::AgentStart(_)
+            | Cmd::AgentLaunch(_)
+            | Cmd::AgentResume(_)
+            | Cmd::AgentRestart(_)
     ) {
         ctx.reload_manifests();
     }
@@ -633,6 +637,38 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
         }),
         // ADR-0154: a kind's earlier conversations in a folder, only at the owner's signature, verified here and nowhere else (so the
         // local socket is held to it too, and a routed one spends its nonce once).
+        Cmd::AgentRestart(q) => {
+            super::sessions::grants(ctx)?.restart_action(q, crate::grants::now_ms())?;
+            let id = AgentId::new(q.agent_id.clone());
+            let plan = super::sessions::restart_plan(ctx, &ctx.sup(), &id)?;
+            let Some(signed) = &q.plan else {
+                return Ok(v1::CommandOk {
+                    result: Some(Ok_::AgentRestartPlan(plan)),
+                });
+            };
+            if &plan != signed || (!q.new_session && plan.session_id.is_empty()) {
+                return Err(invalid("agent.restart"));
+            }
+            let launch = v1::AgentLaunch {
+                path: plan.path,
+                project_id: plan.project_id,
+                kind: plan.kind,
+                account_id: plan.account_id,
+                launch_options: plan.launch_options.clone(),
+                confirmed_launch_options: plan.launch_options,
+                settings: plan.settings,
+                resume_session_id: if q.new_session {
+                    String::new()
+                } else {
+                    plan.session_id
+                },
+                ..Default::default()
+            };
+            let started = launch_checked(ctx, &launch, Some(&id), &mut None, Some(signed))?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::AgentLaunch(started)),
+            })
+        }
         Cmd::AgentSessions(q) => {
             super::sessions::grants(ctx)?.sessions_action(q, crate::grants::now_ms())?;
             Ok(v1::CommandOk {
@@ -1604,6 +1640,10 @@ pub(super) fn forget_agent(ctx: &ControlContext, agent_id: &str) -> Result<v1::C
     }
     {
         let sup = ctx.sup();
+        if ctx.ledger.as_ref().is_some_and(|l| l.restarting(agent_id)) {
+            return Err(running());
+        }
+        let entry = ctx.ledger.as_ref().and_then(|l| l.get(agent_id));
         let known = sup.list().iter().any(|v| v.id == id);
         let live = sup.live(&id)
             // Started and not ended, and not found interrupted: it runs as far as the ledger knows.
@@ -2386,6 +2426,16 @@ pub(super) fn launch_in_folder(
     reuse: Option<&AgentId>,
     needs: &mut Option<NeedsSignIn>,
 ) -> Result<v1::AgentLaunchResult, Error> {
+    launch_checked(ctx, a, reuse, needs, None)
+}
+
+fn launch_checked(
+    ctx: &ControlContext,
+    a: &v1::AgentLaunch,
+    reuse: Option<&AgentId>,
+    needs: &mut Option<NeedsSignIn>,
+    restart: Option<&v1::AgentRestartPlan>,
+) -> Result<v1::AgentLaunchResult, Error> {
     // ADR-0134 decision 4 (M3.10): the account the window chose (none named: the kind's, as before), refused before anything else.
     let account = crate::accounts::AccountChoice::from_request(&a.account_id).ok_or_else(|| {
         sup_err(SupervisorError::AccountUnavailable(
@@ -2425,6 +2475,9 @@ pub(super) fn launch_in_folder(
         )?;
         (Some(found), frozen)
     };
+    let seed = restart
+        .and(reuse)
+        .and_then(|id| ctx.chat.read_seed(id, picked.is_none()));
     let mut bindings = ctx.directories.lock().unwrap_or_else(|e| e.into_inner());
     if !bindings.previous(&info).is_empty() && !a.accept_identity_change {
         return Err(invalid("directory.identity_changed"));
@@ -2442,6 +2495,12 @@ pub(super) fn launch_in_folder(
     bindings.confirm(&info)?;
     drop(bindings);
     let mut sup = ctx.sup();
+    if let Some(plan) = restart {
+        let id = reuse.ok_or_else(|| invalid("agent.restart"))?;
+        if &super::sessions::restart_plan(ctx, &sup, id)? != plan {
+            return Err(invalid("agent.restart"));
+        }
+    }
     // ADR-0154: and no agent of the node may hold it, checked under the lock the start is made under.
     if let Some(found) = &picked {
         super::sessions::refuse_held(ctx, &sup, found)?;
@@ -2518,6 +2577,11 @@ pub(super) fn launch_in_folder(
     let launch = launch_of(&view);
     let path = view.worktree.to_string_lossy().into_owned();
     let workspace_id = format!("directory:{path}");
+    if let (Some(_), Some(ledger)) = (restart, &ctx.ledger) {
+        ledger.restart_spawned(id.as_str(), picked.is_none());
+        ctx.chat
+            .resumed(&id, seed, picked.is_none(), crate::grants::now_ms());
+    }
     drop(sup);
     // P2-16: under a policy that refuses skipping, the agent's first reports are judged by the tick before it is announced;
     // waited for here, off the supervisor's lock (never in the tick), at most `FIRST_REPORT_WAIT`.
@@ -2561,12 +2625,21 @@ pub(super) fn launch_in_folder(
         );
         ev.say_session_after_start(&ctx.supervisor, &id, session.as_ref());
     }
+    // A close can arrive before the first tick. Preserve even the ordinary login explicitly.
+    if let (Some(ledger), Some(account)) = (&ctx.ledger, &view.account) {
+        ledger.set_account(id.as_str(), account, crate::grants::now_ms());
+    }
     // ADR-0154: and again here, for a start recorded without it (the node's tick writes it too): the pick is in the session ledger
     // before the start is answered, so a restart right after never replaces the conversation with a new one. As every ledger write,
     // a failed one never stops the agent.
     if picked.is_some() {
         if let Some(ledger) = &ctx.ledger {
             ledger.set_picked(id.as_str(), true, crate::grants::now_ms());
+        }
+    }
+    if let (Some(_), Some(ledger), Some(ev)) = (restart, &ctx.ledger, &ctx.events) {
+        if let Some(code) = ledger.restart_published(id.as_str()) {
+            ev.record_exit(&id, code, true);
         }
     }
     ctx.wake_git();

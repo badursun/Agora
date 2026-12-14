@@ -1,0 +1,1 @@
+- Start a closed terminal agent again from its page or row on supported machines. Confirm the saved choices and continue the recorded conversation or start a new one with the same agent id (#1290).

@@ -67,7 +67,7 @@ fn the_new_shapes_round_trip_and_decode_in_the_typed_message() {
             "{path:?}: typed re-encode differs"
         );
     }
-    assert_eq!(seen, 4, "one fixture per case");
+    assert_eq!(seen, 6, "one fixture per case");
 }
 
 fn bin(name: &str) -> Vec<u8> {

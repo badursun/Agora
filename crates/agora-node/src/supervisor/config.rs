@@ -1532,7 +1532,7 @@ impl Supervisor {
     }
 
     /// ADR-0154 (`[sessions] launch_args`): whether a continued conversation keeps the start's launch options and settings.
-    pub(super) fn picked_session_keeps_options(&self, kind: &str) -> bool {
+    pub(crate) fn picked_session_keeps_options(&self, kind: &str) -> bool {
         self.kinds
             .get(kind)
             .and_then(|k| k.manifest.sessions.as_ref())

@@ -1,0 +1,25 @@
+{
+  "agentRestart": {
+    "agentId": "a",
+    "plan": {
+      "agentId": "a",
+      "runId": "12121212121212121212121212121212",
+      "path": "/folder",
+      "projectId": "project",
+      "kind": "probe",
+      "accountId": "none",
+      "settings": [
+        {
+          "id": "model",
+          "value": "standard"
+        }
+      ],
+      "launchOptions": [
+        "skip"
+      ],
+      "skipsPermissions": true,
+      "sessionId": "session"
+    },
+    "newSession": true
+  }
+}

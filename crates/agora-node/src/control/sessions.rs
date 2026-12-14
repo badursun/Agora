@@ -114,3 +114,62 @@ pub(super) fn refuse_held(
         _ => Ok(()),
     }
 }
+
+/// Only ordinary terminal starts can be reproduced without inheriting a helper's authority,
+/// rebuilding a worktree or replacing a sign-in. Call again under the start lock.
+pub(super) fn restart_plan(
+    ctx: &ControlContext,
+    sup: &Supervisor,
+    id: &AgentId,
+) -> Result<v1::AgentRestartPlan, Error> {
+    let unavailable = || invalid("agent.restart");
+    let e = ctx
+        .ledger
+        .as_ref()
+        .and_then(|l| l.restartable(id.as_str(), crate::grants::now_ms()))
+        .ok_or_else(unavailable)?;
+    if ctx.events.is_none()
+        || !e.directory
+        || e.managed_worktree
+        || !e.parent_agent_id.is_empty()
+        || !e.parent_node_id.is_empty()
+        || !e.parent_node_agent_id.is_empty()
+        || !e.start_grant_id.is_empty()
+        || e.still_running()
+        || sup.live(id)
+        || !sup.keeps_sessions(&e.kind)
+    {
+        return Err(unavailable());
+    }
+    let options = sup
+        .checked_options(&e.project_id, &e.kind, &e.launch_options)
+        .map_err(sup_err)?;
+    if options.iter().any(|o| o.2) != e.skips_permissions {
+        return Err(unavailable());
+    }
+    let can_continue = (e.launch_options.is_empty() && e.launch_settings.is_empty())
+        || sup.picked_session_keeps_options(&e.kind);
+    Ok(v1::AgentRestartPlan {
+        agent_id: e.agent_id,
+        run_id: crate::ledger::run_hex(&e.run.ok_or_else(unavailable)?),
+        path: e.folder,
+        project_id: e.project_id,
+        kind: e.kind,
+        account_id: match e.account.ok_or_else(unavailable)? {
+            a if a.is_empty() => "none".into(),
+            a => a,
+        },
+        settings: e
+            .launch_settings
+            .into_iter()
+            .map(|(id, value)| v1::LaunchSetting { id, value })
+            .collect(),
+        launch_options: e.launch_options,
+        skips_permissions: e.skips_permissions,
+        session_id: if can_continue {
+            e.session_id
+        } else {
+            String::new()
+        },
+    })
+}

@@ -197,7 +197,7 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
             && (!matches!(c, C::AgentSignIn(_) | C::AgentDefaultLogin(_))
                 || (who.role == Role::Owner && who.projects.is_none()))
             // ADR-0154: a kind's earlier conversations (their titles are conversation content) are the unscoped owner's.
-            && (!matches!(c, C::AgentSessions(_)) || (who.role == Role::Owner && who.projects.is_none()))
+            && (!matches!(c, C::AgentSessions(_) | C::AgentRestart(_)) || (who.role == Role::Owner && who.projects.is_none()))
             // ADR-0154: so is a start that picked one (a member's scope clears the id too; said here outright).
             && (!matches!(c, C::AgentLaunch(a) if !a.resume_session_id.is_empty())
                 || (who.role == Role::Owner && who.projects.is_none()))
