@@ -188,7 +188,7 @@ try {
   writeFileSync(join(rev, 'pass'), 'yes\n');
   git('add', 'pass');
   git('commit', '-q', '-m', 'pass');
-  const t1 = (await ml.tool('task_create', { title: 'e2e flow: first' }))?.task_id;
+  const t1 = (await ml.tool('task_create', { title: 'e2e flow: first', labels: ['flow'] }))?.task_id;
   const given1 = await until(async () => (await holder(t1)) === d, 30000);
   check(!!t1 && !!given1, `the flow gives task 1 to D, the developer (${said(await task(ml, t1))})`);
   const done1 = await md.tool('task_complete', { task_id: t1, summary: 'done' });
@@ -229,7 +229,7 @@ try {
   // ---- Task 2: `pass` is gone, so the check fails; the card shows the flow paused with its note and the check's output.
   git('rm', '-q', 'pass');
   git('commit', '-q', '-m', 'no pass');
-  const t2 = (await ml.tool('task_create', { title: 'e2e flow: second' }))?.task_id;
+  const t2 = (await ml.tool('task_create', { title: 'e2e flow: second', labels: ['flow'] }))?.task_id;
   const given2 = await until(async () => (await holder(t2)) === d, 30000);
   check(!!t2 && !!given2, `the flow takes task 2 and gives it to D (${said(await task(ml, t2))})`);
   const done2 = await md.tool('task_complete', { task_id: t2, summary: 'done again' });
@@ -294,7 +294,7 @@ try {
     const runGone = await until(async () => (await card2.first().locator('[data-flow-run]').count()) === 0, 30000);
     check(!!runGone, 'task 2\'s card no longer shows a flow run');
   }
-  const t3 = (await ml.tool('task_create', { title: 'e2e flow: third' }))?.task_id;
+  const t3 = (await ml.tool('task_create', { title: 'e2e flow: third', labels: ['flow'] }))?.task_id;
   const given3 = await until(async () => (await holder(t3)) === d, 30000);
   check(!!t3 && !!given3, `the flow, still running, takes task 3 and gives it to D (${said(await task(ml, t3))})`);
 
