@@ -5736,6 +5736,110 @@ mod takeover_tests {
             .expect("the refused attempt spent the code");
     }
 
+    /// What a node's one-shot query `command` on `hub` is answered, `None` when the connection is closed without one.
+    async fn node_query_answer(
+        hub: Arc<Hub>,
+        id: crate::tls::NodeIdentity,
+        command: command_request::Command,
+    ) -> Option<v1::CommandResponse> {
+        let ca = crate::ca::Ca::generate("fixture").unwrap();
+        let (client, server) = tokio::io::duplex(8192);
+        let first = frame(
+            STREAM_COMMANDS,
+            0,
+            v1::CommandRequest {
+                command: Some(command),
+                request_id: "query".into(),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        );
+        let task = tokio::spawn(async move {
+            let (conn, _) = agora_protocol::ws::accept_with_token(server).await.unwrap();
+            settings::serve_node_query(conn, &hub, Some(&ca), &id, first).await
+        });
+        let mut c = agora_protocol::ws::connect(client, "ws://localhost/")
+            .await
+            .unwrap();
+        let answer = tokio::time::timeout(Duration::from_secs(10), c.recv())
+            .await
+            .expect("an answer or a close")
+            .ok()
+            .flatten()
+            .map(|f| v1::CommandResponse::decode(f.payload.as_slice()).unwrap());
+        let _ = task.await;
+        answer
+    }
+
+    /// F2799 (14b): a hub that stepped down, or whose enforced lease lapsed, answers a node's one-shot query (its device list and a
+    /// certificate renewal, which would be a certificate of the CA that no longer leads) with the reason, not with the answer. The
+    /// node follows the new hub instead. Control: an ordinary hub answers both.
+    #[tokio::test]
+    async fn a_fenced_hub_answers_no_node_query_and_renews_no_certificate() {
+        let ca = crate::ca::Ca::generate("fixture").unwrap();
+        let identity = |hub: &Hub, at: u64| {
+            let mut enroll = Enrollment::new(hub.store());
+            let code = enroll.create_code(at).unwrap();
+            let issued = enroll
+                .redeem(
+                    &ca,
+                    &code,
+                    "fixture",
+                    &crate::ca::new_device_request().unwrap().1,
+                    at,
+                )
+                .unwrap();
+            crate::tls::NodeIdentity {
+                node_id: "fixture".into(),
+                serial_hex: issued.serial_hex,
+                not_after_secs: crate::ca::cert_not_after_secs(&issued.cert_pem).unwrap(),
+                key_hash: [0; 32],
+                from_previous_ca: false,
+            }
+        };
+        let queries = || {
+            [
+                command_request::Command::DeviceList(v1::DeviceList {}),
+                command_request::Command::Renew(v1::RenewRequest {
+                    csr_pem: crate::ca::new_device_request().unwrap().1,
+                }),
+            ]
+        };
+        let ok = |a: &Option<v1::CommandResponse>| {
+            matches!(
+                a.as_ref().and_then(|a| a.result.as_ref()),
+                Some(command_response::Result::Ok(_))
+            )
+        };
+        // Control: both answered by an ordinary hub (a renewal is only taken in the second half of the certificate's life: its
+        // issue time is far enough back).
+        let (open_hub, ..) = setup();
+        let id = identity(&open_hub, now_ms() - 7_200_000);
+        for q in queries() {
+            let answer = node_query_answer(Arc::clone(&open_hub), id.clone(), q).await;
+            assert!(ok(&answer), "the control was refused: {answer:?}");
+        }
+        // A hub that stepped down.
+        let (hub, _, _, takeover) = setup();
+        let id = identity(&hub, now_ms() - 7_200_000);
+        assert_eq!(hub.step_down(&takeover, "n1", now_ms()), Ok(true));
+        for q in queries() {
+            let answer = node_query_answer(Arc::clone(&hub), id.clone(), q).await;
+            assert!(!ok(&answer), "a hub that stepped down answered: {answer:?}");
+        }
+        // A hub whose enforced lease lapsed.
+        let (hub, ..) = setup();
+        let id = identity(&hub, now_ms() - 7_200_000);
+        hub.lease_gate().set(true, false);
+        for q in queries() {
+            let answer = node_query_answer(Arc::clone(&hub), id.clone(), q).await;
+            assert!(
+                !ok(&answer),
+                "a hub whose lease lapsed answered: {answer:?}"
+            );
+        }
+    }
+
     /// F2799 (14b): a hub that stepped down refuses a new enrollment, and the code is not spent. Control: an ordinary hub enrolls.
     #[tokio::test]
     async fn a_hub_that_stepped_down_refuses_a_new_enrollment_and_keeps_the_code() {

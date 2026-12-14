@@ -888,6 +888,18 @@ where
     let node_id = id.node_id.as_str();
     let req =
         v1::CommandRequest::decode(first.payload.as_slice()).map_err(|_| invalid("request"))?;
+    // F2799 (ADR-0086): a hub that stepped down, or whose enforced lease lapsed, serves no machine: its answer to a node's question
+    // (its devices, and above all a renewed certificate of a CA that no longer leads) is the reason, and the node follows the new
+    // hub's record as it does for its event connection.
+    if let Some(error) = hub.fenced() {
+        conn.send(&frame(
+            STREAM_COMMANDS,
+            1,
+            error_response(&req.request_id, &error).encode_to_vec(),
+        ))
+        .await?;
+        return Err(ServeError::Refused);
+    }
     let resp = match req.command {
         Some(command_request::Command::DeviceList(_)) => {
             match crate::devices::Devices::new(hub.store()).list_for_node(node_id) {
