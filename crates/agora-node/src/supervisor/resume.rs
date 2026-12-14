@@ -475,6 +475,8 @@ impl Supervisor {
         // Used once: a later restart of its process (a crash) never carries the message again.
         entry.carry_on = false;
         entry.carried_on = carried;
+        entry.unspoken = None;
+        entry.fresh_next = false;
         entry.native_since = native.then_some(now);
         if !native {
             entry.agent.session = fresh;

@@ -1609,6 +1609,8 @@ struct Entry {
     carried_on: bool,
     /// When a native resume of this agent's own session last started, until it ended (see `[resume] fresh_argv`).
     native_since: Option<Instant>,
+    /// Original node-chosen id and launch time, never restored or inferred from a missing transcript.
+    unspoken: Option<(String, Instant)>,
     /// A resume failed at once and the kind has `[resume] fresh_argv`: the next restart starts the session from nothing.
     fresh_next: bool,
     /// ADR-0154: this run continues an earlier conversation the start picked, which exists, so a resume that fails at once never

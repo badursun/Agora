@@ -573,6 +573,7 @@ impl Supervisor {
         self.agents.insert(
             id.clone(),
             Entry {
+                unspoken: agent.session.clone().map(|sid| (sid, now)),
                 agent,
                 state_reported: false,
                 run_id: process_run_id(terminal.pid(), terminal.is_held()),
@@ -1008,6 +1009,11 @@ impl Supervisor {
             self.agents.insert(
                 id.clone(),
                 Entry {
+                    unspoken: agent
+                        .session
+                        .as_ref()
+                        .filter(|_| picked.is_none())
+                        .map(|sid| (sid.clone(), now)),
                     agent,
                     state_reported: false,
                     run_id: process_run_id(terminal.pid(), terminal.is_held()),

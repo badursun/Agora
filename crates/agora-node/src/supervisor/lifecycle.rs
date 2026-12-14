@@ -574,22 +574,39 @@ impl Supervisor {
                 agent: id.clone(),
                 status,
             });
+            // ADR-0179: only the original, unspoken launch can justify a fresh retry of a listable id.
+            // Input counts exclude failed and in-flight writes. Either can already have delivered bytes.
+            let window = Duration::from_secs(agora_adapters::manifest::FRESH_WINDOW_SECS);
+            let unspoken = entry.unspoken.as_ref().is_some_and(|(sid, at)| {
+                entry.agent.session.as_ref() == Some(sid)
+                    && now.saturating_duration_since(*at) < window
+                    && !entry.entered
+                    && !status.success()
+                    && term.inputs() == 0
+                    && term
+                        .input_handle()
+                        .ok()
+                        .and_then(|h| h.try_write_generation())
+                        == Some(0)
+            });
+            if !unspoken || entry.native_since.is_some() {
+                entry.unspoken = None;
+            }
             let started = entry.terminal.take().and_then(|t| t.started());
             self.ended_usage.push((id.clone(), started));
             // A resume that fails within moments, for a kind that can start its session from nothing: there was nothing to resume
             // (the tool writes no session until it is spoken to), so the next start is a fresh one under the same id.
-            let quick = entry.native_since.take().is_some_and(|t| {
-                now.saturating_duration_since(t)
-                    < Duration::from_secs(agora_adapters::manifest::FRESH_WINDOW_SECS)
-            });
+            let quick = entry
+                .native_since
+                .take()
+                .is_some_and(|t| now.saturating_duration_since(t) < window);
             entry.fresh_next = quick
                 && !status.success()
                 && !entry.picked
                 && self
                     .kinds
                     .get(&entry.agent.kind)
-                    // ADR-0179: a failed resume of a listable conversation is never a request to start over.
-                    .filter(|k| k.manifest.sessions.is_none())
+                    .filter(|k| k.manifest.sessions.is_none() || unspoken)
                     .and_then(|k| k.manifest.resume.as_ref())
                     .is_some_and(|r| !r.fresh_argv.is_empty());
             if status.success() {
@@ -1203,6 +1220,7 @@ impl Supervisor {
                 notice_typing: false,
                 prompts_typing: 0,
                 native_since: None,
+                unspoken: None,
                 fresh_next: false,
                 // ADR-0154: a picked conversation stays one, so its resume never falls back to a new conversation.
                 picked: r.picked,

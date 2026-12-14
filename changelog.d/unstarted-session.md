@@ -1,0 +1,1 @@
+- Recover a new Claude Code agent that crashes before its first input. A saved conversation still requires a successful resume.

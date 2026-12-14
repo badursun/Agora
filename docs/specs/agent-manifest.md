@@ -746,7 +746,10 @@ uses it for one restart after a resume (its own, a person's or a crash restart) 
 goes back to `argv`. It needs a program (a plain name, no placeholder) and `{session_id}` in an argument, and takes no `{continue}`; otherwise the manifest is invalid. Only declare it
 for a tool that refuses to start a new session over an id that already exists, so a failed resume of a real conversation is never
 overwritten. A kind without it is resumed as before.
-Under ADR-0179, a kind with both `[sessions]` and `fresh_argv` never uses the fresh fallback.
+For a listable kind (`[sessions]`), ADR-0179 limits this to one crash recovery attempt. The node must have
+chosen the id for a new launch in this process, and the original process and its first native resume must both
+fail within 30 seconds of that launch without terminal input. A selected conversation, a restored agent and
+an explicit Resume never qualify. A missing file by itself cannot trigger a fresh start.
 For stores with `[sessions] id_filename = true` (engine 37, glob ending in `/*/*.jsonl` with no earlier wildcards),
 the node looks for `<session id>.jsonl` in the account's project directories. Only a complete lookup proving absence returns
 `agent.session_missing`. On an incomplete lookup the native resume command decides. The owner can still choose a new conversation.

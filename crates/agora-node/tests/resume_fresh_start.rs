@@ -99,21 +99,70 @@ impl Env {
         sup
     }
 
+    fn listed(&self) -> Supervisor {
+        let mut sup = self.supervisor(3, Some(0));
+        let log = self.log().to_string_lossy().into_owned();
+        let argv = |script: &str| {
+            serde_json::to_string(&[
+                "/bin/sh",
+                "-c",
+                &script.replace("LOG", &log),
+                "sh",
+                "{session_id}",
+            ])
+            .unwrap()
+        };
+        let m = Manifest::parse(&format!(
+            r#"
+kind = "listed"
+display_name = "Listed"
+version = "1"
+min_engine = 38
+[process]
+launch = ["/bin/sh", "-c", "sleep 0.1; exit 1", "sh"]
+[session]
+id_args = ["{{session_id}}"]
+[resume]
+argv = {}
+fresh_argv = {}
+[sessions]
+glob = "{{config_dir}}/projects/*/*.jsonl"
+config_dir = "{{home}}/.probe"
+id = "sessionId"
+cwd = "cwd"
+time = "timestamp"
+id_filename = true
+"#,
+            argv("echo R $1 >> 'LOG'; exit 3"),
+            argv("echo F $1 >> 'LOG'; exit 0")
+        ))
+        .unwrap();
+        sup.register(m);
+        sup
+    }
+
+    fn launch(&self, sup: &mut Supervisor, kind: &str) -> agora_core::AgentId {
+        sup.start(
+            &StartRequest {
+                kind: kind.into(),
+                checkout: self.repo.clone(),
+                worktree_root: self.root.join("worktrees"),
+                name: "a1".into(),
+                base: None,
+            },
+            Instant::now(),
+        )
+        .unwrap()
+    }
+
     /// An agent as the node restores it from the ledger after a restart, then resumed.
     fn resumed(&self, sup: &mut Supervisor) {
+        self.resume_kind(sup, "k");
+    }
+
+    fn resume_kind(&self, sup: &mut Supervisor, kind: &str) {
         let at = Instant::now();
-        let id = sup
-            .start(
-                &StartRequest {
-                    kind: "k".into(),
-                    checkout: self.repo.clone(),
-                    worktree_root: self.root.join("worktrees"),
-                    name: "a1".into(),
-                    base: None,
-                },
-                at,
-            )
-            .unwrap();
+        let id = self.launch(sup, kind);
         sup.stop(&id).unwrap();
         let project = agora_node::git::discover_checkout(&self.repo)
             .unwrap()
@@ -123,7 +172,7 @@ impl Env {
             account: None,
             picked: false,
             id: id.clone(),
-            kind: "k".into(),
+            kind: kind.into(),
             project,
             folder: self.root.join("worktrees").join("a1"),
             directory: false,
@@ -204,4 +253,56 @@ fn a_resume_that_ends_well_within_the_window_never_starts_a_fresh_one() {
     let mut sup = e.supervisor(0, Some(0));
     e.resumed(&mut sup);
     assert_eq!(e.run(&mut sup, Duration::ZERO), lines("R"));
+}
+
+#[test]
+fn listed_unspoken_crash_retries_the_node_chosen_id_once() {
+    let e = Env::new("listed-empty");
+    let mut sup = e.listed();
+    let id = e.launch(&mut sup, "listed");
+    let sid = sup.session_of(&id).unwrap();
+    assert_eq!(
+        e.run(&mut sup, Duration::ZERO),
+        vec![format!("R {sid}"), format!("F {sid}")]
+    );
+}
+
+#[test]
+fn listed_input_before_crash_never_falls_back_to_empty() {
+    let e = Env::new("listed-input");
+    let mut sup = e.listed();
+    let id = e.launch(&mut sup, "listed");
+    let sid = sup.session_of(&id).unwrap();
+    sup.terminal(&id)
+        .unwrap()
+        .input_handle()
+        .unwrap()
+        .write_input(b"hello\r")
+        .unwrap();
+    assert_eq!(e.run(&mut sup, Duration::ZERO), vec![format!("R {sid}"); 3]);
+}
+
+#[test]
+fn listed_restored_session_never_falls_back_to_empty() {
+    let e = Env::new("listed-restored");
+    let mut sup = e.listed();
+    e.resume_kind(&mut sup, "listed");
+    assert_eq!(e.run(&mut sup, Duration::ZERO), lines("RRRR"));
+}
+
+#[test]
+fn listed_late_crash_cannot_reopen_the_fresh_window() {
+    let e = Env::new("listed-late");
+    let mut sup = e.listed();
+    let id = e.launch(&mut sup, "listed");
+    let sid = sup.session_of(&id).unwrap();
+    // Only the original launch is old. Native retries still fail within moments.
+    std::thread::sleep(Duration::from_millis(150));
+    sup.tick(Instant::now() + Duration::from_secs(60));
+    let end = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < end {
+        sup.tick(Instant::now() + Duration::from_secs(61));
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert_eq!(e.launches(), vec![format!("R {sid}"); 3]);
 }
