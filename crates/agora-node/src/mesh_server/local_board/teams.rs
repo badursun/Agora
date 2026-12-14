@@ -35,6 +35,8 @@ pub(super) struct StoredTeam {
     /// at [`super::VERSION_5`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flow: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    specialists: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -97,6 +99,13 @@ impl StoredTeam {
         Self {
             project: project.to_string(),
             version: team.version(),
+            specialists: team.definitions().next().map(|_| {
+                let wire = agora_mesh::specialists::catalogue(project, team);
+                prost::Message::encode_to_vec(&wire)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect()
+            }),
             members: team
                 .members()
                 .map(|(identity, member)| StoredMember {
@@ -188,6 +197,17 @@ pub(super) fn restore(stored: Vec<StoredTeam>) -> std::io::Result<BTreeMap<Strin
         let state = TeamState::restore_with_grant(team.version, members, grant)
             .and_then(|t| t.with_flow(flow))
             .map_err(|_| invalid())?;
+        let state = if let Some(text) = team.specialists {
+            let bytes = unhex(&text, agora_mesh::specialists::MAX_BYTES).ok_or_else(invalid)?;
+            let wire: agora_protocol::v1::SpecialistCatalogue =
+                prost::Message::decode(bytes.as_slice()).map_err(|_| invalid())?;
+            if prost::Message::encode_to_vec(&wire) != bytes {
+                return Err(invalid());
+            }
+            agora_mesh::specialists::restore(&team.project, state, wire).ok_or_else(invalid)?
+        } else {
+            state
+        };
         teams.insert(team.project, state);
     }
     Ok(teams)

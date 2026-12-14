@@ -541,7 +541,7 @@ pub fn slot_agents(
 }
 
 /// A role from the wire.
-fn role_of(value: i32) -> Option<Role> {
+pub(crate) fn role_of(value: i32) -> Option<Role> {
     match v1::TeamRole::try_from(value).ok()? {
         v1::TeamRole::Unspecified => None,
         v1::TeamRole::Leader => Some(Role::Leader),
@@ -553,7 +553,7 @@ fn role_of(value: i32) -> Option<Role> {
 }
 
 /// An agent's identity from the wire.
-fn identity_of(wire: &v1::TeamAgentIdentity) -> Option<AgentIdentity> {
+pub(crate) fn identity_of(wire: &v1::TeamAgentIdentity) -> Option<AgentIdentity> {
     Some(AgentIdentity {
         node: NodeId::new(wire.node_id.as_str()),
         agent: AgentId::new(wire.agent_id.as_str()),

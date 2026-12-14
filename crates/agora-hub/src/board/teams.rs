@@ -240,6 +240,14 @@ pub(crate) fn team_json(team: &TeamState, granted_by: Option<&str>) -> Option<Va
                 stored["grant_by"] = json!({"version": grant.version, "user": user});
             }
         }
+        if team.definitions().next().is_some() {
+            // The enclosing board owns the project key, including after alias merges.
+            let wire = agora_mesh::specialists::catalogue("", team);
+            stored["specialists"] = json!(prost::Message::encode_to_vec(&wire)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>());
+        }
         stored
     })
 }
@@ -290,6 +298,17 @@ pub(crate) fn team_of(stored: &Value) -> Option<TeamState> {
     let team_now = match grant {
         Some(grant) => TeamState::restore_with_grant(version, members, Some(grant)).unwrap_or(bare),
         None => bare,
+    };
+    let team_now = if let Some(value) = team.get("specialists") {
+        let bytes = unhex_up_to(value.as_str()?, agora_mesh::specialists::MAX_BYTES)?;
+        let wire: agora_protocol::v1::SpecialistCatalogue =
+            prost::Message::decode(bytes.as_slice()).ok()?;
+        if prost::Message::encode_to_vec(&wire) != bytes {
+            return None;
+        }
+        agora_mesh::specialists::restore("", team_now, wire)?
+    } else {
+        team_now
     };
     // ADR-0169 Amendment A: the flow, from its statement alone; one made at a later version than the team's is left out, the team kept.
     let flow = team
@@ -1087,6 +1106,26 @@ mod tests {
             Some(5)
         );
         assert_eq!(project_team("p", &ended).grant, None);
+    }
+
+    #[test]
+    fn specialists_round_trip_and_reject_corruption() {
+        use agora_core::team::specialists::{Change, Definition};
+        let mut t = team();
+        t.apply_specialist(
+            t.version(),
+            Change::Create(Definition {
+                name: "UX".into(),
+                icon: "palette".into(),
+                base: agora_core::team::Role::Developer,
+                instructions: "Test keyboard access".into(),
+            }),
+        )
+        .unwrap();
+        let mut stored = json!({"team":team_json(&t,None).unwrap()});
+        assert_eq!(team_of(&stored).unwrap(), t);
+        stored["team"]["specialists"] = json!("ff");
+        assert!(team_of(&stored).is_none());
     }
 
     /// A team goes into the stored board and comes back as it was; a team at version 0 is not stored.

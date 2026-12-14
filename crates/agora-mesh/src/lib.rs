@@ -11,3 +11,4 @@ pub mod dispatch;
 pub mod flow_drive;
 pub mod flow_store;
 pub mod mcp;
+pub mod specialists;

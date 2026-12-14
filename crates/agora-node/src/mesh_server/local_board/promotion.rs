@@ -227,6 +227,15 @@ impl LocalBoards {
         // and the hub joins only Review projects). One with a team (a positive version, also with every role cleared) or a review
         // link hands over its frozen team and links with its cards (field 7, field 15), but only to a hub that agreed on `team.v1`
         // (t-2931 slice 3d-3): to another one the join waits here, so its cards never leave without the team and no link is dropped.
+        // ProjectTeam cannot carry specialist assignments. Keep the whole board
+        // here until both sides support a lossless handover.
+        if self
+            .teams
+            .get(project.as_str())
+            .is_some_and(|t| t.definitions().next().is_some())
+        {
+            return Err(invalid());
+        }
         let team = self
             .teams
             .get(project.as_str())
@@ -379,7 +388,13 @@ impl LocalBoards {
             .get(project.as_str())
             .filter(|team| team.version() > 0)
             .map(|team| crate::mesh_server::team_writer::project_team(project, &self.node, team));
-        if accepted && frozen_team != snapshot.team {
+        if accepted
+            && (frozen_team != snapshot.team
+                || self
+                    .teams
+                    .get(project.as_str())
+                    .is_some_and(|t| t.definitions().next().is_some()))
+        {
             return Err(invalid());
         }
         let (next, mut candidate) = {

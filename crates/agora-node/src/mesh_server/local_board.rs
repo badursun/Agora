@@ -51,6 +51,8 @@ const VERSION_5: u32 = 5;
 /// ADR-0163 Amendment A (t-6360): the store's version once a row holds a person-finished ownerless Done/Review card. A node that reads
 /// only [`VERSION_5`] sets the store aside instead of dropping it (and a release that reads it takes it back).
 const VERSION_6: u32 = 6;
+/// Project specialists (ADR-0185). Older readers must set the file aside.
+const VERSION_7: u32 = 7;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_TASKS: usize = 4096;
 /// Node-local board retention (G020 (b); decisions.md, the maintainer 2026-12-11; t-6162): a project keeps its newest this many
@@ -626,7 +628,7 @@ impl LocalBoards {
                         stored.review_off.is_subset(&stored.projects)
                             && !stored.tasks.iter().any(Row::has_transfer_state)
                     }
-                    VERSION_4 | VERSION_5 | VERSION_6 => {
+                    VERSION_4 | VERSION_5 | VERSION_6 | VERSION_7 => {
                         stored.review_off.is_subset(&stored.projects)
                     }
                     _ => false,
@@ -641,6 +643,14 @@ impl LocalBoards {
                 }
                 // A flow, likewise (ADR-0169), with what it has done.
                 if teams::any_flow(&boards.teams) && stored.version < VERSION_5 {
+                    return Err(invalid());
+                }
+                if (stored.version == VERSION_7)
+                    != boards
+                        .teams
+                        .values()
+                        .any(|t| t.definitions().next().is_some())
+                {
                     return Err(invalid());
                 }
                 boards.flows = flows::restore(stored.flows.clone(), &boards.teams)?;
@@ -1485,7 +1495,13 @@ impl LocalBoards {
     fn store_version(&self, rows: &[Row]) -> u32 {
         // With the team writer on, every write says version 2, so a version 1 store on disk only ever means one written before the
         // switch (whose cards' holders are unknown), never a board whose cards nobody held yet.
-        if rows.iter().any(Row::has_person_finish) {
+        if self
+            .teams
+            .values()
+            .any(|t| t.definitions().next().is_some())
+        {
+            VERSION_7
+        } else if rows.iter().any(Row::has_person_finish) {
             VERSION_6
         } else if teams::any_flow(&self.teams) {
             VERSION_5
@@ -2602,6 +2618,46 @@ mod tests {
             .unwrap()
             .task_claim(&c, review.as_str())
             .unwrap();
+    }
+
+    #[test]
+    fn specialists_survive_restart_and_block_lossy_handover() {
+        use agora_core::team::specialists::{Change, Definition};
+        let dir = fresh_dir("specialists");
+        let (mut board, mesh) = reopen(&dir);
+        board
+            .change_team(&mesh, "p", |t| {
+                t.apply_specialist(
+                    0,
+                    Change::Create(Definition {
+                        name: "UX".into(),
+                        icon: "palette".into(),
+                        base: agora_core::team::Role::Developer,
+                        instructions: "Test keyboard access".into(),
+                    }),
+                )
+            })
+            .unwrap();
+        let mut stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join(FILE)).unwrap()).unwrap();
+        assert_eq!(stored["version"], 7);
+        let (mut restored, mesh) = reopen(&dir);
+        assert_eq!(restored.team("p"), board.team("p"));
+        let request = agora_protocol::v1::BoardJoinV2 {
+            project_id: "p".into(),
+            transfer_id: vec![1; 16],
+        };
+        assert!(restored
+            .prepare_transfer(&request, [9; 32], true, &mesh, |_| Ok(None), |_, _| {}, 1)
+            .is_err());
+        assert_eq!(restored.board_state("p"), LocalTaskBoardState::Writable);
+        stored["teams"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("specialists");
+        std::fs::write(dir.join(FILE), serde_json::to_vec(&stored).unwrap()).unwrap();
+        let mut mesh = Mesh::new(Limits::default());
+        assert!(LocalBoards::open_with(&dir, "n", &["p".into()].into(), &mut mesh, true).is_err());
     }
 
     /// ADR-0155 decision 8: a team is written in the board's own file (version 2), answered only once durable, and read back at its
