@@ -51,11 +51,15 @@ try {
       for (const scheme of choice ? ['dark'] : ['dark', 'light']) {
         const tag = `${w}×${h} ${lang}${choice ? ` ${choice}` : ''} ${scheme}`;
         const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-        await ctx.addInitScript(([l, c, s]) => {
+        // Both tabs can pass their layout checks while a background task throws, even as the tab closes.
+        ctx.on('weberror', (event) => check(false, `${tag}: uncaught page error: ${event.error()}`));
+        await ctx.addInitScript(([l, c, s, origin]) => {
+          // Chromium also runs this on the initial about:blank document, which has no storage.
+          if (location.origin !== origin) return;
           localStorage.setItem('ui.language', l);
           localStorage.setItem('agora.attention.mode', 'off');
           if (c) { localStorage.setItem('agora.theme', s); localStorage.setItem('agora.theme.choice.v1', JSON.stringify({ dark: c, light: 'light' })); }
-        }, [lang, choice, scheme]);
+        }, [lang, choice, scheme, new URL(base).origin]);
         const page = await open(ctx, '#/');
         const bar = await page.$eval('.phone__bottom', (nav) => {
           const box = nav.getBoundingClientRect();
