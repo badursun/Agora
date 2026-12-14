@@ -153,10 +153,10 @@ takes no stage, t-5512, and the window's Blocked shows a card that waits on an u
 refines Q2):
 
 - `take` from `todo` picks an open card that waits on nothing and was not given back (no release reason), by the board's order
-  (higher priority, then older); `take` from `blocked` picks an open card given back (with a reason). A review task is never taken.
+  (higher priority, then older); `take` from `blocked` picks an open card an agent gave back (with a reason, not the flow's own park). A review task is never taken.
 - `move` to `todo` gives the card back open with no reason; `move` to `blocked`, and the Blocked of a used-up loop or of a card given
   back with nowhere set to go, give it back with the reason `blocked` (by `flow`) and tell the leader. A card the flow blocked is
-  therefore not taken again by `take todo`; the person, or a `take blocked`, picks it. A person's take-back clears the reason.
+  therefore not taken again by `take todo`, nor by `take blocked` (that takes the cards an agent gave back, never the flow's own park: t-7128, a flow that took from Blocked looped on a card the agent kept giving back); the person returns it. A person's take-back clears the reason.
 - `move` to `doing` is refused at enable: a card is Doing there only by a give.
 - A card in Review or Done is the person's: a `move` of one pauses its run (refused).
 

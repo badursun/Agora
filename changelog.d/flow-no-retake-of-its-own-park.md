@@ -1,0 +1,1 @@
+- A flow that takes from Blocked no longer takes again a card it parked itself; it waits until a person returns the card (t-7128).

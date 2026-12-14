@@ -812,7 +812,8 @@ impl Mesh {
 
     /// ADR-0169 (t-6003 Q9): the next card a flow's `take` picks on a machine's own board, by the board's order (higher priority, then
     /// older): open, not archived, not a review task, every dependency done, carrying `label` when one is named (as the window compares
-    /// labels: trimmed, without case), and given back (`blocked`: with a release reason) or not (`todo`: without one).
+    /// labels: trimmed, without case), and given back (`blocked`: with a release reason, but not one the flow itself parked, t-7128) or not
+    /// (`todo`: without one).
     pub fn flow_next_task(
         &self,
         project: &str,
@@ -848,7 +849,11 @@ impl Mesh {
             .filter(|(_, row)| {
                 let fields = row.fields.as_ref();
                 let reason = fields.is_some_and(|f| !f.release_reason.is_empty());
+                // t-7128: a card the flow itself parked (Blocked, by `flow`) is the person's to return: `take blocked` takes the cards
+                // an agent gave back, never the flow's own park, or a give that is given back again would be taken again at once.
+                let parked = fields.is_some_and(|f| f.released_by == Self::FLOW_RELEASER);
                 reason == given_back
+                    && !(given_back && parked)
                     && label.as_ref().is_none_or(|want| {
                         fields.is_some_and(|f| {
                             f.labels.iter().any(|l| l.trim().to_lowercase() == *want)
@@ -1037,6 +1042,54 @@ mod tests {
             depends_on: depends_on.iter().map(|id| (*id).into()).collect(),
             ..Default::default()
         })
+    }
+
+    /// t-7128, the maintainer's hub: a flow that takes from Blocked gave a stale card to an agent, the agent gave it back, the flow
+    /// parked it (Blocked, by `flow`) and took it again at once, round after round. The park is the person's to return; a card an agent
+    /// gave back is still taken once.
+    #[test]
+    fn a_take_from_blocked_does_not_retake_the_card_the_flow_parked() {
+        use crate::flow_drive::{decide, Decision, FlowRuntime, Reach, StepIn};
+        let mut mesh = Mesh::new(Limits::default());
+        let holder = agent(&mut mesh, "node/a");
+        let id = mesh
+            .edit_board("p", "owner", new_task("stale", &[]), 0)
+            .unwrap();
+        let flow = agora_core::flow::parse(
+            b"format = 1\nname = \"f\"\nslots = [\"developer\"]\n\n[[steps]]\nid = \"take\"\nkind = \"take\"\ncolumn = \"blocked\"\nnext = \"give\"\n\n[[steps]]\nid = \"give\"\nkind = \"give\"\nslot = \"developer\"\nnext = \"wait\"\n\n[[steps]]\nid = \"wait\"\nkind = \"wait\"\nfor = \"reported\"\nnext = \"take\"\n",
+        )
+        .unwrap();
+        let statement = agora_protocol::v1::FlowStatement::default();
+        let team = agora_core::team::TeamState::default();
+        let rt = FlowRuntime::enabled([1; 32]);
+        let step = StepIn {
+            project: "p",
+            flow: &flow,
+            statement: &statement,
+            sha256: [1; 32],
+            expires_at_ms: u64::MAX,
+            team: &team,
+            review_on: false,
+            reopen_reported: false,
+            reach: Reach::Anywhere,
+            now_ms: 1000,
+        };
+        let mut rid = || Some([7u8; 16]);
+        let mut decided = |mesh: &Mesh| {
+            let mut log = Vec::new();
+            let d = decide(&step, &rt, mesh, &mut rid, &mut log);
+            !matches!(d, Decision::Wait)
+        };
+        // To do: this flow takes only what was given back.
+        assert!(!decided(&mesh));
+        // An agent gave it back: taken.
+        mesh.task_claim(&holder, id.as_str()).unwrap();
+        mesh.give_back(&holder, id.as_str(), "stuck").unwrap();
+        assert!(decided(&mesh), "a card an agent gave back is taken");
+        // The flow parked it (the agent gave its give back again): not taken again by the flow until a person returns it.
+        mesh.flow_set_aside("p", id.as_str(), Some("blocked"))
+            .unwrap();
+        assert!(!decided(&mesh), "the flow's own park is not retaken");
     }
 
     fn archive(task: &TaskId, archived: bool) -> Edit {
@@ -1513,7 +1566,9 @@ mod tests {
             ..Default::default()
         };
         assert!(valid_agent_task_fields(&agent_card), "a hand-over takes it");
-        assert_eq!(mesh.flow_next_task("p", true, None), Some(high.clone()));
+        // t-7128: a card the flow itself parked is not taken again by `take blocked` either (that was a loop: take, give, the agent
+        // gives it back, the flow parks it, takes it again); a person's move or take-back is what returns it.
+        assert_eq!(mesh.flow_next_task("p", true, None), None);
         assert_eq!(mesh.flow_next_task("p", false, None), Some(low.clone()));
         // Moved to To do, it has no reason again.
         mesh.flow_set_aside("p", high.as_str(), None).unwrap();
