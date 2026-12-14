@@ -40,10 +40,11 @@
 //! - **"The agent keeps answering"** while the hub dies and a standby takes over (nodes are autonomous, invariant 1) is not asserted here;
 //!   it would need a project, a manifest and a repository on each node, which `takeover_drill.rs` (`full_takeover`) already has and
 //!   shows with its fake agent under load.
-//! - **A5** (a SIGSTOPped hub that wakes up, checks its lease and steps down) and **A2** (a hub cut from its standbys) need the *hub's*
-//!   lease clock scaled, a seam that is not built: the lease's 60 s window runs on the hub's monotonic clock (`lease_watch`), and A2
-//!   also needs a way to cut one process from the others on one host without root (a closed port cannot cut an established
-//!   replication connection). They stay unbuilt on the card (t-6793), with this reason, not faked.
+//! - **A5** (a SIGSTOPped hub) is the last test below, and it found that a paused hub is **not** taken over: see its doc. It needed no
+//!   hub clock seam. **A2** (a hub cut from its standbys) needs the *hub's* lease clock scaled, a seam that is not built: the lease's
+//!   60 s window runs on the hub's monotonic clock (`lease_watch`), and it also needs a way to cut one process from the others on one
+//!   host without root (a closed port cannot cut an established replication connection). It stays unbuilt on the card (t-6793), with
+//!   this reason, not faked.
 //! - The operating system's side of UDP 7446 (a firewall, Local Network, broadcast, the IPv6 group) is `vote_port_os.rs`, which the
 //!   Windows and macOS machines run.
 #![cfg(feature = "test-seams")]
@@ -510,6 +511,83 @@ fn a1_a_killed_hub_is_taken_over_by_exactly_one_standby() {
             .is_file(),
         "the record of epoch 2"
     );
+}
+
+/// Sends `signal` (`STOP`, `CONT`) to a process of the drill.
+fn signal(pid: u32, signal: &str) {
+    let ok = Command::new("kill")
+        .args([&format!("-{signal}"), &pid.to_string()])
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "kill -{signal} {pid}");
+}
+
+/// The last lines of a machine's standby log, for the failure message of a drill that waited for a takeover.
+fn standby_log_tail(m: &Machine) -> String {
+    let text = std::fs::read_to_string(m.home.join("logs").join("standby.log")).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(12)..].join("\n")
+}
+
+/// A5, a paused hub (ADR-0086 Amendment E, the plan's S8): the hub's process is stopped (SIGSTOP), as a wedged one is: its kernel still
+/// accepts connections and nothing answers them. The plan expected the standbys to take it over once the (scaled) silence and the
+/// candidate's wait had passed, and the hub to step down on SIGCONT. **Run on 2026-12-14 that does not happen, and this test pins what
+/// does:** the standbys' probe of the old hub's addresses (`takeovercmd::probe`) is a TCP connect, which a stopped process's kernel
+/// completes, so both standbys log `old_hub_answers` and never ask for a vote; no second hub starts, and the woken hub is still the hub
+/// (it is never superseded). That keeps the one-hub rule (no split brain) and leaves a wedged hub without a takeover: a decision for the maintainer (the probe
+/// could need an answer, not only a connection; the follow-up line is added with it). When it does, this test turns
+/// into the plan's A5 (a standby takes over; the hub steps down on SIGCONT) and A1 stays the control that a killed hub is taken over.
+#[test]
+#[ignore = "starts a hub, three nodes and two standbys; run by name under a scratch TMPDIR"]
+fn a5_a_paused_hub_is_not_taken_over_because_its_kernel_still_answers() {
+    let mut rig = Rig::new("a5");
+    rig.publish_part();
+    let hub_db = rig.hub_db();
+    for m in &rig.machines {
+        let copy = m.home.join("standby").join("standby.db");
+        wait(
+            "the part reaching the copy",
+            Duration::from_secs(60),
+            || {
+                max(&copy, "SELECT MAX(pos) FROM events")
+                    == max(&hub_db, "SELECT MAX(pos) FROM events")
+            },
+        );
+    }
+    let pid = rig.hub.as_ref().unwrap().0.id();
+    signal(pid, "STOP");
+    // A1 took over in about 12 s; four times that, with the hub stopped the whole time, and no standby has started one.
+    let end = Instant::now() + Duration::from_secs(50);
+    let mut refused = [false, false];
+    while Instant::now() < end && !(refused[0] && refused[1]) {
+        for (i, m) in rig.machines.iter().enumerate() {
+            refused[i] = standby_log_tail(m).contains("(old_hub_answers)");
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    std::thread::sleep(Duration::from_secs(10));
+    let logs: Vec<String> = rig.machines.iter().map(standby_log_tail).collect();
+    signal(pid, "CONT");
+    for (m, log) in rig.machines.iter().zip(&logs) {
+        assert!(
+            log.contains("(old_hub_answers)"),
+            "{} did not refuse for the old hub answering; its log:\n{log}",
+            m.name
+        );
+        assert!(
+            !m.home.join("hub").join("hub.db").exists(),
+            "{} took over a paused hub",
+            m.name
+        );
+    }
+    // The woken hub is still the hub: its process lives and no record of another epoch reached it.
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(
+        rig.hub.as_mut().unwrap().0.try_wait().unwrap().is_none(),
+        "the woken hub ended"
+    );
+    assert_eq!(audit_rows(&hub_db, "hub.superseded[epoch=2]"), 0);
 }
 
 /// How many audit rows of the hub at `db` have exactly this action.

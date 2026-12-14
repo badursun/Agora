@@ -218,7 +218,7 @@ Each gap below needs new protocol messages (schema, the maintainer's OK), and G1
   socket with a nonce of its own, the count) and `ask_for_votes` in `agora hub standby run`, with every refusal that can be known
   before the takeover runs checked first (`could_take_over` and `takeovercmd::auto_refusal`, which looks at the copy as the
   takeover does and probes the old hub); a won round is logged only. Open for S8's A5: a SIGSTOPped hub's kernel still accepts TCP,
-  so the probe finds it answering and no takeover starts.
+  so the probe finds it answering and no takeover starts (proven on real processes 2026-12-14, t-6793; a decision for the maintainer; the drill `a5_a_paused_hub_is_not_taken_over_because_its_kernel_still_answers` pins it).
   **S6b built:** a won round writes `<standby>/auto-takeover` and starts `agora hub takeover --from-standby --yes --old-hub NAME --auto`
   detached in a scope of its own (`agora_platform::detached_outlives_service`; proven on blackview 2026-12-10 against a
   `KillMode=control-group` user unit, as gmktec's `agora-standby` is); the takeover checks the file and every refusal before it stops the
