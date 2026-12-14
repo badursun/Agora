@@ -315,6 +315,12 @@ describe('Set up a flow (t-6005)', () => {
     expect(devWarn.textContent).toContain('Developer');
     expect(devWarn.textContent).toContain('Windows PC');
     expect(devWarn.textContent).toContain('flow = give_and_check');
+    const manage = devWarn.querySelector<HTMLButtonElement>('button')!;
+    expect(manage.textContent).toBe('Manage Windows PC');
+    act(() => manage.click());
+    const row = q('[data-flow-machine="give"]')!;
+    expect(row.querySelector('[aria-label="Flow permission"]')?.textContent).toContain('agora node flow give_and_check');
+    expect(document.activeElement).toBe(row.querySelector('button'));
     host.remove(); document.body.innerHTML = '';
 
     // Bound Reviewer on an off machine while Laptop has give_and_check: warns about Reviewer on Build server!
@@ -336,6 +342,7 @@ describe('Set up a flow (t-6005)', () => {
     const offWarn = q('[data-flow-machine-warn="off"]')!;
     expect(offWarn.textContent).toContain('policy file');
     expect(offWarn.textContent).toContain('flow = give');
+    expect(offWarn.querySelector('button')?.textContent).toBe('Manage Server');
     await openConfirm();
     expect(q('[data-flow-sign-warn="off"]')).not.toBeNull();
     expect(q('[data-flow-sign-machine="off"]')!.textContent).toContain('Server');

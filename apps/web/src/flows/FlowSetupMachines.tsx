@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { MachineFlowPermission } from '../components/MachineFlow';
 import { Button } from '../components/kit';
@@ -12,23 +12,49 @@ export const FLOW_MACHINE_CHOICE_KEY: Record<MachineFlowChoice, string> = {
   off: 'flow-machine-off',
 };
 
-export function FlowSetupMachines({ machines, owner }: { machines: readonly FlowMachine[]; owner: boolean }) {
+export interface FlowMachineWarning {
+  kind: 'off' | 'no-checks';
+  text: string;
+  targets: readonly string[];
+}
+
+export function FlowSetupMachines({ machines, owner, warning }: {
+  machines: readonly FlowMachine[];
+  owner: boolean;
+  warning?: FlowMachineWarning;
+}) {
   const [selected, setSelected] = useState<string>();
+  const rows = useRef(new Map<string, HTMLLIElement>());
   const panelId = useId();
-  return <ul className="m-0 grid list-none p-0">
-    {machines.map((machine) => {
-      const expanded = owner && selected === machine.id;
-      return <li key={machine.id} className="flow-row" data-flow-machine={machine.choice}>
-        <Icon name={machine.choice === 'off' ? 'shieldOff' : 'machine'} className="size-4 text-muted" />
-        <span className="grid min-w-0">
-          <span className="truncate">{visible(machine.name)}</span>
-          <span className="text-caption text-muted">{t(machine.online === false ? 'machine-flow-unavailable' : FLOW_MACHINE_CHOICE_KEY[machine.choice])}</span>
-        </span>
-        {owner && <Button size="sm" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
-          aria-label={t('machine-manage-name', { name: visible(machine.name) })}
-          onClick={() => setSelected(expanded ? undefined : machine.id)}>{t('shell-machine-manage')}</Button>}
-        {expanded && <div id={panelId} className="col-span-full min-w-0"><MachineFlowPermission machine={machine} owner /></div>}
-      </li>;
-    })}
-  </ul>;
+  const targets = owner ? machines.filter((machine) => warning?.targets.includes(machine.id)) : [];
+
+  return <>
+    {warning && <div className="flow-replace flex-col" data-flow-machine-warn={warning.kind}>
+      <p role="alert" className="m-0 flex items-start gap-2"><Icon name="warn" className="size-4 flex-none text-danger" />{warning.text}</p>
+      {targets.length > 0 && <div className="flex flex-wrap gap-2 ps-6">{targets.map((machine) =>
+        <Button key={machine.id} size="sm" onClick={() => {
+          setSelected(machine.id);
+          rows.current.get(machine.id)?.querySelector('button')?.focus();
+        }}>{t('machine-manage-name', { name: visible(machine.name) })}</Button>)}</div>}
+    </div>}
+    <ul className="m-0 grid list-none p-0">
+      {machines.map((machine) => {
+        const expanded = owner && selected === machine.id;
+        return <li key={machine.id} className="flow-row" data-flow-machine={machine.choice} ref={(row) => {
+          if (row) rows.current.set(machine.id, row);
+          else rows.current.delete(machine.id);
+        }}>
+          <Icon name={machine.choice === 'off' ? 'shieldOff' : 'machine'} className="size-4 text-muted" />
+          <span className="grid min-w-0">
+            <span className="truncate">{visible(machine.name)}</span>
+            <span className="text-caption text-muted">{t(machine.online === false ? 'machine-flow-unavailable' : FLOW_MACHINE_CHOICE_KEY[machine.choice])}</span>
+          </span>
+          {owner && <Button size="sm" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+            aria-label={t('machine-manage-name', { name: visible(machine.name) })}
+            onClick={() => setSelected(expanded ? undefined : machine.id)}>{t('shell-machine-manage')}</Button>}
+          {expanded && <div id={panelId} className="col-span-full min-w-0"><MachineFlowPermission machine={machine} owner /></div>}
+        </li>;
+      })}
+    </ul>
+  </>;
 }

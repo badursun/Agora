@@ -15,7 +15,7 @@ import { visible } from '../net/hidden';
 import { commandLine, slotWord, type Flow, type FlowBinding } from './flow';
 import { edgeAt, edgeKeysOf, type EdgePath } from './flowEdit';
 import { readFlow, type FlowError } from './flowRead';
-import { FlowSetupMachines, FLOW_MACHINE_CHOICE_KEY } from './FlowSetupMachines';
+import { FlowSetupMachines, FLOW_MACHINE_CHOICE_KEY, type FlowMachineWarning } from './FlowSetupMachines';
 import { FlowEditor } from './FlowEditor';
 import { PartRoleStart } from './PartRoleStart';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
@@ -160,11 +160,13 @@ function computeMachineWarning(
   bindings: readonly FlowBinding[],
   team: FlowTeam | undefined,
   machines: readonly { id: string; name: string; choice: MachineFlowChoice }[],
-): { kind: 'off' | 'no-checks'; text: string } | undefined {
+): FlowMachineWarning | undefined {
   const checks = flow ? flow.steps.flatMap((s, i) => (s.kind === 'check' ? [i + 1] : [])) : [];
-  if (machines.every((m) => m.choice === 'off')) {
-    return { kind: 'off', text: t('flow-setup-warn-no-machines') };
-  }
+  const soleMachine = machines.length === 1 ? [machines[0]!.id] : [];
+  // A named action must identify one visible machine even for bindings that only report a display name.
+  const targets = (matching: typeof machines) => matching
+    .filter((match) => !machines.some((machine) => machine.id !== match.id && machine.name === match.name))
+    .map((machine) => machine.id);
   const slots = flow?.slots ?? [];
   for (const slot of slots) {
     const b = bindings.find((x) => x.slot === slot);
@@ -172,14 +174,15 @@ function computeMachineWarning(
     if (ms.length > 0 && ms.every((m) => m.choice === 'off')) {
       return {
         kind: 'off',
+        targets: targets(ms),
         text: t('flow-setup-warn-part-off', { part: slotWord(slot), machines: ms.map((m) => visible(m.name)).join(', ') }),
       };
     }
   }
+  if (machines.every((m) => m.choice === 'off')) {
+    return { kind: 'off', targets: soleMachine, text: t('flow-setup-warn-no-machines') };
+  }
   if (checks.length > 0) {
-    if (machines.every((m) => m.choice !== 'give_and_check')) {
-      return { kind: 'no-checks', text: t('flow-setup-warn-no-checks', { steps: checks.join(', '), count: checks.length }) };
-    }
     const lastCheck = checks[checks.length - 1]! - 1;
     const checkSlots = new Set<string>();
     flow?.steps.forEach((s, i) => { if (s.kind === 'give' && i < lastCheck) checkSlots.add(s.slot); });
@@ -190,6 +193,7 @@ function computeMachineWarning(
       if (ms.length > 0 && ms.every((m) => m.choice !== 'give_and_check')) {
         return {
           kind: 'no-checks',
+          targets: targets(ms),
           text: t('flow-setup-warn-part-no-checks', {
             part: slotWord(slot),
             machines: ms.map((m) => visible(m.name)).join(', '),
@@ -198,6 +202,12 @@ function computeMachineWarning(
           }),
         };
       }
+    }
+    if (machines.every((m) => m.choice !== 'give_and_check')) {
+      return {
+        kind: 'no-checks', targets: soleMachine,
+        text: t('flow-setup-warn-no-checks', { steps: checks.join(', '), count: checks.length }),
+      };
     }
   }
   return undefined;
@@ -275,8 +285,6 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const givenSlots = new Set(flow?.steps.flatMap((s) => (s.kind === 'give' ? [s.slot] : [])) ?? partsFlow?.steps.flatMap((s) => (s.kind === 'give' ? [s.slot] : [])));
   const checks = flow ? flow.steps.flatMap((s, i) => (s.kind === 'check' ? [i + 1] : [])) : [];
   const machineWarning = computeMachineWarning(flow, bindings, team, machines);
-  const machineWarnKind = machineWarning?.kind;
-  const machineWarn = machineWarning?.text;
   // A flow that waits for the owner's review decision runs only on a board with Review (the writer refuses it otherwise).
   const asksReview = !!flow?.steps.some((s) => s.kind === 'ask' && s.on === 'review');
   // A setting of the project, not something waiting on the person: said in the neutral tone (amber only means "needs you", ADR-0102).
@@ -465,8 +473,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
               </fieldset>}
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted">{t('flow-machines-title')}</span>
-                {machineWarn && <p role="alert" className="flow-replace m-0" data-flow-machine-warn={machineWarnKind}><Icon name="warn" className="size-4 flex-none text-danger" />{machineWarn}</p>}
-                <FlowSetupMachines machines={machines} owner={source.owner(flowKey)} />
+                <FlowSetupMachines machines={machines} owner={source.owner(flowKey)} warning={machineWarning} />
                 <span className="text-caption text-muted">{t('flow-machines-own')}{checks.length > 0 && <> {t('flow-setup-checks-where', { steps: checks.join(', '), count: checks.length })}</>}</span>
               </div>
               <div className="grid gap-1">
