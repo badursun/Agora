@@ -150,3 +150,11 @@ describe('the scope a word signs', () => {
     expect(at(['codex'])).toBe(at(['codex']));
   });
 });
+
+it('signs the prompt domain, description and exact text and reads it back', async () => {
+  const item: ShareItemDef = { kind: 'system_prompt', name: 'parser', systemPrompt: {description: 'Review', text: 'Review syntax.\nReport issues.'} };
+  const expected = 'agora-share-item-content-v1\0' + '13:system_prompt6:parser6:Review29:Review syntax.\nReport issues.';
+  expect(new TextDecoder().decode(await contentBytes(item))).toBe(expected);
+  const items = sharedItemsOf({items: [{ name: item.name, kind: 3, signed: {item} }]});
+  expect(items[0]?.systemPrompt).toEqual(item.systemPrompt);
+});

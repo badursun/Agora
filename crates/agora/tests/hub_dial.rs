@@ -7456,6 +7456,7 @@ fn a_held_agents_shared_server_comes_back_after_its_node_restarts() {
             }],
             ..Default::default()
         }),
+        system_prompt: None,
         skill: None,
     };
     {
@@ -7798,6 +7799,7 @@ fn a_machine_uses_only_the_shared_items_a_device_it_trusts_signed() {
                     command: "npx".into(),
                     ..Default::default()
                 }),
+                system_prompt: None,
                 skill: None,
             },
         )
@@ -7810,6 +7812,7 @@ fn a_machine_uses_only_the_shared_items_a_device_it_trusts_signed() {
             name: "review-rules".into(),
             kind: v1::ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "how we review".into(),
                 files: vec![v1::SkillFile {

@@ -3421,11 +3421,11 @@ password-desc-set = Diğer makinelerdeki tarayıcılardan istenir. Değiştirmek
 password-state-set = Ayarlı
 password-state-unset = Ayarlı değil
 settings-shared = Ajanlarla paylaşılanlar
-shared-desc = Ajanlarınızın başlarken aldığı MCP sunucuları ve beceriler; bu cihaza güvenen her makinede. Bu cihaz imzalar.
+shared-desc = Bu cihaz kendisine güvenen makineler için sunucuları, becerileri ve sistem talimatlarını imzalar.
 shared-add = Ekle
 shared-count = { $count ->
-    [one] { $count } sunucu
-   *[other] { $count } sunucu
+    [one] { $count } öğe
+   *[other] { $count } öğe
 }
 shared-loading = Paylaşılanlar yükleniyor…
 # t-935: changed with the English text; needs a native read.
@@ -5522,3 +5522,7 @@ restart-skip = Bu ajan size sormadan komut çalıştıracak ve dosyaları deği�
 restart-unavailable = Yeniden başlatılamadı. Ajan başlat penceresinden makineyi ve konuşmayı kontrol edin.
 
 notice-agent-session_mismatch = Bir bildirim farklı bir konuşma belirtti. Kayıtlı konuşma değişmedi. Başka bir konuşma seçmek için ajan başlatırken önceki konuşmalar arasından seçim yapın.
+shared-prompt = Sistem talimatı
+shared-prompt-size = Sistem talimatı en fazla 8.192 bayt olabilir.
+shared-prompt-note = Yalnızca bu talimatla başlatılan ajanlar onu kullanır. İzinler değişmez.
+shared-prompt-hint = Bu ajan nasıl çalışmalı?

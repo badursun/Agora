@@ -323,6 +323,7 @@ mod tests {
                 command: command.into(),
                 ..Default::default()
             }),
+            system_prompt: None,
             skill: None,
         }
     }

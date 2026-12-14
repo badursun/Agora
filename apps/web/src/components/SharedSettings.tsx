@@ -23,7 +23,7 @@ export function knownKindChoices(known: ReturnType<typeof readKnown>): SharedKin
   return [...all.keys()].map((kind) => ({ kind, label: labels.get(kind) ?? kind })).sort((a, b) => a.label.localeCompare(b.label) || (a.kind < b.kind ? -1 : 1));
 }
 
-type Runs = 'program' | 'address' | 'skill';
+type Runs = 'program' | 'address' | 'skill' | 'prompt';
 interface Draft {
   name: string; runs: Runs; command: string; args: string; env: string; url: string; headers: string; projectId: string;
   // A skill: when an agent should use it, its instructions (the body of its SKILL.md), and the files beside it kept as they were.
@@ -52,14 +52,18 @@ export function skillInstructions(file: string): string {
 /** The item a draft describes, or the locale key of what is wrong with it. */
 export function draftItem(d: Draft): ShareItemDef | string {
   if (!validShareName(d.name)) return 'shared-check-name';
-  if (d.runs === 'skill') {
-    if (deviceName(d.name)) return 'shared-check-skill-name';
+  if (d.runs === 'skill' || d.runs === 'prompt') {
+    if (d.runs === 'skill' && deviceName(d.name)) return 'shared-check-skill-name';
     const description = d.description.trim();
     const instructions = d.instructions.replace(/\r\n?/g, '\n');
     if (!description || bytes(description) > MAX_DESCRIPTION || /[\u0000-\u001f\u007f-\u009f]/.test(description)) return 'shared-check-description';
     if (!instructions.trim()) return 'shared-check-instructions';
     // A file's text may hold line breaks and tabs, nothing else that does not show (the hub and every machine refuse it too).
     if (hasHidden(description) || hasHidden(instructions) || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(instructions)) return 'shared-check-hidden';
+    if (d.runs === 'prompt') {
+      if (bytes(instructions) > 8192) return 'shared-prompt-size';
+      return { name: d.name, kind: 'system_prompt', systemPrompt: { description, text: instructions } };
+    }
     const files = [{ path: 'SKILL.md', content: skillFile(d.name, description, instructions) }, ...d.otherFiles.filter((f) => f.path.toLowerCase() !== 'skill.md')];
     if (files.length > 64 || new Set(files.map((f) => f.path.toLowerCase())).size !== files.length) return 'shared-check-files';
     if (files.reduce((n, f) => n + bytes(f.content), 0) > MAX_SKILL_BYTES) return 'shared-check-size';
@@ -187,6 +191,11 @@ export function SharedSettings({ source, machineName, projects, canSign, kinds }
   const edit = (x: SharedItem) => {
     const m = x.mcp;
     setError(undefined);
+    if (x.kind === 'system_prompt') {
+      setDraft({ ...EMPTY, name: x.name, runs: 'prompt', projectId: x.scope.projectId, kinds: [...x.scope.kinds],
+        description: x.systemPrompt?.description ?? '', instructions: x.systemPrompt?.text ?? '' });
+      return;
+    }
     if (x.kind === 'skill') {
       const files = x.skill?.files ?? [];
       const main = files.find((f) => f.path.toLowerCase() === 'skill.md');
@@ -239,11 +248,12 @@ export function SharedSettings({ source, machineName, projects, canSign, kinds }
           <ul className="set-list" aria-label={t('settings-shared')}>
             {list.map((x) => (
               <li key={x.name} className="set-item">
-                <span className="set-os" aria-hidden><Icon name={x.kind === 'skill' ? 'think' : x.mcp?.url ? 'globe' : 'terminal'} className="size-4" /></span>
+                <span className="set-os" aria-hidden><Icon name={x.kind !== 'mcp_server' ? 'think' : x.mcp?.url ? 'globe' : 'terminal'} className="size-4" /></span>
                 <span className="set-item__main">
                   <span className="set-item__name"><bdi>{x.name}</bdi></span>
                   <span className="set-item__meta">
                     {x.mcp ? <span className="font-mono">{x.mcp.url || [x.mcp.command, ...x.mcp.args].join(' ')}</span>
+                      : x.systemPrompt ? <span>{t('shared-prompt')} · {x.systemPrompt.description} · <bdi>{x.hash.slice(0, 10)}</bdi></span>
                       : <span>{t('shared-kind-skill')}{x.skill?.description ? ` · ${x.skill.description}` : ''}</span>}
                     <span>{projectLabel(x.scope.projectId)}</span>
                     {x.scope.kinds.length > 0 && <span dir="auto">{t('shared-only-kinds', { kinds: x.scope.kinds.map(kindLabel).join(', ') })}</span>}
@@ -273,18 +283,18 @@ export function SharedSettings({ source, machineName, projects, canSign, kinds }
           <div className="set-form__row">
             <span className="set-form__label" id={field('runs')}>{t('shared-runs')}</span>
             <SegmentedControl labelledBy={field('runs')} value={draft.runs} onChange={(runs) => set({ runs })}
-              items={[{ value: 'program', label: t('shared-runs-program') }, { value: 'address', label: t('shared-runs-address') }, { value: 'skill', label: t('shared-runs-skill') }]} />
+              items={[{ value: 'program', label: t('shared-runs-program') }, { value: 'address', label: t('shared-runs-address') }, { value: 'skill', label: t('shared-runs-skill') }, { value: 'prompt', label: t('shared-prompt') }]} />
           </div>
-          {draft.runs === 'skill' ? <>
+          {draft.runs === 'skill' || draft.runs === 'prompt' ? <>
             <div className="set-form__row">
               <label htmlFor={field('description')} className="set-form__label">{t('shared-description')}</label>
               <input id={field('description')} value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder={t('shared-description-hint')} autoComplete="off" maxLength={MAX_DESCRIPTION} />
             </div>
             <div className="set-form__row">
               <label htmlFor={field('instructions')} className="set-form__label">{t('shared-instructions')}</label>
-              <textarea id={field('instructions')} rows={8} value={draft.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder={t('shared-instructions-hint')} spellCheck={false} />
+              <textarea id={field('instructions')} rows={8} value={draft.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder={t(draft.runs === 'prompt' ? 'shared-prompt-hint' : 'shared-instructions-hint')} spellCheck={false} />
             </div>
-            <div className="set-form__row" data-skill-files="">
+            {draft.runs === 'prompt' ? <p className="m-0 px-4 py-2 text-muted">{t('shared-prompt-note')}</p> : <div className="set-form__row" data-skill-files="">
               <span className="set-form__label" id={field('files')}>{t('shared-skill-files')}</span>
               <div className="grid min-w-0 gap-2" role="group" aria-labelledby={field('files')}>
                 {draft.otherFiles.length > 0 && <ul className="m-0 grid list-none gap-1 p-0">
@@ -304,7 +314,7 @@ export function SharedSettings({ source, machineName, projects, canSign, kinds }
                 </div>
                 {fileNote && <p role="status" className="set-item__note m-0" dir="auto">{t(fileNote.key, { name: fileNote.name })}</p>}
               </div>
-            </div>
+            </div>}
           </> : draft.runs === 'program' ? <>
             <div className="set-form__row">
               <label htmlFor={field('command')} className="set-form__label">{t('shared-command')}</label>

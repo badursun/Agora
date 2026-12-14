@@ -127,6 +127,12 @@ describe('Settings → Shared', () => {
 
 describe('draftItem', () => {
   const base = { name: 'x', runs: 'program' as const, command: 'npx', args: '', env: '', url: '', headers: '', projectId: '', description: '', instructions: '', otherFiles: [], kinds: [] as string[] };
+  it('keeps a prompt separate from skill files and bounds its signed UTF-8 bytes', () => {
+    const prompt = { ...base, runs: 'prompt' as const, description: 'Review', instructions: 'Review syntax.' };
+    expect(draftItem(prompt)).toEqual({ name: 'x', kind: 'system_prompt', systemPrompt: { description: 'Review', text: 'Review syntax.' } });
+    expect(draftItem({ ...prompt, instructions: 'é'.repeat(4097) })).toBe('shared-prompt-size');
+    expect(draftItem({ ...prompt, instructions: 'one\u202etwo' })).toBe('shared-check-hidden');
+  });
   it('keeps a secret off the command line and an address to https', () => {
     expect(draftItem({ ...base, args: '--token={secret:t}' })).toBe('shared-check-args-secret');
     expect(draftItem({ ...base, command: 'rm\u202e -rf' })).toBe('shared-check-hidden');

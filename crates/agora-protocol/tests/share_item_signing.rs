@@ -233,6 +233,7 @@ fn item_of(v: &Value) -> agora_protocol::v1::ShareItem {
                 url: s(m, "url").into(),
                 headers: values(&m["headers"]),
             }),
+            system_prompt: None,
             skill: None,
         }
     } else {
@@ -241,6 +242,7 @@ fn item_of(v: &Value) -> agora_protocol::v1::ShareItem {
             name: s(v, "name").into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(SkillDef {
                 description: s(k, "description").into(),
                 files: k["files"]

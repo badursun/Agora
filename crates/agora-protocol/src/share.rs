@@ -69,6 +69,7 @@ fn kind_word(kind: i32) -> &'static str {
     match ShareItemKind::try_from(kind) {
         Ok(ShareItemKind::McpServer) => "mcp_server",
         Ok(ShareItemKind::Skill) => "skill",
+        Ok(ShareItemKind::SystemPrompt) => "system_prompt",
         _ => "",
     }
 }
@@ -96,6 +97,12 @@ pub fn content_bytes(item: &ShareItem, file_hash: impl Fn(&[u8]) -> String) -> V
             field(&mut out, sorted(&m.env).as_bytes());
             field(&mut out, m.url.as_bytes());
             field(&mut out, sorted(&m.headers).as_bytes());
+        }
+        Ok(ShareItemKind::SystemPrompt) => {
+            if let Some(p) = &item.system_prompt {
+                field(&mut out, p.description.as_bytes());
+                field(&mut out, p.text.as_bytes());
+            }
         }
         Ok(ShareItemKind::Skill) => {
             let s = item.skill.clone().unwrap_or_default();
@@ -154,10 +161,28 @@ pub fn check_item(item: &ShareItem) -> Result<(), &'static str> {
         return Err("name");
     }
     match ShareItemKind::try_from(item.kind) {
-        Ok(ShareItemKind::McpServer) if item.skill.is_none() => {
+        Ok(ShareItemKind::McpServer) if item.skill.is_none() && item.system_prompt.is_none() => {
             check_mcp(item.mcp.as_ref().ok_or("mcp")?)
         }
-        Ok(ShareItemKind::Skill) if item.mcp.is_none() => {
+        Ok(ShareItemKind::SystemPrompt) if item.mcp.is_none() && item.skill.is_none() => {
+            let p = item.system_prompt.as_ref().ok_or("system_prompt")?;
+            if p.description.trim().is_empty()
+                || p.description.len() > 512
+                || p.description.chars().any(char::is_control)
+            {
+                return Err("description");
+            }
+            if p.text.trim().is_empty()
+                || p.text.len() > 8192
+                || p.text
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+            {
+                return Err("system_prompt");
+            }
+            Ok(())
+        }
+        Ok(ShareItemKind::Skill) if item.mcp.is_none() && item.system_prompt.is_none() => {
             // A skill's name is its folder on every machine.
             if !portable_part(&item.name) {
                 return Err("name");
@@ -350,6 +375,11 @@ pub fn check_item_shown(item: &ShareItem, hidden: fn(char) -> bool) -> Result<()
             return Err("url");
         }
     }
+    if let Some(p) = &item.system_prompt {
+        if line(&p.description) || text(&p.text) {
+            return Err("system_prompt");
+        }
+    }
     if let Some(sk) = &item.skill {
         if text(&sk.description) {
             return Err("description");
@@ -391,6 +421,7 @@ mod tests {
                 url: url.into(),
                 ..Default::default()
             }),
+            system_prompt: None,
             skill: None,
         }
     }
@@ -462,6 +493,7 @@ mod tests {
             name: "review".into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(SkillDef {
                 description: "d".into(),
                 files: paths
@@ -473,6 +505,28 @@ mod tests {
                     .collect(),
             }),
         }
+    }
+
+    #[test]
+    fn prompt_is_signed_as_text_and_never_a_skill_or_server() {
+        let mut item = ShareItem {
+            name: "parser".into(),
+            kind: ShareItemKind::SystemPrompt as i32,
+            system_prompt: Some(Box::new(crate::v1::SystemPromptDef {
+                description: "Review".into(),
+                text: "Review syntax.\nReport issues.".into(),
+            })),
+            ..Default::default()
+        };
+        assert_eq!(check_item(&item), Ok(()));
+        let before = content_bytes(&item, |_| unreachable!());
+        item.system_prompt.as_mut().unwrap().text.push('!');
+        assert_ne!(before, content_bytes(&item, |_| unreachable!()));
+        item.skill = Some(Default::default());
+        assert_eq!(check_item(&item), Err("kind"));
+        item.skill = None;
+        item.system_prompt.as_mut().unwrap().text = "é".repeat(4097);
+        assert!(check_item(&item).is_err());
     }
 
     #[test]

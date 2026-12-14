@@ -238,7 +238,7 @@ pub fn covers(scope: &v1::ShareScope, project: &str, kind: &str) -> bool {
 
 enum FromLink {
     Listed(Result<Vec<ShareItemInfo>, String>),
-    Got(String, String, Result<Box<ShareItemSigned>, String>),
+    Got(String, String, u64, Result<Box<ShareItemSigned>, String>),
 }
 
 #[derive(Default)]
@@ -248,10 +248,10 @@ struct State {
     used: BTreeMap<String, ShareItemSigned>,
     /// The newest `issued_ms` seen for each name (kept on disk; never goes back).
     newest: BTreeMap<String, u64>,
-    /// `(name, hash)` refused already (said once each).
-    refused: BTreeSet<(String, String)>,
-    /// `(name, hash)` being fetched.
-    asking: BTreeSet<(String, String)>,
+    /// Latest refused revision per content digest. A new scope can reuse the digest.
+    refused: BTreeMap<(String, String), u64>,
+    /// Latest revision being fetched for a name and digest.
+    asking: BTreeMap<(String, String), u64>,
     next_poll: Option<Instant>,
     /// The hub's list was read since this node started: what is in use is the hub's current word (ADR-0133 decision 3).
     listed: bool,
@@ -266,7 +266,7 @@ impl State {
     fn replaced(&self, w: &ShareItemSigned) -> bool {
         self.listed_versions
             .get(&w.name)
-            .is_some_and(|(hash, issued)| *hash != w.item_hash && *issued > w.issued_ms)
+            .is_some_and(|(_, issued)| *issued > w.issued_ms)
     }
 }
 
@@ -945,7 +945,9 @@ impl SharedItems {
         st.used
             .values()
             .filter(|w| {
-                w.item.is_some()
+                w.item
+                    .as_ref()
+                    .is_some_and(|item| item.system_prompt.is_none())
                     && !st.replaced(w)
                     && covers(&w.scope.clone().unwrap_or_default(), project, kind)
             })
@@ -1010,9 +1012,10 @@ impl SharedItems {
                 };
                 if let Some((code, reason)) = refusal {
                     let mut st = self.st();
-                    if st
-                        .refused
-                        .insert((w.name.clone(), format!("{}#{reason}", w.item_hash)))
+                    if st.refused.insert(
+                        (w.name.clone(), format!("{}#{reason}", w.item_hash)),
+                        w.issued_ms,
+                    ) != Some(w.issued_ms)
                     {
                         self.out.lock().unwrap_or_else(|e| e.into_inner()).push(
                             Body::ShareItemRefused(v1::ShareItemRefused {
@@ -1187,9 +1190,10 @@ impl SharedItems {
     /// Says once per version and reason that this node does not give `w` to its agents.
     fn say_refused(&self, w: &ShareItemSigned, code: &str, reason: &str) {
         let mut st = self.st();
-        if st
-            .refused
-            .insert((w.name.clone(), format!("{}#{reason}", w.item_hash)))
+        if st.refused.insert(
+            (w.name.clone(), format!("{}#{reason}", w.item_hash)),
+            w.issued_ms,
+        ) != Some(w.issued_ms)
         {
             self.out
                 .lock()
@@ -2256,8 +2260,15 @@ impl SharedItems {
                     let mut st = self.st();
                     st.next_poll = Some(st.next_poll.map_or(now + RETRY, |t| t.min(now + RETRY)));
                 }
-                FromLink::Got(name, hash, r) => {
-                    self.st().asking.remove(&(name.clone(), hash));
+                FromLink::Got(name, hash, issued, r) => {
+                    let key = (name.clone(), hash);
+                    {
+                        let mut st = self.st();
+                        if st.asking.get(&key) != Some(&issued) {
+                            continue;
+                        }
+                        st.asking.remove(&key);
+                    }
                     if let Ok(w) = r {
                         if w.name == name {
                             self.take(*w);
@@ -2326,24 +2337,24 @@ impl SharedItems {
                 let in_use = st
                     .used
                     .get(&i.name)
-                    .is_some_and(|w| w.item_hash == i.item_hash);
+                    .is_some_and(|w| w.item_hash == i.item_hash && w.issued_ms == i.issued_ms);
                 let older = st.newest.get(&i.name).is_some_and(|n| *n > i.issued_ms);
                 if in_use
                     || older
                     || !valid_name(&i.name, 64)
-                    || st.refused.contains(&key)
-                    || st.asking.contains(&key)
+                    || st.refused.get(&key) == Some(&i.issued_ms)
+                    || st.asking.get(&key) == Some(&i.issued_ms)
                 {
                     continue;
                 }
-                st.asking.insert(key);
-                fetch.push((i.name.clone(), i.item_hash.clone()));
+                st.asking.insert(key, i.issued_ms);
+                fetch.push((i.name.clone(), i.item_hash.clone(), i.issued_ms));
             }
         }
         let Some(link) = link else {
             return;
         };
-        for (name, hash) in fetch {
+        for (name, hash, issued) in fetch {
             let back = Arc::clone(&self.from_link);
             let (n, h) = (name.clone(), hash.clone());
             link.request(
@@ -2362,7 +2373,7 @@ impl SharedItems {
                     });
                     back.lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .push(FromLink::Got(n, h, r));
+                        .push(FromLink::Got(n, h, issued, r));
                 }),
             );
         }
@@ -2400,7 +2411,7 @@ impl SharedItems {
                     reason: reason.to_string(),
                 }));
             // Said once: a later list naming the same version does not fetch it again.
-            st.refused.insert((w.name, w.item_hash));
+            st.refused.insert((w.name, w.item_hash), w.issued_ms);
         }
     }
 
@@ -2440,7 +2451,11 @@ impl SharedItems {
                     st.used.remove(&w.name);
                     let _ = std::fs::remove_file(self.dir.join(format!("{}.pb", w.name)));
                 }
-                if st.refused.insert((w.name.clone(), w.item_hash.clone())) {
+                if st
+                    .refused
+                    .insert((w.name.clone(), w.item_hash.clone()), w.issued_ms)
+                    != Some(w.issued_ms)
+                {
                     self.out.lock().unwrap_or_else(|e| e.into_inner()).push(
                         Body::ShareItemRefused(v1::ShareItemRefused {
                             node_id: self.node_id.clone(),
@@ -2475,6 +2490,7 @@ mod tests {
                 url: url.into(),
                 ..Default::default()
             }),
+            system_prompt: None,
             skill: None,
         }
     }
@@ -2807,6 +2823,7 @@ mod tests {
             name: "agora-mesh".into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "rules".into(),
                 files: vec![v1::SkillFile {
@@ -3100,6 +3117,7 @@ mod tests {
             name: name.into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "rules".into(),
                 files: vec![v1::SkillFile {
@@ -3162,6 +3180,7 @@ mod tests {
             name: "review".into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "rules".into(),
                 files: vec![v1::SkillFile {
@@ -3296,6 +3315,7 @@ mod tests {
                 name: "review".into(),
                 kind: ShareItemKind::Skill as i32,
                 mcp: None,
+                system_prompt: None,
                 skill: Some(v1::SkillDef {
                     description: "rules".into(),
                     files: vec![v1::SkillFile {
@@ -3341,6 +3361,7 @@ mod tests {
             name: name.into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "rules".into(),
                 files: vec![v1::SkillFile {
@@ -3398,6 +3419,7 @@ mod tests {
             name: name.into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "the review rules".into(),
                 files: files
@@ -3512,6 +3534,7 @@ mod tests {
             name: "review".into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "rules".into(),
                 files: vec![v1::SkillFile {
@@ -3564,6 +3587,7 @@ mod tests {
             name: name.into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "rules".into(),
                 files: vec![
@@ -3724,6 +3748,7 @@ mod tests {
             name: "review".into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "x".into(),
                 files: vec![v1::SkillFile {
@@ -4306,6 +4331,40 @@ mod tests {
     /// new launch nor granted to a binding, and a running server of it is told to close, also before the newer one is fetched (or when
     /// it is refused). An older version listed changes nothing.
     #[test]
+    fn a_scope_change_with_unchanged_content_replaces_the_previous_revision() {
+        let d = temp("scope-only");
+        let s = open(&d, SharePolicy::default());
+        let server = item("same", "npx", "");
+        let hash = item_hash(&server);
+        s.take(word(
+            "same",
+            Some(server.clone()),
+            10,
+            ShareScope::default(),
+        ));
+        assert_eq!(s.for_launch("other", "k").len(), 1);
+        s.listed(vec![ShareItemInfo {
+            name: "same".into(),
+            item_hash: hash.clone(),
+            issued_ms: 20,
+            ..Default::default()
+        }]);
+        assert!(s.for_launch("other", "k").is_empty());
+        assert_eq!(s.st().asking.get(&("same".into(), hash)), Some(&20));
+        s.take(word(
+            "same",
+            Some(server),
+            20,
+            ShareScope {
+                project_id: "only".into(),
+                kinds: vec![],
+            },
+        ));
+        assert!(s.for_launch("other", "k").is_empty());
+        assert_eq!(s.for_launch("only", "k").len(), 1);
+    }
+
+    #[test]
     fn a_version_the_hub_replaced_is_no_longer_given_or_granted() {
         let d = temp("replaced");
         let s = open(
@@ -4362,6 +4421,7 @@ mod tests {
             name: name.into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "rules".into(),
                 files: vec![v1::SkillFile {
@@ -4543,6 +4603,7 @@ mod tests {
             name: name.into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "rules".into(),
                 files: vec![v1::SkillFile {
@@ -4660,6 +4721,7 @@ mod tests {
             name: name.into(),
             kind: ShareItemKind::Skill as i32,
             mcp: None,
+            system_prompt: None,
             skill: Some(v1::SkillDef {
                 description: "rules".into(),
                 files: vec![v1::SkillFile {

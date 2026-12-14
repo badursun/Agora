@@ -4,11 +4,11 @@
 import { signedList, signedPairs, toHex, type Device } from './approval';
 import { hasHidden, visible } from './hidden';
 
-export type ShareKind = 'mcp_server' | 'skill';
+export type ShareKind = 'mcp_server' | 'skill' | 'system_prompt';
 export interface ShareValue { name: string; value: string }
 export interface McpServer { command: string; args: string[]; env: ShareValue[]; url: string; headers: ShareValue[] }
 export interface SkillFileDef { path: string; content: string }
-export interface ShareItemDef { name: string; kind: ShareKind; mcp?: McpServer; skill?: { description: string; files: SkillFileDef[] } }
+export interface ShareItemDef { name: string; kind: ShareKind; systemPrompt?: {description: string; text: string}; mcp?: McpServer; skill?: { description: string; files: SkillFileDef[] } }
 export interface ShareScopeDef { projectId: string; kinds: string[] }
 
 const enc = new TextEncoder();
@@ -30,6 +30,8 @@ export async function contentBytes(item: ShareItemDef, subtle: SubtleCrypto = cr
     const m = item.mcp ?? { command: '', args: [], env: [], url: '', headers: [] };
     const pairs = (v: ShareValue[]) => signedPairs([...v].sort(byName).map((x) => [x.name, x.value] as const));
     out.push(...field(m.command), ...field(signedList(m.args)), ...field(pairs(m.env)), ...field(m.url), ...field(pairs(m.headers)));
+  } else if (item.kind === 'system_prompt') {
+    out.push(...field(item.systemPrompt?.description ?? ''), ...field(item.systemPrompt?.text ?? ''));
   } else {
     const s = item.skill ?? { description: '', files: [] };
     const files = await Promise.all(s.files.map(async (f) => [f.path, await sha256Hex(enc.encode(f.content), subtle)] as const));
@@ -67,6 +69,7 @@ export async function signShareWord(device: Device, name: string, item: ShareIte
 
 /** The item as the protocol carries it (`ShareItem`; kind 1 an MCP server, 2 a skill). */
 export function wireItem(item: ShareItemDef): Record<string, unknown> {
+  if (item.kind === 'system_prompt') return { name: item.name, kind: 3, systemPrompt: item.systemPrompt };
   return item.kind === 'mcp_server'
     ? { name: item.name, kind: 1, mcp: item.mcp }
     : { name: item.name, kind: 2, skill: { description: item.skill?.description ?? '', files: (item.skill?.files ?? []).map((f) => ({ path: f.path, content: enc.encode(f.content) })) } };
@@ -79,7 +82,7 @@ export const namesSecret = (v: string) => v.includes('{secret:');
 export interface SharedRefusal { node: string; code: string; reason: string }
 /** One item as the hub lists it for the owner, with its content (an MCP server's program or address). */
 export interface SharedItem {
-  name: string; kind: ShareKind; hash: string; scope: ShareScopeDef; issuedMs: number; signer: string; mcp?: McpServer; refused: SharedRefusal[];
+  name: string; kind: ShareKind; systemPrompt?: {description: string; text: string}; hash: string; scope: ShareScopeDef; issuedMs: number; signer: string; mcp?: McpServer; refused: SharedRefusal[];
   skill?: { description: string; files: SkillFileDef[] };
 }
 /** Where Settings → Shared reads and writes: the hub, through this window's connection, signing with this device. A failure is the
@@ -103,7 +106,7 @@ const textOf = (v: unknown): string => {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch { return ''; }
 };
-const kindOf = (v: unknown): ShareKind | undefined => (v === 1 || v === 'SHARE_ITEM_KIND_MCP_SERVER' ? 'mcp_server' : v === 2 || v === 'SHARE_ITEM_KIND_SKILL' ? 'skill' : undefined);
+const kindOf = (v: unknown): ShareKind | undefined => (v === 1 || v === 'SHARE_ITEM_KIND_MCP_SERVER' ? 'mcp_server' : v === 2 || v === 'SHARE_ITEM_KIND_SKILL' ? 'skill' : v === 3 || v === 'SHARE_ITEM_KIND_SYSTEM_PROMPT' ? 'system_prompt' : undefined);
 
 /** The items of a `ShareItemListResult` (content asked for), by name; one the window cannot read is left out. */
 export function sharedItemsOf(result: unknown): SharedItem[] {
@@ -117,12 +120,14 @@ export function sharedItemsOf(result: unknown): SharedItem[] {
     const scope = obj(i.scope);
     const m = obj(obj(obj(i.signed).item).mcp);
     const sk = obj(obj(obj(i.signed).item).skill);
+    const prompt = obj(obj(obj(i.signed).item).systemPrompt);
     out.push({
       name: i.name, kind, hash: str(i.itemHash), issuedMs: num(i.issuedMs), signer: str(i.signerDeviceId),
       scope: { projectId: str(scope.projectId), kinds: Array.isArray(scope.kinds) ? scope.kinds.filter((k): k is string => typeof k === 'string') : [] },
       mcp: kind === 'mcp_server' && (m.command || m.url)
         ? { command: str(m.command), args: Array.isArray(m.args) ? m.args.map(str) : [], env: values(m.env), url: str(m.url), headers: values(m.headers) }
         : undefined,
+      ...(kind === 'system_prompt' ? {systemPrompt: {description: str(prompt.description), text: str(prompt.text)}} : {}),
       skill: kind === 'skill' && Array.isArray(sk.files)
         ? { description: str(sk.description), files: sk.files.map((f) => ({ path: str(obj(f).path), content: textOf(obj(f).content) })) }
         : undefined,

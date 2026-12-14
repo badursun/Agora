@@ -636,6 +636,7 @@ async fn the_owner_publishes_lists_and_removes_a_shared_item_with_a_signed_word(
             args: vec!["-y".into(), "@example/db-mcp".into()],
             ..Default::default()
         }),
+        system_prompt: None,
         skill: None,
     };
     let hash = agora_hub::shares::item_hash(&item);

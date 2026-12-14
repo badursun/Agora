@@ -3073,7 +3073,12 @@ paths must be written as themselves on every machine: never a Windows device nam
 `lpt0`-`lpt9`, any case, with or without an extension) and never ending in `.`; the hub refuses such a publish (`name`, `files`) and
 a node refuses such an item it is given.
 
-- **Messages** (`schema/agora/v1/share.proto`): `ShareItem { name, kind, mcp | skill }` (an MCP server is a program `command`/`args`/`env`
+- ADR-0182 adds kind 3, `system_prompt`, with exactly one `SystemPromptDef`. The content hash uses the existing
+  framing with fields `system_prompt`, name, single-line description (1–512 UTF-8 bytes) and exact text (1–8192 bytes).
+  Neither field may be blank. The same hidden-character checks apply. The device signs the digest, scope and revision
+  timestamp as for every shared item. A matching scope alone never applies a prompt or consumes a skill or server slot.
+  An older implementation cannot validate the kind and refuses it.
+- **Messages** (`schema/agora/v1/share.proto`): `ShareItem { name, kind, mcp | skill | system_prompt }` (an MCP server is a program `command`/`args`/`env`
   or a remote `url`/`headers`; secrets as `{secret:NAME}`; a skill is a description and its text files), `ShareScope { project_id,
   kinds }`, and the owner's signed word `ShareItemSigned { item?, scope, issued_ms, item_hash, signer_device_id, signature, name }` (no
   item: a removal of `name`; for a publish `name` is `item.name`). Commands `ShareItemPublish` (127), `ShareItemList` (128), `ShareItemRemove` (129) are the hub's (publish and remove owner

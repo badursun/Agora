@@ -11,6 +11,7 @@ enum ShareItemKind {
   SHARE_ITEM_KIND_UNSPECIFIED = 0;
   SHARE_ITEM_KIND_MCP_SERVER = 1;
   SHARE_ITEM_KIND_SKILL = 2;
+  SHARE_ITEM_KIND_SYSTEM_PROMPT = 3;
 }
 
 // One environment variable or header of an MCP server. A secret is written as a reference, `{secret:NAME}`, filled on each node from
@@ -42,11 +43,18 @@ message SkillDef {
 }
 
 // What is shared. `name` is `[a-z0-9-]`, at most 64; a change is a new version of the same name.
+// ADR-0182. Never injected by scope alone. Requires an explicit signed choice.
+message SystemPromptDef {
+  string description = 1;
+  string text = 2;
+}
+
 message ShareItem {
   string name = 1;
   ShareItemKind kind = 2;
   McpServerDef mcp = 3;
   SkillDef skill = 4;
+  SystemPromptDef system_prompt = 5;
 }
 
 // Who gets it: every project (empty `project_id`) or one; every kind (empty `kinds`) or only those listed.

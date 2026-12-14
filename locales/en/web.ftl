@@ -3567,11 +3567,11 @@ password-desc-set = Asked from browsers on other machines. Changing it signs out
 password-state-set = Set
 password-state-unset = Not set
 settings-shared = Shared with agents
-shared-desc = MCP servers and skills your agents get when they start, on every machine that trusts this device. Signed by this device.
+shared-desc = This device signs servers, skills and system prompts for machines that trust it.
 shared-add = Add
 shared-count = { $count ->
-    [one] { $count } server
-   *[other] { $count } servers
+    [one] { $count } item
+   *[other] { $count } items
 }
 shared-loading = Loading what is shared…
 shared-load-failed = Your Agora did not answer. Try again once the connection is back.
@@ -5773,3 +5773,7 @@ restart-skip = This agent will run commands and change files without asking you 
 restart-unavailable = Could not start again. Check the machine and conversation in Start an agent.
 
 notice-agent-session_mismatch = A report named a different conversation. The saved conversation is unchanged. To choose another, use Continue one when starting an agent.
+shared-prompt = System prompt
+shared-prompt-size = Use at most 8,192 bytes for the system prompt.
+shared-prompt-note = Only agents started with this prompt use it. It does not change permissions.
+shared-prompt-hint = How should this agent work?
