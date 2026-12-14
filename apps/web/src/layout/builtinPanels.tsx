@@ -1,3 +1,5 @@
+import { TerminalSurface } from '../components/TerminalSurface';
+import { TerminalHistory } from '../components/TerminalHistory';
 // The built-in panels (ADR-0068 rung 3): the registry's facts (panels.ts) with each panel's drawing. A drawing sees only the context
 // the window gives its pane and acts only through that context's actions; the window draws the pane bar around it.
 import { Fragment, Suspense, useEffect, useState, type ReactNode } from 'react';
@@ -79,6 +81,7 @@ function agentView(ctx: PanelContext, a: AgentTileModel, asChat = false): ReactN
   const { loadDiff, loadHistory, filesOf, chatOf, helperGrants } = ctx.sources;
   const { answers: banners, resolve: onResolve, openTool, history, review, browse, showChanges, showMessages, dismiss, forget, resume, start: onStart, sendPrompt, chooseOption, revokeGrant, removeWorkspaceOf } = ctx.actions;
   const { terminal } = ctx;
+  const terminalSource = a.terminal !== false && !a.closed ? terminal?.() : undefined;
 
   // What a chat agent waits on, pinned above its composer (a terminal agent's requests are a bar under its header).
   const pinnedAsks = (agentId: string) => {
@@ -140,12 +143,15 @@ function agentView(ctx: PanelContext, a: AgentTileModel, asChat = false): ReactN
         resumeError={resumeError?.id === a.id ? resumeError.code : undefined} /> : <>
         {/* t-4420: the agent's screen is framed under the head card (app.css `.agent-screen`). */}
         <div className="pane agent-screen min-h-0 flex-1 p-1.5" data-agent-screen="">
-        {a.terminal === false ? <PromptBox key={a.id} agent={a} stale={ctx.state.link !== 'live'} send={sendPrompt} source={chatOf?.(a)} choose={chooseOption} onReview={loadDiff ? () => review(a.id) : undefined} approvals={pinnedAsks(a.id)} />
+        <TerminalSurface key={a.id} source={terminalSource} reading={asChat}>
+          {a.terminal === false ? <PromptBox key={a.id} agent={a} stale={ctx.state.link !== 'live'} send={sendPrompt} source={chatOf?.(a)} choose={chooseOption} onReview={loadDiff ? () => review(a.id) : undefined} approvals={pinnedAsks(a.id)} />
+          : asChat && !ctx.actions.transcript?.(a) && terminalSource ? <TerminalHistory key={a.id} source={terminalSource} />
           : asChat ? <PromptBox key={`${a.id}:chat`} agent={a} stale={ctx.state.link !== 'live'} send={sendPrompt} source={chatOf?.(a)} onReview={loadDiff ? () => review(a.id) : undefined} /> : (
-          terminal && <PartBoundary><Suspense fallback={<div className="terminal-host" aria-busy="true" />}>
-            <TerminalView source={terminal()} label={`${t('focus-terminal')} · ${visible(a.name)}`} dropMachine={machineKey(a)} agent={visible(a.name)} places={typingPlaces(a)} />
+          terminalSource && <PartBoundary><Suspense fallback={<div className="terminal-host" aria-busy="true" />}>
+            <TerminalView source={terminalSource} label={`${t('focus-terminal')} · ${visible(a.name)}`} dropMachine={machineKey(a)} agent={visible(a.name)} places={typingPlaces(a)} />
           </Suspense></PartBoundary>
         )}
+          </TerminalSurface>
       </div></>}
     </div>
   );
@@ -232,9 +238,8 @@ const RENDERS: Record<Exclude<BuiltinPanel, 'empty'>, PanelRender> = {
     const a = ctx.agent;
     if (!a) return undefined;
     if (a.terminal !== false && !a.closed) {
-      // ADR-0168: a terminal agent whose machine reads its session file is shown as its conversation; any other has none.
-      if (!ctx.actions.transcript?.(a)) return <Note>{t('layout-no-conversation')}</Note>;
-      return <Fragment key={`${a.id}:chat`}>{agentView(ctx, a, true)}</Fragment>;
+      if (!ctx.actions.transcript?.(a) && !ctx.terminal) return <Note>{t('layout-no-conversation')}</Note>;
+      return <Fragment key={a.id}>{agentView(ctx, a, true)}</Fragment>;
     }
     return <Fragment key={a.id}>{agentView(ctx, a)}</Fragment>;
   },

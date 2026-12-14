@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // ADR-0168 (t-5520 S3): a terminal agent whose machine reads its session file has a Chat view beside its Terminal, in the pane head's
-// views; the conversation panel then draws its conversation with a composer, and says the agent's state once (its session bar). An agent
-// the window offers no Chat view for keeps its views, and the conversation panel says it has none.
+// views; the conversation panel then draws its conversation with a composer, and says the agent's state once (its session bar). Other tools use read-only history (ADR-0186).
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,11 +62,11 @@ describe('a terminal agent\'s Chat view (ADR-0168)', () => {
     expect(head()?.querySelector('[data-pane-who-state]')).toBeNull();
   });
 
-  it('is not offered otherwise, and the conversation panel says there is none', () => {
+  it('offers a read-only history when a tool has no structured transcript', () => {
     draw('agent', false);
-    expect(views().map((v) => v.dataset.paneView)).toEqual(['agent', 'files', 'changes']);
+    expect(views().map((v) => v.dataset.paneView)).toEqual(['agent', 'conversation', 'files', 'changes']);
     draw('conversation', false);
-    expect(host.querySelector('[data-pane="p1"]')?.textContent).toContain(t('layout-no-conversation'));
+    expect(host.querySelector('[data-pane="p1"] [data-terminal-history]')).not.toBeNull();
     expect(host.querySelector('[data-pane="p1"] textarea')).toBeNull();
   });
 });

@@ -71,8 +71,8 @@ describe('the registry', () => {
     expect(BUILTIN_REGISTRY.get('machines-map')).toBeUndefined();
     expect(BUILTIN_REGISTRY.label('machines-map')).toBeUndefined();
     expect(BUILTIN_REGISTRY.streams('machines-map')).toBe(false);
-    // Only the agent's own view and the terminal draw a live terminal; only Home and the empty pane stand alone without a bar.
-    expect(BUILTIN_PANELS.filter((p) => p.streams).map((p) => p.id)).toEqual(['terminal', 'agent']);
+    // Conversation can request a terminal history replay (ADR-0186); only Home and the empty pane stand alone without a bar.
+    expect(BUILTIN_PANELS.filter((p) => p.streams).map((p) => p.id)).toEqual(['terminal', 'agent', 'conversation']);
     expect(BUILTIN_PANELS.filter((p) => 'lone' in p && p.lone).map((p) => p.id)).toEqual(['fleet', 'empty']);
     // Every panel but the chooser has its drawing.
     for (const id of BUILTIN_REGISTRY.ids) {

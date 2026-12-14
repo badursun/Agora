@@ -1,0 +1,68 @@
+import { useEffect, useMemo, useState } from 'react';
+import { visible } from '../net/hidden';
+import { t } from '../i18n';
+import { terminalPrefs } from '../terminal/prefs';
+import { readHistory } from '../terminal/readHistory';
+import type { TerminalSource } from '../terminal/source';
+import { Icon } from './Icon';
+
+// Limit work even for one very long wrapped line or hidden controls that
+// expand to escape sequences. Search covers the complete retained text.
+const PAGE = 100;
+const MAX_CHARS = 16384;
+
+export function TerminalHistory({ source }: { source: TerminalSource }) {
+  const [lines, setLines] = useState<string[] | 'loading' | 'failed'>('loading');
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    setLines('loading');
+    setPage(0);
+    return readHistory(source, terminalPrefs().scrollback, rows => setLines(rows ?? 'failed'));
+  }, [source, refresh]);
+  const hits = useMemo(() => {
+    if (!Array.isArray(lines)) return [];
+    const term = query.toLowerCase();
+    return term ? lines.filter(line => line.toLowerCase().includes(term)) : lines;
+  }, [lines, query]);
+  const pages = useMemo(() => {
+    const result: string[] = [];
+    let current = '', rows = 0;
+    for (let i = hits.length - 1; i >= 0; i--) {
+      let line = hits[i] ?? '';
+      if (rows && (rows >= PAGE || current.length + line.length >= MAX_CHARS)) {
+        result.push(current); current = ''; rows = 0;
+      }
+      while (line.length > MAX_CHARS) {
+        let at = line.length - MAX_CHARS;
+        if (line.charCodeAt(at) >= 0xdc00 && line.charCodeAt(at) <= 0xdfff) at++;
+        result.push(line.slice(at));
+        line = line.slice(0, at);
+      }
+      current = rows++ ? line + '\n' + current : line;
+    }
+    if (rows) result.push(current);
+    return result;
+  }, [hits]);
+  return <section className="flex h-full min-h-0 min-w-0 flex-col gap-2 p-2" data-terminal-history="">
+    <div className="flex flex-wrap items-center gap-2">
+      <Icon name="history" /><h3 className="m-0 text-sm font-semibold normal-case tracking-normal">{t('terminal-past')}</h3>
+      <input type="search" className="min-w-0 flex-1 basis-40 rounded-s border border-line bg-surface-1 px-2 py-1 text-sm text-ink"
+        aria-label={t('terminal-find')} placeholder={t('terminal-find')} value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} />
+      <button type="button" className="ide-iconbtn pointer-coarse:size-11" aria-label={t('terminal-past-refresh')} title={t('terminal-past-refresh')}
+        disabled={lines === 'loading'} onClick={() => setRefresh(refresh + 1)}><Icon name="refresh" /></button>
+    </div>
+    <p className="m-0 text-xs text-muted">{t('terminal-past-limit')}</p>
+    {hits.length ? <>
+      <div className="flex items-center justify-between gap-1 text-xs tabular-nums">
+        <button type="button" className="ide-chip pointer-coarse:min-h-11" disabled={page + 1 >= pages.length} onClick={() => setPage(page + 1)}>{t('terminal-past-older')}</button>
+        <span aria-live="polite">{pages.length - page} / {pages.length}</span>
+        <button type="button" className="ide-chip pointer-coarse:min-h-11" disabled={!page} onClick={() => setPage(page - 1)}>{t('terminal-past-newer')}</button>
+      </div>
+      <pre key={page} tabIndex={0} dir="ltr" className="m-0 min-h-0 flex-1 overflow-auto rounded-m border border-line bg-surface-0 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{visible(pages[page] ?? '')}</pre>
+    </> : <p role="status" className="m-auto max-w-sm text-center text-sm text-muted">
+      {t(lines === 'loading' ? 'chat-older-loading' : lines === 'failed' ? 'terminal-past-failed' : lines.length ? 'terminal-find-none' : 'terminal-past-empty')}
+    </p>}
+  </section>;
+}

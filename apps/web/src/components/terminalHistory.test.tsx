@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { act, useEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import { expect, it, vi } from 'vitest';
+import { historyRows, readHistory } from '../terminal/readHistory';
+import type { TerminalEvent } from '../terminal/frames';
+import { TerminalSurface } from './TerminalSurface';
+import { TerminalHistory } from './TerminalHistory';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const bytes = (s: string) => new TextEncoder().encode(s);
+const session = () => ({ sendInput: vi.fn(), resize: vi.fn(), close: vi.fn() });
+
+it('reads logical rows from kind 4 replay, excluding CSI, padding and hidden controls', () => {
+  const replay = '\x1b[?1049l\x1b[r\x1b[?6l\x1b[4l\x1b[?7h\x1b[0m\x1b(B\x0f\x1b[2J\x1b[3J\x1b[H' +
+    'Türkçe\x1b[31m🪴\x1b[0m\r\n\r\n<script>\u202e\r\n\x1b[24;1H\n\n\n';
+  expect(historyRows(bytes(replay))).toEqual(['Türkçe🪴', '', '<script>\u202e']);
+  expect(historyRows()).toEqual([]);
+  expect(historyRows(new Uint8Array(524289))).toEqual([]);
+});
+
+it('cancels a slow source without using late history or sending any input', () => {
+  const stream = session();
+  const done = vi.fn();
+  let deliver: (e: TerminalEvent) => void = () => {};
+  const close = readHistory({ connect(fn) { deliver = fn; return stream; } }, 1000, done);
+  close();
+  deliver({ type: 'snapshot', bytes: bytes('live'), history: bytes('late') });
+  expect(done).not.toHaveBeenCalled();
+  expect(stream.close).toHaveBeenCalledOnce();
+  expect(stream.sendInput).not.toHaveBeenCalled();
+  expect(stream.resize).not.toHaveBeenCalled();
+});
+
+it('shows only retained text, searches beyond the newest page and closes immediately', () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const stream = session();
+  try {
+    act(() => root.render(<TerminalHistory source={{ connect(fn, options) {
+      expect(options?.historyLines).toBeGreaterThan(0);
+      fn({ type: 'snapshot', bytes: bytes('live'), history: bytes('First\r\n' + 'last\r\n'.repeat(100)) });
+      return stream;
+    } }} />));
+    expect(stream.close).toHaveBeenCalledOnce();
+    expect(host.querySelector('pre')?.textContent).not.toContain('First');
+    const input = host.querySelector('input')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'FIRST');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector('pre')?.textContent).toBe('First');
+  } finally { act(() => root.unmount()); }
+});
+
+it('keeps the existing viewer size until a replacement relay is ready', async () => {
+  const root = createRoot(document.createElement('div'));
+  let open = 0;
+  let gaps = 0;
+  const source = { connect: (_receive?: (event: TerminalEvent) => void) => {
+    open++;
+    return { ...session(), close() { if (--open === 0) gaps++; } };
+  } };
+  function Live() {
+    useEffect(() => source.connect().close, []);
+    return null;
+  }
+  for (const reading of [false, true, false]) {
+    await act(async () => root.render(<TerminalSurface reading={reading} source={source}>{reading ? null : <Live />}</TerminalSurface>));
+    expect(open).toBe(1);
+    expect(gaps).toBe(0);
+  }
+  await act(async () => root.unmount());
+  expect(open).toBe(0);
+});

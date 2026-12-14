@@ -248,10 +248,14 @@ An agent whose process is gone moves from its folder to **Closed**, below the ma
 
 **Close agent** ends a running agent of any kind (the same `agent.stop` as `agora agent stop`, no new message): in the **⋯** menu of its row in the agent list (shown on hover or keyboard focus on the row or the button, in the order row, pencil, **⋯** for Tab, always on a touch screen), in its pane's **⋯** (last, in the danger colour; t-3977) or the full-size header's, on the phone's agent screen, in the command palette ("Close agent: name", which opens the agent and asks there), and, in a chat agent's message box, by typing `/exit` or `/quit` (never sent as text; if the agent offers a command of that name, that one is sent instead). It asks first, in the kit's dialog (audit B15, #1070): a red icon chip, "Close name?", "Ends this agent. Its conversation stays in the closed list until you remove it.", plus "It is working now: the current turn will be lost." while the agent works or waits for an answer; then **Keep it running** first, with the focus (Enter keeps the agent), and the red **Close agent** last. One click on **Close agent** is enough for an idle agent; **Keep it running**, Escape and a click outside close the dialog and nothing else (Escape never reaches the pane, list or panel behind it). The target is always the agent of the clicked item, one confirm at a time, and one dialog even when the agent is drawn in two panes. It is built from kit parts (the kit's ConfirmDialog, #1056, has no busy or error state). Screens: `docs/ux/screens/close-agent-{dark,light}.png`, `close-agent-working-{dark,light}.png`. A refusal shows its reason from the error code (not allowed, the machine's policy, a permission that is still needed, offline, ...) and the agent keeps running; after a close the agent is in the closed list with the usual **Remove from this list** and **Remove for everyone**. It is a different control from **Stop turn**, which only ends the turn.
 
-**Terminal | Conversation** (ADR-0168): a terminal agent whose machine reads the conversation file its tool writes (its machine
-publishes `chat.transcript.v1` and said its kind has a `[transcript]`) can be read as a conversation too. Its pane strip has
+**Terminal | Conversation** (ADR-0168, ADR-0186) is available for running terminal agents. The pane strip has
 **Conversation** beside **Terminal** ([shell-chrome.md](shell-chrome.md)), and the full-size header a **Terminal | Conversation**
-switch after the name, starting on the terminal. The conversation is the chat view with its composer, which types into the terminal
+switch after the name, starting on the terminal. Without a structured reader, Conversation opens **Terminal history**.
+This is a read-only snapshot of retained scrollback. Search covers all loaded rows, with paging and manual refresh.
+It can be incomplete or empty for a full-screen application. The Terminal tab returns to live output.
+While switching, a relay keeps this viewer's size in effect without rendering or accepting input.
+
+When the machine publishes `chat.transcript.v1` and the kind has a `[transcript]`, the chat view has a composer which types into the terminal
 under the same grants; the terminal's requests stay where they were, and the header leaves the state to the session row. Switching
 restarts and resizes nothing. Returning to Conversation on the same connection restores an unsent personal draft.
 Prepared plugin messages and submissions already in flight are excluded.

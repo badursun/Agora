@@ -42,7 +42,7 @@ export interface PanelInfo {
   readonly kind: PanelKind;
   /** What a pane of it is bound to: nothing, or an agent (by key, following attention or following the selection). */
   readonly binds: 'nothing' | 'agent';
-  /** Draws a live terminal. Only a pane on screen draws, so only it subscribes (ADR-0068 §7); only such a panel is given one. */
+  /** Can request a terminal stream or history. Only a pane on screen draws, so only it subscribes (ADR-0068 §7); only such a panel is given one. */
   readonly streams: boolean;
   /** Alone in the window it is drawn without a pane bar (Home, the empty pane). Every other panel always has the host's bar. */
   readonly lone?: boolean;
@@ -68,7 +68,7 @@ export const BUILTIN_PANELS = [
   { id: 'files', label: 'console-files', kind: 'tool', binds: 'agent', streams: false },
   { id: 'manager', label: 'layout-panel-manager', kind: 'tool', binds: 'agent', streams: false },
   { id: 'agent', label: 'layout-panel-agent', kind: 'agent', binds: 'agent', streams: true },
-  { id: 'conversation', label: 'chat-log', kind: 'agent', binds: 'agent', streams: false },
+  { id: 'conversation', label: 'chat-log', kind: 'agent', binds: 'agent', streams: true },
   { id: 'empty', label: 'layout-panel-empty', kind: 'chooser', binds: 'nothing', streams: false, lone: true },
 ] as const satisfies readonly PanelInfo[];
 
@@ -180,7 +180,7 @@ export interface PanelActions {
   readonly closeAgent?: (agent: AgentTileModel) => Promise<string | undefined>;
   /** ADR-0150: an agent's last reply ("Copy last reply" in its menu); undefined where this window cannot ask for it. */
   readonly lastReply?: import('../components/LastReply').LastReplyAccess;
-  /** ADR-0168: whether a terminal agent has a Chat view beside its Terminal; undefined where this window cannot show one. */
+  /** ADR-0168: whether a terminal agent has a structured conversation source. */
   readonly transcript?: (agent: AgentTileModel) => boolean;
   /** An agent's own settings and ending its turn, from its composer. */
   readonly chat: ChatActions;

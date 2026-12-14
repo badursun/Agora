@@ -1,3 +1,5 @@
+import { TerminalSurface } from '../components/TerminalSurface';
+import { TerminalHistory } from '../components/TerminalHistory';
 import { type StartChoice } from '../components/StartApproval';
 import { ApprovalBanners } from '../components/ApprovalBanner';
 import { requestShown, useAnswerGuard, type AnswerResult } from '../components/useAnswerGuard';
@@ -61,7 +63,7 @@ export function Focus({ agent, approvals = [], onResolve, notice, stale = false,
   const mine = agent ? approvals.filter((x) => x.agentId === agent.id) : [];
   // The notice sits above the cards and moves them, so a change there starts the dwell again too.
   const guard = useAnswerGuard(mine.map((x) => x.id), (status) => JSON.stringify([agent?.terminal !== false, notice ?? '', mine.map((x) => [requestShown(x, agent), status(x.id)])]), stale);
-  // ADR-0168: the agent this page shows as its conversation instead of its terminal (another agent starts on its terminal again).
+  // ADR-0186: a different agent starts on its terminal again.
   const [chatFor, setChatFor] = useState<string>();
   if (!agent) {
     return (
@@ -72,8 +74,8 @@ export function Focus({ agent, approvals = [], onResolve, notice, stale = false,
     );
   }
   const why = agent.reportedBy === 'agent' ? t('focus-why-agent') : t('focus-why-screen');
-  // ADR-0168: a terminal agent the window offers a conversation for (the caller passes its source only then) switches between the two.
-  const switchable = agent.terminal !== false && !agent.closed && !!chatSource;
+  // Use the authorized terminal source when there is no structured conversation.
+  const switchable = agent.terminal !== false && !agent.closed && !!(chatSource || live);
   const asChat = switchable && chatFor === agent.id;
   const failed = endedWithError(agent);
   const code = shownExitCode(agent);
@@ -85,7 +87,7 @@ export function Focus({ agent, approvals = [], onResolve, notice, stale = false,
         <h1 className="m-0 truncate text-[0.8125rem] font-semibold tracking-normal">{visible(agent.name)}</h1>
         {/* A live chat agent's state and tokens are said once, in its session bar (`PromptBox`); a terminal or a closed agent keeps them here. */}
         {/* An agent whose program failed says so here, with its exit code, as Home and its tab do (RM-13, RM-65): never "Finished". */}
-        {!(agent.terminal === false && !agent.closed) && !asChat && <span title={`${t('focus-why')} ${why}`}><StateBadge state={shownState(agent).state} failed={failed}
+        {!(agent.terminal === false && !agent.closed) && !(asChat && chatSource) && <span title={`${t('focus-why')} ${why}`}><StateBadge state={shownState(agent).state} failed={failed}
           word={failed && code !== undefined ? t('closed-failed', { code }) : shownState(agent).word} /></span>}
         {switchable && <TerminalChatSwitch view={asChat ? 'chat' : 'terminal'} onView={(v) => setChatFor(v === 'chat' ? agent.id : undefined)} />}
         <RunsInsideChip agent={agent} />
@@ -93,7 +95,7 @@ export function Focus({ agent, approvals = [], onResolve, notice, stale = false,
         <AsksLessChip agent={agent} />
         <span className="hidden min-w-0 items-center gap-1.5 truncate text-xs text-muted md:flex"><Icon name="machine" className="size-3.5" />{visible(agent.machine)}<Icon name="chevron" className="size-3 rtl:rotate-180" /><Icon name="folder" className="size-3.5" />{visible(agent.project || agent.workspace)}{agent.branch && <><Icon name="branch" className="ms-1 size-3.5" /><span className="font-mono">{visible(agent.branch)}</span></>}</span>
         <span className="flex-1" />
-        {agent.tokens && agent.terminal !== false && !asChat ? <span className="ide-chip">{t('agent-tokens', { count: agent.tokens })}</span> : null}
+        {agent.tokens && agent.terminal !== false && !(asChat && chatSource) ? <span className="ide-chip">{t('agent-tokens', { count: agent.tokens })}</span> : null}
         <PublicReach variant="bar" />
         <CloseAgentMenu agent={agent} />
         <ThemePicker />
@@ -108,12 +110,14 @@ export function Focus({ agent, approvals = [], onResolve, notice, stale = false,
         {helperGrants && revokeGrant && !agent.closed &&
           <HelperGrants view={agent.id} list={() => helperGrants(agent)} revoke={(g) => revokeGrant(agent, g)} refresh={helpers} live={!stale} />}
         <div className="pane min-h-0 flex-1 bg-surface-0 p-1.5" aria-label={agent.terminal === false || asChat ? t('chat-log') : t('focus-terminal')}>
+          <TerminalSurface key={agent.id} source={live} reading={asChat}>
           {agent.terminal === false ? <PromptBox key={agent.id} agent={agent} source={chatSource} send={sendPrompt} choose={chooseOption} approvals={mine.length ? <div className="grid gap-2"><ApprovalBanners approvals={mine} agent={agent} guard={guard} onResolve={onResolve} pinned /></div> : undefined} />
-            : asChat ? <PromptBox key={`${agent.id}:chat`} agent={agent} source={chatSource} send={sendPrompt} /> : (
+            : asChat && !chatSource && live ? <TerminalHistory key={agent.id} source={live} /> : asChat ? <PromptBox key={`${agent.id}:chat`} agent={agent} source={chatSource} send={sendPrompt} /> : (
             <PartBoundary><Suspense fallback={<div className="terminal-host" aria-busy="true" />}>
               <TerminalView source={source} label={t('focus-terminal')} dropMachine={live ? machineKey(agent) : undefined} agent={visible(agent.name)} places={typingPlaces(agent)} />
             </Suspense></PartBoundary>
           )}
+          </TerminalSurface>
         </div>
         {agent.terminal !== false && !live && !asChat && <p className="muted m-0 border-t border-line bg-surface-1 px-3 py-1.5">{t('focus-terminal-placeholder')}</p>}
         {/* t-4403: the typing grant at the bottom, under the terminal, never in the header. One agent and no status bar here, so a grant

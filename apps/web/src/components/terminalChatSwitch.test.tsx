@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // ADR-0168 (t-5520 S3b): a terminal agent shown full size (the Focus page, the phone) switches between its Terminal and its Conversation
 // where the window passes a conversation for it. It starts on its Terminal; the Conversation has a composer and says the state once (its
-// session bar), so the header or the title bar leaves it out. Without a conversation there is no switch.
+// session bar), so the header or the title bar leaves it out. ADR-0186 also accepts a terminal history source.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,6 +65,19 @@ describe('a terminal agent full size, with a conversation (ADR-0168)', () => {
     await act(async () => root.render(<PhoneAgent {...props} agent={busy} agents={[busy]} />));
     expect(tools()?.classList.contains('phone-tools--compact')).toBe(false);
     expect(tools()?.textContent).toContain(t('changes-files', { count: 2 }));
+  });
+
+  it('uses a read-only history on Focus and phone without a session reader', async () => {
+    const source = { connect: () => ({ close() {}, sendInput() {}, resize() {} }) };
+    await act(async () => root.render(<Focus agent={agent} source={source} onBack={() => {}} />));
+    choose('chat');
+    expect(host.querySelector('[data-terminal-history]')).not.toBeNull();
+    choose('terminal');
+    expect(host.querySelector('[data-terminal-stub]')).not.toBeNull();
+    await act(async () => root.render(<PhoneAgent agent={agent} agents={[agent]} machines={machines} approvals={[]} source={source} onOpen={() => {}} onBack={() => {}} />));
+    choose('chat');
+    expect(host.querySelector('[data-terminal-history]')).not.toBeNull();
+    expect(host.querySelector('textarea')).toBeNull();
   });
 
   it('has no switch without a conversation, nor for a closed agent', async () => {

@@ -24,6 +24,7 @@ describe('a language other than English', () => {
     await i18n.languageReady();
     expect(i18n.getLanguage()).toBe('tr');
     expect(i18n.t('state-needs-you')).toBe('Sizi bekliyor');
+    expect(i18n.t('terminal-past')).toBe('Terminal geçmişi');
     expect(heard).toHaveBeenCalledTimes(1);
   });
 

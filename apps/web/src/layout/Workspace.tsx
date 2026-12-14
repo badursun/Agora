@@ -257,8 +257,8 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
     const has = (panel: string) => tools.some(({ id }) => id === panel);
     return [
       a.terminal === false ? { panel: 'agent', label: t('chat-log'), icon: 'chat' as const } : { panel: 'agent', label: t('focus-terminal'), icon: 'terminal' as const },
-      // ADR-0168: a terminal agent whose machine reads its session file is also shown as a conversation, beside its Terminal.
-      ...(a.terminal !== false && actions.transcript?.(a) ? [{ panel: 'conversation', label: t('chat-log'), icon: 'chat' as const }] : []),
+      // ADR-0186: Conversation falls back to retained terminal history.
+      ...(a.terminal !== false && panels.get('conversation') ? [{ panel: 'conversation', label: t('chat-log'), icon: 'chat' as const }] : []),
       ...(has('files') ? [{ panel: 'files', label: t('console-files'), icon: 'files' as const }] : []),
       ...(has('changes') ? [{ panel: 'changes', label: t('ide-tab-changes'), icon: 'diff' as const }] : []),
     ];

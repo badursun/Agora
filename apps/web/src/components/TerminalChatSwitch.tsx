@@ -1,5 +1,4 @@
-// ADR-0168 (t-5520 S3b): a terminal agent shown full size (the Focus page, the phone) switches between its Terminal and its Conversation,
-// read from the session file its tool writes, where the window offers one (`offersTranscript`). Switching restarts and resizes nothing.
+// ADR-0186: switch between Terminal and a session transcript or read-only history.
 import { Icon } from './Icon';
 import { t } from '../i18n';
 
