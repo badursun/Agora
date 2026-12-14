@@ -34,6 +34,24 @@ const button = (name: RegExp) => [...document.querySelectorAll('button')].find((
 const row = (key: string) => document.querySelector(`[data-row="${key}"]`);
 
 describe('updating all agents', () => {
+  it('keeps check results local to a machine, kind and installed version', async () => {
+    const machines = ['one', 'two', 'three', 'four'].map(id => ({
+      id, name: id, kinds: [{ kind: 'cli', name: 'CLI', check: id !== 'three' }],
+    }));
+    const checks = ['one', 'four'].map(node => ({
+      node, kind: 'cli', updateId: 'same', check: true, from: '1.0.0',
+      to: node === 'one' ? '1.0.0' : '0.9.0', code: '', detail: '', exitCode: 0,
+    }));
+    const actions = { plan: (node: string, kind: string) => planFor(node, kind, false), start: vi.fn() };
+    act(() => root.render(<SelfUpdateAllDialog machines={machines} actions={actions} finished={checks} onClose={() => {}} />));
+    await until(() => !!row('four/cli'));
+    expect(row('one/cli')?.textContent).toContain('Check completed');
+    expect(row('two/cli')?.textContent).toContain('Not checked');
+    expect(row('three/cli')?.textContent).toContain('Cannot check for updates');
+    expect(row('four/cli')?.textContent).toContain('Not checked');
+    expect(actions.start).not.toHaveBeenCalled();
+  });
+
   it('shows every plan first, then runs them, and says per row how each ended', async () => {
     const started: string[] = [];
     const actions: FleetActions = {

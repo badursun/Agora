@@ -5,7 +5,7 @@ import { planHolds, selfUpdateErrorKey, type SelfUpdateFinished, type SelfUpdate
 // update at a time, so its plans and runs go one after another; machines go at once, and one machine failing never stops another.
 
 /** A machine and the agents it has (the installed kinds the window knows, not the public list's). */
-export interface FleetMachine { id: string; name: string; kinds: readonly { kind: string; name: string }[] }
+export interface FleetMachine { id: string; name: string; kinds: readonly { kind: string; name: string; check?: boolean }[] }
 
 /** What asks a machine for a plan and starts one (the device signs inside `start`, as for one Update). */
 export interface FleetActions {
@@ -22,7 +22,7 @@ export interface Refusal { key: string; pkg: string; allowed?: string }
 export interface FleetRow {
   key: string;
   node: string;
-  kinds: { kind: string; name: string }[];
+  kinds: { kind: string; name: string; check?: boolean }[];
   plan?: SelfUpdatePlan;
   running: string[];
   refusal?: Refusal;
@@ -58,7 +58,7 @@ export async function collectPlans(machine: FleetMachine, actions: FleetActions,
   const rows: FleetRow[] = [];
   for (const k of machine.kinds) {
     if (!alive()) break;
-    const row: FleetRow = { key: `${machine.id}\n${k.kind}`, node: machine.id, kinds: [{ kind: k.kind, name: k.name }], running: [] };
+    const row: FleetRow = { key: `${machine.id}\n${k.kind}`, node: machine.id, kinds: [{ ...k }], running: [] };
     try {
       const p = await actions.plan(machine.id, k.kind, false, allow);
       if (!(await holds(machine.id, k.kind, allow, p))) {
@@ -67,7 +67,7 @@ export async function collectPlans(machine: FleetMachine, actions: FleetActions,
       }
       const same = rows.find((r) => r.plan && sameRun(r.plan, p));
       if (same) {
-        same.kinds.push({ kind: k.kind, name: k.name });
+        same.kinds.push({ ...k });
         same.running = [...same.running, ...p.running];
       } else rows.push({ ...row, plan: p, running: [...p.running] });
     } catch (e) {
@@ -125,4 +125,12 @@ export async function runMachine(node: string, rows: readonly FleetRow[], action
     }
     set(row.key, { state: 'done', finished });
   }
+}
+
+// A completed check only describes the version the program reported at that time.
+// Neither a successful exit nor an unchanged version means "up to date".
+export function checkStatus(supported: boolean | undefined, version: string | undefined, last?: SelfUpdateFinished) {
+  if (supported === false) return 'self-update-no-check';
+  return version && last?.check && !last.code && last.exitCode === 0 && last.to === version
+    ? 'self-update-checked' : 'self-update-unchecked';
 }

@@ -7,6 +7,7 @@ import { visible } from '../net/hidden';
 import { Icon } from './Icon';
 import { Button, CopyChip, KeyValue, Tag } from './kit';
 import { isolated } from './pairChoice';
+import { checkStatus } from '../net/agentSelfUpdateAll';
 import { SelfUpdateAllDialog } from './AgentSelfUpdateAll';
 
 /** What running an agent's own updater asks of a machine: its plan for one kind (a check or the update; with or without its running
@@ -95,7 +96,7 @@ export function SelfUpdateList({ machine, kinds, actions, log, finished }: {
                 <span className="block text-xs font-normal text-muted">
                   {measured === '' && <>{t('self-update-unreadable-version')} · </>}
                   {version && <>{t('self-update-last-version', { version })} · </>}
-                  {t(k.check === false ? 'self-update-no-check' : last?.check && !last.code && last.exitCode === 0 ? 'self-update-checked' : 'self-update-unchecked')}
+                  {t(checkStatus(k.check, version, last))}
                 </span>
               </div>
               <span className="ms-auto flex gap-2">
