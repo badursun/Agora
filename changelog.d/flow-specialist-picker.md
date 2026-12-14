@@ -1,0 +1,1 @@
+- Flow setup lets owners select a running agent by specialty badge and read its brief before starting the flow.

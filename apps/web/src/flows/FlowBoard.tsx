@@ -10,7 +10,7 @@ import { visible } from '../net/hidden';
 import { visibleText } from '../net/untrustedText';
 import { hubNow } from '../net/hubClock';
 import { blockedByFlow, isBackEdge, loopMax, runPhrase, stepSentence, type FlowEdge, type TaskFlowRun } from './flow';
-import { SetupFlowButton } from './SetupFlow';
+import { SetupFlowButton } from './SetupFlowButton';
 import { STEP_ICON } from './FlowSteps';
 import { useProjectFlow, type FlowSource, type FlowState, type ProjectFlow } from './flowSource';
 import './flows.css';

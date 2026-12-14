@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
 import { resetShortText } from '../net/quota';
+import { SetupFlowButton } from './SetupFlowButton';
 import { SetupFlowDialog } from './SetupFlow';
 import { DEMO_TEAM, fixedFlowSource } from './flowDemo';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
@@ -40,6 +41,41 @@ describe('Set up a flow (t-6005)', () => {
     expect(q('[data-flow-setup-reason]')?.textContent).toBe('Reviewer has no running agent');
     expect(q<HTMLButtonElement>('[data-flow-start]')!.disabled).toBe(true);
     expect(document.querySelectorAll('[data-flow-machine]')).toHaveLength(3);
+  });
+
+  it('loads the editor when the owner opens setup', async () => {
+    host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(<SetupFlowButton source={fixedFlowSource('p', AT)} flowKey="p" label="Start" />));
+    expect(q('[data-flow-setup]')).toBeNull();
+    await act(async () => { q<HTMLButtonElement>('[data-flow-setup-open]')!.click(); });
+    expect(q('[data-flow-setup]')).not.toBeNull();
+    act(() => root.unmount());
+  });
+
+  it('selects the running identity even if a retired agent with the same name is listed first', () => {
+    const old = { node: 'n', agent: 'dev', name: 'Dev', machine: 'Studio', firstRun: '01'.repeat(16), running: false };
+    const live = { ...old, firstRun: '02'.repeat(16), running: true };
+    mount({ ...fixedFlowSource('p', AT), team: () => ({ roles: [], agents: [old, live] }) });
+    const part = q('[data-flow-part="developer"]')!;
+    const select = part.querySelector('select')!;
+    const options = select.querySelectorAll<HTMLOptionElement>('optgroup:last-child option');
+    expect(options[0]!.value).not.toBe(options[1]!.value);
+    act(() => { select.value = options[1]!.value; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(part.querySelector('[data-flow-part-running="1"]')).not.toBeNull();
+  });
+
+  it('requires a new confirmation after the reviewed team changes', async () => {
+    const enable = vi.fn(async () => {});
+    const team = { ...DEMO_TEAM, version: '4', roles: DEMO_TEAM.roles.map(r =>
+      r.agent ? { ...r, agent: { ...r.agent, running: true } } : r) };
+    mount({ ...fixedFlowSource('p', AT), team: () => team, enable });
+    await openConfirm();
+    team.version = '5';
+    await act(async () => q<HTMLButtonElement>('[data-flow-sign-go]')!.click());
+    expect(enable).not.toHaveBeenCalled();
+    expect(q('[data-flow-sign-confirm]')).toBeNull();
   });
 
   it('asks for a separate same-bytes confirmation with full signing summary before signing (t-6976)', async () => {

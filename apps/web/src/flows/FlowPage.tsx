@@ -13,7 +13,7 @@ import type { BoardModel, BoardTaskModel } from '../net/view';
 import { slotWord, type FlowBinding } from './flow';
 import { FlowRunLine, FlowStatePill, StopFlowButton, flowAtLimit, flowEndLine, tasksTaken } from './FlowBoard';
 import { FlowSteps } from './FlowSteps';
-import { SetupFlowButton } from './SetupFlow';
+import { SetupFlowButton } from './SetupFlowButton';
 import { flowKey, useProjectFlow, type MachineFlowChoice, type ProjectFlow } from './flowSource';
 import './flows.css';
 

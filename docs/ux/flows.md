@@ -63,6 +63,11 @@ this task** (the owner) asks once. The task's history shows each step as "**Flow
 
 ## Set up a flow (frames 4, 4b)
 
+On a board with project specialists, the owner can pick a running agent by its specialty badge and inspect the brief under
+the selected agent. The badge selects that named agent. The signed binding uses the agent's identity and first run.
+A replacement under the same name requires a new selection. If the team version changes while confirmation is open,
+the owner must review the new team before signing. The window loads the editor when the owner opens setup.
+
 Owner only, with this device's key; a wide dialog.
 
 - **Start from:** **Lead, develop, review** (the template), **A file in the project** (`.agora/flows/*.toml`, read through a machine

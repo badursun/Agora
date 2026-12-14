@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { agentChoice, type FlowTeam } from '../flows/flowSource';
+import { visible } from '../net/hidden';
 import { t } from '../i18n';
 import type { agora } from '../gen/agora.js';
 import type { AgentTileModel } from '../model';
@@ -135,7 +137,7 @@ export async function assignmentLabels(send: Props['send'], team: TeamV) {
     projectId: team.projectId, read: true,
   } } }) as agora.v1.CommandOk.$Properties;
   const data = ok.specialistCatalogue;
-  const result = new Map<string, string>();
+  const result = new Map<string, { name: string; base: TeamV['members'][number]['role']; icon: ReturnType<typeof badge>; instructions: string }>();
   if (data?.projectId !== team.projectId || String(data.teamVersion) !== team.version) return result;
   for (const a of data.assignments ?? []) {
     const member = team.members.find(m => m.identity.node === a.agent?.nodeId &&
@@ -143,7 +145,51 @@ export async function assignmentLabels(send: Props['send'], team: TeamV) {
     if (!member?.boundRun || member.boundRun !== runHex(a.runId)) continue;
     const d = data.definitions?.find(d => d.role && a.role && String(d.role.id) === String(a.role.id)
       && String(d.role.revision) === String(a.role.revision) && roleOf(d.base) === member.role);
-    if (d?.name) result.set(JSON.stringify([member.identity.node, member.identity.agent, member.identity.firstRun]), d.name);
+    if (d?.name) result.set(agentChoice(member.identity), {
+      name: d.name, base: member.role, icon: badge(d.icon), instructions: d.instructions ?? '',
+    });
   }
   return result;
+}
+
+type Candidate = FlowTeam['agents'][number];
+
+type Assignments = Awaited<ReturnType<typeof assignmentLabels>>;
+const current = (names: Assignments, a: Candidate) => a.running && a.firstRun
+  ? names.get(agentChoice(a)) : undefined;
+
+export function assignmentOptions(names: Assignments) {
+  return { names, Picker: SpecialistPicker, label: (a: Candidate) => [a.name, current(names, a)?.name].filter(Boolean).join(' · ') };
+}
+
+export function SpecialistPicker({ names, agents, slot, selected, disabled, choose }: {
+  names: Assignments;
+  agents: FlowTeam['agents'];
+  slot: string;
+  selected: Pick<Candidate, 'node' | 'agent' | 'firstRun'> | undefined;
+  disabled: boolean;
+  choose: (value: string) => void;
+}) {
+  const role = TEAM_ROLES.find(r => r === slot.replace(/-/g, '_'));
+  const specialists = agents.flatMap(agent => {
+    const brief = current(names, agent);
+    return brief && (!role || role === brief.base) ? [{ agent, brief }] : [];
+  });
+  const active = specialists.find(({ agent: a }) => a.node === selected?.node &&
+    a.agent === selected.agent && a.firstRun === selected.firstRun);
+  return <>
+    {specialists.length > 0 && <span className="flex w-full flex-wrap gap-1" role="group" aria-label={t('specialists-title')}>
+      {specialists.map(({ agent, brief }) => <button key={agentChoice(agent)}
+        type="button" disabled={disabled} aria-pressed={active?.agent === agent}
+        className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-m border border-line bg-surface-1 px-2 py-1 text-ink hover:border-accent aria-pressed:border-accent aria-pressed:text-accent pointer-coarse:min-h-11"
+        title={visible([brief.name, agent.name, agent.machine].join(' · '))}
+        onClick={() => choose(agentChoice(agent))}>
+        <Icon name={brief.icon} /><span className="truncate">{visible(brief.name)} · {visible(agent.name)}</span>
+      </button>)}
+    </span>}
+    {active && <details className="w-full" key={JSON.stringify(selected)}>
+      <summary className="cursor-pointer text-accent">{t('team-role-about')} · {visible(active.brief.name)}</summary>
+      <div className="my-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-m border border-line bg-surface-1 p-2 text-sm text-ink" dir="auto">{visible(active.brief.instructions)}</div>
+    </details>}
+  </>;
 }

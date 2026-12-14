@@ -20,7 +20,7 @@ import { FlowSetupMachines, FLOW_MACHINE_CHOICE_KEY, type FlowMachineWarning } f
 import { FlowEditor } from './FlowEditor';
 import { PartRoleStart, useAssignmentLabels } from './PartRoleStart';
 import { LEAD_DEV_REVIEW_TOML } from './flowTemplate';
-import { SETUP_DEFAULT_LIMITS, flowKeyParts, type FlowLimits, type FlowSource, type FlowState, type FlowTeam, type MachineFlowChoice, type ProjectFlow } from './flowSource';
+import { agentChoice, SETUP_DEFAULT_LIMITS, flowKeyParts, type FlowLimits, type FlowSource, type FlowState, type FlowTeam, type MachineFlowChoice, type ProjectFlow } from './flowSource';
 import './flows.css';
 
 export const FLOW_HOURS: readonly number[] = [1, 2, 4, 8, 12, 24];
@@ -83,6 +83,11 @@ function firstBinding(slot: string, current?: ProjectFlow): FlowBinding | undefi
   return role ? { slot, role } : undefined;
 }
 
+function namedAgent(team: FlowTeam | undefined, id: Pick<FlowTeam['agents'][number], 'node' | 'agent' | 'firstRun'>) {
+  const key = agentChoice(id);
+  return team?.agents.find(a => agentChoice(a) === key);
+}
+
 /** Whether a part has a running agent: its role's running holders (with count when more than one), or the one agent it is given to. */
 function partRuns(binding: FlowBinding | undefined, team: FlowTeam | undefined): { runs: boolean; who?: string; whoTitle?: string; runningCount: number; role?: TeamRoleName } {
   if (!binding) return { runs: false, runningCount: 0 };
@@ -99,7 +104,7 @@ function partRuns(binding: FlowBinding | undefined, team: FlowTeam | undefined):
       : who;
     return { runs: running.length > 0, who, whoTitle, runningCount: running.length, role: binding.role };
   }
-  const agent = team?.agents.find((a) => a.node === binding.agent.node && a.agent === binding.agent.agent);
+  const agent = namedAgent(team, binding.agent);
   const who = t('flow-part-who', { agent: visible(binding.agent.name), machine: visible(agent?.machine ?? '') });
   return { runs: !!agent?.running, who, whoTitle: who, runningCount: agent?.running ? 1 : 0 };
 }
@@ -117,7 +122,7 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 function partActsFreely(binding: FlowBinding | undefined, team: FlowTeam | undefined): boolean {
   if (!binding) return false;
   if ('role' in binding) return !!team?.roles.some((r) => r.role === binding.role && r.agent?.running && r.agent.actsFreely);
-  return !!team?.agents.find((a) => a.node === binding.agent.node && a.agent === binding.agent.agent)?.actsFreely;
+  return !!namedAgent(team, binding.agent)?.actsFreely;
 }
 
 function partHolders(binding: FlowBinding | undefined, team: FlowTeam | undefined): { who: string; running: boolean }[] {
@@ -127,7 +132,7 @@ function partHolders(binding: FlowBinding | undefined, team: FlowTeam | undefine
       .filter((r) => r.role === binding.role && r.agent)
       .map((r) => ({ who: t('flow-part-who', { agent: visible(r.agent!.name), machine: visible(r.agent!.machine) }), running: r.agent!.running }));
   }
-  const agent = team?.agents.find((a) => a.node === binding.agent.node && a.agent === binding.agent.agent);
+  const agent = namedAgent(team, binding.agent);
   return [{ who: t('flow-part-who', { agent: visible(binding.agent.name), machine: visible(agent?.machine ?? '') }), running: !!agent?.running }];
 }
 
@@ -143,7 +148,7 @@ function boundRunningMachines(
         .filter((r) => r.role === binding.role && r.agent?.running)
         .map((r) => ({ node: r.agent!.node, machine: r.agent!.machine }))
     : (() => {
-        const a = team?.agents.find((x) => x.node === binding.agent.node && x.agent === binding.agent.agent);
+        const a = namedAgent(team, binding.agent);
         return a?.running ? [{ node: a.node, machine: a.machine }] : [];
       })();
   const seen = new Set<string>();
@@ -216,6 +221,7 @@ function computeMachineWarnings(
 
 /** Frozen snapshot of the exact bytes and choices to be signed (t-6976): editing clears it so the person must review again. */
 interface PendingSign {
+  teamVersion: string | undefined;
   bytes: Uint8Array;
   flow: Flow;
   sha8?: string;
@@ -235,7 +241,7 @@ interface PendingSign {
   replacing?: { name: string; state: FlowState; expiresAtMs?: number };
 }
 
-const bindingValue = (b: FlowBinding | undefined): string => (!b ? '' : 'role' in b ? `role:${b.role}` : `agent:${b.agent.node}/${b.agent.agent}`);
+const bindingValue = (b: FlowBinding | undefined): string => (!b ? '' : 'role' in b ? `role:${b.role}` : agentChoice(b.agent));
 
 export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   source: FlowSource; flowKey: string; current?: ProjectFlow; onClose: () => void;
@@ -279,7 +285,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const slots = partsFlow?.slots ?? [];
   const bindings: FlowBinding[] = slots.flatMap((slot) => {
     const b = chosen.has(slot) ? chosen.get(slot) : firstBinding(slot, current);
-    return b ? [b] : [];
+    return b && ('role' in b || namedAgent(team, b.agent)) ? [b] : [];
   });
   const parts = slots.map((slot) => ({ slot, binding: bindings.find((b) => b.slot === slot), ...partRuns(bindings.find((b) => b.slot === slot), team) }));
   const idle = parts.find((p) => !p.runs);
@@ -341,6 +347,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
       : undefined;
     setError(undefined);
     const snap: PendingSign = {
+      teamVersion: team?.version,
       bytes, flow: snapFlow, bindings: snapBindings, takes: snapTakes, parts: snapParts, checks: snapChecks, messages: snapMessages, edgeNotes: snapEdgeNotes,
       machines: snapMachines, machineWarnings: snapWarnings, limits: snapLimits, hours: snapHours,
       issuedAtMs, expiresAtMs: issuedAtMs + snapHours * HOUR_MS, includeSkipPermissions: snapSkip,
@@ -356,9 +363,10 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
     if (!pendingSign || !pendingSign.sha8 || !source.enable || busy || signingRef.current) return;
     const snap = pendingSign;
     const nowMs = source.now ?? hubNow();
-    if (nowMs - snap.issuedAtMs > CONFIRM_MAX_AGE_MS) {
+    const changed = snap.teamVersion !== source.team?.(flowKey)?.version;
+    if (changed || nowMs - snap.issuedAtMs > CONFIRM_MAX_AGE_MS) {
       clearPending();
-      setError('flow-sign-stale');
+      setError(changed ? 'flow-refused-team-changed' : 'flow-sign-stale');
       return;
     }
     signingRef.current = true;
@@ -374,7 +382,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
     if (value === '') next.set(slot, null);
     else if (value.startsWith('role:')) next.set(slot, { slot, role: value.slice(5) as TeamRoleName });
     else {
-      const a = team?.agents.find((x) => `agent:${x.node}/${x.agent}` === value);
+      const a = team?.agents.find((x) => agentChoice(x) === value);
       if (a) next.set(slot, { slot, agent: { node: a.node, agent: a.agent, name: a.name, ...(a.firstRun ? { firstRun: a.firstRun } : {}) } });
     }
     setChosen(next);
@@ -451,6 +459,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
                 <legend className="mb-1 p-0 text-xs font-medium text-muted">{t('flow-parts-title')}</legend>
                 {parts.map((p) => {
                   const word = slotWord(p.slot, p.binding && 'role' in p.binding ? [p.binding] : []);
+                  const selected = p.binding && 'agent' in p.binding ? p.binding.agent : undefined;
                   return <div key={p.slot} className="flow-part" data-flow-part={p.slot}>
                     <span className="text-sm">{slotWord(p.slot)}</span>
                     <select className="min-h-9 min-w-0 rounded-s border border-line bg-surface-1 px-2 text-sm pointer-coarse:min-h-11" value={bindingValue(p.binding)} disabled={locked || !flow}
@@ -458,9 +467,11 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
                       onChange={(e) => choose(p.slot, e.target.value)}>
                       <option value="">{t('flow-part-unbound')}</option>
                       <optgroup label={t('flow-part-roles')}>{TEAM_ROLES.map((r) => <option key={r} value={`role:${r}`}>{t(`team-role-${r}`)}</option>)}</optgroup>
-                      {!!team?.agents.length && <optgroup label={t('flow-part-agents')}>{team.agents.map((a) => <option key={`${a.node}/${a.agent}`} value={`agent:${a.node}/${a.agent}`}>{visible([a.name, a.running && specialties?.get(JSON.stringify([a.node, a.agent, a.firstRun]))].filter(Boolean).join(' · '))}</option>)}</optgroup>}
+                      {!!team?.agents.length && <optgroup label={t('flow-part-agents')}>{team.agents.map((a) => <option key={agentChoice(a)} value={agentChoice(a)}>{visible(specialties?.label(a) ?? a.name)}</option>)}</optgroup>}
                     </select>
                     <span className="flow-part__who" data-flow-part-running={p.runningCount}>
+                      {specialties && team && <specialties.Picker names={specialties.names} agents={team.agents} slot={p.slot}
+                        selected={selected} disabled={locked || !flow} choose={value => choose(p.slot, value)} />}
                       {p.who && <span className="truncate" title={p.whoTitle}>{p.who}</span>}
                       {!skip && p.runs && givenSlots.has(p.slot) && partActsFreely(p.binding, team) && <span className="text-caption text-danger" data-flow-part-refused={p.slot}>{t('flow-part-refused-skip')}</span>}
                       {!p.runs && <span className="flow-part__idle">
@@ -691,16 +702,4 @@ function Limit({ label, value, values, disabled, onChange, data, word }: {
     <select id={id} className="min-h-9 min-w-0 rounded-s border border-line bg-surface-1 px-2 text-sm pointer-coarse:min-h-11" value={value} disabled={disabled} data-flow-limit={data}
       onChange={(e) => onChange(Number(e.target.value))}>{all.map((v) => <option key={v} value={v}>{word ? word(v) : v}</option>)}</select>
   </label>;
-}
-
-/** Set up a flow… (or Change…, Set up again…) as a button with its dialog, for the owner where this window can enable a flow. */
-export function SetupFlowButton({ source, flowKey, current, label, variant = 'secondary', size = 'sm' }: {
-  source: FlowSource; flowKey: string; current?: ProjectFlow; label: string; variant?: 'primary' | 'secondary' | 'ghost'; size?: 'sm' | 'md';
-}) {
-  const [open, setOpen] = useState(false);
-  if (!source.owner(flowKey)) return null;
-  return <>
-    <Button size={size} variant={variant} data-flow-setup-open="" onClick={() => setOpen(true)}><Icon name={current ? 'pencil' : 'flow'} className="size-3.5" />{label}</Button>
-    {open && <SetupFlowDialog source={source} flowKey={flowKey} current={current} onClose={() => setOpen(false)} />}
-  </>;
 }

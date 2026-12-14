@@ -3,7 +3,7 @@ import { RoleBrief } from '../components/RoleBrief';
 // agent over Set up (`RoleStart`), which keeps its choices; the part then follows the start as the Team tab's started rows do, and once the
 // agent is here the person gives it the role with one click. Offered only where the Team tab offers it: the owner's window holds the team,
 // this window can start agents, and a connected machine has a folder of the project.
-import { useContext, useState, useEffect, useRef } from 'react';
+import { useContext, useState, useEffect } from 'react';
 import { GiveContext } from '../components/GiveTask';
 import { Icon } from '../components/Icon';
 import { Button, Pill } from '../components/kit';
@@ -78,18 +78,19 @@ export function useAssignmentLabels(key: string) {
   const { projectId, writer } = flowKeyParts(key);
   const team = teams?.teams?.get(teamKey(projectId, writer));
   const send = teams?.specialists && !team?.stale ? teams.send : undefined;
-  const ref = useRef(send);
-  const [labels, set] = useState<{ key: string; names: Map<string, string> }>();
+  type Options = ReturnType<typeof import('../components/Specialists').assignmentOptions>;
+  const [labels, set] = useState<{ key: string } & Options>();
   const stamp = JSON.stringify([key, team?.version]);
-  useEffect(() => { ref.current = send; }, [send]);
   const enabled = !!send;
   useEffect(() => {
-    const read = ref.current;
-    if (!read || !team) return;
+    if (!send || !team) return;
     let active = true;
-    void import('../components/Specialists').then(m => active ? m.assignmentLabels(read, team) : undefined)
-      .then(names => { if (active && names) set({ key: stamp, names }); }).catch(() => {});
+    void import('../components/Specialists').then(async m => {
+      if (!active) return;
+      const names = await m.assignmentLabels(send, team);
+      if (active) set({ key: stamp, ...m.assignmentOptions(names) });
+    }).catch(() => {});
     return () => { active = false; };
   }, [enabled, stamp]);
-  return enabled && labels?.key === stamp ? labels.names : undefined;
+  return enabled && labels?.key === stamp ? labels : undefined;
 }
