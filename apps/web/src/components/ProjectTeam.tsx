@@ -1,3 +1,5 @@
+import { RoleBrief } from './RoleBrief';
+import { roleIcons } from './kit/RoleBadge';
 import * as Dialog from '@radix-ui/react-dialog';
 import { createContext, useContext, useEffect, useId, useState } from 'react';
 import { refusedByMachines, type TeamRefusals } from '../net/teamRefused';
@@ -148,7 +150,7 @@ function ChooseDialog({ leader, candidates, ineligible = [], current, busy, erro
           </div>
           {!leader && <div role="radiogroup" aria-label={t('team-role-label')} className="flex flex-wrap gap-1">
             {TEAM_ROLES.filter((r) => r !== 'leader').map((r) => <button key={r} type="button" role="radio" aria-checked={r === role} data-team-role={r}
-              className={`kit-tag cursor-pointer pointer-coarse:min-h-11 ${r === role ? 'ring-2 ring-accent text-ink' : ''}`} onClick={() => setRole(r)}>{t(`team-role-${r}`)}</button>)}
+              className={`kit-tag cursor-pointer pointer-coarse:min-h-11 ${r === role ? 'ring-2 ring-accent text-ink' : ''}`} onClick={() => setRole(r)}><Icon name={roleIcons[r]} className="size-3.5" />{t(`team-role-${r}`)}</button>)}
           </div>}
           {candidates.length === 0 && <p className="m-0 text-sm text-muted">{t('team-no-candidates')}</p>}
           {(candidates.length > 0 || ineligible.length > 0) && (
@@ -229,7 +231,8 @@ function StartedMember({ row, machines, busy, give, forget }: { row: RoleStartRo
 }
 
 /** Choose the role a new agent is started for; Continue opens the ordinary start window with that role's preset. */
-function StartRoleDialog({ onPick, onClose }: { onPick: (role: TeamRoleName) => void; onClose: () => void }) {
+function StartRoleDialog({ onPick, onClose }: { onPick: (role: TeamRoleName, brief: string) => void; onClose: () => void }) {
+  const [briefs, setBriefs] = useState<Partial<Record<TeamRoleName, string>>>({});
   const [role, setRole] = useState<TeamRoleName>('developer');
   return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
     <Dialog.Portal>
@@ -243,11 +246,12 @@ function StartRoleDialog({ onPick, onClose }: { onPick: (role: TeamRoleName) => 
           <p className="m-0 text-sm text-muted">{t('team-start-line')}</p>
           <div role="radiogroup" aria-label={t('team-role-label')} className="flex flex-wrap gap-1">
             {TEAM_ROLES.map((r) => <button key={r} type="button" role="radio" aria-checked={r === role} data-team-role={r}
-              className={`kit-tag cursor-pointer pointer-coarse:min-h-11 ${r === role ? 'ring-2 ring-accent text-ink' : ''}`} onClick={() => setRole(r)}>{t(`team-role-${r}`)}</button>)}
+              className={`kit-tag cursor-pointer pointer-coarse:min-h-11 ${r === role ? 'ring-2 ring-accent text-ink' : ''}`} onClick={() => setRole(r)}><Icon name={roleIcons[r]} className="size-3.5" />{t(`team-role-${r}`)}</button>)}
           </div>
+          <RoleBrief role={role} value={briefs[role] ?? ''} change={value => setBriefs({ ...briefs, [role]: value })} />
           <div className="flex flex-wrap justify-end gap-2">
             <Button onClick={onClose}>{t('team-cancel')}</Button>
-            <Button variant="primary" data-team-start-continue="" onClick={() => onPick(role)}>{t('team-start-continue')}</Button>
+            <Button variant="primary" data-team-start-continue="" onClick={() => onPick(role, briefs[role] ?? '')}>{t('team-start-continue')}</Button>
           </div>
         </div>
       </Dialog.Content>
@@ -454,6 +458,7 @@ export function ProjectTeam({ board, machines }: { board: BoardModel; machines: 
   const held = new Set(rows.map((r) => JSON.stringify(r.member.identity)));
   // t-2126: Start from preset, in a window that can start agents, where a connected machine has a folder of this project.
   useRoleStarts();
+  const [brief, setBrief] = useState('');
   const [starting, setStarting] = useState<'choose' | TeamRoleName>();
   const [startFromAgent, setStartFromAgent] = useState<{ node?: string; kind?: string }>();
   const startChoices = roleStartChoices(starter, target);
@@ -516,7 +521,7 @@ export function ProjectTeam({ board, machines }: { board: BoardModel; machines: 
         setAsk(undefined);
         setError(undefined);
         setStartFromAgent({ node: agent.machineId, kind: agent.kind });
-        setStarting(nextRole);
+        setBrief(''); setStarting(nextRole);
       }}
       onClose={() => { setAsk(undefined); setError(undefined); }}
       onPick={(c, role) => { void act({ kind: 'role', role, identity: c.identity, run: c.run }); }} />}
@@ -526,9 +531,9 @@ export function ProjectTeam({ board, machines }: { board: BoardModel; machines: 
     {canCoordinate && coordinating && coordinating === coordinatorRun && leaderName && <CoordinatorGrantDialog projectId={coordinatorProject}
       leader={leaderName} machines={coordinatorMachines} onClose={() => setCoordinating(undefined)}
       onDone={() => setGrantsRefresh((n) => n + 1)} />}
-    {canStart && starting === 'choose' && <StartRoleDialog onClose={() => { setStarting(undefined); setStartFromAgent(undefined); }} onPick={setStarting} />}
+    {canStart && starting === 'choose' && <StartRoleDialog onClose={() => { setStarting(undefined); setStartFromAgent(undefined); }} onPick={(role, text) => { setBrief(text); setStarting(role); }} />}
     {canStart && starter && startChoices && starting && starting !== 'choose' && <RoleStart starter={starter} choices={startChoices} target={target}
-      projectId={board.projectId} role={starting} initialNode={startFromAgent?.node} initialKind={startFromAgent?.kind}
+      projectId={board.projectId} role={starting} brief={brief} initialNode={startFromAgent?.node} initialKind={startFromAgent?.kind}
       onClose={() => { setStarting(undefined); setStartFromAgent(undefined); }} />}
   </div>;
 }

@@ -18,6 +18,8 @@ import { Icon } from './Icon';
 import { PinnedShort, SHORT_PANE_PX, useBelow } from './ApprovalRequest';
 import { NoAskBadge } from './NoAskBadge';
 import { AsksLessChip } from './AllowAlways';
+import { ConversationHistory } from './ConversationHistory';
+import { AgentQuotaButton } from './Quota';
 import { SessionBar } from './SessionBar';
 import { StateMark } from './StateBadge';
 import { actsFreely, type OptionKind } from './sessionChoice';
@@ -64,6 +66,10 @@ const ROUND = 'grid size-8 flex-none place-items-center rounded-full transition-
 /** t-5500: the last conversation each source gave the window, so a pane drawn again offline shows it. Sources are one per agent and
  *  live as long as the window's connection (App.tsx `chats`), so this holds nothing past them. */
 const keptLines = new WeakMap<ChatSource, { lines: ChatLine[]; trimmed: number }>();
+
+// Switching back to the terminal unmounts the composer. Only keep a person's unsent draft
+// in this connection, never a prepared plugin message or a submission in flight.
+const terminalDrafts = new WeakMap<ChatSource, { agent: string; text: string }>();
 
 export function PromptBox({ agent, send, source, choose, approvals, onReview, stale }: { agent: AgentTileModel; send?: PromptSend; source?: ChatSource; choose?: (agentKey: string, kind: OptionKind, id: string) => Promise<ActionResult>; approvals?: ReactNode; onReview?: () => void;
   /** t-5483: the window's link is not live, so the agent's state is as last known: its pill says no "· N min". */
@@ -197,9 +203,24 @@ export function PromptBox({ agent, send, source, choose, approvals, onReview, st
     setPluginSeen(true);
     setRiskAsk(false);
   }, [agent.id]);
-  const reloadKey = `prompt:${agent.id}`;
   const pluginNow = useRef(fromPlugin);
   pluginNow.current = fromPlugin;
+  const terminalSource = agent.terminal !== false && !agent.closed && send ? source : undefined;
+  useLayoutEffect(() => {
+    if (!terminalSource) return;
+    const saved = terminalDrafts.get(terminalSource);
+    if (saved?.agent === agent.id) terminalDrafts.delete(terminalSource);
+    if (saved?.agent === agent.id && !textNow.current) {
+      textNow.current = saved.text;
+      setText(saved.text);
+    }
+    return () => {
+      if (!busyRef.current && textNow.current && !pluginNow.current) {
+        terminalDrafts.set(terminalSource, { agent: agent.id, text: textNow.current });
+      }
+    };
+  }, [terminalSource, agent.id]);
+  const reloadKey = `prompt:${agent.id}`;
   useEffect(() => {
     if (!send || agent.closed) return;
     const saved = takeReloadDraft(reloadKey) as { text?: unknown; plugin?: { name?: unknown; dev?: unknown } } | undefined;
@@ -435,9 +456,10 @@ export function PromptBox({ agent, send, source, choose, approvals, onReview, st
     const res: PromptResult = typeof r === 'boolean' ? { ok: r } : r;
     setSent(res.ok ? (res.queued ? 'queued' : 'ok') : promptFailure(res.code));
     // Only what was sent is cleared: text typed while the send was in flight stays.
-    if (res.ok) { setText((now) => (now.trim() === body ? '' : now)); toLatest(); }
+    if (res.ok) { setExpanded(false); setText((now) => (now.trim() === body ? '' : now)); toLatest(); }
   };
   // The composer grows with what is typed, up to a limit, then scrolls.
+  const [expanded, setExpanded] = useState(false);
   const rowCount = Math.min(8, Math.max(2, text.split('\n').length));
   const working = agent.state === 'working' && !agent.closed;
   // #908: the groups of calls whose turn is over: a later prompt went, or the agent is in no turn (idle or finished, not `unknown`)
@@ -499,13 +521,19 @@ export function PromptBox({ agent, send, source, choose, approvals, onReview, st
   return (
     <div ref={pane} className="flex h-full min-h-0 flex-col bg-surface-0">
       {/* Keyed by the agent: another agent on screen gets a fresh bar, so nothing left open carries over; usage updates keep it. */}
-      <div className="flex-none border-b border-line bg-surface-1 px-4 py-2" data-chat-header>
+      <div className="@container flex flex-none flex-wrap items-center gap-2 border-b border-line bg-surface-1 px-3 py-1.5" data-chat-header>
+        <div className="min-w-0 flex-auto">
         <SessionBar key={agent.id} part="status" agentKey={agent.id} session={agent.session ?? NO_SESSION} startedMs={stale ? undefined : agent.startedMs} disabled={agent.closed} state={agent.closed ? undefined : agent.state} tokens={agent.tokens} />
+        </div>
+        <div className="ms-auto flex items-center gap-1.5">
+          <AgentQuotaButton agent={agent} summary className="ide-chip h-7 gap-2 hover:border-accent pointer-coarse:min-h-11" />
+          <ConversationHistory key={agent.id} items={all} name={agent.name} />
+        </div>
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {linkHint.hint}
-        <div ref={log} onScroll={onScroll} {...linkHint.on} className="min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-4 max-md:pt-4" aria-live="polite" aria-label={t('chat-log')} role="log" tabIndex={0}>
-          <div className="mx-auto flex max-w-195 flex-col gap-5 [&>*]:shrink-0">
+        <div ref={log} onScroll={onScroll} {...linkHint.on} className="min-h-0 flex-1 overflow-y-auto px-3 py-3" aria-live="polite" aria-label={t('chat-log')} role="log" tabIndex={0}>
+          <div className="mx-auto flex max-w-240 flex-col gap-3 [&>*]:shrink-0">
             {lines.length === 0 && <p className="muted m-0">{t(source ? (send ? 'chat-empty' : 'chat-empty-watching') : (send ? 'prompt-intro' : 'prompt-intro-watching'))}</p>}
             {held.trimmed > 0 && <p role="note" className="muted m-0 self-center text-xs" data-trimmed>{t('chat-trimmed', { count: held.trimmed })}</p>}
             {view.hidden > 0 && <button type="button" className="button justify-self-center self-center px-3 py-1 text-xs" onClick={earlier}>{t('chat-earlier-items', { count: view.hidden })}</button>}
@@ -534,9 +562,9 @@ export function PromptBox({ agent, send, source, choose, approvals, onReview, st
         )}
       </div>
       <div className="flex flex-none flex-col gap-2 px-4 pt-2 pb-3.5">
-      {approvals && <div ref={pinned} tabIndex={-1} className="mx-auto max-h-[40vh] w-full max-w-195 overflow-y-auto outline-none" data-pinned-approvals><PinnedShort.Provider value={short}>{approvals}</PinnedShort.Provider></div>}
+      {approvals && <div ref={pinned} tabIndex={-1} className="mx-auto max-h-[40vh] w-full max-w-240 overflow-y-auto outline-none" data-pinned-approvals><PinnedShort.Provider value={short}>{approvals}</PinnedShort.Provider></div>}
       {queue.waiting.length > 0 && !agent.closed && (
-        <div className="mx-auto flex w-full max-w-195 flex-col gap-1.5" data-queue>
+        <div className="mx-auto flex w-full max-w-240 flex-col gap-1.5" data-queue>
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
             <span className="ide-chip h-5.5 px-2 font-sans text-ink" role="status">{t('queue-count', { count: queue.waiting.length })}</span>
             {/* The waiting prompt is the person's own text; shown as text, cut to one line. */}
@@ -553,7 +581,7 @@ export function PromptBox({ agent, send, source, choose, approvals, onReview, st
           )}
         </div>
       )}
-      <form className="relative mx-auto flex w-full max-w-195 flex-none flex-col gap-2 rounded-l border border-line bg-surface-1 p-2.5 shadow-card transition-colors focus-within:border-accent" onSubmit={(e) => { e.preventDefault(); void go(); }}>
+      <form className="relative mx-auto flex w-full max-w-240 flex-none flex-col gap-2 rounded-l border border-line bg-surface-1 p-2.5 shadow-card transition-colors focus-within:border-accent" onSubmit={(e) => { e.preventDefault(); void go(); }}>
         {menuOpen && (
           <ul id="slash-menu" role="listbox" aria-label={t('slash-menu')} className="absolute start-0 end-0 bottom-full z-20 m-0 mb-1.5 grid max-h-64 list-none gap-px overflow-y-auto rounded-m border border-line bg-surface-1 p-1 shadow-card">
             {matches.map((c, i) => (
@@ -589,9 +617,9 @@ export function PromptBox({ agent, send, source, choose, approvals, onReview, st
         {send && <textarea ref={field} value={text} onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setSlashOff(false); setSlashAt(0); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onFocus={() => { if (fromPlugin) setPluginArmed(true); }} onPointerDown={() => { if (fromPlugin) setPluginArmed(true); }} onScroll={readToEnd}
-          aria-label={t('prompt-label')} placeholder={t(commands.length > 0 ? 'prompt-placeholder-commands' : 'prompt-label')} rows={rowCount}
+          aria-label={t('prompt-label')} placeholder={t(commands.length > 0 ? 'prompt-placeholder-commands' : 'prompt-label')} rows={expanded ? 12 : rowCount}
           {...(commands.length > 0 ? { role: 'combobox' as const, 'aria-autocomplete': 'list' as const, 'aria-haspopup': 'listbox' as const, 'aria-expanded': menuOpen, 'aria-controls': menuOpen ? 'slash-menu' : undefined, 'aria-activedescendant': menuOpen ? `slash-opt-${at}` : undefined } : {})}
-          className="w-full resize-none border-0 bg-transparent p-1 text-ink outline-none focus-visible:outline-none"
+          className={`w-full resize-none border-0 bg-transparent p-1 text-ink outline-none focus-visible:outline-none ${expanded ? "max-h-[36dvh]" : "max-h-[24dvh]"}`}
           disabled={agent.closed}
           onCompositionEnd={() => { composedAt.current = Date.now(); }}
           onKeyDown={(e) => {
@@ -608,6 +636,11 @@ export function PromptBox({ agent, send, source, choose, approvals, onReview, st
           }} />}
         <div className="flex items-end gap-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+          {send && !agent.closed && <button type="button" className="ide-iconbtn pointer-coarse:size-11" aria-pressed={expanded}
+            title={t('prompt-expand')} aria-label={t('prompt-expand')} onClick={() => { setExpanded(!expanded); if (!fromPlugin) field.current?.focus(); }}>
+            <Icon name={expanded ? 'restore' : 'maximize'} className="size-4" />
+          </button>}
+          {expanded && <span className="text-xs text-muted tabular-nums">{t('prompt-length', { count: text.length })}</span>}
           {agent.session && <SessionBar key={agent.id} part="controls" agentKey={agent.id} session={agent.session} disabled={agent.closed} choose={choose} setConfig={actions.setConfig} approvals={actions.approvals} launchedFree={agent.skipsPermissions} />}
           {/* With a session the bar draws the sign beside Mode (`launchedFree`); without one it leads the row. */}
           {!agent.session && <NoAskBadge agent={agent} look="tag" />}

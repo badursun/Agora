@@ -1,0 +1,39 @@
+import { t } from '../i18n';
+import type { TeamRoleName } from '../net/team';
+import { rolePreset } from '../net/teamStart';
+import { cleanInstruction, INSTRUCTION_MAX } from '../readyAgent/presets';
+import { Icon, type IconName } from './Icon';
+
+const specialties = {
+  developer: ['architect', 'design', 'test'], reviewer: ['audit'], leader: ['release'],
+  communications: ['writer'], board_keeper: ['triage'],
+} as const satisfies Record<TeamRoleName, readonly string[]>;
+const icons: Record<typeof specialties[TeamRoleName][number], IconName> = {
+  architect: 'stack', design: 'palette', test: 'code', audit: 'search', release: 'branch', writer: 'pencil', triage: 'board',
+};
+
+export function withBrief(role: TeamRoleName, brief: string) {
+  const preset = rolePreset(role);
+  if (!preset || !brief.trim()) return preset;
+  return { ...preset, instruction: cleanInstruction(preset.instruction + '\n\n' + brief) };
+}
+
+export function RoleBrief({ role, value, change }: { role: TeamRoleName; value: string; change: (value: string) => void }) {
+  const limit = INSTRUCTION_MAX - (rolePreset(role)?.instruction.length ?? 0) - 2;
+  return <div className="grid min-w-0 gap-2 rounded-m border border-line bg-surface-0 p-3">
+    <strong className="text-sm">{t('brief-title')}</strong>
+    <div className="flex flex-wrap gap-1.5">
+      {specialties[role].map(id => {
+        const name = t(`brief-${id}`);
+        const text = name + '\n' + t(`brief-${id}-text`);
+        return <button type="button" key={id} aria-pressed={value === text}
+          className="ide-chip h-8 gap-1.5 hover:border-accent aria-pressed:border-accent aria-pressed:bg-accent/15 pointer-coarse:min-h-11"
+          onClick={() => change(value === text ? '' : text)}><Icon name={icons[id]} className="size-3.5" />{name}</button>;
+      })}
+    </div>
+    <textarea rows={5} maxLength={limit} value={value} onChange={event => change(event.target.value)}
+      aria-label={t('brief-instructions')} placeholder={t('brief-instructions')}
+      className="w-full resize-y rounded-s border border-line bg-surface-1 p-2 text-sm text-ink focus:border-accent" />
+    <div className="flex items-start gap-2 text-xs text-muted"><span>{t('brief-hint')}</span><span className="shrink-0 tabular-nums">{value.length} / {limit}</span></div>
+  </div>;
+}

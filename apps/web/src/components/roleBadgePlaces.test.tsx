@@ -50,16 +50,16 @@ const said = (b: Element | null | undefined) => b && `${b.getAttribute('data-tea
 const EXPECTED = ['leader', 'reviewer not-running', null];
 
 describe('t-5806 a role badge wherever an agent is named', () => {
-  it('the sidebar row, in a word that is one letter where the row is narrow', () => {
+  it('the sidebar row, in a word that is an icon where the row is narrow', () => {
     draw(<Explorer by="machine" onBy={() => {}} spread={new Map()} fleet={fleet} machines={[]} open={[]} projects={[]} project="" onProject={() => {}} onToggle={() => {}} onCollapse={() => {}} onDismiss={() => {}} />);
     const badge = (id: string) => host.querySelector(`[data-agent-row="m1/${id}"] [data-team-role-badge]`);
     expect(['a1', 'a2', 'a3'].map((id) => said(badge(id)))).toEqual(EXPECTED);
     expect(badge('a1')?.className).toContain('role-badge--row');
     expect(badge('a1')?.className).not.toContain('role-badge--compact');
-    // The word shows unless the row (its @container) is under 15rem; then the letter does, and the word stays for a screen reader.
-    const [word, letter] = [...(badge('a1')?.children ?? [])];
+    // The word shows unless the row (its @container) is under 15rem; then the icon does, and the word stays for a screen reader.
+    const [icon, word] = [...(badge('a1')?.children ?? [])];
     expect([word?.textContent, word?.className]).toEqual(['Leader', '@max-[15rem]:sr-only']);
-    expect([letter?.textContent, letter?.className, letter?.getAttribute('aria-hidden')]).toEqual(['L', 'hidden @max-[15rem]:inline', 'true']);
+    expect([icon?.tagName, icon?.getAttribute('aria-hidden')]).toEqual(['svg', 'true']);
     expect(badge('a2')?.getAttribute('title')).toBe('Reviewer: Not running');
   });
 
@@ -100,7 +100,7 @@ describe('t-5806 a role badge wherever an agent is named', () => {
     expect(fleet.map(head)).toEqual(EXPECTED);
   });
 
-  it('the phone\'s Home rows, as one letter after the name (its Agents tab is the sidebar list)', () => {
+  it('the phone\'s Home rows, as an icon after the name (its Agents tab is the sidebar list)', () => {
     const m1: MachineModel = { id: 'm1', name: 'm1', os: 'linux', online: true, agentsRunning: 3, lastSeenMs: 0 };
     draw(<PhoneHome view="home" agents={fleet} machines={[m1]} approvals={[]} link="live" onOpen={() => undefined} boards={[]} />);
     const badge = (a: AgentTileModel) => [...host.querySelectorAll('.phone-row')].find((row) => row.textContent?.includes(a.name))?.querySelector('[data-team-role-badge]');

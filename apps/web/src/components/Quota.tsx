@@ -154,12 +154,17 @@ export function QuotaPlanCard({ plan, now, current, showAgents, shortReset }: { 
   </article>;
 }
 
-export function AgentQuotaDetails({ agent }: { agent: AgentTileModel }) {
+function useAgentWindows(agent: AgentTileModel) {
   const { obs, machines, now } = useQuota();
   const node = machineKeyOf(agent);
   const kind = agentKindOf(agent);
   const windows = useMemo(() => quotaView(obs.filter((o) => o.machineId === node && o.tool === kind), [], machines, now)
     .tools[0]?.machines[0]?.bars ?? [], [obs, node, kind, machines, now]);
+  return { windows, now, machines, node };
+}
+
+export function AgentQuotaDetails({ agent }: { agent: AgentTileModel }) {
+  const { windows, now, machines, node } = useAgentWindows(agent);
   const others = windows.filter((b) => !RING_WINDOWS.some((window) => window === b.window));
   if (windows.length === 0) return <p className="m-0 text-xs text-muted">{t('quota-no-reading')}</p>;
   return <div className="grid gap-3">
@@ -171,12 +176,25 @@ export function AgentQuotaDetails({ agent }: { agent: AgentTileModel }) {
   </div>;
 }
 
-export function AgentQuotaButton({ agent, className }: { agent: AgentTileModel; className: string }) {
+function ChatLimits({ agent }: { agent: AgentTileModel }) {
+  const { windows } = useAgentWindows(agent);
+  const fresh = windows.filter(b => b.state === 'fresh' && b.percent !== undefined);
+  return <>
+    {fresh.some(b => RING_WINDOWS.some(w => w === b.window))
+      ? <span className="[&>svg]:w-5!"><QuotaRings windows={windows} /></span>
+      : <Icon name="gauge" className="size-4" />}
+    {fresh.slice(0, 2).map(b => <span key={b.key} className={`hidden tabular-nums @xl:inline ${(b.percent ?? 0) >= CRITICAL_PERCENT ? 'font-semibold text-ink' : ''}`}>
+      {windowLabel(b.window)} {t('quota-percent', { percent: b.percent ?? 0 })}
+    </span>)}
+  </>;
+}
+
+export function AgentQuotaButton({ agent, className, summary }: { agent: AgentTileModel; className: string; summary?: boolean }) {
   if (agent.closed) return null;
   const title = t('usage-limits-title');
   return <Dialog.Root key={agent.id}>
     <Dialog.Trigger className={className} type="button" aria-label={title} title={title}>
-      <Icon name="gauge" className="size-4" />
+      {summary ? <ChatLimits agent={agent} /> : <Icon name="gauge" className="size-4" />}
     </Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="kit-overlay" />

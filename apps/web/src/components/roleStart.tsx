@@ -1,3 +1,4 @@
+import { withBrief } from './RoleBrief';
 // t-2126, shared since t-6005: starting an agent for a team role, from its preset, where this window can start agents and a connected
 // machine has a folder of the project. The Team tab opens it, and so does Set up a flow for a part whose role nobody runs. The start is
 // noted for the board (`noteRoleStart`), and the person gives the role once the agent runs (the Team tab's started rows, Set up's part).
@@ -20,14 +21,14 @@ export function roleStartChoices(starter: StartForTask | undefined, target: Boar
 
 /** The start of one role's agent, from the role's preset. `projectId`: the project this copy of the board shows; an agent started in
  *  another project's folder could never take the role. */
-export function RoleStart({ starter, choices, target, projectId, role, initialNode, initialKind, overSetup, onClose }: {
-  starter: StartForTask; choices: NonNullable<ReturnType<typeof roleStartChoices>>; target: Board; projectId: string; role: TeamRoleName;
+export function RoleStart({ starter, choices, target, projectId, role, brief = '', initialNode, initialKind, overSetup, onClose }: {
+  starter: StartForTask; choices: NonNullable<ReturnType<typeof roleStartChoices>>; target: Board; projectId: string; role: TeamRoleName; brief?: string;
   initialNode?: string; initialKind?: string;
   /** Opened from Set up a flow, over it: the role is given there, and Set up is dimmed under the start. */
   overSetup?: boolean;
   onClose: () => void;
 }) {
-  const preset = rolePreset(role);
+  const preset = withBrief(role, brief);
   if (!preset) return null;
   return <StartAgent projects={choices.projects} machines={choices.machines}
     initialNode={initialNode} initialKind={initialKind}

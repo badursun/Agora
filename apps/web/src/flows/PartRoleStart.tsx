@@ -1,3 +1,4 @@
+import { RoleBrief } from '../components/RoleBrief';
 // t-6005 (agent-224's plan b): Set up a flow's way on for a part whose role nobody runs. Start opens the Team tab's start of that role's
 // agent over Set up (`RoleStart`), which keeps its choices; the part then follows the start as the Team tab's started rows do, and once the
 // agent is here the person gives it the role with one click. Offered only where the Team tab offers it: the owner's window holds the team,
@@ -19,6 +20,8 @@ export function PartRoleStart({ flowKey, role, demo }: { flowKey: string; role: 
   const teams = useContext(TeamContext);
   const starter = useContext(GiveContext)?.start;
   useRoleStarts();
+  const [draft, setDraft] = useState<{ role: TeamRoleName; flowKey: string; value: string }>();
+  const brief = draft?.role === role && draft.flowKey === flowKey ? draft.value : '';
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -59,7 +62,11 @@ export function PartRoleStart({ flowKey, role, demo }: { flowKey: string; role: 
   const choices = roleStartChoices(starter, target);
   if (!starter || !choices) return null;
   return <>
+    <details className="min-w-0 basis-full text-xs">
+      <summary className="cursor-pointer text-accent">{t('brief-title')}</summary>
+      <RoleBrief role={role} value={brief} change={value => setDraft({ role, flowKey, value })} />
+    </details>
     <Button size="sm" data-flow-part-start="" onClick={() => setOpen(true)}>{t('flow-part-start')}</Button>
-    {open && <RoleStart starter={starter} choices={choices} target={target} projectId={projectId} role={role} overSetup onClose={() => setOpen(false)} />}
+    {open && <RoleStart brief={brief} starter={starter} choices={choices} target={target} projectId={projectId} role={role} overSetup onClose={() => setOpen(false)} />}
   </>;
 }

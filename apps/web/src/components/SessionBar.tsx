@@ -244,6 +244,7 @@ export function SessionBar({ agentKey, session, choose, setConfig, disabled, sta
     <span className="flex items-center gap-2 text-xs text-muted" title={t('session-context-detail', { used: shortCount(session.contextTokens), size: shortCount(session.contextWindow) })}>
       <span>{said}</span>
       <ContextBar session={session} />
+      <span className="hidden font-mono tabular-nums @2xl:inline">{shortCount(session.contextTokens)} / {shortCount(session.contextWindow)}</span>
     </span>
   );
   const status = <>

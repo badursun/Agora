@@ -8,13 +8,13 @@ describe('t-5806 RoleBadge', () => {
     expect(renderToStaticMarkup(<RoleBadge />)).toBe('');
   });
 
-  it('fills the leader and outlines the other roles, each with its word and a one-letter form', () => {
+  it('fills the leader and outlines the other roles, each with its word and an icon', () => {
     for (const role of TEAM_ROLES) {
       const html = renderToStaticMarkup(<RoleBadge role={role} />);
       expect(html).toContain(`data-team-role-badge="${role}"`);
       expect(html).toContain(role === 'leader' ? 'role-badge--leader' : 'role-badge--quiet');
-      // The word for wide screens and screen readers, one letter (hidden from them) for a narrow one.
-      expect(html).toMatch(/<span class="max-md:sr-only">[^<]+<\/span><span aria-hidden="true" class="hidden max-md:inline">[^<]{1,2}<\/span>/);
+      expect(html).toContain('<svg');
+      expect(html).toContain('max-md:sr-only');
     }
     expect(renderToStaticMarkup(<RoleBadge role="leader" />)).toContain('>Leader<');
   });
@@ -29,6 +29,6 @@ describe('t-5806 RoleBadge', () => {
 
   it('keeps the word only for screen readers when compact', () => {
     const html = renderToStaticMarkup(<RoleBadge role="reviewer" compact />);
-    expect(html).toContain('<span class="sr-only">Reviewer</span><span aria-hidden="true">R</span>');
+    expect(html).toContain('<span class="sr-only">Reviewer</span>');
   });
 });
