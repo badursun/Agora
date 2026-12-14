@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import { resetShortText } from '../net/quota';
 import { hubNow } from '../net/hubClock';
 import { visible } from '../net/hidden';
+import { machinesHash } from '../net/paletteExtras';
 import type { BoardModel, BoardTaskModel } from '../net/view';
 import { slotWord, type FlowBinding } from './flow';
 import { FlowRunLine, FlowStatePill, StopFlowButton, flowAtLimit, flowEndLine, tasksTaken } from './FlowBoard';
@@ -51,17 +52,25 @@ export function FlowPage({ board, phone }: { board: BoardModel; phone?: boolean 
   const { source, flow } = useProjectFlow(key);
   if (!source || key === undefined) return null;
   const owner = source.owner(key);
+  const machines = source.machines(key);
+  const machineList = machines.length > 0 && <Panel title={t('flow-machines-title')}>
+    <ul className="m-0 grid list-none p-0">{machines.map((m) => <li key={m.id} className="flow-row" data-flow-machine={m.choice}>
+      <Icon name={m.choice === 'off' ? 'shieldOff' : 'machine'} className="size-4 text-muted" />
+      <span className="grid min-w-0"><span className="truncate">{visible(m.name)}</span><span className="text-caption text-muted">{t(CHOICE_KEY[m.choice])}</span></span>
+      <a className="kit-btn kit-btn--sm ms-auto" href={machinesHash(m.id)} aria-label={t('machine-manage-name', { name: visible(m.name) })}>{t('shell-machine-manage')}</a>
+    </li>)}</ul>
+  </Panel>;
   if (!flow || flow.state === 'replaced') {
     return <div className="grid gap-3" data-flow-page="none">
       <EmptyState icon="flow" title={t('flow-none-title')} line={<>{t('flow-none-line')}<br /><span className="text-caption">{t(owner ? (phone && source.enable ? 'flow-setup-wider' : 'flow-none-owner') : 'flow-none-member')}</span></>}
         action={source.enable && !phone ? <SetupFlowButton source={source} flowKey={key} label={t('flow-setup-open')} variant="primary" size="md" /> : undefined} />
+      {machineList}
     </div>;
   }
   const now = source.now ?? hubNow();
   const tasks = tasksInFlow(board, flow);
   const here = new Map<string, number>();
   for (const task of tasks) if (task.flowRun) here.set(task.flowRun.stepId, (here.get(task.flowRun.stepId) ?? 0) + 1);
-  const machines = source.machines(key);
   const full = flowAtLimit(flow, tasksTaken(board.tasks, flow));
   return (
     <div className="flow-page grid gap-3" data-flow-page={flow.state}>
@@ -109,14 +118,7 @@ export function FlowPage({ board, phone }: { board: BoardModel; phone?: boolean 
                 <span className="truncate text-caption text-muted">{bindingLine(binding, slot)}</span></span></li>;
             })}</ul>
           </Panel>
-          <Panel title={t('flow-machines-title')}>
-            <ul className="m-0 grid list-none p-0">{machines.map((m) => <li key={m.id} className="flow-row" data-flow-machine={m.choice}>
-              <Icon name={m.choice === 'off' ? 'shieldOff' : 'machine'} className="size-4 text-muted" />
-              <span className="grid min-w-0"><span className="truncate">{visible(m.name)}</span><span className="truncate text-caption text-muted">{t(CHOICE_KEY[m.choice])}</span></span>
-              {m.choice !== 'off' && <Icon name="check" className="size-4 text-finished" />}
-            </li>)}</ul>
-            <p className="m-0 text-caption text-muted">{t('flow-machines-own')}</p>
-          </Panel>
+          {machineList}
         </div>
       </div>
     </div>

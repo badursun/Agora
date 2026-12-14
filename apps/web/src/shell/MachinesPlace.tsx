@@ -20,6 +20,7 @@ import type { AgentTileModel } from '../model';
 import type { Place, PlaceProps } from './place';
 import { SideHead } from './sideHead';
 import { machineRowMenu } from '../components/NetworkView';
+import { machinesHash } from '../net/paletteExtras';
 import { MainHead } from './mainHead';
 
 export type MachineRole = 'hub' | 'standby' | 'machine';
@@ -43,18 +44,18 @@ function MachineRow({ m, agents, now, open, current, names, owner, hub }: { m: M
   return (
     <section className="shell-machine" aria-labelledby={`shell-m-${m.id}`} data-current={current ? '' : undefined}>
       <div className="shell-machine__about">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <OsTile os={m.os} />
           <MachineName m={m} id={`shell-m-${m.id}`} />
-          <Pill tone={role === 'machine' ? 'plain' : 'accent'}>{t(`shell-machine-${role}`)}</Pill>
+          {role !== 'machine' && <Pill tone="accent">{t(`shell-machine-${role}`)}</Pill>}
           {!m.online && <Pill tone="plain">{offlineWord(m)}</Pill>}
+          <a className="kit-btn kit-btn--sm ms-auto" href={machinesHash(m.id)} aria-label={t('machine-manage-name', { name: visible(m.name) })}><Icon name="settings" className="size-3.5" />{t('shell-machine-manage')}</a>
         </div>
         <div className="text-xs text-muted"><MachineFacts m={m} now={now} /></div>
         <JoinAgain m={m} owner={owner} hub={hub} now={now} />
         <MachineTypingLine typing={m.typing} online={m.online} lastSeenMs={m.lastSeenMs} now={now} />
         <MachineKeptTeams kept={m.keptTeams} machine={m.name} names={names} />
         <MachineGauges figures={m.machine} online={m.online} now={now} />
-        <a className="kit-btn kit-btn--sm self-start" href={`#/machines/${encodeURIComponent(m.id)}`}><Icon name="settings" className="size-3.5" />{t('shell-machine-manage')}</a>
       </div>
       <div className="shell-machine__open">
         <div className="shell-machine__col">

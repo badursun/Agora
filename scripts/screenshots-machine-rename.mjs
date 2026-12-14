@@ -30,8 +30,8 @@ for (const scheme of ['dark', 'light']) {
   if (!ok) bad++;
   await page.waitForTimeout(300);
   await card.screenshot({ path: join(out, `machine-renamed-card-${scheme}.png`) });
-  await card.locator('button[aria-haspopup="menu"]').last().click();
-  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await card.getByRole('link', { name: 'Manage Build server' }).click();
+  await card.getByRole('region', { name: 'Machine settings' }).getByRole('button', { name: 'Rename…' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.waitFor({ timeout: 15000 });
   await page.waitForTimeout(300);

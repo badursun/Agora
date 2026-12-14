@@ -289,7 +289,7 @@ moves by itself (the old diagram with animated links is gone):
 
 - **Header:** one line on what the page is and **Add a machine** (the primary action). It shows the steps: allow a new machine to join
   (the existing switch for new machines, which only its own button opens, for 10 minutes), run `agora join` on that machine, and approve
-  here only if the two numbers match. Without an owner's session (or in the demo) the steps are a hint only.
+  here only if the two numbers match. Only the owner sees the add control.
 - **A request to join** (ADR-0065), when there is one, comes next as a request card in the "needs you" tint: who asks (name, system and
   address, each on a row of its own, so a chosen name cannot pass for an address), the number in two groups of three in the 28 px display
   size, then **Deny** and **Numbers match…**. The second press, **Yes, the numbers match**, works only after the question has been up for
@@ -297,14 +297,17 @@ moves by itself (the old diagram with animated links is gone):
 - **Your Agora:** a strip with four counts: machines online ("2 of 3"), agents running, how many need you (amber only above zero) and the
   memory Agora uses on all the machines.
 - **A machine online:** its system as an icon tile, its name, "Linux · 0.3.35 · heard 4 seconds ago" (ADR-0070), an **Online** pill, its
-  agents as rows (avatar, name, the acts-without-asking sign, a state pill; a failed one in red), a meter of the memory Agora uses there
+  agents collapsed under their count (each row shows its avatar, name and state), a meter of the memory Agora uses there
   (its share of the total over all machines, with the amount and the open terminals), and **Start an agent here**, **New terminal** (with
-  a live link) and **⋯** (copy the machine ID, agent settings). The machine ID is shown once, beside the name, and only when the name does
+  a live link) and **Manage**. The machine ID is shown once, beside the name, and only when the name does
   not already say it (two machines may share a host name).
 - **A machine offline** has a dashed card, "last seen", a note when agents were running there ("2 agents were running: they keep going and
-  report back when it connects", nodes are autonomous) and a red ghost **Forget…**. An offline machine also shows "last seen" on its row
-  in the agent list and in its tooltip.
-- **Add a machine** ends the list as a dashed card with the `agora join` hint; it opens the same steps.
+  report back when it connects", nodes are autonomous). **Forget…** is on its management page. An offline machine also shows "last seen"
+  on its row in the agent list and in its tooltip.
+- **Add a machine** opens the join steps from the page header for the owner.
+- **Manage** opens only the selected machine. **Flow permission** shows what it allows and offers the owner the path and copyable
+  settings for the local policy file. Machine settings, maintenance, other permissions, and activity have their own sections.
+  **All machines** returns to the list. Right-click on a machine still offers shortcuts.
 
 ![One machine](screens/machines-redesign-one-machine-light.png)
 ![A machine offline](screens/machines-redesign-offline-dark.png)
@@ -322,7 +325,7 @@ With one machine nothing is shown.
 ![An agent's pane bar in its machine's colour](screens/machine-frame-colour-pane-dark.png)
 ![An agent's pane bar in its machine's colour, light](screens/machine-frame-colour-pane-light.png)
 
-**Rename…** (ADR-0073 Amendment A, t-6196): for the owner of the whole Agora, a machine card's **⋯** menu (and an offline card's foot)
+**Rename…** (ADR-0073 Amendment A, t-6196): for the owner of the whole Agora, the **Machine settings** section on the machine's management page
 offers **Rename…**: one field with the current name (empty shows the host name, its placeholder), **Save**, **Use the host name**
 for a named machine, and **Cancel**. A name has at most 64 characters, and the hub refuses control or hidden characters. The machine's
 id never changes, so its agents, roles, history and permissions stay with it. A named machine shows its name, then its host name and
@@ -335,7 +338,7 @@ does the same from the hub's machine.
 ![Rename a machine](screens/machine-rename-dialog-dark.png)
 ![Rename a machine, light](screens/machine-rename-dialog-light.png)
 
-**Restart Agora on this machine** (ADR-0019 Amendment D, t-6297): for the owner of the whole Agora, an online machine's **⋯** menu offers
+**Restart Agora on this machine** (ADR-0019 Amendment D, t-6297): for the owner of the whole Agora, an online machine's **Maintenance** section offers
 it where the machine takes a restart from the window (it runs under a service that restarts it, and its policy keeps `node.restart`
 on). The confirm says what happens to its agents: on Linux and macOS they keep running and Agora takes them up again, except those
 confined to their folder, which stop and come back as the machine's Resume setting says (F2662, t-6589; they would keep running on a
@@ -347,8 +350,6 @@ of its start says how long to wait). The same version runs again; nothing is dow
 hub offers `hub.restart.plain.v1` in its Welcome, the dialog notes that both the hub and that machine's Agora restart together while
 agents keep running, sends `HubRestartPlain`, and follows the hub link back.
 
-![The machine's ⋯ menu with Restart Agora on this machine (dark)](screens/machine-restart-menu-dark.png)
-![The machine's ⋯ menu with Restart Agora on this machine (light)](screens/machine-restart-menu-light.png)
 ![The restart confirm (dark)](screens/machine-restart-dialog-dark.png)
 ![The restart confirm (light)](screens/machine-restart-dialog-light.png)
 
@@ -376,7 +377,7 @@ machine.
 
 ![Forgetting a machine](screens/machines-redesign-forget-light.png)
 
-**Clean up workspaces** (ADR-0064 decision 3): in a machine's **More** menu, for the owner, when the machine is online and answers
+**Clean up workspaces** (ADR-0064 decision 3): under **Maintenance** on the machine's management page, for the owner, when the machine is online and answers
 it (`workspaces.v1`). The dialog asks the machine, signed by this device, for the folders it made for agents that ended. **Can go**
 lists those where nothing would be lost, ticked, each with its folder name, branch and size; **Stay** lists the rest with why (an
 agent works there, uncommitted changes, commits that exist nowhere else, files Git ignores that would be lost, ...). It is a
@@ -387,7 +388,7 @@ stayed. A closed agent whose folder is a worktree Agora made (its `agent/` branc
 opens the same dialog for that workspace alone (or says the machine did not make it). `agora workspaces clean` does the same on the
 machine itself.
 
-**Update to X** (ADR-0019 Amendment A, t-645): in a machine's **More** menu, for the owner, when the machine is online, takes updates
+**Update to X** (ADR-0019 Amendment A, t-645): under **Maintenance** on the machine's management page, for the owner, when the machine is online, takes updates
 from the hub (`node.update.v1`) and names its release target and update channel, and the hub keeps a release of that channel newer
 than what the machine runs and not newer than the hub itself. The dialog says what will happen before anything is sent: the version
 now and the new one, the channel, how many agents keep running (and how many confined to their folder stop, as for a restart), and that the machine restarts its node (and goes back to the version it
@@ -466,7 +467,7 @@ says it; without the mark, both dialogs say it for any of them. Screens: `screen
 
 ### Letting a machine take over
 
-ADR-0086 Amendment B (t-947). In the owner's window (the owner of the whole Agora, with this browser's key), a machine card's **⋯** menu
+ADR-0086 Amendment B (t-947). In the owner's window (the owner of the whole Agora, with this browser's key), the machine's **Permissions** section
 has **Let this machine take over…**, or **Stop letting it take over…** once it may; never on the card of the machine this Agora runs
 on, and not for a member, a viewer or the demo of a built app. Each opens a confirm in the kit's dialog style: "Let Laptop take over?"
 says what it means (the machine may keep an up-to-date copy of this Agora, its people, machines and activity, never its keys, so it can
@@ -475,8 +476,7 @@ over?" (it deletes its copy). **Cancel** comes first with the focus; nothing is 
 permission, this browser signs it with its device key, and the hub checks and keeps it (docs/specs/protocol.md "The standby grant"); a
 refusal says why in words (this browser no longer trusted, changed meanwhile, the machine gone, not the owner) and the dialog stays open.
 A card whose machine may take over shows one muted line, "Can take over this Agora if the machine it runs on is lost". The words never
-say standby, grant or serial. Screens: `screens/take-over-card-{dark,light}.png`, `take-over-menu-{dark,light}.png`,
-`take-over-confirm-{dark,light}.png` (`scripts/screenshots-standby.mjs`).
+say standby, grant or serial. Screens: `screens/take-over-card-{dark,light}.png` and `take-over-confirm-{dark,light}.png` (`scripts/screenshots-standby.mjs`).
 
 One step left as administrator (ADR-0151 Amendment A, t-6046), in the owner's full window only: on a Linux machine whose local service
 runs the root-owned copy of Agora, an update leaves one install to run as administrator. The machine's card then says "One step left on

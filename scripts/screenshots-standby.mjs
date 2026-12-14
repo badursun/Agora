@@ -1,5 +1,5 @@
 // Screenshots of "Let this machine take over" (ADR-0086 Amendment B, t-947; docs/ux/main-window.md "Letting a machine take over"): the
-// machine card of one that may take over, the card's menu and the confirm, how its standby copy follows (t-947 4d-4), and the owner's
+// machine card of one that may take over, the Permissions section and the confirm, how its standby copy follows (t-947 4d-4), and the owner's
 // warning when no standby machine is up to date (`?demo-standby-behind`), in both themes, from the demo window (nothing is sent). Needs
 // the dev server, and playwright-core with a Chromium:
 //   cd apps/web && npx vite --port 5199 &
@@ -15,38 +15,31 @@ const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbo
 for (const scheme of ['dark', 'light']) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
   const page = await ctx.newPage();
-  await page.goto(`${base}#/demo`);
-  // The demo opens the "Needs you" card at once; Esc is Later.
-  await page.locator('.attention-card').waitFor({ timeout: 15000 }).catch(() => {});
-  await page.waitForTimeout(900);
-  await page.keyboard.press('Escape');
   await page.goto(`${base}#/machines`);
+  await page.getByRole('button', { name: 'Later', exact: true }).click({ timeout: 2000 }).catch(() => {});
   const card = page.locator('#machine-build');
   await card.locator('[data-take-over]').waitFor({ timeout: 15000 });
   await page.waitForTimeout(400);
   await card.screenshot({ path: join(out, `take-over-card-${scheme}.png`) });
-  // The menu of a machine that may not yet take over, and its confirm.
-  const laptop = page.locator('#machine-laptop');
-  await laptop.getByRole('button', { name: 'More for Laptop' }).click();
-  await page.getByRole('menuitem', { name: 'Let this machine take over…' }).waitFor({ timeout: 5000 });
-  await page.waitForTimeout(300);
-  const box = await laptop.boundingBox();
-  await page.screenshot({ path: join(out, `take-over-menu-${scheme}.png`), clip: { x: Math.max(0, box.x - 20), y: Math.max(0, box.y - 20), width: Math.min(760, 1440 - box.x + 20), height: Math.min(640, 900 - box.y + 20) } });
-  await page.getByRole('menuitem', { name: 'Let this machine take over…' }).click();
+  // The Permissions section of a machine that may not yet take over, and its confirm.
+  await page.locator('#machine-laptop a[href="#/machines/laptop"]').click();
+  const permissions = page.getByRole('region', { name: 'Permissions' });
+  const allow = permissions.getByRole('button', { name: 'Let this machine take over…' });
+  await allow.waitFor({ timeout: 5000 });
+  await permissions.screenshot({ path: join(out, `take-over-permissions-${scheme}.png`) });
+  await allow.click();
   await page.locator('[data-take-over-confirm]').waitFor({ timeout: 5000 });
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(out, `take-over-confirm-${scheme}.png`) });
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'All machines' }).click();
   // t-947 4d-4: how the standby machine follows, on its card (up to date in the default demo).
   await card.locator('[data-standby-following]').waitFor({ timeout: 5000 });
   await page.waitForTimeout(300);
   await card.screenshot({ path: join(out, `standby-following-card-${scheme}.png`) });
   // The owner's warning when no standby machine is up to date: a demo state only this script selects.
-  await page.goto(`${base}?demo-standby-behind#/demo`);
-  await page.locator('.attention-card').waitFor({ timeout: 15000 }).catch(() => {});
-  await page.waitForTimeout(900);
-  await page.keyboard.press('Escape');
   await page.goto(`${base}?demo-standby-behind#/machines`);
+  await page.getByRole('button', { name: 'Later', exact: true }).click({ timeout: 2000 }).catch(() => {});
   await page.locator('[data-standby-warning]').waitFor({ timeout: 15000 });
   await page.waitForTimeout(400);
   const strip = await page.locator('.hub-strip').boundingBox();

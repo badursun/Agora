@@ -1,5 +1,5 @@
 // Screenshots of a machine's restart from the window (ADR-0019 Amendment D, t-6297), in both themes, from the demo window with
-// `?demo-restart`: the laptop's ⋯ menu with "Restart Agora on this machine", and its confirm. Nothing is sent.
+// `?demo-restart`: the laptop's Maintenance section with "Restart Agora on this machine", and its confirm. Nothing is sent.
 // Needs the dev server or a built app, and playwright-core with a Chromium:
 //   cd apps/web && npx vite --port 5211 --strictPort &
 //   PW_DIR=<dir with node_modules/playwright-core> CHROME=<chrome> node scripts/screenshots-machine-restart.mjs http://127.0.0.1:5211/ [outdir]
@@ -16,7 +16,7 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 for (const scheme of ['dark', 'light']) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: scheme, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
-  await page.goto(`${base}?demo-restart#/machines`);
+  await page.goto(`${base}?demo-restart#/machines/laptop`);
   const card = page.locator('#machine-laptop');
   await card.waitFor({ timeout: 15000 });
   // The demo opens its "Needs you" card at once; Esc is Later.
@@ -24,17 +24,10 @@ for (const scheme of ['dark', 'light']) {
   await page.waitForTimeout(600);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
-  await card.locator('button[aria-haspopup="menu"]').last().click();
-  const item = page.getByRole('menuitem', { name: 'Restart Agora on this machine' });
+  const maintenance = card.getByRole('region', { name: 'Maintenance' });
+  const item = maintenance.getByRole('button', { name: 'Restart Agora on this machine' });
   await item.waitFor({ timeout: 5000 });
-  const menu = page.getByRole('menu');
-  await page.waitForTimeout(300);
-  const box = await card.boundingBox();
-  const menuBox = await menu.boundingBox();
-  if (box && menuBox) {
-    const x = Math.min(box.x, menuBox.x) - 8, y = Math.min(box.y, menuBox.y) - 8;
-    await page.screenshot({ path: join(out, `machine-restart-menu-${scheme}.png`), clip: { x, y, width: Math.max(box.x + box.width, menuBox.x + menuBox.width) - x + 8, height: Math.max(box.y + box.height, menuBox.y + menuBox.height) - y + 8 } });
-  }
+  await maintenance.screenshot({ path: join(out, `machine-restart-maintenance-${scheme}.png`) });
   await item.click();
   const dialog = page.getByRole('alertdialog');
   await dialog.waitFor({ timeout: 15000 });

@@ -21,9 +21,9 @@ const details = (tab: 'needs' | 'changes', over: Partial<Parameters<typeof Detai
 beforeEach(() => setLanguage('en'));
 
 describe('secondary owner-visible labels make hidden characters visible', () => {
-  it('writes hidden characters in the machine menu accessible name as escapes', () => {
+  it('writes hidden characters in the machine management link accessible name as escapes', () => {
     const html = renderToStaticMarkup(<NetworkView now={NOW} machines={[machine('lap‮top')]} agents={[]} hubName="hub" />);
-    expect(html).toContain('aria-label="More for lap\\u{202e}top"');
+    expect(html).toContain('aria-label="Manage lap\\u{202e}top"');
   });
 
   it('writes hidden characters in the machine build as escapes', () => {
@@ -46,9 +46,9 @@ describe('secondary owner-visible labels make hidden characters visible', () => 
 });
 
 describe('secondary owner-visible label controls', () => {
-  it('keeps an ordinary machine menu name and machine id', () => {
+  it('keeps an ordinary machine management link name and machine id', () => {
     const html = renderToStaticMarkup(<NetworkView now={NOW} machines={[machine('laptop')]} agents={[]} hubName="hub" />);
-    expect(html).toContain('aria-label="More for laptop"');
+    expect(html).toContain('aria-label="Manage laptop"');
     expect(html).toContain('machine-n1');
   });
 
@@ -79,10 +79,10 @@ describe('secondary owner-visible label controls', () => {
 });
 
 describe('secondary owner-visible label multi-edge verifier', () => {
-  it('covers machine menu names without changing machine identity', () => {
+  it('covers machine management link names without changing machine identity', () => {
     for (const [char, escaped] of edges) {
       const html = renderToStaticMarkup(<NetworkView now={NOW} machines={[machine(`ma${char}chine`)]} agents={[]} hubName="hub" />);
-      expect(html).toContain(`aria-label="More for ma${escaped}chine"`);
+      expect(html).toContain(`aria-label="Manage ma${escaped}chine"`);
       expect(html).toContain('machine-n1');
     }
   });

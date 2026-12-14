@@ -16,7 +16,7 @@ import { everythingHome } from '../net/updateEverything';
 import { MachineUpdate } from './MachineUpdate';
 import { localNetworkHint, offerFor, updatable, updateErrorKey, type UpdateActions, type UpdateOffer } from '../net/nodeUpdate';
 import { t } from '../i18n';
-import { Menu, type MenuItem } from '../layout/Menu';
+import type { MenuItem } from '../layout/Menu';
 import { contextMenu } from '../layout/ContextMenu';
 import { endedWithError, machineKey, type AgentTileModel } from '../model';
 import { visible } from '../net/hidden';
@@ -39,6 +39,9 @@ import { MachineGauges } from './MachineGauges';
 import { isolated } from './pairChoice';
 import { MachineKeptTeams } from './KeptTeam';
 import { projectNames } from '../net/chatRooms';
+import { machinesHash } from '../net/paletteExtras';
+import { MachineFlow } from './MachineFlow';
+import { MachineTypingLine } from './MachineTyping';
 
 // My machines (redesign PR 9): every machine your Agora knows, as a card. What is connected now, what runs there, when it was last
 // heard, and the two things to do on it. A machine that asks to join is a request card at the top, with the same two presses as
@@ -124,8 +127,13 @@ export function NetworkView({ machines: all, agents, hubName, onForget, focus, n
   const everythingFrom = everythingHomeNow && updates?.keep && updates.restartHub
     ? { home: everythingHomeNow, actions: { ...updates, keep: updates.keep, restartHub: updates.restartHub } } : undefined;
   const now = clock ?? ticked;
-  // Arriving from the command palette: the machine asked for is brought into view and focused.
-  useEffect(() => { if (focus) { const el = document.getElementById(`machine-${focus}`); el?.scrollIntoView?.({ block: 'center' }); el?.focus({ preventScroll: true }); } }, [focus, all.length]);
+  // A machine link opens at the top of its details and moves focus to the selected machine.
+  useEffect(() => {
+    if (!focus) return;
+    const card = document.getElementById(`machine-${focus}`);
+    card?.scrollIntoView?.({ block: 'start' });
+    card?.focus({ preventScroll: true });
+  }, [focus, all.length]);
   useEffect(() => { if (clock !== undefined) return; const id = setInterval(() => setTicked(Date.now()), 5000); return () => clearInterval(id); }, [clock]);
   const [adding, setAdding] = useState(false);
   const addPanel = useRef<HTMLElement>(null);
@@ -153,57 +161,61 @@ export function NetworkView({ machines: all, agents, hubName, onForget, focus, n
   // Showing the steps never opens the switch for new machines: only its own button does (main-window.md).
   const add = () => { setAdding(true); requestAnimationFrame(() => { addPanel.current?.scrollIntoView?.({ block: 'nearest' }); addPanel.current?.focus({ preventScroll: true }); }); };
 
-  const focusedOnline = focus ? all.find((m) => m.id === focus && m.online) : undefined;
+  const selected = all.find((m) => m.id === focus);
+  const focusedOnline = selected?.online ? selected : undefined;
+  const canAdd = owner ?? !!pairing;
   return <div className="machines">
-    <div className="machines__head">
-      <p className="muted m-0 min-w-0 flex-1">{t('machines-intro')}</p>
-      {offers && offers.byMachine.size > 1 && <Button onClick={() => setFleet({
-        entries: all.flatMap((m) => { const offer = offers.byMachine.get(m.id); return offer ? [{ machine: m, offer }] : []; }),
-        hubVersion: offers.hubVersion,
-      })}><Icon name="download" />{t('fleet-update-open')}</Button>}
-      {agentUpdates && linkLive && <UpdateAllAgentsButton machines={all.filter((m) => m.online)} updates={agentUpdates} />}
-      <Button variant="primary" aria-expanded={adding} aria-controls="machines-add" onClick={() => (adding ? setAdding(false) : add())}><Icon name="plus" />{t('machines-add')}</Button>
-    </div>
+    {!selected && <>
+      <div className="machines__head">
+        <p className="muted m-0 min-w-0 flex-1">{t('machines-intro')}</p>
+        {offers && offers.byMachine.size > 1 && <Button onClick={() => setFleet({
+          entries: all.flatMap((m) => { const offer = offers.byMachine.get(m.id); return offer ? [{ machine: m, offer }] : []; }),
+          hubVersion: offers.hubVersion,
+        })}><Icon name="download" />{t('fleet-update-open')}</Button>}
+        {agentUpdates && linkLive && <UpdateAllAgentsButton machines={all.filter((m) => m.online)} updates={agentUpdates} />}
+        {canAdd && <Button variant="primary" aria-expanded={adding} aria-controls="machines-add" onClick={() => (adding ? setAdding(false) : add())}><Icon name="plus" />{t('machines-add')}</Button>}
+      </div>
 
-    {/* ADR-0019 Amendment C, C2 (t-5509 slice 3): a newer Agora your Agora knows of or keeps; the owner of the whole hub only. */}
-    <MachinesReleaseLine machines={all} onEverything={everythingFrom && ((version, kept, hubVersion) => setEverything({ version, kept, hubVersion, ...everythingFrom }))} />
-    {/* ADR-0151 Amendment A (t-6046): the machines with one step as administrator left after an update. */}
-    <RootStepLines machines={all} />
-    {/* ADR-0019 Amendment C, C0 (t-5509): with no release kept the update items never show; this says why and what gives one. */}
-    {offers?.noneKept && <p className="muted m-0 machines-updates-none">
-      {t('machines-updates-none')} <code dir="ltr" className="machines-cmd whitespace-nowrap">{t('machines-updates-none-command')}</code>
-    </p>}
+      {/* ADR-0019 Amendment C, C2 (t-5509 slice 3): a newer Agora your Agora knows of or keeps; the owner of the whole hub only. */}
+      <MachinesReleaseLine machines={all} onEverything={everythingFrom && ((version, kept, hubVersion) => setEverything({ version, kept, hubVersion, ...everythingFrom }))} />
+      {/* ADR-0151 Amendment A (t-6046): the machines with one step as administrator left after an update. */}
+      <RootStepLines machines={all} />
+      {/* ADR-0019 Amendment C, C0 (t-5509): with no release kept the update items never show; this says why and what gives one. */}
+      {offers?.noneKept && <p className="muted m-0 machines-updates-none">
+        {t('machines-updates-none')} <code dir="ltr" className="machines-cmd whitespace-nowrap">{t('machines-updates-none-command')}</code>
+      </p>}
 
-    {adding && <section id="machines-add" ref={addPanel} tabIndex={-1} aria-labelledby="machines-add-title" className="kit-card machines-add">
-      <h2 id="machines-add-title" className="machines-add__title">{t('machines-add')}</h2>
-      <ol className="machines-add__steps">
-        <li><span>{t('machines-add-step-allow')}</span>{pairing && <PairWindowControl ui={pairing} />}</li>
-        <li><span>{t('machines-add-step-run')}</span><code dir="ltr" className="machines-cmd">{t('machines-add-command')}</code></li>
-        <li><span>{t('machines-add-step-compare')}</span></li>
-      </ol>
-    </section>}
+      {canAdd && adding && <section id="machines-add" ref={addPanel} tabIndex={-1} aria-labelledby="machines-add-title" className="kit-card machines-add">
+        <h2 id="machines-add-title" className="machines-add__title">{t('machines-add')}</h2>
+        <ol className="machines-add__steps">
+          <li><span>{t('machines-add-step-allow')}</span>{pairing && <PairWindowControl ui={pairing} />}</li>
+          <li><span>{t('machines-add-step-run')}</span><code dir="ltr" className="machines-cmd">{t('machines-add-command')}</code></li>
+          <li><span>{t('machines-add-step-compare')}</span></li>
+        </ol>
+      </section>}
 
-    {/* A request to join, in full: who asks (name, system and address on rows of their own), the number, then its two presses. */}
-    {pairing?.cards.map((c) => <PairRequest key={c.id} inline wide now={clock} request={c} offline={pairing.offline} onAnswer={(a, r) => pairing.onAnswer(c, a, r)} />)}
+      {/* A request to join, in full: who asks (name, system and address on rows of their own), the number, then its two presses. */}
+      {pairing?.cards.map((c) => <PairRequest key={c.id} inline wide now={clock} request={c} offline={pairing.offline} onAnswer={(a, r) => pairing.onAnswer(c, a, r)} />)}
 
-    <section aria-label={t('network-hub')} className="kit-card hub-strip">
-      <span aria-hidden className="hub-strip__mark">A</span>
-      <div className="grid min-w-0"><h2 className="hub-strip__name">{t('network-hub')}</h2><code dir="ltr" className="truncate text-xs text-muted">{hubName}</code></div>
-      <dl className="hub-strip__stats">
-        <Stat value={<>{online.size} <small>{t('machines-stat-of', { total: machines.length })}</small></>} label={t('machines-stat-online', { total: machines.length })} />
-        <Stat value={running} label={t('machines-stat-agents', { count: running })} />
-        <Stat value={needs} label={t('machines-stat-needs', { count: needs })} needs={needs > 0} />
-        {totalMem > 0 && <Stat value={bytesLabel(totalMem)} label={t('machines-stat-memory')} />}
-        {lowDisks > 0 && <Stat value={lowDisks} label={t('machines-stat-disks', { count: lowDisks })} needs />}
-      </dl>
-    </section>
-    {/* ADR-0086 step 4 (t-947 4d-4): under the summary, only when no standby machine is up to date. */}
-    <StandbyWarning machines={machines} />
-    <AutoTakeoverStrip machines={machines} now={now} onSet={() => setAutoTakeover('set')} onOff={() => setAutoTakeover('off')} />
+      <section aria-label={t('network-hub')} className="kit-card hub-strip">
+        <span aria-hidden className="hub-strip__mark">A</span>
+        <div className="grid min-w-0"><h2 className="hub-strip__name">{t('network-hub')}</h2><code dir="ltr" className="truncate text-xs text-muted">{hubName}</code></div>
+        <dl className="hub-strip__stats">
+          <Stat value={<>{online.size} <small>{t('machines-stat-of', { total: machines.length })}</small></>} label={t('machines-stat-online', { total: machines.length })} />
+          <Stat value={running} label={t('machines-stat-agents', { count: running })} />
+          <Stat value={needs} label={t('machines-stat-needs', { count: needs })} needs={needs > 0} />
+          {totalMem > 0 && <Stat value={bytesLabel(totalMem)} label={t('machines-stat-memory')} />}
+          {lowDisks > 0 && <Stat value={lowDisks} label={t('machines-stat-disks', { count: lowDisks })} needs />}
+        </dl>
+      </section>
+      {/* ADR-0086 step 4 (t-947 4d-4): under the summary, only when no standby machine is up to date. */}
+      <StandbyWarning machines={machines} />
+      <AutoTakeoverStrip machines={machines} now={now} onSet={() => setAutoTakeover('set')} onOff={() => setAutoTakeover('off')} />
 
-    <ul className="machines__grid">
-      {machines.map((m) => <li key={m.id}>
-        <MachineCard m={m} now={now} focused={focus === m.id} agents={agents.filter((a) => machineKey(a) === m.id)} keptNames={keptNames} share={totalMem > 0 && m.memoryBytes ? m.memoryBytes / totalMem : undefined} owner={owner ?? !!pairing} hubMachineName={all.find((x) => x.id === hubHome)?.name}
+    </>}
+    <ul className={selected ? 'm-0 grid list-none p-0' : 'machines__grid'}>
+      {(selected ? [selected] : machines).map((m) => <li key={m.id}>
+        <MachineCard m={m} now={now} focused={focus === m.id} agents={agents.filter((a) => machineKey(a) === m.id)} keptNames={keptNames} share={totalMem > 0 && m.memoryBytes ? m.memoryBytes / totalMem : undefined} owner={canAdd} linkLive={linkLive} hubMachineName={all.find((x) => x.id === hubHome)?.name}
           onForget={onForget ? () => setForgetting({ list: [m], cleanup: false }) : undefined} onStart={onStart} onNewTerminal={onNewTerminal}
           onRename={rename ? () => setRenaming(m) : undefined}
           onRestart={restart && restartable(m, hubCanPlainRestart) ? () => setRestarting(m.id) : undefined}
@@ -214,27 +226,21 @@ export function NetworkView({ machines: all, agents, hubName, onForget, focus, n
           onStartGrant={(ask, reload) => setStarting({ ask, reload })}
           held={heldGrants && revokeHeld ? { list: () => heldGrants(m.id), revoke: (g) => revokeHeld(m.id, g), live: linkLive } : undefined} />
       </li>)}
-      <li>
-        <button type="button" className="kit-card machine-card machine-card--add" aria-controls="machines-add" onClick={add}>
-          <span aria-hidden className="kit-chip kit-tone-accent"><Icon name="plus" className="size-5" /></span>
-          <span className="machine-card__name">{t('machines-add')}</span>
-          <span className="text-xs text-muted">{t('machines-add-hint')}</span>
-        </button>
-      </li>
     </ul>
     {/* t-5518 step 2: the machine a link chose (Settings → Agents, the palette) shows its agents' updates under the cards. */}
-    {focusedOnline && agentUpdates && linkLive && <section aria-label={visible(focusedOnline.name)} className="grid gap-2">
-      <h2 className="m-0 text-base">{visible(focusedOnline.name)}</h2>
+    {focusedOnline && agentUpdates && linkLive && <section aria-label={t('machine-section-agent-updates')} className="kit-card grid gap-2">
+      <h2 className="machine-section-title">{t('machine-section-agent-updates')}</h2>
       <MachineAgentUpdates machine={focusedOnline} updates={agentUpdates} />
     </section>}
 
-    {old.length > 0 && <details className="kit-card machines-old">
+    {!selected && old.length > 0 && <details className="kit-card machines-old">
       <summary className="cursor-pointer text-sm font-semibold">{t('old-machines-title', { count: old.length })}</summary>
       <p className="muted m-0 text-xs">{t('old-machines-explain')}</p>
       <ul className="m-0 grid list-none gap-1 p-0">
         {old.map((m) => <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <OsTile os={m.os} />
           <span className="grid min-w-0 flex-1"><MachineName m={m} /><span className="text-xs text-muted"><MachineFacts m={m} now={now} /></span></span>
+          <a className="kit-btn kit-btn--sm" href={machinesHash(m.id)} aria-label={t('machine-manage-name', { name: visible(m.name) })}>{t('shell-machine-manage')}</a>
           {onForget && <Button size="sm" variant="danger-ghost" onClick={() => setForgetting({ list: [m], cleanup: false })}><Icon name="trash" className="size-3.5" />{t('forget-machine-action')}</Button>}
         </li>)}
       </ul>
@@ -299,11 +305,11 @@ export function machineMenuItems(m: MachineModel, a: MachineActs): MenuItem[] {
 export const machineRowMenu = (m: MachineModel, start?: (machine?: string) => void) =>
   contextMenu(t('machine-more', { name: visible(m.name) }), () => machineMenuItems(m, { onStart: start ? (id) => start(id) : undefined }));
 
-function MachineCard({ m, now, focused, agents, keptNames, share, onForget, onStart, onNewTerminal, held, onCleanUp, updateTo, onUpdate, colour, takeOverItems: takeOverMenu = [], onStartGrant, onRename, onRestart, owner, hubMachineName }: {
+function MachineCard({ m, now, focused, agents, keptNames, share, onForget, onStart, onNewTerminal, held, onCleanUp, updateTo, onUpdate, colour, takeOverItems: takeOverMenu = [], onStartGrant, onRename, onRestart, owner, linkLive, hubMachineName }: {
   m: MachineModel; now: number; focused: boolean; agents: readonly AgentTileModel[]; share?: number;
   /** t-6183: the owner's window (it has the switch for new machines), shown how to join a machine again, and the name of the machine
    * that runs your Agora, when known. */
-  owner: boolean; hubMachineName?: string;
+  owner: boolean; linkLive: boolean; hubMachineName?: string;
   /** ADR-0174: each project's name, as all the window's agents give it (closed ones too), for a team this machine keeps newer. */
   keptNames?: ReadonlyMap<string, string>;
   onForget?: () => void; onStart?: (node: string) => void; onNewTerminal?: (node: string) => void; onCleanUp?: () => void;
@@ -328,11 +334,19 @@ function MachineCard({ m, now, focused, agents, keptNames, share, onForget, onSt
   const { grants: startGrants, reload: reloadStartGrants } = useMachineStartGrants(m);
   const startMenu = onStartGrant ? startGrantItems(m, startAccess, startGrants, (ask) => onStartGrant(ask, reloadStartGrants)) : [];
   const acts = { onStart, onNewTerminal, onCleanUp, updateTo, onUpdate, takeOver: [...takeOverMenu, ...startMenu], onRename, onRestart };
-  // The card's ⋯ menu; its right-click menu (t-3729) adds the card's own buttons before it.
-  const more = machineMoreItems(m, acts);
   const menu = contextMenu(t('machine-more', { name: visible(m.name) }), () => machineMenuItems(m, acts));
+  const start = m.online && (onStart || onNewTerminal) && <div className="machine-card__actions">
+    {onStart && <Button size="sm" variant={focused ? 'primary' : undefined} onClick={() => onStart(m.id)}><Icon name="plus" className="size-3.5" />{t('machine-start-here')}</Button>}
+    {onNewTerminal && <Button size="sm" variant="ghost" onClick={() => onNewTerminal(m.id)}><Icon name="terminal" className="size-3.5" />{t('machine-new-terminal')}</Button>}
+  </div>;
+  const grants = m.online && <>
+    {held && <div data-held-grants><HelperGrants view={m.id} list={held.list} revoke={held.revoke} refresh={m.agentsRunning} live={held.live} /></div>}
+    <TakeOverLine m={m} />
+    <StartGrantLines m={m} grants={startGrants} now={now} />
+  </>;
+  const maintenance = m.online && <><RootStepNotice m={m} /><SelfUpdate m={m} /><StandbyFollowingLine m={m} now={now} /></>;
   return <article id={`machine-${m.id}`} tabIndex={-1} aria-labelledby={nameId} aria-current={focused ? 'true' : undefined} {...menu}
-    className={`kit-card machine-card${m.online ? '' : ' machine-card--away'}${focused ? ' ring-2 ring-accent' : ''}`}>
+    className={`machine-card ${focused ? 'grid scroll-mt-16' : 'kit-card'}${!m.online && !focused ? ' machine-card--away' : ''}`}>
     <div className="machine-card__head">
       <OsTile os={m.os} />
       <div className="grid min-w-0 flex-1">
@@ -341,38 +355,64 @@ function MachineCard({ m, now, focused, agents, keptNames, share, onForget, onSt
       </div>
       <Pill tone={m.online ? 'finished' : 'plain'} icon={<span aria-hidden className={`size-1.5 rounded-full ${m.online ? 'bg-finished' : 'bg-unknown'}`} />}>{t(m.online ? 'machine-online' : 'machine-offline')}</Pill>
     </div>
+    {!focused && <div className="machine-card__actions">
+      <a className="kit-btn kit-btn--sm" href={machinesHash(m.id)} aria-label={t('machine-manage-name', { name: visible(m.name) })}>{t('shell-machine-manage')}</a>
+      {start}
+    </div>}
+    {focused && start}
+    {focused && <div className="machine-management">
+      <MachineFlow key={m.id} machine={m} owner={owner} live={linkLive} />
+      <div className="grid min-w-0 content-start gap-3">
+        <MachineSection title={t('machine-section-settings')}>
+          <div className="machine-card__actions">
+            {onRename && <Button size="sm" onClick={onRename}>{t('machine-rename')}</Button>}
+            <Button size="sm" onClick={() => { void copyOrSay(m.id); }}>{t('machine-copy-id')}</Button>
+            {m.online && <a className="kit-btn kit-btn--sm" href="#/device/agents">{t('machine-agent-settings')}</a>}
+          </div>
+          {colour && m.online && <FrameColour machine={m} colour={colour} />}
+        </MachineSection>
+        {m.online && <MachineSection title={t('machine-section-maintenance')}>
+          {maintenance}
+          <div className="machine-card__actions">
+            {onUpdate && updateTo && <Button size="sm" onClick={onUpdate}>{t('machine-update-menu', { version: updateTo })}</Button>}
+            {onRestart && <Button size="sm" onClick={onRestart}>{t('machine-restart-menu')}</Button>}
+            {onCleanUp && <Button size="sm" onClick={onCleanUp}>{t('machine-clean-up')}</Button>}
+          </div>
+          {!onUpdate && !onRestart && !onCleanUp && <p className="m-0 text-xs text-muted">{t('machine-maintenance-unavailable')}</p>}
+        </MachineSection>}
+      </div>
+      {(m.typing || (m.online && (held || takeOverMenu.length > 0 || startMenu.length > 0 || startGrants.length > 0 || m.takeOver))) &&
+        <MachineSection title={t('machine-section-permissions')}>
+          <MachineTypingLine typing={m.typing} online={m.online} lastSeenMs={m.lastSeenMs} now={now} />
+          {grants}
+          <div className="machine-card__actions">{[...takeOverMenu, ...startMenu].map((item) =>
+            <Button key={item.label} size="sm" variant={item.danger ? 'danger-ghost' : undefined} disabled={item.disabled} onClick={item.run}>{item.label}</Button>)}</div>
+        </MachineSection>}
+      <MachineSection title={t('machine-section-activity')}>
+        <MachineKeptTeams kept={m.keptTeams} machine={m.name} names={keptNames} />
+        <MachineGauges figures={m.machine} online={m.online} now={now} />
+        {m.terminalsOpen ? <p className="m-0 text-xs text-muted">{t('network-terminals', { count: m.terminalsOpen })}</p> : null}
+        {m.online && agents.length > 0 && <MachineAgents agents={agents} />}
+      </MachineSection>
+    </div>}
 
-    {m.online ? <>
-      {agents.length > 0 && <ul className="m-0 grid list-none grid-cols-1 gap-0.5 p-0">
-        {agents.map((a) => <li key={a.id}><ListRow href={`#/agent/${encodeURIComponent(a.id)}`} label={visible(a.name)}
-          leading={<AgentAvatar accent={a.accent} kind={a.kind ?? a.name} size="s" />}
-          meta={<>{!a.closed && <NoAskBadge agent={a} nested />}<StatusPill state={shownState(a).state} label={shownState(a).short} failed={endedWithError(a)} /></>} /></li>)}
-      </ul>}
-      {/* ADR-0119: what other machines' agents may start here without asking, where that authority lives, with Revoke. */}
-      {held && <div data-held-grants><HelperGrants view={m.id} list={held.list} revoke={held.revoke} refresh={m.agentsRunning} live={held.live} /></div>}
+    {m.online ? !focused && <>
+      {agents.length > 0 && <details className="grid gap-1">
+        <summary className="cursor-pointer text-xs font-medium text-muted">{t('machine-on-card-agents', { count: agents.length })}</summary>
+        <MachineAgents agents={agents} />
+      </details>}
+      {grants}
       <MachineGauges figures={m.machine} online now={now} />
-      <RootStepNotice m={m} />
-      <SelfUpdate m={m} />
-      <TakeOverLine m={m} />
-      <StartGrantLines m={m} grants={startGrants} now={now} />
-      <StandbyFollowingLine m={m} now={now} />
+      {maintenance}
       <MachineKeptTeams kept={m.keptTeams} machine={m.name} names={keptNames} />
       {colour && <FrameColour machine={m} colour={colour} />}
       {!!m.memoryBytes && <div className="machine-meter">
         <div className="machine-meter__row"><span>{t('machine-memory')}</span><span>{bytesLabel(m.memoryBytes)}{m.terminalsOpen ? ` · ${t('network-terminals', { count: m.terminalsOpen })}` : ''}</span></div>
         <div className="machine-meter__bar" role="img" aria-label={t('machine-memory-share', { percent })}><span style={{ '--share': `${percent}%` } as CSSProperties} /></div>
       </div>}
-      <div className="machine-card__foot">
-        {/* The actions wrap among themselves on a narrow card; the menu keeps its place at the end of the first line. */}
-        <div className="machine-card__actions">
-          {onStart && <Button size="sm" onClick={() => onStart(m.id)}><Icon name="plus" className="size-3.5" />{t('machine-start-here')}</Button>}
-          {onNewTerminal && <Button size="sm" variant="ghost" onClick={() => onNewTerminal(m.id)}><Icon name="terminal" className="size-3.5" />{t('machine-new-terminal')}</Button>}
-        </div>
-        <Menu label={t('machine-more', { name: visible(m.name) })} items={more}><Icon name="more" /></Menu>
-      </div>
     </> : <>
       <JoinAgain m={m} owner={owner} hub={hubMachineName} now={now} />
-      {m.machine && <MachineGauges figures={m.machine} online={false} now={now} />}
+      {!focused && m.machine && <MachineGauges figures={m.machine} online={false} now={now} />}
       {/* t-601: a Mac that has not come back from restarting into an update may lack the Local Network permission; the window can only guess. */}
       {localNetworkHint(m, now) && <Callout tone="info" icon="warn" title={t('machine-local-network-title', { name: isolated(m.name) })}>
         <span className="text-xs">{t('machine-local-network-explain')}</span>
@@ -381,15 +421,28 @@ function MachineCard({ m, now, focused, agents, keptNames, share, onForget, onSt
       {m.agentsRunning > 0 && <Callout tone="info" icon="clock" title={t('machine-away-agents', { count: m.agentsRunning })}>
         <span className="text-xs">{t('machine-away-explain', { name: isolated(m.name) })}</span>
       </Callout>}
-      <MachineKeptTeams kept={m.keptTeams} machine={m.name} names={keptNames} />
-      {onForget && <div className="machine-card__foot machine-card__foot--away">
+      {!focused && <MachineKeptTeams kept={m.keptTeams} machine={m.name} names={keptNames} />}
+      {focused && onForget && <div className="machine-card__foot machine-card__foot--away">
         <span className="text-xs text-muted">{t('machine-not-back')}</span>
-        <span className="flex-1" />
-        {onRename && <Button size="sm" variant="ghost" onClick={onRename}>{t('machine-rename')}</Button>}
         <Button size="sm" variant="danger-ghost" onClick={onForget}><Icon name="trash" className="size-3.5" />{t('forget-machine-action')}</Button>
       </div>}
     </>}
   </article>;
+}
+
+function MachineSection({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="kit-card grid min-w-0 content-start gap-3" aria-label={title}>
+    <h3 className="machine-section-title">{title}</h3>
+    {children}
+  </section>;
+}
+
+function MachineAgents({ agents }: { agents: readonly AgentTileModel[] }) {
+  return <ul className="m-0 grid list-none grid-cols-1 gap-0.5 p-0">
+    {agents.map((a) => <li key={a.id}><ListRow href={`#/agent/${encodeURIComponent(a.id)}`} label={visible(a.name)}
+      leading={<AgentAvatar accent={a.accent} kind={a.kind ?? a.name} size="s" />}
+      meta={<>{!a.closed && <NoAskBadge agent={a} nested />}<StatusPill state={shownState(a).state} label={shownState(a).short} failed={endedWithError(a)} /></>} /></li>)}
+  </ul>;
 }
 
 /** t-645 step 4: whether the machine updates itself (`update.auto`), why not when that is set, and how its latest update by itself

@@ -5246,7 +5246,7 @@ flow-machine-give-and-check = İş verir ve denetim çalıştırır
 flow-machine-give = İş verir; denetim çalıştırmaz
 flow-machine-off = Kapalı: ajanları akıştan iş almaz
 flow-machines-title = Makineler
-flow-machines-own = Her makine bunu kendi politika dosyasında ayarlar (flow = give veya flow = give_and_check).
+flow-machines-own = Her makine bunu kendi politika dosyasında ayarlar (flow = give veya flow = give_and_check). Dosya yolunu Makineler → Yönet bölümünde bulabilirsiniz.
 flow-use-of = { $limit } içinden { $used }
 flow-use-up-to = en çok { $limit }
 flow-use-tasks = Alınan görevler
@@ -5474,3 +5474,28 @@ coordinator-grant-limits = İzin { $days } gün geçerlidir. Her makinede en ço
 coordinator-grant-confirm = Lider yardımcı başlatabilsin
 coordinator-grant-close = Bitti
 coordinator-grant-no-kinds = Bu makinede kurulu ajan yok.
+
+# Makine yönetimi
+machine-manage-name = { $name } makinesini yönet
+machine-section-settings = Makine ayarları
+machine-section-maintenance = Bakım
+machine-section-permissions = İzinler
+machine-section-activity = Kaynaklar ve ajanlar
+machine-section-agent-updates = Ajan güncellemeleri
+machine-maintenance-unavailable = Bu pencereden yapılabilecek güncelleme, yeniden başlatma veya çalışma alanı temizliği yok.
+machine-flow-title = Akış izni
+machine-flow-off = Kapalı
+machine-flow-give = Görev alır
+machine-flow-check = Görev alır ve denetim çalıştırır
+machine-flow-unavailable = Durum bilinmiyor
+machine-flow-edit = Bu makinede politika dosyasını açın veya oluşturun. Aşağıdaki satırlardan birini ekleyin ya da mevcut flow satırını değiştirin.
+machine-flow-custom-path = Özel bir veri klasörü kullanıyorsanız o klasörün içindeki policy dosyasını açın.
+machine-flow-copy = { $value } satırını kopyala
+machine-flow-copy-button = Kopyala
+machine-flow-copied = Kopyalandı
+machine-flow-copied-line = { $value } satırı kopyalandı.
+machine-flow-reconnect = Makine yeniden bağlandığında yeni izin burada görünür.
+machine-on-card-agents = { $count ->
+    [one] 1 ajan
+   *[other] { $count } ajan
+}

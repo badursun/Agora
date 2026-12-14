@@ -5490,7 +5490,7 @@ flow-machine-give-and-check = Gives work and runs checks
 flow-machine-give = Gives work; runs no checks
 flow-machine-off = Off: its agents get no work from the flow
 flow-machines-title = Machines
-flow-machines-own = Each machine sets this in its policy file (flow = give or flow = give_and_check).
+flow-machines-own = Each machine sets this in its policy file (flow = give or flow = give_and_check). Find the file under Machines → Manage.
 flow-use-of = { $used } of { $limit }
 flow-use-up-to = up to { $limit }
 flow-use-tasks = Tasks taken
@@ -5725,3 +5725,28 @@ coordinator-grant-limits = The permission lasts { $days } days. Each machine all
 coordinator-grant-confirm = Let the leader start helpers
 coordinator-grant-close = Done
 coordinator-grant-no-kinds = No agents are installed on this machine.
+
+# Machine management
+machine-manage-name = Manage { $name }
+machine-section-settings = Machine settings
+machine-section-maintenance = Maintenance
+machine-section-permissions = Permissions
+machine-section-activity = Resources and agents
+machine-section-agent-updates = Agent updates
+machine-maintenance-unavailable = No updates, restart or workspace cleanup are available from this window.
+machine-flow-title = Flow permission
+machine-flow-off = Off
+machine-flow-give = Receive tasks
+machine-flow-check = Receive tasks and run checks
+machine-flow-unavailable = Status unavailable
+machine-flow-edit = On this machine, open or create the policy file. Add one of the lines below, or replace its existing flow line.
+machine-flow-custom-path = With a custom data folder, open the policy file inside that folder.
+machine-flow-copy = Copy { $value }
+machine-flow-copy-button = Copy
+machine-flow-copied = Copied
+machine-flow-copied-line = Copied { $value }.
+machine-flow-reconnect = The new permission appears when the machine reconnects.
+machine-on-card-agents = { $count ->
+    [one] 1 agent
+   *[other] { $count } agents
+}

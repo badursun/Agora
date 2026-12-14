@@ -1472,8 +1472,8 @@
   .machines__grid > li { @apply grid; }
   .machine-card { @apply min-w-0 content-start gap-3 outline-none; }
   .machine-card--away { @apply border-dashed; }
-  .machine-card--add { @apply min-h-40 content-center justify-items-center gap-1.5 border-dashed bg-transparent px-6 text-center; }
-  .machine-card--add > .kit-chip { @apply mb-1 rounded-m; width: 2.75rem; height: 2.75rem; background: var(--kit-tint); }
+  .machine-management { @apply grid items-start gap-3; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+  .machine-section-title { @apply m-0 flex items-center gap-2 font-semibold text-ink normal-case tracking-normal; font-size: var(--text-strong); }
   .machine-card__head { @apply flex min-w-0 items-start gap-3; }
   .machine-card__name { @apply font-semibold text-ink; font-size: var(--text-title); }
   .machine-card__foot { @apply flex flex-wrap items-start gap-2 border-t border-line pt-3; }

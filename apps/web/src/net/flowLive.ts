@@ -99,7 +99,7 @@ export interface LiveFlowInputs<A extends TeamAgentLike & { name: string; machin
   dismiss?: (key: string, sha: string) => void;
 }
 
-const choiceOf = (caps: readonly string[] | undefined): MachineFlowChoice =>
+export const machineFlowChoice = (caps: readonly string[] | undefined): MachineFlowChoice =>
   caps?.includes(FLOW_CHECK_CAPABILITY) ? 'give_and_check' : caps?.includes(FLOW_GIVE_CAPABILITY) ? 'give' : 'off';
 
 /** The window's flow source on a live link. Nothing is offered until the board's writer offers `flow.v1`. */
@@ -135,7 +135,7 @@ export function liveFlowSource<A extends TeamAgentLike & { name: string; machine
       const ids = writer ? [writer] : [...new Set(boardOf(key)?.folders.map((f) => f.nodeId) ?? [])];
       return ids.flatMap((id) => {
         const m = o.machines.find((x) => x.id === id);
-        return m ? [{ id, name: m.name, choice: choiceOf(m.capabilities) }] : [];
+        return m ? [{ id, name: m.name, choice: machineFlowChoice(m.capabilities) }] : [];
       });
     },
     owner: () => o.owner,

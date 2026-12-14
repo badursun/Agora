@@ -197,12 +197,12 @@ describe('Settings → Agents', () => {
 });
 
 describe('a machine\'s page', () => {
-  it('shows the updates of the machine a link chose, under the cards', async () => {
+  it('shows the updates of only the machine a link chose', async () => {
     const { updates, asked } = fake();
     await act(async () => root.render(<NetworkView machines={[machine('laptop'), machine('vps')]} agents={[]} hubName="hub" focus="vps" agentUpdates={updates} />));
     await until(() => text().includes('Update agents on this machine'));
     expect(asked).toEqual(['vps']);
-    expect(button(/^Update all agents$/)).toBeTruthy();
+    expect(button(/^Update all agents$/)).toBeUndefined();
     await act(async () => root.render(<NetworkView machines={[machine('laptop'), machine('vps')]} agents={[]} hubName="hub" agentUpdates={updates} />));
     expect(document.querySelector('[data-machine-agent-updates]')).toBeNull();
   });

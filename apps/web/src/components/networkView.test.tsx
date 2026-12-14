@@ -85,7 +85,7 @@ describe('My machines as cards (redesign PR 9)', () => {
     expect(c).toContain('aria-label="75 % of the memory Agora uses on all your machines"');
     expect(t).toContain('Start an agent here');
     expect(t).toContain('New terminal');
-    expect(c).toContain('aria-label="More for blackview"');
+    expect(c).toContain('aria-label="Manage blackview"');
     // Forget is for an offline machine only (ADR-0073).
     expect(t).not.toContain('Forget');
     // A failed agent is red with its word (ADR-0102).
@@ -114,10 +114,12 @@ describe('My machines as cards (redesign PR 9)', () => {
     expect(t).toContain('2 agents were running');
     expect(t).toContain('They keep going on win. What they did appears here when it connects again.');
     expect(c).toContain('kit-callout kit-tone-accent');
-    expect(t).toContain('Not coming back?');
-    expect(c).toMatch(/data-variant="danger-ghost"[^>]*>.*Forget…/);
+    expect(t).toContain('Manage');
+    const details = card(page({ focus: 'win' }), 'win');
+    expect(text(details)).toContain('Not coming back?');
+    expect(details).toMatch(/data-variant="danger-ghost"[^>]*>.*Forget…/);
     // Without the forget command (the demo), no Forget at all; with no agents running there, no callout.
-    expect(text(card(page({ onForget: undefined }), 'win'))).not.toContain('Forget');
+    expect(text(card(page({ focus: 'win', onForget: undefined }), 'win'))).not.toContain('Forget');
     expect(card(page({ machines: [{ ...galleryMachines[2]!, agentsRunning: 0 }] }), 'win')).not.toContain('kit-callout');
   });
 
@@ -142,9 +144,10 @@ describe('My machines as cards (redesign PR 9)', () => {
     expect(text(html)).toContain('Clean up…');
   });
 
-  it('ends the list with an "Add a machine" card that names agora join', () => {
-    const t = text(page());
-    expect(t).toContain('Add a machine Allow new machines, run agora join on it, then compare the number here.');
+  it('offers one Add a machine entry point in the owner’s page header', () => {
+    const html = page({ owner: true });
+    expect(html.match(/aria-controls="machines-add"/g)).toHaveLength(1);
+    expect(page({ owner: false })).not.toContain('aria-controls="machines-add"');
   });
 
   it('shows a request to join in full, in the needs-you tint, with the number before Deny and "Numbers match…"', () => {
@@ -197,7 +200,7 @@ describe('My machines in a browser', () => {
 
   it('Forget… opens a danger dialog: Keep first and focused, the machine as a row, the refuse box, then "Forget win" in red', async () => {
     const onForget = vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, undefined])));
-    act(() => root.render(<NetworkView now={NOW} machines={galleryMachines} agents={galleryMachineAgents} hubName="h" onForget={onForget} />));
+    act(() => root.render(<NetworkView now={NOW} machines={galleryMachines} agents={galleryMachineAgents} hubName="h" focus="win" onForget={onForget} />));
     act(() => button('Forget…', host.querySelector('#machine-win') as HTMLElement).click());
     const dialog = document.querySelector('[role="alertdialog"]') as HTMLElement;
     expect(dialog).toBeTruthy();
@@ -220,7 +223,7 @@ describe('My machines in a browser', () => {
 
   it('Keep forgets nothing', () => {
     const onForget = vi.fn(async () => new Map());
-    act(() => root.render(<NetworkView now={NOW} machines={galleryMachines} agents={[]} hubName="h" onForget={onForget} />));
+    act(() => root.render(<NetworkView now={NOW} machines={galleryMachines} agents={[]} hubName="h" focus="win" onForget={onForget} />));
     act(() => button('Forget…', host.querySelector('#machine-win') as HTMLElement).click());
     act(() => button('Keep').click());
     expect(onForget).not.toHaveBeenCalled();
@@ -253,7 +256,7 @@ describe('My machines in a browser', () => {
 
 // ADR-0019 Amendment A (t-645): the update dialog is frozen when it is opened, so it lives through the machine's restart (offline, back
 // on the new version) and a put-back, and closes only when the person closes it.
-describe('updating a machine from its menu', () => {
+describe('updating a machine from Maintenance', () => {
   let host: HTMLElement;
   let root: Root;
   beforeEach(() => { setLanguage('en'); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
@@ -269,17 +272,13 @@ describe('updating a machine from its menu', () => {
     id: 'mac', name: 'mac', os: 'macos', online: true, agentsRunning: 1, lastSeenMs: NOW, build: '0.3.49', takesUpdates: true,
     releaseTarget: target, updateChannel: 'stable', ...over,
   });
-  const show = (m: MachineModel, updates: UpdateActions) =>
-    act(() => root.render(<NetworkView now={NOW} machines={[m]} agents={[]} hubName="h" updates={updates} />));
-  // The offer is worked out asynchronously (the manifest's SHA-256), so the menu is opened until it has the item.
+  const show = (m: MachineModel, updates: UpdateActions, focus: string | null = m.id) =>
+    act(() => root.render(<NetworkView now={NOW} machines={[m]} agents={[]} hubName="h" focus={focus ?? undefined} updates={updates} />));
   const open = async () => {
-    const more = host.querySelector('#machine-mac button[aria-haspopup="menu"]') as HTMLButtonElement;
-    const item = () => [...document.querySelectorAll('[role="menuitem"]')].find((x) => strip(x.textContent) === 'Update to 0.3.50') as HTMLElement | undefined;
-    for (let i = 0; i < 100 && !item(); i++) {
-      if (more.getAttribute('aria-expanded') === 'true') act(() => more.click());
-      await settle();
-      act(() => more.click());
-    }
+    const item = () => [...host.querySelectorAll<HTMLButtonElement>('#machine-mac button')]
+      .find((button) => strip(button.textContent) === 'Update to 0.3.50');
+    for (let i = 0; i < 100 && !item(); i++) await settle();
+    expect(item()).toBeDefined();
     act(() => item()!.click());
     await settle();
   };
@@ -311,15 +310,15 @@ describe('updating a machine from its menu', () => {
   // ADR-0019 Amendment C, C0 (t-5509): a hub that keeps no release offers nothing, and Machines says why and what to enter.
   it('says when your Agora keeps no release, and not when it keeps one', async () => {
     const note = () => host.querySelector('.machines-updates-none');
-    show(mac(), { releases: async () => ({ releases: [], hubVersion: '0.3.50' }), update: async () => {} });
+    show(mac(), { releases: async () => ({ releases: [], hubVersion: '0.3.50' }), update: async () => {} }, null);
     for (let i = 0; i < 100 && !note(); i++) await settle();
     expect(strip(note()?.textContent)).toContain("Machines can't be updated from here");
     expect(note()?.querySelector('code')?.textContent).toBe('agora update');
-    show(mac({ build: '0.3.48' }), { releases: async () => ({ releases: [release('0.3.50')], hubVersion: '0.3.50' }), update: async () => {} });
+    show(mac({ build: '0.3.48' }), { releases: async () => ({ releases: [release('0.3.50')], hubVersion: '0.3.50' }), update: async () => {} }, null);
     for (let i = 0; i < 100 && note(); i++) await settle();
     expect(note()).toBeNull();
     // A window the hub does not answer (not its owner) says nothing.
-    show(mac({ build: '0.3.47' }), { releases: async () => { throw { code: 'auth.forbidden' }; }, update: async () => {} });
+    show(mac({ build: '0.3.47' }), { releases: async () => { throw { code: 'auth.forbidden' }; }, update: async () => {} }, null);
     await settle();
     expect(note()).toBeNull();
   });

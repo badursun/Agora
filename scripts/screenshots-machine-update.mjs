@@ -19,14 +19,12 @@ for (const scheme of ['dark', 'light']) {
   await page.locator('.attention-card').waitFor({ timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(600);
   await page.keyboard.press('Escape');
-  const more = page.getByRole('button', { name: /^More for / }).first();
-  await more.waitFor({ timeout: 15000 });
   await page.waitForTimeout(600);
   // The cards say which machine updates itself, and why the other one set to does not (t-645 step 4).
   await page.locator('[data-self-update]').first().waitFor({ timeout: 5000 });
   await page.screenshot({ path: join(out, `machines-self-update-${scheme}.png`) });
-  await more.click();
-  await page.getByRole('menuitem', { name: 'Update to 0.3.50' }).click();
+  await page.locator('#machine-laptop').getByRole('link', { name: 'Manage Laptop' }).click();
+  await page.getByRole('region', { name: 'Maintenance' }).getByRole('button', { name: 'Update to 0.3.50' }).click();
   const dialog = page.getByRole('alertdialog');
   await dialog.waitFor({ timeout: 15000 });
   await page.waitForTimeout(300);
@@ -38,6 +36,7 @@ for (const scheme of ['dark', 'light']) {
   await dialog.getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'detached', timeout: 5000 });
   // The whole fleet (t-645 step 3): the list first, then the first machine asked and the rest waiting their turn.
+  await page.getByRole('button', { name: 'All machines' }).click();
   await page.getByRole('button', { name: 'Update machines…' }).click();
   const fleet = page.getByRole('alertdialog');
   await fleet.waitFor({ timeout: 15000 });
