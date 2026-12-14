@@ -359,6 +359,32 @@ describe('Set up a flow (t-6005)', () => {
     expect(q('[data-flow-sign-warn="no-checks"]')).not.toBeNull();
   });
 
+  it('shows work and check permission warnings together and carries them into signing', async () => {
+    const team = {
+      ...DEMO_TEAM,
+      roles: [
+        { role: 'developer' as const, agent: { node: 'winpc', name: 'Dev', machine: 'Windows PC', running: true } },
+        { role: 'reviewer' as const, agent: { node: 'build', name: 'Rev', machine: 'Build server', running: true } },
+      ],
+    };
+    mount({ ...fixedFlowSource('p', AT), team: () => team });
+    const warnings = [...document.querySelectorAll('[data-flow-machine-warn]')];
+    expect(warnings.map((w) => w.getAttribute('data-flow-machine-warn'))).toEqual(['off', 'no-checks']);
+    const messages = warnings.map((w) => w.querySelector('[role="alert"]')?.textContent);
+    expect(messages[0]).toContain('Reviewer runs on Build server');
+    expect(messages[1]).toContain('so step 4 can run.');
+    expect(warnings.map((w) => w.querySelector('button')?.textContent)).toEqual(['Manage Build server', 'Manage Windows PC']);
+    for (const [index, choice] of ['off', 'give'].entries()) {
+      act(() => warnings[index]!.querySelector('button')!.click());
+      const row = q(`[data-flow-machine="${choice}"]`)!;
+      expect(document.activeElement).toBe(row.querySelector('button'));
+      expect(row.querySelector('[aria-label="Flow permission"]')).not.toBeNull();
+      expect(document.querySelectorAll('[aria-label="Flow permission"]')).toHaveLength(1);
+    }
+    await openConfirm();
+    expect([...document.querySelectorAll('[data-flow-sign-warn]')].map((w) => w.textContent)).toEqual(messages);
+  });
+
   it.each([
     { restrictedRole: 'developer', stepsText: 'step 3' },
     { restrictedRole: 'reviewer', stepsText: 'steps 3, 6' },

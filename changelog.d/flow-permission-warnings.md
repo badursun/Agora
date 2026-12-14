@@ -1,0 +1,1 @@
+- Flow setup and signing review show permission problems for all affected parts together, with shortcuts to manage their machines during setup.

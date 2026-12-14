@@ -155,59 +155,61 @@ function boundRunningMachines(
   return out;
 }
 
-/** Policy warning for the machines of the bound parts (and all machines if none take part), t-6979. */
-function computeMachineWarning(
+/** Policy warnings for bound parts, with a project-wide fallback when no part can be named. */
+function computeMachineWarnings(
   flow: Flow | undefined,
   bindings: readonly FlowBinding[],
   team: FlowTeam | undefined,
   machines: readonly { id: string; name: string; choice: MachineFlowChoice }[],
-): FlowMachineWarning | undefined {
+): FlowMachineWarning[] {
   const checks = flow ? flow.steps.flatMap((s, i) => (s.kind === 'check' ? [i + 1] : [])) : [];
   const soleMachine = machines.length === 1 ? [machines[0]!.id] : [];
   // A named action must identify one visible machine even for bindings that only report a display name.
   const targets = (matching: typeof machines) => matching
     .filter((match) => !machines.some((machine) => machine.id !== match.id && machine.name === match.name))
     .map((machine) => machine.id);
-  const slots = flow?.slots ?? [];
-  for (const slot of slots) {
+  const checkSteps = flow && checks.length > 0 ? checksByHolder(flow) : undefined;
+  const off: FlowMachineWarning[] = [];
+  const noChecks: FlowMachineWarning[] = [];
+  for (const slot of flow?.slots ?? []) {
     const b = bindings.find((x) => x.slot === slot);
     const ms = boundRunningMachines(b, team, machines);
-    if (ms.length > 0 && ms.every((m) => m.choice === 'off')) {
-      return {
+    if (ms.length === 0) continue;
+    if (ms.every((m) => m.choice === 'off')) {
+      off.push({
         kind: 'off',
+        slot,
         targets: targets(ms),
         text: t('flow-setup-warn-part-off', { part: slotWord(slot), machines: ms.map((m) => visible(m.name)).join(', ') }),
-      };
+      });
+      continue;
+    }
+    const steps = checkSteps?.get(slot);
+    if (steps && ms.every((m) => m.choice !== 'give_and_check')) {
+      noChecks.push({
+        kind: 'no-checks',
+        slot,
+        targets: targets(ms),
+        text: t('flow-setup-warn-part-no-checks', {
+          part: slotWord(slot),
+          machines: ms.map((m) => visible(m.name)).join(', '),
+          steps: steps.join(', '),
+          count: steps.length,
+        }),
+      });
     }
   }
+  if (off.length > 0 || noChecks.length > 0) return [...off, ...noChecks];
   if (machines.every((m) => m.choice === 'off')) {
-    return { kind: 'off', targets: soleMachine, text: t('flow-setup-warn-no-machines') };
+    return [{ kind: 'off', targets: soleMachine, text: t('flow-setup-warn-no-machines') }];
   }
-  if (flow && checks.length > 0) {
-    for (const [slot, steps] of checksByHolder(flow)) {
-      const b = bindings.find((x) => x.slot === slot);
-      const ms = boundRunningMachines(b, team, machines);
-      if (ms.length > 0 && ms.every((m) => m.choice !== 'give_and_check')) {
-        return {
-          kind: 'no-checks',
-          targets: targets(ms),
-          text: t('flow-setup-warn-part-no-checks', {
-            part: slotWord(slot),
-            machines: ms.map((m) => visible(m.name)).join(', '),
-            steps: steps.join(', '),
-            count: steps.length,
-          }),
-        };
-      }
-    }
-    if (machines.every((m) => m.choice !== 'give_and_check')) {
-      return {
-        kind: 'no-checks', targets: soleMachine,
-        text: t('flow-setup-warn-no-checks', { steps: checks.join(', '), count: checks.length }),
-      };
-    }
+  if (checks.length > 0 && machines.every((m) => m.choice !== 'give_and_check')) {
+    return [{
+      kind: 'no-checks', targets: soleMachine,
+      text: t('flow-setup-warn-no-checks', { steps: checks.join(', '), count: checks.length }),
+    }];
   }
-  return undefined;
+  return [];
 }
 
 /** Frozen snapshot of the exact bytes and choices to be signed (t-6976): editing clears it so the person must review again. */
@@ -222,8 +224,7 @@ interface PendingSign {
   messages: { n: number; to: string; text: string }[];
   edgeNotes: { from: number; to: number; note: string; tail: boolean }[];
   machines: { id: string; name: string; choice: MachineFlowChoice }[];
-  machineWarnKind?: 'off' | 'no-checks';
-  machineWarn?: string;
+  machineWarnings: readonly FlowMachineWarning[];
   limits: FlowLimits;
   hours: number;
   issuedAtMs: number;
@@ -281,7 +282,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
   const idle = parts.find((p) => !p.runs);
   const givenSlots = new Set(flow?.steps.flatMap((s) => (s.kind === 'give' ? [s.slot] : [])) ?? partsFlow?.steps.flatMap((s) => (s.kind === 'give' ? [s.slot] : [])));
   const checks = flow ? flow.steps.flatMap((s, i) => (s.kind === 'check' ? [i + 1] : [])) : [];
-  const machineWarning = computeMachineWarning(flow, bindings, team, machines);
+  const machineWarnings = computeMachineWarnings(flow, bindings, team, machines);
   // A flow that waits for the owner's review decision runs only on a board with Review (the writer refuses it otherwise).
   const asksReview = !!flow?.steps.some((s) => s.kind === 'ask' && s.on === 'review');
   // A setting of the project, not something waiting on the person: said in the neutral tone (amber only means "needs you", ADR-0102).
@@ -323,7 +324,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
       }
     });
     const snapMachines = machines.map((m) => ({ ...m }));
-    const snapWarn = computeMachineWarning(snapFlow, snapBindings, team, snapMachines);
+    const snapWarnings = computeMachineWarnings(snapFlow, snapBindings, team, snapMachines);
     const issuedAtMs = source.now ?? hubNow();
     const snapParts = snapFlow.slots.map((slot) => {
       const b = snapBindings.find((x) => x.slot === slot);
@@ -338,7 +339,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
     setError(undefined);
     const snap: PendingSign = {
       bytes, flow: snapFlow, bindings: snapBindings, takes: snapTakes, parts: snapParts, checks: snapChecks, messages: snapMessages, edgeNotes: snapEdgeNotes,
-      machines: snapMachines, machineWarnKind: snapWarn?.kind, machineWarn: snapWarn?.text, limits: snapLimits, hours: snapHours,
+      machines: snapMachines, machineWarnings: snapWarnings, limits: snapLimits, hours: snapHours,
       issuedAtMs, expiresAtMs: issuedAtMs + snapHours * HOUR_MS, includeSkipPermissions: snapSkip,
       replacing: snapReplacing,
     };
@@ -470,7 +471,7 @@ export function SetupFlowDialog({ source, flowKey, current, onClose }: {
               </fieldset>}
               <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted">{t('flow-machines-title')}</span>
-                <FlowSetupMachines machines={machines} owner={source.owner(flowKey)} warning={machineWarning} />
+                <FlowSetupMachines machines={machines} owner={source.owner(flowKey)} warnings={machineWarnings} />
                 <span className="text-caption text-muted">{t('flow-machines-own')}{checks.length > 0 && <> {t('flow-setup-checks-where', { steps: checks.join(', '), count: checks.length })}</>}</span>
               </div>
               <div className="grid gap-1">
@@ -534,7 +535,7 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const { flow, sha8, takes, parts, checks, messages, edgeNotes, machines, machineWarnKind, machineWarn, limits, issuedAtMs, expiresAtMs, includeSkipPermissions, replacing } = pending;
+  const { flow, sha8, takes, parts, checks, messages, edgeNotes, machines, machineWarnings, limits, issuedAtMs, expiresAtMs, includeSkipPermissions, replacing } = pending;
   const endTime = resetShortText(expiresAtMs, issuedAtMs);
   const stateKey = replacing ? `flow-state-${replacing.state.replace('_', '-')}` : undefined;
   const replacingLeft = replacing?.expiresAtMs && replacing.expiresAtMs > issuedAtMs ? (() => {
@@ -662,7 +663,10 @@ function FlowSignConfirm({ pending, project, device, busy, onCancel, onConfirm }
               <dt>{t('flow-sign-stop-label')}</dt>
               <dd className="text-caption text-muted" data-flow-sign-stop="">{t('flow-sign-stop-line')}</dd>
             </dl>
-            {machineWarn && <p role="alert" className="flow-replace m-0" data-flow-sign-warn={machineWarnKind}><Icon name="warn" className="size-4 flex-none text-danger" />{machineWarn}</p>}
+            {machineWarnings.map(({ kind, slot, text }) =>
+              <p key={slot ?? kind} role="alert" className="flow-replace m-0" data-flow-sign-warn={kind}>
+                <Icon name="warn" className="size-4 flex-none text-danger" />{text}
+              </p>)}
           </div>
           <div className="kit-dialog__actions">
             <Button disabled={busy} data-flow-sign-cancel="" onClick={onCancel}>{t('team-cancel')}</Button>
