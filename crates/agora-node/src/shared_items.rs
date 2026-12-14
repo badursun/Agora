@@ -970,13 +970,13 @@ impl SharedItems {
         )
     }
 
-    pub(crate) fn pinned_prompt(
+    pub(crate) fn pinned_word(
         &self,
         grants: &crate::grants::Grants,
         revision: &str,
         project: &str,
         kind: &str,
-    ) -> Option<String> {
+    ) -> Option<ShareItemSigned> {
         if revision.len() != 64 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
@@ -986,8 +986,92 @@ impl SharedItems {
         )
         .ok()?;
         let word = ShareItemSigned::decode(data.as_slice()).ok()?;
-        let (actual, text) = self.checked_prompt(grants, &word, project, kind, true)?;
-        (actual == revision).then_some(text)
+        let (actual, _) = self.checked_prompt(grants, &word, project, kind, true)?;
+        (actual == revision).then_some(word)
+    }
+
+    pub(crate) fn pinned_prompt(
+        &self,
+        grants: &crate::grants::Grants,
+        revision: &str,
+        project: &str,
+        kind: &str,
+    ) -> Option<String> {
+        Some(
+            self.pinned_word(grants, revision, project, kind)?
+                .item?
+                .system_prompt?
+                .text,
+        )
+    }
+
+    /// Use the same verified snapshot as restart. A library update can never replace a private edit.
+    pub(crate) fn review_prompt(
+        &self,
+        grants: &crate::grants::Grants,
+        e: &crate::ledger::Entry,
+        upgrade: Option<&str>,
+    ) -> Option<v1::AgentPromptDetails> {
+        let mut result = v1::AgentPromptDetails {
+            agent_id: e.agent_id.clone(),
+            ..Default::default()
+        };
+        if e.prompt_revision.is_empty() {
+            return upgrade.is_none().then_some(result);
+        }
+        let old = self.pinned_word(grants, &e.prompt_revision, &e.project_id, &e.kind)?;
+        result.revision = e.prompt_revision.clone();
+        result.name = old.name.clone();
+        result.text = old.item.as_ref()?.system_prompt.as_ref()?.text.clone();
+        let public = signed_message(
+            Action::Publish,
+            &old.name,
+            &old.item_hash,
+            old.scope.as_ref()?,
+            old.issued_ms,
+        );
+        let candidate = {
+            let st = self.st();
+            st.used
+                .get(&old.name)
+                .filter(|w| {
+                    st.listed
+                        && w.issued_ms > old.issued_ms
+                        && st
+                            .listed_versions
+                            .get(&old.name)
+                            .is_some_and(|(hash, date)| {
+                                hash == &w.item_hash && *date == w.issued_ms
+                            })
+                })
+                .cloned()
+        };
+        if let Some(word) = candidate {
+            if grants
+                .owner_signed(
+                    &old.signer_device_id,
+                    &public,
+                    &old.signature,
+                    crate::daemon::now_ms(),
+                )
+                .is_ok()
+            {
+                if let Some((revision, text)) =
+                    self.checked_prompt(grants, &word, &e.project_id, &e.kind, false)
+                {
+                    if let Some(target) = upgrade {
+                        if target != revision {
+                            return None;
+                        }
+                        self.pin_prompt(&revision, &word).ok()?;
+                    }
+                    result.replacement_revision = revision;
+                    result.replacement_text = text;
+                    return Some(result);
+                }
+            }
+        }
+        upgrade.is_none().then_some(result)
     }
 
     /// The hub link, set when it is up (the list is asked at the next tick).
@@ -2603,6 +2687,108 @@ mod tests {
     /// Trust that vouches for `web-1` only, and only for the bytes it signed.
     fn trusted(signer: &str, message: &[u8], signature: &[u8]) -> bool {
         signer == "web-1" && signature == sha256_hex(message).as_bytes()
+    }
+
+    #[test]
+    fn only_a_reviewed_newer_public_prompt_can_replace_the_pin() {
+        use ring::rand::SystemRandom;
+        use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
+        let d = temp("review-prompt");
+        let file = d.join(crate::approvals::TRUSTED_DEVICES_FILE);
+        let rng = SystemRandom::new();
+        let private = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let key =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, private.as_ref(), &rng)
+                .unwrap();
+        crate::device_trust::confirm(&file, "web-1", key.public_key().as_ref(), true).unwrap();
+        let grants = crate::grants::Grants::new(
+            "blackview",
+            std::sync::Arc::new(crate::approvals::NodeApprovals::new(
+                "blackview",
+                Box::new(crate::approvals::DenyAll),
+            )),
+            crate::grants::SignedCommands(vec![]),
+        )
+        .with_owner_file(file);
+        let store = SharedItems::open_with(
+            &d,
+            "blackview",
+            Box::new(|_, _, _, _| true),
+            SharePolicy::default(),
+        );
+        let make = |issued, text: &str, private: bool| {
+            let item = ShareItem {
+                name: "review".into(),
+                kind: ShareItemKind::SystemPrompt as i32,
+                system_prompt: Some(Box::new(v1::SystemPromptDef {
+                    description: "review".into(),
+                    text: text.into(),
+                })),
+                ..Default::default()
+            };
+            let scope = ShareScope {
+                project_id: "p".into(),
+                kinds: vec!["probe".into()],
+            };
+            let mut w = word("review", Some(item), issued, scope.clone());
+            let mut bytes = signed_message(Action::Publish, &w.name, &w.item_hash, &scope, issued);
+            if private {
+                bytes = [b"private-prompt-v1\0".as_slice(), &bytes].concat();
+            }
+            w.signature = key.sign(&rng, &bytes).unwrap().as_ref().to_vec();
+            w
+        };
+        let latest = make(3, "New instructions", false);
+        store.take(latest.clone());
+        store.listed(vec![ShareItemInfo {
+            name: latest.name.clone(),
+            item_hash: latest.item_hash.clone(),
+            issued_ms: 3,
+            ..Default::default()
+        }]);
+        for private in [true, false] {
+            let old = make(1, "Old instructions", private);
+            let revision = store
+                .checked_prompt(&grants, &old, "p", "probe", true)
+                .unwrap()
+                .0;
+            store.pin_prompt(&revision, &old).unwrap();
+            let entry = crate::ledger::Entry {
+                agent_id: "agent-1".into(),
+                project_id: "p".into(),
+                kind: "probe".into(),
+                prompt_revision: revision.clone(),
+                ..Default::default()
+            };
+            let view = store.review_prompt(&grants, &entry, None).unwrap();
+            assert_eq!(view.text, "Old instructions");
+            assert!(store
+                .review_prompt(&grants, &entry, Some("unexpected"))
+                .is_none());
+            if private {
+                assert!(view.replacement_revision.is_empty());
+            } else {
+                assert_eq!(view.replacement_text, "New instructions");
+                let update = store
+                    .review_prompt(&grants, &entry, Some(&view.replacement_revision))
+                    .unwrap();
+                assert_eq!(
+                    store
+                        .pinned_prompt(&grants, &update.replacement_revision, "p", "probe")
+                        .as_deref(),
+                    Some("New instructions")
+                );
+                assert_eq!(
+                    store
+                        .pinned_prompt(&grants, &revision, "p", "probe")
+                        .as_deref(),
+                    Some("Old instructions")
+                );
+                assert!(store
+                    .pinned_prompt(&grants, &revision, "other", "probe")
+                    .is_none());
+            }
+        }
     }
 
     #[test]

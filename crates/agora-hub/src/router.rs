@@ -1250,6 +1250,17 @@ impl Router {
             return Err(Error::new(ErrorCode::ProtocolCapabilityMissing)
                 .with("capability", "agent.prompt_launch.v1"));
         }
+        if matches!(
+            &request.command,
+            Some(command_request::Command::AgentPromptReview(_))
+        ) && !link
+            .capabilities
+            .iter()
+            .any(|c| c == "agent.prompt_review.v1")
+        {
+            return Err(Error::new(ErrorCode::ProtocolCapabilityMissing)
+                .with("capability", "agent.prompt_review.v1"));
+        }
         let sessions = match &request.command {
             Some(command_request::Command::AgentLaunch(a)) => !a.resume_session_id.is_empty(),
             Some(command_request::Command::AgentSessions(_)) => true,

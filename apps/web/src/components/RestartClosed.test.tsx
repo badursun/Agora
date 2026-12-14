@@ -33,3 +33,36 @@ it.each([true, false])('confirms the exact saved options before starting, new co
     expect(closed.start).toHaveBeenCalledWith('m', plan, fresh);
   } finally { act(() => root.unmount()); host.remove(); }
 });
+
+it.each([true, false])('only offers a replacement for the inspected revision, matching %s', async matching => {
+  setLanguage('en');
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const agent: AgentTileModel = { id: 'm/a', name: 'Parser', accent: '#fff', machineId: 'm', machine: 'Laptop',
+    closed: true, workspace: '/a', state: 'idle', terminal: true, preview: '' };
+  const plan = { agentId: 'a', runId: 'abc', path: '/a', projectId: 'p', kind: 'probe', accountId: 'none',
+    settings: [], launchOptions: [], skipsPermissions: false, sessionId: 'last', promptRevision: 'old' };
+  const closed = { available: () => true, inspect: vi.fn(async () => plan), start: vi.fn(async () => {}) };
+  const prompts = { available: () => true, read: vi.fn(async () => ({
+    name: 'review', text: 'Old instructions', revision: matching ? 'old' : 'different',
+    replacementRevision: 'next', replacementText: 'New instructions',
+  })), upgrade: vi.fn(async () => {}) };
+  try {
+    act(() => root.render(<RestartAgentContext.Provider value={{ closed, prompts, plan: vi.fn(), open: vi.fn() }}>
+      <RestartClosed agent={agent} />
+    </RestartAgentContext.Provider>));
+    expect(prompts.read).not.toHaveBeenCalled();
+    await act(async () => host.querySelector('button')!.click());
+    const upgrade = Array.from(document.querySelectorAll('button')).find(b => b.textContent === t('prompt-upgrade'));
+    expect(!!upgrade).toBe(matching);
+    expect(prompts.upgrade).not.toHaveBeenCalled();
+    if (upgrade) {
+      expect(document.body.textContent).toContain('Old instructions');
+      expect(document.body.textContent).toContain('New instructions');
+      await act(async () => upgrade.click());
+      expect(prompts.upgrade).toHaveBeenCalledWith('m', plan, 'next');
+    }
+    expect(closed.start).not.toHaveBeenCalled();
+  } finally { act(() => root.unmount()); host.remove(); }
+});

@@ -4700,3 +4700,19 @@ Continuations verify the saved copy again and fail if it is missing or no longer
 trusted. Updating the library leaves earlier conversations on their saved revision.
 A tool may also retain instructions from the original conversation.
 Private edits sign the publication statement prefixed with the ASCII bytes `private-prompt-v1` and a NUL. Only the launch and saved revision verifiers accept that domain.
+
+### Reviewing a saved prompt (ADR-0182)
+
+With `agent.prompt_review.v1`, the unscoped owner can send `AgentPromptReview` with
+a signed `prompt_review` directory action, local agent id as path and `read` as kind.
+Only this direct reply carries the saved text. A replacement is offered only for a
+public revision with a newer signed item listed and accepted for the same name,
+project and kind. A private edit is never replaced by a library refresh.
+
+A confirmed upgrade sends the same command with both the original restart plan
+and the selected replacement revision. The `prompt_upgrade` signature uses the
+fresh-conversation restart digest with the replacement revision appended to its
+signed list. The node rechecks the old run, plan and available revision. The agent
+must already be closed. An upgrade never closes a running process or changes an
+existing conversation in place.
+The ledger retains up to 16 previous conversation and revision pairs per agent for Continue one, scoped to the same folder, account, project and kind.

@@ -684,5 +684,37 @@ fn check_prompt_launch(private: bool) {
         .find(|r| r.agent_id == started.agent_id)
         .unwrap();
     assert_eq!(entry.prompt_revision, revision);
+    let review = |signed: bool| {
+        let auth = signed.then(|| {
+            e.sign(|nonce, expires| {
+                agora_node::directory::signed_message(
+                    NODE,
+                    "prompt_review",
+                    &started.agent_id,
+                    "read",
+                    "",
+                    false,
+                    false,
+                    nonce,
+                    expires,
+                )
+            })
+        });
+        e.client()
+            .call(Cmd::AgentPromptReview(Box::new(v1::AgentPromptReview {
+                agent_id: started.agent_id.clone(),
+                authorization: auth,
+                ..Default::default()
+            })))
+            .unwrap()
+    };
+    assert!(review(false).is_err());
+    let Some(Ok_::AgentPromptDetails(details)) = review(true).unwrap().result else {
+        panic!("missing prompt details")
+    };
+    assert_eq!(details.revision, revision);
+    assert_eq!(details.name, "review");
+    assert_eq!(details.text, "Check syntax and tests.");
+    assert!(details.replacement_revision.is_empty());
     verify_restart(&e, &info, started.agent_id, Some(&revision));
 }

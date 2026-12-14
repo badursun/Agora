@@ -306,6 +306,8 @@ message CommandRequest {
     AgentRestart agent_restart = 225;
     // ADR-0182, agent.prompt_launch.v1. The owner signs the launch and the exact prompt revision.
     AgentPromptLaunch agent_prompt_launch = 226;
+    // ADR-0182, agent.prompt_review.v1. Signed owner read or confirmed fresh restart.
+    AgentPromptReview agent_prompt_review = 227;
   }
 }
 
@@ -441,6 +443,7 @@ message CommandOk {
     FlowCheckResult flow_check_result = 103; // ADR-0169 decision 4: a check's outcome.
     ProjectGitHubConnectPlanResult project_github_connect_plan = 104; // ADR-0172: what a connect on that machine would bind.
     AgentRestartPlan agent_restart_plan = 106;
+    AgentPromptDetails agent_prompt_details = 107;
     ProjectGitHubConnected project_github_connected = 105; // ADR-0172: the read-only binding the connect wrote.
   }
 }
@@ -1576,6 +1579,23 @@ message AgentAccount {
 message AgentAccountsResult {
   // At most 64, in the order the node keeps them.
   repeated AgentAccount accounts = 1;
+}
+
+message AgentPromptReview {
+  string agent_id = 1;
+  DirectoryAuthorization authorization = 2;
+  // Both absent for a read. Both required to start a new conversation with the reviewed revision.
+  AgentRestartPlan plan = 3;
+  string replacement_revision = 4;
+}
+
+message AgentPromptDetails {
+  string agent_id = 1;
+  string name = 2;
+  string revision = 3;
+  string text = 4;
+  string replacement_revision = 5;
+  string replacement_text = 6;
 }
 
 message AgentPromptLaunch {

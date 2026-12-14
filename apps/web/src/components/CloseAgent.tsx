@@ -24,6 +24,11 @@ export const useCanClose = (agent: AgentTileModel): boolean => !!useContext(Clos
 // t-4126: what "Restart…" needs besides the stop: what the agent ran with (asked before the stop, since its conversation is listed as held
 // by it only while it runs), and opening the start window with it. Absent where the window cannot start agents: no Restart… there.
 export interface RestartAgent {
+  prompts?: {
+    available: (node: string) => boolean;
+    read: (node: string, agentId: string) => Promise<import('../net/directory').PromptDetails>;
+    upgrade: (node: string, plan: import('../net/directory').ClosedPlan, replacement: string) => Promise<void>;
+  };
   closed?: {
     available: (node: string) => boolean;
     inspect: (node: string, id: string) => Promise<import('../net/directory').ClosedPlan>;

@@ -4,10 +4,29 @@ import { visible } from '../net/hidden';
 import { sharedRevision } from '../net/share';
 import type { PromptSelection, SharedItem, SharedSource } from '../net/share';
 
-export function PromptChoice({ source, project, kind, value, change, disabled }: {
+// Only compare a local preference with the current library. Never take instructions or a launch choice from storage.
+const versionKey = (x: SharedItem) => JSON.stringify([x.name, x.hash, x.signer, x.issuedMs, x.scope.projectId, x.scope.kinds]);
+
+export function PromptChoice({ source, project, kind, value, change, disabled, role }: {
+  role?: string;
   source: SharedSource; project: string; kind: string; value?: PromptSelection;
   change: (choice?: PromptSelection) => void; disabled: boolean;
 }) {
+  const key = role && project ? 'role-prompt-v1.' + JSON.stringify([project, kind, role]) : '';
+  const [suggestion, setSuggestion] = useState('');
+  useEffect(() => {
+    try { setSuggestion(key ? localStorage.getItem(key) ?? '' : ''); }
+    catch { setSuggestion(''); }
+  }, [key]);
+  const [saveFailed, setSaveFailed] = useState(false);
+  function suggest(next: string) {
+    try {
+      if (next) localStorage.setItem(key, next);
+      else localStorage.removeItem(key);
+      setSuggestion(next);
+      setSaveFailed(false);
+    } catch { setSaveFailed(true); }
+  }
   const [items, setItems] = useState<SharedItem[]>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -37,7 +56,7 @@ export function PromptChoice({ source, project, kind, value, change, disabled }:
         change(item ? { item } : undefined);
       }}>
         <option value="">{t('prompt-none')}</option>
-        {items.map(x => <option key={x.name} value={x.name}>{visible(x.name)}</option>)}
+        {items.map(x => <option key={x.name} value={x.name}>{visible(x.name)}{key && suggestion === versionKey(x) ? ' · ' + t('prompt-suggested') : ''}</option>)}
       </select>
     </label>
     {value && <>
@@ -51,6 +70,12 @@ export function PromptChoice({ source, project, kind, value, change, disabled }:
           onChange={e => change(e.target.checked ? {item: value.item, edit: text} : {item: value.item})} />
         {t('prompt-private')}
       </label>
+      {key && shared && <label className="flex items-center gap-2">
+        <input type="checkbox" disabled={disabled} checked={suggestion === versionKey(shared)}
+          onChange={e => suggest(e.target.checked ? versionKey(shared) : '')} />
+        {t('prompt-role-suggest', { role: t(`team-role-${role}`) })}
+      </label>}
+      {saveFailed && <span role="alert">{t('prompt-suggest-failed')}</span>}
       {value.edit !== undefined && <textarea aria-label={t('shared-instructions')} disabled={disabled} rows={5} value={value.edit}
         onChange={e => change({item: value.item, edit: e.target.value})} />}
       <span className="text-muted">{t('prompt-snapshot')}</span>

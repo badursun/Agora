@@ -761,6 +761,7 @@ pub(crate) fn command_name(c: &Cmd) -> &'static str {
         Cmd::AgentLastReply(_) => "agent.last_reply",
         // ADR-0154: answered once the node lists sessions (its next step).
         Cmd::AgentPromptLaunch(_) => "agent.prompt_launch",
+        Cmd::AgentPromptReview(_) => "agent.prompt_review",
         Cmd::AgentRestart(_) => "agent.restart",
         Cmd::AgentSessions(_) => "agent.sessions",
         Cmd::BoardEdit(_) => "task.board_edit",

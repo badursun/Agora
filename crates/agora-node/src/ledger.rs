@@ -163,6 +163,8 @@ pub struct Entry {
     pub session_mismatch: bool,
     /// ADR-0182. The digest of a locally retained signed prompt revision, never its instructions.
     pub prompt_revision: String,
+    /// Saved conversation associations survive a fresh restart with the same agent id.
+    pub prior_prompts: Vec<(String, String)>,
     /// ADR-0155 decision 1: the run of this agent's first start in this ledger, the third part of its team identity. Set only when the
     /// entry is made by a first start (never by a restatement of a process the node takes up, never from a later run), and kept through
     /// restarts and resumes. `None` in an entry from before: such an agent can hold no role until it is started anew.
@@ -567,6 +569,9 @@ impl Entry {
             if self.session_mismatch {
                 o.insert("session_mismatch".into(), json!(true));
             }
+            if !self.prior_prompts.is_empty() {
+                o.insert("prior_prompts".into(), json!(self.prior_prompts));
+            }
             if !self.prompt_revision.is_empty() {
                 o.insert("prompt_revision".into(), json!(self.prompt_revision));
             }
@@ -786,6 +791,21 @@ impl Entry {
             picked: flag(v, "picked"),
             session_mismatch: flag(v, "session_mismatch"),
             prompt_revision: field(v, "prompt_revision"),
+            prior_prompts: v
+                .get("prior_prompts")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .take(16)
+                .filter_map(|pair| {
+                    let session = pair.get(0)?.as_str()?;
+                    let revision = pair.get(1)?.as_str()?;
+                    (crate::session_files::argv_safe(session)
+                        && revision.len() == 64
+                        && revision.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .then(|| (session.to_owned(), revision.to_owned()))
+                })
+                .collect(),
             first_run: v.get("first_run").and_then(Value::as_str).and_then(hex_run),
             run: v.get("run").and_then(Value::as_str).and_then(hex_run),
         };
@@ -1730,6 +1750,13 @@ fn apply(st: &mut State, body: &Body, now: u64) -> bool {
             if let Some(new_session) = st.restarting.remove(&a.agent_id) {
                 e.run = None;
                 if new_session {
+                    if !e.session_id.is_empty() && !e.prompt_revision.is_empty() {
+                        e.prior_prompts
+                            .retain(|(session, _)| session != &e.session_id);
+                        e.prior_prompts
+                            .insert(0, (e.session_id.clone(), e.prompt_revision.clone()));
+                        e.prior_prompts.truncate(16);
+                    }
                     e.session_id.clear();
                     e.picked = false;
                 }
@@ -3129,6 +3156,29 @@ mod tests {
 
     /// Review of #1221 (F1620): exits held for agents whose start never comes (more than [`MAX_EARLY`] of them) do not keep a new
     /// one out: the oldest goes, and an agent whose exit is recorded just before its start still ends.
+    #[test]
+    fn fresh_restart_keeps_the_old_conversations_prompt_across_reopen() {
+        let l = Ledger::in_memory();
+        let id = "agent-1";
+        let old = "a".repeat(64);
+        let new = "b".repeat(64);
+        l.prompt_at_start(id, old.clone());
+        l.observe(&started(id, "/wt/a", ""), 1);
+        l.observe(
+            &Body::AgentSessionReported(v1::AgentSessionReported {
+                agent_id: id.into(),
+                session_id: "original".into(),
+            }),
+            2,
+        );
+        l.prompt_at_start(id, new.clone());
+        l.restart_spawned(id, true);
+        l.observe(&started(id, "/wt/a", ""), 3);
+        let e = Entry::from_json(&l.get(id).unwrap().to_json()).unwrap();
+        assert_eq!(e.prompt_revision, new);
+        assert_eq!(e.prior_prompts, vec![("original".into(), old)]);
+    }
+
     #[test]
     fn mismatch_is_recorded_once_for_its_run_and_does_not_change_the_session() {
         let l = Ledger::in_memory();

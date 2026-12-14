@@ -1,25 +1,43 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { t } from '../i18n';
 import type { AgentTileModel } from '../model';
-import type { ClosedPlan } from '../net/directory';
+import { PromptVersions } from './PromptInfo';
+import type { ClosedPlan, PromptDetails } from '../net/directory';
 import { visible } from '../net/hidden';
 import { localAgentId } from '../net/restartAgent';
 import { RestartAgentContext } from './CloseAgent';
 import { Icon } from './Icon';
 
 export function RestartClosed({ agent, compact }: {agent: AgentTileModel; compact?: boolean}) {
-  const closed = useContext(RestartAgentContext)?.closed;
+  const restart = useContext(RestartAgentContext);
+  const closed = restart?.closed;
+  const prompts = restart?.prompts;
+  const [versions, setVersions] = useState<PromptDetails>();
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<ClosedPlan>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const node = agent.machineId;
+  useEffect(() => {
+    if (!open || !plan?.promptRevision || !node || !prompts?.available(node)) return;
+    let active = true;
+    prompts.read(node, plan.agentId).then(value => {
+      if (active && value.revision === plan.promptRevision) setVersions(value);
+    }, () => { /* The original restart plan can still be used. */ });
+    return () => { active = false; };
+  }, [node, open, plan, prompts]);
   if (!node || !agent.closed || agent.interrupted || !closed?.available(node)) return null;
-  const confirm = async (fresh: boolean) => {
+  const confirm = async (fresh: boolean, upgrade = false) => {
     if (!plan || busy) return;
     setBusy(true);
-    try { await closed.start(node, plan, fresh); setOpen(false); }
+    try {
+      if (upgrade) {
+        if (!prompts || !versions?.replacementRevision || versions.revision !== plan.promptRevision) return;
+        await prompts.upgrade(node, plan, versions.replacementRevision);
+      } else await closed.start(node, plan, fresh);
+      setOpen(false);
+    }
     catch { setFailed(true); }
     finally { setBusy(false); }
   };
@@ -29,6 +47,7 @@ export function RestartClosed({ agent, compact }: {agent: AgentTileModel; compac
     if (!value) return;
     setFailed(false);
     setPlan(undefined);
+    setVersions(undefined);
     void closed.inspect(node, localAgentId(agent.id)).then(setPlan, () => setFailed(true));
   }}>
     <Dialog.Trigger className={compact ? 'ide-iconbtn size-6' : 'button button--primary justify-self-start'} title={t('action-start-again')} aria-label={t('action-start-again')}>
@@ -44,7 +63,8 @@ export function RestartClosed({ agent, compact }: {agent: AgentTileModel; compac
           <code>{visible(plan.path)}</code>
           {plan.settings.map(s => <span key={s.id}>{visible(s.id)} · {visible(s.value)}</span>)}
           {!!plan.launchOptions.length && <span>{plan.launchOptions.map(visible).join(' · ')}</span>}
-          {plan.promptRevision && <span>{t('shared-prompt')} · {visible(plan.promptRevision.slice(0,10))}</span>}
+          {versions && <PromptVersions value={versions} />}
+          {!versions && plan.promptRevision && <span>{t('shared-prompt')} · {visible(plan.promptRevision.slice(0,10))}</span>}
           {plan.skipsPermissions && <strong className="text-danger">{t('restart-skip')}</strong>}
         </div>}
         {failed ? <span role="alert" className="text-danger">{t('restart-unavailable')}</span> : !plan && <span role="status">{t('loading-label')}</span>}
@@ -52,6 +72,7 @@ export function RestartClosed({ agent, compact }: {agent: AgentTileModel; compac
           <Dialog.Close disabled={busy} className="button">{t('start-cancel')}</Dialog.Close>
           {plan && !failed && <>
             <button type="button" disabled={busy} className="button" onClick={() => void confirm(true)}>{t('start-session-new')}</button>
+            {versions?.replacementRevision && <button type="button" disabled={busy} className="button" onClick={() => void confirm(true, true)}>{t('prompt-upgrade')}</button>}
             {plan.sessionId && <button type="button" disabled={busy} className="button button--primary" onClick={() => void confirm(false)}>{t('restart-last')}</button>}
           </>}
         </div>

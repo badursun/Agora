@@ -17,6 +17,7 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
             | Cmd::AgentResume(_)
             | Cmd::AgentRestart(_)
             | Cmd::AgentPromptLaunch(_)
+            | Cmd::AgentPromptReview(_)
     ) {
         ctx.reload_manifests();
     }
@@ -689,25 +690,48 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
             if &plan != signed || (!q.new_session && plan.session_id.is_empty()) {
                 return Err(invalid("agent.restart"));
             }
-            let launch = v1::AgentLaunch {
-                path: plan.path,
-                project_id: plan.project_id,
-                kind: plan.kind,
-                account_id: plan.account_id,
-                launch_options: plan.launch_options.clone(),
-                confirmed_launch_options: plan.launch_options,
-                settings: plan.settings,
-                resume_session_id: if q.new_session {
-                    String::new()
-                } else {
-                    plan.session_id
-                },
-                ..Default::default()
+            start_reviewed(ctx, id, plan, signed, q.new_session, None)
+        }
+        Cmd::AgentPromptReview(q) => {
+            let grants = super::sessions::grants(ctx)?;
+            grants.prompt_review_action(q, crate::grants::now_ms())?;
+            let bad = || invalid("agent.prompt");
+            let id = AgentId::new(q.agent_id.clone());
+            let e = ctx
+                .ledger
+                .as_ref()
+                .and_then(|l| l.get(id.as_str()))
+                .ok_or_else(bad)?;
+            let store = ctx
+                .events
+                .as_ref()
+                .and_then(|e| e.prompt_store())
+                .ok_or_else(bad)?;
+            let Some(signed) = &q.plan else {
+                let details = store.review_prompt(grants, &e, None).ok_or_else(bad)?;
+                return Ok(v1::CommandOk {
+                    result: Some(Ok_::AgentPromptDetails(details)),
+                });
             };
-            let started = launch_checked(ctx, &launch, Some(&id), &mut None, Some(signed), None)?;
-            Ok(v1::CommandOk {
-                result: Some(Ok_::AgentLaunch(started)),
-            })
+            let plan = super::sessions::restart_plan(ctx, &ctx.sup(), &id)?;
+            if &plan != signed
+                || e.prompt_revision != plan.prompt_revision
+                || e.kind != plan.kind
+                || e.project_id != plan.project_id
+            {
+                return Err(bad());
+            }
+            let details = store
+                .review_prompt(grants, &e, Some(&q.replacement_revision))
+                .ok_or_else(bad)?;
+            start_reviewed(
+                ctx,
+                id,
+                plan,
+                signed,
+                true,
+                Some((details.replacement_revision, details.replacement_text)),
+            )
         }
         Cmd::AgentSessions(q) => {
             super::sessions::grants(ctx)?.sessions_action(q, crate::grants::now_ms())?;
@@ -2559,7 +2583,6 @@ fn launch_checked(
                     .into_iter()
                     .filter(|e| {
                         e.kind == a.kind
-                            && e.session_id == a.resume_session_id
                             && e.folder == a.path
                             && agora_core::same_project(&e.project_id, &info.project_id)
                             && match &account {
@@ -2572,8 +2595,17 @@ fn launch_checked(
                                 _ => false,
                             }
                     })
-                    .max_by_key(|e| e.updated_at_ms)
-                    .map(|e| e.prompt_revision)
+                    .filter_map(|e| {
+                        if e.session_id == a.resume_session_id {
+                            return Some((true, e.updated_at_ms, e.prompt_revision));
+                        }
+                        e.prior_prompts
+                            .into_iter()
+                            .find(|(session, _)| session == &a.resume_session_id)
+                            .map(|(_, revision)| (false, e.updated_at_ms, revision))
+                    })
+                    .max_by_key(|(current, updated, _)| (*current, *updated))
+                    .map(|(_, _, revision)| revision)
             })
             .unwrap_or_default()
     } else {
@@ -2768,6 +2800,35 @@ fn launch_checked(
         },
         workspace_id,
         path,
+    })
+}
+
+fn start_reviewed(
+    ctx: &ControlContext,
+    id: AgentId,
+    plan: v1::AgentRestartPlan,
+    signed: &v1::AgentRestartPlan,
+    fresh: bool,
+    prompt: Option<(String, String)>,
+) -> Result<v1::CommandOk, Error> {
+    let launch = v1::AgentLaunch {
+        path: plan.path,
+        project_id: plan.project_id,
+        kind: plan.kind,
+        account_id: plan.account_id,
+        launch_options: plan.launch_options.clone(),
+        confirmed_launch_options: plan.launch_options,
+        settings: plan.settings,
+        resume_session_id: if fresh {
+            String::new()
+        } else {
+            plan.session_id
+        },
+        ..Default::default()
+    };
+    let started = launch_checked(ctx, &launch, Some(&id), &mut None, Some(signed), prompt)?;
+    Ok(v1::CommandOk {
+        result: Some(v1::command_ok::Result::AgentLaunch(started)),
     })
 }
 

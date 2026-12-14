@@ -1,0 +1,1 @@
+- Inspect a saved system prompt in agent details and compare it with a newer library version before explicitly starting a new conversation. A role preset can suggest a chosen version in this browser without selecting it automatically.

@@ -17,6 +17,7 @@ import { HeldTooLong } from '../components/HeldTooLong';
 import { AccountChip } from '../components/AccountChip';
 import { FirstMessageLeft } from '../components/FirstMessageLeft';
 import { RunsInsideChip } from '../components/RunsInside';
+import { PromptInfo } from '../components/PromptInfo';
 import { ModelChip, SharedChip } from '../components/ModelChip';
 import { ApprovalBanners } from '../components/ApprovalBanner';
 import { CloseAgentContext, CloseConfirm } from '../components/CloseAgent';
@@ -45,7 +46,7 @@ import { typingPlaces } from '../terminal/typingChoice';
 const Office = lazyPart(() => import('../office/Office'));
 /** t-2935: which header chips leave first when the row has no room: the account, the shared items, the model, then the rest; the
  *  "does not ask" mark and the unread count leave last. */
-const HEADER_CHIPS_CUT_FIRST = ['tokens', 'elapsed', 'started-by', 'account', 'shared', 'model', 'runs-inside', 'confined', 'asks-less', 'unread', 'no-mail', 'wakes-on-mail', 'no-ask'] as const;
+const HEADER_CHIPS_CUT_FIRST = ['tokens', 'elapsed', 'started-by', 'account', 'prompt', 'shared', 'model', 'runs-inside', 'confined', 'asks-less', 'unread', 'no-mail', 'wakes-on-mail', 'no-ask'] as const;
 const TerminalView = lazyPart(() => import('../terminal/TerminalView').then((m) => ({ default: m.TerminalView })));
 
 /** The window's actions before they are given to one pane (which adds its own `rebind`). */
@@ -102,6 +103,7 @@ function agentView(ctx: PanelContext, a: AgentTileModel, asChat = false): ReactN
               they never run over the agent's state. What it may do without asking, and messages waiting for it, leave last. */}
           <ChipStrip cutFirst={HEADER_CHIPS_CUT_FIRST} slots={[
             { key: 'runs-inside', node: <RunsInsideChip agent={a} /> },
+            { key: 'prompt', node: <PromptInfo key={a.id} agent={a} /> },
             { key: 'model', node: <ModelChip agent={a} /> },
             { key: 'shared', node: <SharedChip agent={a} /> },
             { key: 'no-ask', node: <NoAskBadge agent={a} /> },

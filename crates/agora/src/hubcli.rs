@@ -270,6 +270,7 @@ const HUB_CAPABILITIES: &[&str] = &[
     "agent.sessions.v1",
     "agent.restart.v1",
     "agent.prompt_launch.v1",
+    "agent.prompt_review.v1",
     agora_protocol::handshake::DEFAULT_LOGIN_V1,
     agora_protocol::handshake::BOUND_PREVIEW_FEEDBACK_V1,
     // ADR-0150: the hub routes `AgentLastReply` to nodes that answer it.

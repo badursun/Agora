@@ -106,6 +106,7 @@ pub(crate) fn typing_kept(
 /// uses it.
 pub const PUBLISHED_CAPABILITIES: &[&str] = &[
     "agent.restart.v1",
+    "agent.prompt_review.v1",
     "task.dispatch",
     // ADR-0064 decision 3: the window offers a machine's workspace clean-up only where the machine answers it.
     "workspaces.v1",

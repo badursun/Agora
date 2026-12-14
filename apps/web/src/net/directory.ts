@@ -33,7 +33,7 @@ export function launchMessageV6(node: string, path: string, kind: string, projec
 }
 /** `operation` `accounts` (ADR-0134 decision 4): the list of a node's accounts for `kind`, with an empty path and project. `sessions`
  * (ADR-0154): the kind's earlier sessions in the folder `path`, with an empty project. */
-export async function signDirectory(device: Device, node: string, operation: 'prompt_launch' | 'restart_plan' | 'restart' | 'inspect' | 'launch' | 'list' | 'resume' | 'workspaces' | 'accounts' | 'sessions' | 'default_login' | 'default_login_kinds', path: string, kind = '', project = '', option = false, identityChange = false, launchOptions: readonly string[] = [], confirmed: readonly string[] = [], settings: readonly (readonly [string, string])[] = [], account = '', session = '') {
+export async function signDirectory(device: Device, node: string, operation: 'prompt_review' | 'prompt_upgrade' | 'prompt_launch' | 'restart_plan' | 'restart' | 'inspect' | 'launch' | 'list' | 'resume' | 'workspaces' | 'accounts' | 'sessions' | 'default_login' | 'default_login_kinds', path: string, kind = '', project = '', option = false, identityChange = false, launchOptions: readonly string[] = [], confirmed: readonly string[] = [], settings: readonly (readonly [string, string])[] = [], account = '', session = '') {
   const nonce = toHex(crypto.getRandomValues(new Uint8Array(16)));
   const expiresAtMs = Date.now() + 120_000;
   const message = operation === 'launch' && session !== ''
@@ -160,9 +160,17 @@ export interface ClosedPlan {
 }
 
 /** ADR-0179, byte-for-byte with Grants::restart_action. */
-export async function restartDigest(p: ClosedPlan, fresh: boolean): Promise<string> {
+export async function restartDigest(p: ClosedPlan, fresh: boolean, replacement?: string): Promise<string> {
   const data = signedList([p.agentId, p.runId, p.path, p.projectId, p.kind, p.accountId,
     signedList(p.settings.flatMap(s => [s.id, s.value])), signedList(p.launchOptions),
-    p.skipsPermissions ? '1' : '0', p.sessionId, fresh ? '1' : '0', ...(p.promptRevision ? [p.promptRevision] : [])]);
+    p.skipsPermissions ? '1' : '0', p.sessionId, fresh ? '1' : '0', ...(p.promptRevision ? [p.promptRevision] : []), ...(replacement ? [replacement] : [])]);
   return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data))));
+}
+
+export interface PromptDetails {
+  name: string;
+  revision: string;
+  text: string;
+  replacementRevision: string;
+  replacementText: string;
 }

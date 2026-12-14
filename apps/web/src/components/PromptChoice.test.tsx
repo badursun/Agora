@@ -38,3 +38,35 @@ it('filters by project and kind and edits only the selected copy', async () => {
   expect(host.querySelector('pre')).toBeNull();
   await act(() => root.unmount());
 });
+
+it('suggests only a chosen public role revision and never selects it automatically', async () => {
+  const item = { name: 'review', kind: 'system_prompt', hash: '0123456789ab', signer: 'device', issuedMs: 1,
+    scope: { projectId: '', kinds: [] }, systemPrompt: { description: 'Review', text: 'Read the diff' } };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const show = async (project = 'p', role = 'leader', issuedMs = 1) => {
+    const source = { list: async () => [{ ...item, issuedMs }] } as unknown as SharedSource;
+    function Form() {
+      const [value, change] = useState<PromptSelection>();
+      return <PromptChoice source={source} role={role} project={project} kind="cli" value={value} change={change} disabled={false} />;
+    }
+    await act(async () => root.render(<Form />));
+    const select = host.querySelector('select')!;
+    expect(select.value).toBe('');
+    return select;
+  };
+  const select = await show();
+  await act(() => {
+    select.value = 'review';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(() => host.querySelectorAll('input')[1]!.click());
+  await act(() => host.querySelector('input')!.click());
+  expect(host.querySelectorAll('input')).toHaveLength(1);
+  expect((await show()).options[1]!.text).toContain('review · ');
+  expect((await show('q')).options[1]!.text).toBe('review');
+  expect((await show('p', 'developer')).options[1]!.text).toBe('review');
+  expect((await show('p', 'leader', 2)).options[1]!.text).toBe('review');
+  await act(() => root.unmount());
+  localStorage.removeItem('role-prompt-v1.' + JSON.stringify(['p', 'cli', 'leader']));
+});

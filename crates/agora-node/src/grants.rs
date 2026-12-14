@@ -884,6 +884,42 @@ impl Grants {
                 now,
             );
         };
+        self.account_query(
+            "restart",
+            &q.agent_id,
+            &Self::restart_digest(p, q.new_session, None),
+            q.authorization.as_ref(),
+            now,
+        )
+    }
+
+    pub(crate) fn prompt_review_action(
+        &self,
+        q: &v1::AgentPromptReview,
+        now: u64,
+    ) -> Result<(), Error> {
+        match (&q.plan, q.replacement_revision.is_empty()) {
+            (None, true) => self.account_query(
+                "prompt_review",
+                &q.agent_id,
+                "read",
+                q.authorization.as_ref(),
+                now,
+            ),
+            (Some(p), false) if p.agent_id == q.agent_id && !p.prompt_revision.is_empty() => self
+                .account_query(
+                    "prompt_upgrade",
+                    &q.agent_id,
+                    &Self::restart_digest(p, true, Some(&q.replacement_revision)),
+                    q.authorization.as_ref(),
+                    now,
+                ),
+            _ => Err(Error::new(ErrorCode::ApprovalSignatureInvalid)
+                .with("approval_id", "prompt_review")),
+        }
+    }
+
+    fn restart_digest(p: &v1::AgentRestartPlan, fresh: bool, replacement: Option<&str>) -> String {
         let settings = p
             .settings
             .iter()
@@ -900,20 +936,17 @@ impl Grants {
             crate::directory::signed_list(&p.launch_options),
             u8::from(p.skips_permissions).to_string(),
             p.session_id.clone(),
-            u8::from(q.new_session).to_string(),
+            u8::from(fresh).to_string(),
         ];
         if !p.prompt_revision.is_empty() {
             fields.push(p.prompt_revision.clone());
         }
+        if let Some(target) = replacement {
+            fields.push(target.to_string());
+        }
         let data = crate::directory::signed_list(&fields);
         let digest = ring::digest::digest(&ring::digest::SHA256, data.as_bytes());
-        self.account_query(
-            "restart",
-            &q.agent_id,
-            &crate::device_trust::hex(digest.as_ref()),
-            q.authorization.as_ref(),
-            now,
-        )
+        crate::device_trust::hex(digest.as_ref())
     }
 
     /// ADR-0149: the default login has its own signing operation and can never use a grant.
@@ -1054,7 +1087,7 @@ impl Grants {
             || kind.len() > 64
             || kind.contains('\0')
             // Sessions name a folder, restarts name a local agent.
-            || path.is_empty() == matches!(operation, "sessions" | "restart_plan" | "restart" | "prompt_launch")
+            || path.is_empty() == matches!(operation, "sessions" | "restart_plan" | "restart" | "prompt_launch" | "prompt_review" | "prompt_upgrade")
             || path.len() > 4096
             || path.contains('\0')
             || a.nonce.len() != 32
