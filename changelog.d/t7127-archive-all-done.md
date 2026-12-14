@@ -1,0 +1,1 @@
+- The Done column has Archive all Done… for the owner of a shared board: one confirmation, then every Done task goes to the archive one after another with progress, stopping at the first refusal (t-7127).

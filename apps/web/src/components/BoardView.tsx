@@ -31,6 +31,7 @@ import { blockedByFlow } from '../flows/flow';
 import { FlowPage } from '../flows/FlowPage';
 import { flowKey as flowKeyOf, useProjectFlow } from '../flows/flowSource';
 import { hubNow } from '../net/hubClock';
+import { ArchiveDone, archivableDone } from './ArchiveDone';
 import { boardEditError, PRIORITIES, priorityKey, type BoardEditApi } from '../net/boardEdit';
 import { BoardEditContext, BoardTaskDialog, openableHolder, taskIsStale, type TaskIntent } from './BoardTaskDetails';
 import { BoardRecoverNotice, asksRecovery } from './BoardRecover';
@@ -642,6 +643,7 @@ export function BoardColumns({ board, onNavigate, queryKey, onOpenFlow }: { boar
               {!tabLane && <LaneHead lane={lane} id={headId} colours={colours} onAdd={lane.by === 'column' && lane.column === 'todo' ? addTodo : undefined} />}
               {/* A phone's tabs draw no head: the To do tab's panel has the add at its top. */}
               {tabLane && lane.by === 'column' && lane.column === 'todo' && addTodo && <AddToTodo onAdd={addTodo} row />}
+              {lane.by === 'column' && lane.column === 'done' && board.shared && !board.frozen && api?.edit && <ArchiveDone projectId={board.projectId} ids={archivableDone(board.tasks)} edit={api.edit} />}
               <div data-lane-scroll="" className="-mx-1 grid min-h-0 flex-1 content-start gap-2 overflow-y-auto overscroll-y-contain px-1 py-0.5 [scrollbar-width:thin]">
               {lane.total === 0 && lane.by === 'column' ? <p className="m-0 rounded-s border border-dashed border-line px-3 py-4 text-center text-caption text-muted">{t(`board-col-${lane.column}-empty`)}</p> : <ul className="m-0 grid list-none gap-2 p-0">
                 {lane.cards.map((task) => {

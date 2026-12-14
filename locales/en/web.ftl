@@ -4738,6 +4738,23 @@ board-task-move-up = Move up
 board-task-move-down = Move down
 board-task-archive = Archive
 board-task-archive-confirm = Archive this task and remove it from the board?
+board-archive-done = Archive all Done…
+board-archive-done-confirm = { $count ->
+    [one] Archive the Done task and take it off the board? It stays in the archive.
+   *[other] Archive all { $count } Done tasks and take them off the board? They stay in the archive.
+    }
+board-archive-done-go = { $count ->
+    [one] Archive 1 task
+   *[other] Archive { $count } tasks
+    }
+board-archive-done-progress = Archiving… { $done } of { $total }
+board-archive-done-finished = { $count ->
+    [one] 1 task archived.
+   *[other] { $count } tasks archived.
+    }
+board-archive-done-stopped = Stopped after { $done } of { $total } tasks.
+board-archive-done-failed = Stopped after { $done } of { $total } tasks: { $reason }
+board-archive-done-close = Close
 board-task-take-back = Take back
 board-task-take-back-confirm = Take this task back from its agent and return it to Backlog?
 board-task-take-back-confirm-todo = Take this task back from its agent and put it in To do?
