@@ -308,13 +308,17 @@ async fn handle_counted(
             slot.proved(now_ms());
             // ADR-0085: the first connection with a certificate starts the week after which the machine's older certificates are revoked.
             // Failing to record it must not stop a machine that is allowed in.
-            if let Err(e) = Enrollment::new(state.hub.store()).note_connected(
-                &id.node_id,
-                &id.serial_hex,
-                (!id.from_previous_ca).then_some(&id.key_hash),
-                now_ms(),
-            ) {
-                crate::log_line!("node {}: could not note its certificate: {e:?}", id.node_id);
+            // F2799: not by a hub that stepped down or whose enforced lease lapsed: noting starts the week after which the machine's
+            // older certificates are revoked, and such a hub is no one to start it (the machine is told the record, not enrolled).
+            if state.hub.fenced().is_none() {
+                if let Err(e) = Enrollment::new(state.hub.store()).note_connected(
+                    &id.node_id,
+                    &id.serial_hex,
+                    (!id.from_previous_ca).then_some(&id.key_hash),
+                    now_ms(),
+                ) {
+                    crate::log_line!("node {}: could not note its certificate: {e:?}", id.node_id);
+                }
             }
             let mut conn = conn;
             // The first frame decides; a peer that says nothing is dropped like a silent node (ADR-0070).
@@ -355,14 +359,26 @@ async fn handle_counted(
             // Revoking a node ends its connection, not only its next one (checked inside the conversation, so it ends as any other).
             // While the connection is open, only a record that says "revoked" ends it: a store that cannot be read right now is
             // logged and the connection kept (#558 review), where the check at connect time above refuses on any doubt.
-            let active = || match Enrollment::new(state.hub.store()).is_active(&id.serial_hex) {
-                Ok(active) => active,
-                Err(_) => {
-                    crate::log_line!(
-                        "node {}: enrollment record unreadable; connection kept",
-                        id.node_id
-                    );
-                    true
+            let active = || {
+                // F2799: a machine of the CA before a takeover is taken only inside the takeover window, as at connect time: an
+                // open connection ends when the window does (a takeover time that cannot be read takes none).
+                if id.from_previous_ca
+                    && !state
+                        .hub
+                        .previous_ca_kept()
+                        .is_some_and(|p| p.trusted_at(now_ms()))
+                {
+                    return false;
+                }
+                match Enrollment::new(state.hub.store()).is_active(&id.serial_hex) {
+                    Ok(active) => active,
+                    Err(_) => {
+                        crate::log_line!(
+                            "node {}: enrollment record unreadable; connection kept",
+                            id.node_id
+                        );
+                        true
+                    }
                 }
             };
             serve_node_from(

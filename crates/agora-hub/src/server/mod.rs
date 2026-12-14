@@ -37,6 +37,8 @@ mod accept;
 mod bound_feedback;
 mod client;
 mod commands;
+#[cfg(test)]
+mod fenced_tls_tests;
 mod github_prepare;
 mod node;
 mod node_calls;
