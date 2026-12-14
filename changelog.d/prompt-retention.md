@@ -1,1 +1,0 @@
-- Clear pending system prompt choices after failed starts and remove unused saved revisions when the machine service restarts. Saved conversations keep their referenced versions.

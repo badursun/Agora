@@ -1,1 +1,0 @@
-- If the machine cannot find a saved Claude Code conversation, Resume reports it missing and leaves the choice of starting over to you (#1285).

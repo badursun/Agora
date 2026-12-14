@@ -1,1 +1,0 @@
-- When a machine resumes a Claude Code or Codex conversation, it restores the saved model and effort if still supported. Permission choices still need confirmation (#1284).

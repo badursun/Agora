@@ -1,1 +1,0 @@
-- Save, review and sign system prompts for one project or all projects under Shared settings. Sharing alone gives no agent the prompt or extra permissions (#1288).

@@ -1,1 +1,0 @@
-- Show check support and completed checks beside versions in Update all agents. A check only counts for the same machine and version.

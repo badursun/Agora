@@ -1,1 +1,0 @@
-- Each agent update row shows the last version reported in this window when available and says when checks are unsupported (#1294).

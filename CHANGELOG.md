@@ -6,6 +6,38 @@ Each release lists what a person using Agora can now do. The reasons are in `doc
 
 _Nothing yet._
 
+## 0.3.74
+
+- Update the hub first, then the machines: the hub serves the window and the new system-prompt and restart commands need both sides on 0.3.74.
+- A hub that refused the shared board after the 0.3.73 restart (every board action answered "unavailable") starts it whole again on this version: nothing was lost.
+- The hub's store stays at version 28: going back to 0.3.73 needs no backup.
+- The desktop app still updates separately from `agora update`: from the installer beside this release, or with
+  `install.sh --desktop` / `install.ps1 -Desktop`.
+- A hub restart no longer leaves the shared board unavailable after a flow gave a card back: a board holding a card the flow itself released is restored whole (the cards were never lost).
+- Start a closed terminal agent again from its page or row on supported machines. Confirm the saved choices and continue the recorded conversation or start a new one with the same agent id (#1290).
+- Save, review and sign system prompts for one project or all projects under Shared settings. Sharing alone gives no agent the prompt or extra permissions (#1288).
+- Flow setup and signing review show permission problems for all affected parts together, with shortcuts to manage their machines during setup.
+- Clear pending system prompt choices after failed starts and remove unused saved revisions when the machine service restarts. Saved conversations keep their referenced versions.
+- Inspect a saved system prompt in agent details and compare it with a newer library version before explicitly starting a new conversation. A role preset can suggest a chosen version in this browser without selecting it automatically.
+- Flow setup points to the machine and check steps affected by a missing permission, even when a flow reassigns the task or loops.
+- Use the lock beside the project list filter to keep projects in name order and agents in start order (#1283).
+- When a machine resumes a Claude Code or Codex conversation, it restores the saved model and effort if still supported. Permission choices still need confirmation (#1284).
+- If the machine cannot find a saved Claude Code conversation, Resume reports it missing and leaves the choice of starting over to you (#1285).
+- Project owners can choose, change or remove a leader from the agent menu after confirmation (#1286).
+- Agents can ask whether a direct message is likely to wake a teammate on this machine. The answer considers who sent it and whether the recipient has started a turn (#1286).
+- A leader can wake an idle agent started with Continue one before its first turn, after the usual quiet time. The machine also logs when a first turn or a missing leader prevents a wake (#1286).
+- After a clean machine service restart, a held terminal can keep its screen and mouse scrolling when the recording fits in memory and both processes support the handoff (#1287).
+- Settings recognises agents you installed yourself and explains which copy new agents will use before you install another (#1292).
+- When an update waits for the server to reconnect, you can check the connection in another tab without interrupting the update (#1293).
+- A hub restart keeps its valid server certificate when its names and authority still match, so a browser can reconnect during an update (#1293).
+- On a machine’s page, use Read versions to see the versions reported by its installed programs without starting any updates (#1294).
+- Each agent update row shows the last version reported in this window when available and says when checks are unsupported (#1294).
+- WrongStack 1.8.7 and later show as idle again when the input box says “Ready”. The Send button returns when a turn ends (#1296).
+- Show check support and completed checks beside versions in Update all agents. A check only counts for the same machine and version.
+- Choose a shared system prompt when starting Claude Code, preview the instructions or edit a private copy for that agent. Resuming keeps the saved revision.
+- Read the version of a personal agent installation and see a warning before switching to an older offered copy.
+- An agent’s conversation and the machine diagnostic now flag a rejected conversation change without showing the unverified session id (#1285).
+
 ## 0.3.73
 
 - Update the hub first, then the machines: the hub serves the window, and a machine left on 0.3.72 keeps working with it.

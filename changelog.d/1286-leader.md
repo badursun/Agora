@@ -1,1 +1,0 @@
-- Project owners can choose, change or remove a leader from the agent menu after confirmation (#1286).
