@@ -6,6 +6,32 @@ Each release lists what a person using Agora can now do. The reasons are in `doc
 
 _Nothing yet._
 
+## 0.3.73
+
+- Update the hub first, then the machines: the hub serves the window, and a machine left on 0.3.72 keeps working with it.
+- The hub's store stays at version 28: going back to 0.3.72 needs no backup.
+- The desktop app still updates separately from `agora update`: from the installer beside this release, or with
+  `install.sh --desktop` / `install.ps1 -Desktop`.
+- The flow set-up window takes only To do cards labelled "flow" by default, shows the label as an editable "Which cards" field, warns when a step would take any card, and starts with 3 tasks.
+- A closed agent's conversation can be continued from the Agents list again: an agent that has ended no longer counts as holding it, so "Continue" starts it instead of saying it is open in Agora.
+- On Windows a flow's check now finds its tools: `cargo`, `rustup`, the MSVC linker and `.cmd` shims work in a check, which got an environment without the user's, temporary and program folders before (ADR-0169).
+- Open the affected machine’s permission directly from a warning in flow setup.
+- Open a machine's flow permission from inside flow setup while keeping the current draft.
+- Change flow permission for this machine from the desktop app with local confirmation, or run `agora node flow` on any machine's terminal.
+- Codex agents with queued follow-up questions (`Queued follow-up inputs` / `? N questions` / `to answer`) now read as needing you instead of idle or working.
+- Manage opens a single machine with visible settings, permissions and maintenance actions. The Flow page links to each machine's permission and shows how to set it locally.
+- The flow set-up window now says, beside a part, when its agent acts without asking and giving tasks to it will be refused.
+- If WebKit cannot read the saved device key, the browser stops waiting for it and leaves the key in place for the next visit (ADR-0061).
+- A policy line changed on a machine (such as `flow`) reaches the hub within a minute, without restarting the node; the node's link briefly drops and returns.
+- The terminal client's board names the flow in force under its title, with its state and what it has used of its budget (tasks taken, checks this hour) where it was told. (ADR-0169)
+- In the project-first view, an agent's pane shows which project it belongs to by colour: its head card is softly tinted in the project's colour, the one on its
+  folder in the Agents list, so a command goes to the right project. The default view stays unchanged. The background stays plain when contrast is too low.
+- The terminal client shows a card's flow run in its details: the flow's name and state, the step, how many times it went back, and the last note. (ADR-0169)
+- Start an agent is easier to read and to use. It has three numbered panels: where the agent works, which agent, and its settings. Folders are in a real explorer with its path, the keyboard and a new folder; agents that are not installed have a tab of their own and cannot be chosen by mistake; agents can be searched and pinned; earlier conversations have room to be read; and a line beside Start says what will start, with "Skips permissions" in red first. Skipping permissions is confirmed in a dialog, every time. On a phone the window fills the screen and shows one step at a time, says on each closed step what is chosen, keeps the button that goes on in view, and fits above the keyboard.
+- On a phone the page no longer stretches and springs back when a finger slides on the top or the bottom bar, the screen no longer zooms in when a field is tapped, and an agent can be started from the Agents page.
+- The row under an agent's name separates its branch, its marks and its changed files with thin lines.
+- A Windows terminal's end is now seen at once even when another program started at the same moment holds a copy of its pipe: the last lines are read first, then the terminal ends, and the folder permissions of a confined agent are given back when the agent ends, not a quarter of a second later.
+
 ## 0.3.72
 
 - Update the hub first, then the machines: the hub serves the window, and a machine left on 0.3.71 keeps working with it.

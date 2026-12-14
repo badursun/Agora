@@ -1,1 +1,0 @@
-- The flow set-up window now says, beside a part, when its agent acts without asking and giving tasks to it will be refused.

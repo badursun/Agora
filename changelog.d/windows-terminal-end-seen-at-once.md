@@ -1,1 +1,0 @@
-- A Windows terminal's end is now seen at once even when another program started at the same moment holds a copy of its pipe: the last lines are read first, then the terminal ends, and the folder permissions of a confined agent are given back when the agent ends, not a quarter of a second later.

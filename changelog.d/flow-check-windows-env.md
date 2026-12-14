@@ -1,1 +1,0 @@
-- On Windows a flow's check now finds its tools: `cargo`, `rustup`, the MSVC linker and `.cmd` shims work in a check, which got an environment without the user's, temporary and program folders before (ADR-0169).

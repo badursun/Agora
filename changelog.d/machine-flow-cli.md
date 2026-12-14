@@ -1,1 +1,0 @@
-- Change flow permission for this machine from the desktop app with local confirmation, or run `agora node flow` on any machine's terminal.

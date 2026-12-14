@@ -1,1 +1,0 @@
-- Open a machine's flow permission from inside flow setup while keeping the current draft.

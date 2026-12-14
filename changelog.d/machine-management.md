@@ -1,1 +1,0 @@
-- Manage opens a single machine with visible settings, permissions and maintenance actions. The Flow page links to each machine's permission and shows how to set it locally.
