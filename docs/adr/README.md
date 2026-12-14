@@ -201,5 +201,5 @@ Date: YYYY-MM-DD
 | 0182 | Choose a signed system prompt for an agent | Accepted |
 | 0183 | Transfer terminal state at a clean holder handoff | Accepted |
 | 0184 | Reuse a valid server certificate on hub restart | Accepted |
-| 0185 | Project-defined specialist roles in teams and flows | Proposed |
-| 0186 | Conversation coverage for terminal agents | Proposed |
+| 0185 | Project-defined specialist roles in teams and flows | Accepted |
+| 0186 | Conversation coverage for terminal agents | Accepted |
