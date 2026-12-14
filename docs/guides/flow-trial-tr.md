@@ -4,7 +4,7 @@ Bu sayfa, panodaki **akışı** (şablon: "Lider, geliştir, incele") ilk kez g�
 bir kartı alır, geliştirici ajana verir, testleri çalıştırır, sonra inceleyici ajana verir ve sizin onayınızı bekler. Sürüm 0.3.73 ve
 sonrası için. Ne olduğunu ve neden bu sırayla denendiğini `docs/reviews/2026-12-13-flow-dogfood.md` ("First trial") anlatır.
 
-Başlamadan önce: ekibinizde bir **geliştirici** ve bir **inceleyici** rolü olmalı (Takım sayfası; bkz. [team.md](team.md)), ikisi de çalışıyor olmalı,
+Başlamadan önce: ekibinizde bir **geliştirici** ve bir **inceleyici** rolü olmalı (Takım sayfası; bkz. [team.md](../manual/team.md)), ikisi de çalışıyor olmalı,
 ve akışın komutları çalıştıracağı makinenin ayarı `flow = give_and_check` olmalı.
 
 ## On adım

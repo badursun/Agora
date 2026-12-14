@@ -325,7 +325,6 @@ slots = ["developer", "reviewer"]
 id = "take"
 kind = "take"
 column = "todo"
-label = "flow"
 next = "give-developer"
 
 [[steps]]
@@ -381,3 +380,7 @@ next = "take"
 
 The person changes the check's `argv` for the project (for example `["npm", "test"]`) before enabling it; the window shows the parsed
 graph and the exact command before the owner signs.
+
+The set-up window's copy of this template adds `label = "flow"` to the `take` step, so a flow it sets up takes only the To do cards
+labelled `flow` (a step without `label` takes any card, and the window warns about it). The block above stays as the signed fixture's
+bytes, byte for byte.

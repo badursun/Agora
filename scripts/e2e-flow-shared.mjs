@@ -188,7 +188,7 @@ try {
   writeFileSync(join(lapDir, 'pass'), 'yes\n');
   gitIn(lapDir, 'add', 'pass');
   gitIn(lapDir, 'commit', '-q', '-m', 'pass');
-  const t1 = (await ml.tool('task_create', { title: 'e2e shared flow: first' }))?.task_id;
+  const t1 = (await ml.tool('task_create', { title: 'e2e shared flow: first', labels: ['flow'] }))?.task_id;
   const given1 = await until(async () => isD(await holder(t1)), 60000);
   check(!!t1 && !!given1, `the hub's flow gives task 1 to D on lap (${said(await task(ml, t1))})`);
   const done1 = await md.tool('task_complete', { task_id: t1, summary: 'done' });
