@@ -147,17 +147,13 @@ try {
 
   // From the machine's menu, "Restart Agora on this machine", Restart, then the dialog's words once `done` matches.
   const restartFromWindow = async (done) => {
-    await page.goto(`${origin}/#/machines`);
+    await page.goto(`${origin}/#/machines/${id}`);
     await page.keyboard.press('Escape');
     const card = page.locator(`#machine-${id}`);
     await card.waitFor();
-    const more = card.locator('button[aria-haspopup="menu"]');
-    const item = page.getByRole('menuitem', { name: 'Restart Agora on this machine' });
+    const item = card.getByRole('region', { name: 'Maintenance' }).getByRole('button', { name: 'Restart Agora on this machine' });
     await until(`"Restart Agora on this machine" offered for ${id}`, async () => {
-      await more.click();
-      if (await item.count()) return true;
-      await page.keyboard.press('Escape');
-      return false;
+      return (await item.count()) > 0;
     }, 60000, 1000);
     await item.click();
     const dialog = page.getByRole('alertdialog');

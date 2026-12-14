@@ -150,17 +150,13 @@ try {
   check(await answers(), 'fake agent runs on hub machine');
 
   const openDialog = async () => {
-    await page.goto(`${origin}/#/machines`);
+    await page.goto(`${origin}/#/machines/hubnode`);
     await page.keyboard.press('Escape');
     const card = page.locator('#machine-hubnode');
     await card.waitFor();
-    const more = card.locator('button[aria-haspopup="menu"]');
-    const item = page.getByRole('menuitem', { name: 'Restart Agora on this machine' });
+    const item = card.getByRole('region', { name: 'Maintenance' }).getByRole('button', { name: 'Restart Agora on this machine' });
     await until('"Restart Agora on this machine" offered for hubnode', async () => {
-      await more.click();
-      if (await item.count()) return true;
-      await page.keyboard.press('Escape');
-      return false;
+      return (await item.count()) > 0;
     }, 60000, 1000);
     await item.click();
     const dlg = page.getByRole('alertdialog');

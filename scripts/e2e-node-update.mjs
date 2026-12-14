@@ -232,16 +232,13 @@ try {
     await page.keyboard.press('Escape');
   };
   const updateFromWindow = async (n, v, until_text) => {
-    await machinesPage();
+    await page.goto(`${origin}/#/machines/${n.id}`);
+    await page.keyboard.press('Escape');
     const card = page.locator(`#machine-${n.id}`);
     await card.waitFor();
-    const more = card.locator('button[aria-haspopup="menu"]');
-    const item = page.getByRole('menuitem', { name: `Update to ${v}` });
+    const item = card.getByRole('region', { name: 'Maintenance' }).getByRole('button', { name: `Update to ${v}` });
     await until(`"Update to ${v}" offered for ${n.id}`, async () => {
-      await more.click();
-      if (await item.count()) return true;
-      await page.keyboard.press('Escape');
-      return false;
+      return (await item.count()) > 0;
     }, 60000, 1000);
     await item.click();
     const dialog = page.getByRole('alertdialog');
