@@ -1,0 +1,1 @@
+- A hub restart no longer leaves the shared board unavailable after a flow gave a card back: a board holding a card the flow itself released is restored whole (the cards were never lost).

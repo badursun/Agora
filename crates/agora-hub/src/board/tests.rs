@@ -1076,6 +1076,34 @@ mod board_tests {
             .unwrap()
     }
 
+    /// The flow's own give-back (a Blocked card, ADR-0169) is stored with `released_by = "flow"`, the board's own name for it
+    /// (`Mesh::FLOW_RELEASER`): the hub must restore such a board after a restart, not refuse the whole board (`board.unavailable`).
+    /// A name that is neither empty, "flow" nor `node/agent` is still refused.
+    #[test]
+    fn a_board_with_a_flow_give_back_is_restored_and_a_bare_releaser_is_not() {
+        use agora_protocol::v1::TaskFields;
+        let stored = |released_by: &str| {
+            let fields = TaskFields {
+                release_reason: "The tests failed.".into(),
+                released_by: released_by.into(),
+                ..Default::default()
+            };
+            json!({"next": 2, "leases": [], "tasks": [{
+                "id": "t-1", "title": "a task", "detail": "", "depends_on": [],
+                "done": false, "owner": null, "summary": null, "fields": fields.encode_to_vec()
+            }]})
+            .to_string()
+        };
+        for ok in ["flow", "alpha/a"] {
+            let board = Boards::new();
+            board.load("p", stored(ok).as_bytes(), 0);
+            assert!(board.has("p"), "released_by {ok:?} must restore");
+        }
+        let board = Boards::new();
+        board.load("p", stored("bare").as_bytes(), 0);
+        assert!(!board.has("p"), "a bare agent name is not a releaser");
+    }
+
     #[test]
     fn stored_task_fields_round_trip_without_changing_legacy_rows() {
         use agora_protocol::v1::{TaskFields, TaskPriority};

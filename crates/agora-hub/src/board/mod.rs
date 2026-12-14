@@ -1490,7 +1490,10 @@ impl Boards {
                 None => None,
                 Some(encoded) => {
                     let Some(fields) = stored_task_fields(encoded).filter(|fields| {
-                        fields.released_by.is_empty() || qualified_agent(&fields.released_by)
+                        fields.released_by.is_empty()
+                            // The flow's own give-back (a Blocked card) is stored under the board's own name for it.
+                            || fields.released_by == agora_mesh::broker::Mesh::FLOW_RELEASER
+                            || qualified_agent(&fields.released_by)
                     }) else {
                         return Vec::new();
                     };
