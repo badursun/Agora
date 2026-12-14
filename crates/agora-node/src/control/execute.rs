@@ -2641,7 +2641,12 @@ fn launch_checked(
             return Err(invalid("agent.restart"));
         }
     }
-    if prompt.is_some() && !sup.accepts_prompt(&a.kind) {
+    // Prompt launches are terminal starts, serialized through prompt_at_start by this supervisor lock.
+    if prompt.is_some()
+        && (!sup.accepts_prompt(&a.kind)
+            || ctx.events.is_none()
+            || !ctx.ledger.as_ref().is_some_and(|l| l.prompt_has_room()))
+    {
         return Err(invalid("agent.prompt"));
     }
     // ADR-0154: and no agent of the node may hold it, checked under the lock the start is made under.
@@ -2722,6 +2727,7 @@ fn launch_checked(
     let launch = launch_of(&view);
     let path = view.worktree.to_string_lossy().into_owned();
     let workspace_id = format!("directory:{path}");
+    let publishing = prompt.is_some() || restart.is_some();
     if let (Some((revision, _)), Some(ledger)) = (prompt, &ctx.ledger) {
         ledger.prompt_at_start(id.as_str(), revision);
     }
@@ -2731,6 +2737,11 @@ fn launch_checked(
             .resumed(&id, seed, picked.is_none(), crate::grants::now_ms());
     }
     drop(sup);
+    let publication = if publishing {
+        Some(StartPublication(ctx, &id))
+    } else {
+        None
+    };
     // P2-16: under a policy that refuses skipping, the agent's first reports are judged by the tick before it is announced;
     // waited for here, off the supervisor's lock (never in the tick), at most `FIRST_REPORT_WAIT`.
     crate::supervisor::await_first_reports(&ctx.supervisor, &id).map_err(sup_err)?;
@@ -2785,11 +2796,7 @@ fn launch_checked(
             ledger.set_picked(id.as_str(), true, crate::grants::now_ms());
         }
     }
-    if let (Some(_), Some(ledger), Some(ev)) = (restart, &ctx.ledger, &ctx.events) {
-        if let Some(code) = ledger.restart_published(id.as_str()) {
-            ev.record_exit(&id, code, true);
-        }
-    }
+    drop(publication);
     ctx.wake_git();
     Ok(v1::AgentLaunchResult {
         agent_id: id.as_str().into(),
@@ -2801,6 +2808,20 @@ fn launch_checked(
         workspace_id,
         path,
     })
+}
+
+/// Release pending ledger state even when the first reports refuse the start.
+struct StartPublication<'a>(&'a ControlContext, &'a AgentId);
+
+impl Drop for StartPublication<'_> {
+    fn drop(&mut self) {
+        let Self(ctx, id) = *self;
+        if let Some(ledger) = &ctx.ledger {
+            if let (Some(code), Some(ev)) = (ledger.restart_published(id.as_str()), &ctx.events) {
+                ev.record_exit(id, code, true);
+            }
+        }
+    }
 }
 
 fn start_reviewed(

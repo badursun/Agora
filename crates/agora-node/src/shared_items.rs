@@ -843,6 +843,39 @@ fn process_from_json(
     })
 }
 
+/// Only a digest-named snapshot owned by this store may be removed. Include the history used by Continue one.
+pub(crate) fn sweep_prompt_pins(data: &Path, entries: &[crate::ledger::Entry]) {
+    let dir = data.join(DIR);
+    if !std::fs::symlink_metadata(&dir)
+        .is_ok_and(|m| m.is_dir() && !agora_platform::is_reparse_point(&m))
+    {
+        return;
+    }
+    let Ok(files) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut keep = BTreeSet::new();
+    for e in entries {
+        keep.insert(e.prompt_revision.as_str());
+        keep.extend(e.prior_prompts.iter().map(|(_, r)| r.as_str()));
+    }
+    for f in files.flatten() {
+        let name = f.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".prompt")) else {
+            continue;
+        };
+        if id.len() == 64
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+            && !keep.contains(id)
+            && f.file_type().is_ok_and(|ty| ty.is_file())
+        {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
 impl SharedItems {
     /// Opens the node's shared items under `data` (what was used before is checked again, with today's trust and policy).
     pub fn open(

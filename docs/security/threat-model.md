@@ -478,3 +478,10 @@ on the file object itself, which both names share.
   `state.json.tmp` already there as a second name of another file; found in the #592 review, measured). Folders the agent may write (its worktree, `~/.claude`) are not
   scanned at every start: **accepted risk**, as the link must be made from outside confinement and the scan costs too much (T16).
 - **Linux:** not measured yet (the control socket is a separate matter: T16, ADR-0082).
+
+## System prompt visibility (ADR-0182)
+
+A selected Claude Code system prompt, including an edit for one agent, travels in the
+`--append-system-prompt` argument. Processes able to inspect that account's command lines
+can read the text. Do not put credentials in prompts. A private edit is excluded from
+library publication and still has the same local process visibility as a published prompt.

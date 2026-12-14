@@ -936,6 +936,7 @@ impl Ledger {
             next_id: 1,
             ..State::default()
         };
+        let mut complete = false;
         match std::fs::metadata(&path) {
             Ok(meta) => {
                 // A file that cannot be read now (a disk error, no permission) is an error, never set aside: the next start may read
@@ -960,6 +961,10 @@ impl Ledger {
                         {
                             state.entries.insert(e.agent_id.clone(), e);
                         }
+                        complete = v
+                            .get("entries")
+                            .and_then(Value::as_array)
+                            .is_some_and(|rows| rows.len() == state.entries.len());
                     }
                     None => {
                         agora_platform::set_aside(&path, &format!("unreadable-{now_ms}"))?;
@@ -988,6 +993,10 @@ impl Ledger {
             write: Arc::new(Mutex::new(())),
         };
         ledger.flush()?;
+        // Before accepting any launches, and only after successfully reading and persisting the ledger.
+        if complete {
+            crate::shared_items::sweep_prompt_pins(data_dir, &ledger.entries());
+        }
         Ok(ledger)
     }
 
@@ -1189,8 +1198,15 @@ impl Ledger {
         true
     }
 
+    pub(crate) fn prompt_has_room(&self) -> bool {
+        self.st().early_prompt.len() < MAX_EARLY
+    }
+
     pub(crate) fn prompt_at_start(&self, id: &str, revision: String) {
-        self.st().early_prompt.insert(id.into(), revision);
+        let mut st = self.st();
+        if st.early_prompt.len() < MAX_EARLY {
+            st.early_prompt.insert(id.into(), revision);
+        }
     }
 
     pub(crate) fn restartable(&self, id: &str, now: u64) -> Option<Entry> {
@@ -1226,7 +1242,11 @@ impl Ledger {
     }
 
     pub(crate) fn restart_published(&self, id: &str) -> Option<i32> {
-        self.st().publishing.remove(id).flatten()
+        let mut st = self.st();
+        // Successful publication consumed these in AgentStarted. A refused start must not affect a retry.
+        st.early_prompt.remove(id);
+        st.restarting.remove(id);
+        st.publishing.remove(id).flatten()
     }
 
     /// ADR-0154: the start of `agent_id` that is about to be recorded is on a conversation the person picked: the entry its
@@ -3154,8 +3174,59 @@ mod tests {
         assert_eq!(l.st().early_states.len(), MAX_EARLY);
     }
 
-    /// Review of #1221 (F1620): exits held for agents whose start never comes (more than [`MAX_EARLY`] of them) do not keep a new
-    /// one out: the oldest goes, and an agent whose exit is recorded just before its start still ends.
+    #[test]
+    fn prompt_publication_is_bounded_and_a_failed_restart_leaves_no_pending_state() {
+        let l = Ledger::in_memory();
+        for n in 0..MAX_EARLY + 1 {
+            l.prompt_at_start(&format!("agent-{n}"), "a".repeat(64));
+        }
+        assert_eq!(l.st().early_prompt.len(), MAX_EARLY);
+        let id = "agent-0";
+        l.restart_spawned(id, true);
+        l.restart_published(id);
+        assert!(!l.restarting(id));
+        assert!(!l.st().restarting.contains_key(id));
+        assert!(!l.st().early_prompt.contains_key(id));
+    }
+
+    #[test]
+    fn prompt_snapshots_are_swept_on_open_except_current_and_prior_conversations() {
+        let d = temp("prompt-sweep");
+        let l = Ledger::open(&d, 1).unwrap();
+        let id = "agent-1";
+        let current = "a".repeat(64);
+        let previous = "b".repeat(64);
+        let orphan = "c".repeat(64);
+        let dir = d.as_ref().join(crate::shared_items::DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pin = |r: &str| dir.join(format!("{r}.prompt"));
+        for r in [&current, &previous, &orphan] {
+            std::fs::write(pin(r), b"fixture").unwrap();
+        }
+        std::fs::write(pin("other"), b"keep").unwrap();
+        l.prompt_at_start(id, previous.clone());
+        l.observe(&started(id, "/wt/a", ""), 2);
+        l.observe(
+            &Body::AgentSessionReported(v1::AgentSessionReported {
+                agent_id: id.into(),
+                session_id: "prior".into(),
+            }),
+            3,
+        );
+        l.restart_spawned(id, true);
+        l.prompt_at_start(id, current.clone());
+        l.observe(&started(id, "/wt/a", ""), 4);
+        l.restart_published(id);
+        l.flush().unwrap();
+        drop(l);
+        let l = Ledger::open(&d, 5).unwrap();
+        assert_eq!(l.get(id).unwrap().prompt_revision, current);
+        assert!(pin(&current).exists());
+        assert!(pin(&previous).exists());
+        assert!(pin("other").exists());
+        assert!(!pin(&orphan).exists());
+    }
+
     #[test]
     fn fresh_restart_keeps_the_old_conversations_prompt_across_reopen() {
         let l = Ledger::in_memory();
@@ -3243,6 +3314,8 @@ mod tests {
         assert!(l.get(id).unwrap().ended);
     }
 
+    /// Review of #1221 (F1620): exits held for agents whose start never comes (more than [`MAX_EARLY`] of them) do not keep a new
+    /// one out: the oldest goes, and an agent whose exit is recorded just before its start still ends.
     #[test]
     fn an_early_exit_is_held_after_many_orphaned_ones() {
         let exited = |id: &str| {

@@ -42,13 +42,13 @@ message SkillDef {
   repeated SkillFile files = 2;
 }
 
-// What is shared. `name` is `[a-z0-9-]`, at most 64; a change is a new version of the same name.
 // ADR-0182. Never injected by scope alone. Requires an explicit signed choice.
 message SystemPromptDef {
   string description = 1;
   string text = 2;
 }
 
+// What is shared. `name` is `[a-z0-9-]`, at most 64; a change is a new version of the same name.
 message ShareItem {
   string name = 1;
   ShareItemKind kind = 2;
