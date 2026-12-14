@@ -1236,6 +1236,21 @@ impl Hub {
         &self.lease
     }
 
+    /// F2799 (ADR-0086): why this hub makes no new machine and starts no pairing, as the error to answer with: it stepped down
+    /// (`hub.superseded`, the epoch of the record it stepped down for) or its enforced lease lapsed (`hub.lease_lapsed`). `None`:
+    /// it is the hub.
+    pub fn fenced(&self) -> Option<agora_protocol::Error> {
+        use agora_protocol::{Error, ErrorCode};
+        match self.superseded() {
+            Some(r) => Some(
+                Error::new(ErrorCode::HubSuperseded).with("epoch", r.epoch.to_string().as_str()),
+            ),
+            None => self
+                .lease_lapsed()
+                .then(|| Error::new(ErrorCode::HubLeaseLapsed)),
+        }
+    }
+
     /// ADR-0086 Amendment E (t-3558 S4): the hub serves no window and no machine now (`hub.lease_lapsed`): its record's takeover
     /// part is in force and it hears less than a majority of the machines, or has not counted since it started or resumed. A standby's
     /// replication connection is never refused for it. No lock, no store read.

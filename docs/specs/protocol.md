@@ -1564,7 +1564,8 @@ says, and the new fields are absent or ignored.
   - it records the record and an audit row;
   - it keeps its database as `superseded-<epoch>.db`;
   - it offers the record to its connected machines;
-  - from then on it refuses every connection with `hub.superseded`, also after a restart.
+  - from then on it refuses every connection with `hub.superseded`, also after a restart. An enrollment attempt is answered `hub.superseded {epoch}` (or `hub.lease_lapsed` while an enforced lease is lost)
+    before its code is looked at: the code is not spent, and no certificate of the old CA is issued.
 
   `known_hub_epoch` alone stays a claim (step 2).
 - **A machine follows a takeover.** A record of a higher epoch may name a CA the machine does not pin yet:

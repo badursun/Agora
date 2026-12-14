@@ -252,6 +252,10 @@ where
         )
         .await;
     }
+    // F2799: a hub that stepped down, or whose enforced lease lapsed, starts no pairing: it would end in a certificate of its CA.
+    if let Some(error) = hub.fenced() {
+        return refuse(&mut conn, &req.request_id, &error).await;
+    }
     report_rates(hub);
     let me = Peer {
         conn: ConnId(NEXT_CONN.fetch_add(1, Ordering::Relaxed)),
@@ -837,6 +841,78 @@ mod tests {
             &req(command_request::Command::PairStatus(v1::PairStatus {}), ""),
         ));
         assert!(!s.open && s.closes_at_ms == 0);
+    }
+
+    /// F2799 (14b): the answer a pairing request gets from `hub`, as the error code it carries (`None`: a challenge, or silence).
+    async fn pair_request_answer(hub: &std::sync::Arc<Hub>) -> Option<ErrorCode> {
+        let (a, b) = tokio::io::duplex(1 << 16);
+        let h = std::sync::Arc::clone(hub);
+        tokio::spawn(async move {
+            let mut conn = agora_protocol::ws::accept(b).await.unwrap();
+            let first = conn.recv().await.unwrap().unwrap();
+            let peer = PairPeer {
+                addr: IpAddr::from([10, 0, 0, 9]),
+                exporter: [9; 32],
+                leaf_hash: None,
+            };
+            let _ = serve_pairing(conn, &h, None, first, peer).await;
+        });
+        let mut m = agora_protocol::ws::connect(a, "ws://localhost/")
+            .await
+            .unwrap();
+        let r = req(
+            command_request::Command::PairRequest(v1::PairRequest {
+                commitment: vec![9; 32],
+                node_name: "m9".into(),
+                os: "linux".into(),
+                version: "0.0".into(),
+            }),
+            "",
+        );
+        m.send(&Frame {
+            stream_id: STREAM_COMMANDS,
+            kind: 0,
+            seq: None,
+            payload: r.encode_to_vec(),
+        })
+        .await
+        .unwrap();
+        let f = tokio::time::timeout(Duration::from_secs(10), m.recv())
+            .await
+            .expect("an answer or a close")
+            .ok()
+            .flatten()?;
+        match v1::CommandResponse::decode(f.payload.as_slice())
+            .unwrap()
+            .result
+        {
+            Some(command_response::Result::Err(e)) => Some(ErrorCode::parse(&e.code)),
+            _ => None,
+        }
+    }
+
+    /// F2799 (14b): a hub whose enforced lease lapsed starts no pairing (a pairing ends in a certificate of its CA). Control: with the
+    /// lease held, the same request is answered with a challenge (no error).
+    #[tokio::test]
+    async fn a_hub_whose_lease_lapsed_answers_no_pairing_request() {
+        let open = |h: &Hub| {
+            owner_command(
+                h,
+                &who(Role::Owner),
+                &req(command_request::Command::PairOpen(v1::PairOpen {}), ""),
+            )
+            .unwrap();
+        };
+        let held = std::sync::Arc::new(hub(true));
+        open(&held);
+        assert_eq!(pair_request_answer(&held).await, None, "the control");
+        let lapsed = std::sync::Arc::new(hub(true));
+        open(&lapsed);
+        lapsed.lease_gate().set(true, false);
+        assert_eq!(
+            pair_request_answer(&lapsed).await,
+            Some(ErrorCode::HubLeaseLapsed)
+        );
     }
 
     /// A machine on an in-memory pairing connection that has its challenge and has not revealed yet.
