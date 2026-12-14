@@ -20,7 +20,11 @@ describe('reading a flow in the window (t-6005)', () => {
   it('is the same text as docs/specs/flows.md’s template', () => {
     const doc = readFileSync('../../docs/specs/flows.md', 'utf8');
     const block = /`lead-dev-review`:\n\n```toml\n([\s\S]*?)```/.exec(doc)?.[1];
-    expect(block).toBe(LEAD_DEV_REVIEW_TOML);
+    // The spec's block is the signed fixture's bytes; the window's copy adds the `label = "flow"` line to the take step (t-6990) and
+    // is otherwise the same text.
+    const labelled = 'column = "todo"\nlabel = "flow"\nnext = "give-developer"\n';
+    expect(LEAD_DEV_REVIEW_TOML.split(labelled)).toHaveLength(2);
+    expect(block).toBe(LEAD_DEV_REVIEW_TOML.replace(labelled, 'column = "todo"\nnext = "give-developer"\n'));
   });
 
   it('refuses with the Rust reading’s codes, in its order', () => {
