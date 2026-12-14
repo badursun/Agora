@@ -4271,6 +4271,8 @@ impl Mesh {
                 if !matches!(rec.task.state(), TaskState::Claimed(a) if a == from) {
                     return Err(MeshError::NotTaskOwner(id.to_string()));
                 }
+                // Moving work to another agent must meet the same dependency rule as claiming it, before any message is sent.
+                self.deps_done(id, rec)?;
                 // A task stays on its project's board: an agent of another project could neither see nor finish it.
                 let dormant = self.dormant_info(&target, now_ms);
                 if self
@@ -6154,6 +6156,41 @@ mod tests {
         );
         let still = m.task_list(&id("a"), Some(TaskStatus::Claimed)).unwrap();
         assert!(still.iter().any(|x| x.id == t2 && x.owner == Some(id("a"))));
+    }
+
+    /// A restored board can hold a claimed task whose dependency is no longer done. A handoff must refuse it like a claim does,
+    /// leaving the task and the recipient's inbox alone.
+    #[test]
+    fn handoff_refuses_a_claimed_task_with_an_unfinished_dependency() {
+        let a = id("a");
+        let mut seed = mesh();
+        let dep = seed.task_create(&a, "dep", "", &[]).unwrap();
+        let task = seed
+            .task_create(&a, "dependent", "", &[dep.as_str().to_owned()])
+            .unwrap();
+        let (next, mut rows) = seed.export_tasks();
+        for row in &mut rows {
+            if row.id == task {
+                row.status = TaskStatus::Claimed;
+                row.owner = Some(a.clone());
+            }
+        }
+        let mut m = mesh();
+        m.import_tasks(next, &rows);
+        assert_eq!(
+            m.handoff(&a, "b", Some(task.as_str()), "take it", &[], 1),
+            Err(MeshError::TaskBlocked {
+                task: task.as_str().into(),
+                depends_on: dep.as_str().into()
+            })
+        );
+        let rows = m.task_list(&a, None).unwrap();
+        let row = rows.iter().find(|r| r.id == task).unwrap();
+        assert_eq!(
+            (row.status, row.owner.as_ref()),
+            (TaskStatus::Claimed, Some(&a))
+        );
+        assert!(m.inbox(&id("b"), None, 10).unwrap().is_empty());
     }
 
     #[test]

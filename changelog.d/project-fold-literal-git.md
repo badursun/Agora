@@ -1,0 +1,1 @@
+- A repository whose name ends in `.git` is no longer treated as the repository without that suffix when project ids are folded on GitHub, GitLab, Bitbucket or Codeberg (ADR-0115).

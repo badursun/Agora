@@ -85,13 +85,24 @@ impl FolderClocks {
         // Gone from the list (committed, reverted, covered): its clock starts over.
         self.seen
             .retain(|p, _| now.binary_search(&p.as_str()).is_ok());
+        // The over-cap group's one clock may be carried into a freed slot only while that group still exists. Once the
+        // changed set fits under the cap, the group has ended: paths seen now start their own clocks, or a brand-new
+        // path would be reported as held for hours it has not been changed.
+        let group_continues = self.over > 0 && now.len() > MAX_PATHS;
         let mut over = 0u32;
         for p in now {
             if self.seen.contains_key(p) {
                 continue;
             }
             if self.seen.len() < MAX_PATHS {
-                self.seen.insert(p.to_string(), now_ms);
+                self.seen.insert(
+                    p.to_string(),
+                    if group_continues {
+                        self.over_since
+                    } else {
+                        now_ms
+                    },
+                );
             } else {
                 over = over.saturating_add(1);
             }
@@ -429,6 +440,32 @@ mod tests {
         assert!(
             cut(&long, PATH_BYTES).len() <= PATH_BYTES && cut(&long, PATH_BYTES).ends_with('x')
         );
+    }
+
+    /// A slot freed above the cap is filled from the over-cap group, whose clock is when the cap was first reached.
+    /// Starting a fresh clock there would report one fewer held path than the folder actually has.
+    #[test]
+    fn a_freed_slot_keeps_the_over_cap_clock() {
+        let paths: Vec<String> = (0..MAX_PATHS + 5).map(|i| format!("f{i:05}")).collect();
+        let mut c = FolderClocks::new();
+        c.look(0, paths.iter().map(String::as_str), none, 0);
+        assert_eq!(c.held(T, T).held_paths as usize, MAX_PATHS + 5);
+        // One stored path commits; the other MAX_PATHS + 4 are still changed and unleased from time 0.
+        c.look(T, paths[1..].iter().map(String::as_str), none, 0);
+        assert_eq!(c.held(T, T).held_paths as usize, MAX_PATHS + 4);
+    }
+
+    /// The over-cap group's clock is carried into a freed slot only while that group still exists. Once it ends,
+    /// paths seen for the first time start their own clocks instead of being reported as held for hours.
+    #[test]
+    fn fresh_paths_after_an_over_cap_group_ends_start_their_own_clock() {
+        let old: Vec<String> = (0..MAX_PATHS + 5).map(|i| format!("o{i:05}")).collect();
+        let fresh = ["n-a", "n-b", "n-c"];
+        let mut c = FolderClocks::new();
+        c.look(0, old.iter().map(String::as_str), none, 0);
+        assert_eq!(c.held(T, T).held_paths as usize, MAX_PATHS + 5);
+        c.look(T, fresh, none, 0);
+        assert!(c.held(T, T).is_empty());
     }
 
     #[test]

@@ -1,0 +1,2 @@
+- A folder with more than 2000 uncommitted files now keeps its held-work count when one of those files is committed, so the leader is told the right number (ADR-0173).
+- A fresh edit after a folder's held-work backlog falls below the cap no longer inherits the old backlog's age and is not reported as held for hours it has not been changed.
