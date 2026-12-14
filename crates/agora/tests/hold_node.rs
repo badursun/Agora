@@ -295,6 +295,50 @@ fn measure_clean_handoff_50_panes() {
 }
 
 #[test]
+fn mouse_tracking_survives_clean_restarts_after_replay_overflow() {
+    if !holder_here() || agora_platform::TERMINAL_IN_BAND {
+        return;
+    }
+    let _serial = serial();
+    let rig = Rig::new(
+        "long-mouse",
+        &agent(
+            r"printf '\033[?1049h\033[?1000h\033[?1002h\033[?1006h%1100000s\033[Hready' ''; sleep 600",
+            "",
+        ),
+    );
+    let mut node = rig.node();
+    let id = rig.launch(&node);
+    assert!(held(&node, &id));
+    wait_for("output beyond the recording limit", || {
+        screen(&node, &id).contains("ready")
+    });
+    let pid = pid_of(&node, &id);
+    for restart in 0..=2 {
+        if restart > 0 {
+            drop(node);
+            node = rig.node();
+        }
+        assert_eq!(pid_of(&node, &id), pid);
+        let modes = node
+            .supervisor
+            .lock()
+            .unwrap()
+            .terminal(&AgentId::new(&id))
+            .unwrap()
+            .snapshot()
+            .modes;
+        assert_eq!(
+            modes.mouse_tracking,
+            agora_vt::MouseTracking::Drag,
+            "restart {restart}"
+        );
+        assert_eq!(modes.mouse_encoding, agora_vt::MouseEncoding::Sgr);
+        assert!(modes.alt_screen);
+    }
+}
+
+#[test]
 fn a_quiet_screen_and_mouse_tracking_survive_two_clean_node_restarts() {
     if !holder_here() {
         return;

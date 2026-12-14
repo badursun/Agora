@@ -591,6 +591,13 @@ same backend restores both screens, scroll region, cursor, pen, modes and partia
 is no file, hub transfer or event-store entry. The recording stops and is discarded above 1 MiB, 64 resizes
 or 65,536 cells per screen. Ordinary terminals do not record.
 
+When the recording is gone at a clean drain and mouse tracking is active, the node prepares the
+usual redraw with a fresh VT01 recording at the current size, within the same cell limit. It starts
+with a blank terminal and sets the active screen, mouse tracking and mouse encoding before buffered
+output runs. A program that enables the mouse only at startup can then redraw without losing it.
+No discarded output is replayed. Screen contents and partial escape sequences still depend on a
+full recording, so a mode change split across this boundary can be lost.
+
 The node stops its reader and drains its queue through disconnection. The last byte consumed by this actor
 is the boundary. All subsequent output stays on the PTY or in the holder's ordinary detached buffer.
 The worker shares the existing shutdown drain deadline with held adapters. A failed transfer never stops

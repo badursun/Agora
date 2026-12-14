@@ -341,14 +341,7 @@ fn private_mode(out: &mut String, n: u16, on: bool) {
     let _ = write!(out, "\x1b[?{n}{}", if on { 'h' } else { 'l' });
 }
 
-/// Every mode the node's emulator tracks, as an explicit set or reset (ADR-0100 decision 1, step 4), so a window that kept modes
-/// from before (a reconnect) ends with the program's. Modes the emulator does not track (mouse 9, the urxvt encoding 1015,
-/// modifyOtherKeys, 47/1047) are left alone: resetting what the node cannot see could switch off what the program switched on while
-/// the window watched. Origin mode (DECOM) and the scroll region are not written here but with the cursor ([`append_margins`]), since
-/// both move it and cursor positions under DECOM are relative to the region. Two known gaps: xterm.js (the web window)
-/// switches mouse mode 9 off on any of the 1000/1002/1003 resets, so there the repaint does end a 9 the window had; and only the
-/// kitty keyboard protocol's current flags are carried, not the program's stack, so a pop after a late attach gives the window none.
-fn append_modes(out: &mut String, m: &Modes) {
+fn append_mouse_modes(out: &mut String, m: &Modes) {
     for n in [1000, 1002, 1003] {
         private_mode(out, n, false);
     }
@@ -366,6 +359,39 @@ fn append_modes(out: &mut String, m: &Modes) {
         MouseEncoding::Utf8 => private_mode(out, 1005, true),
         MouseEncoding::Sgr => private_mode(out, 1006, true),
     }
+}
+
+/// After a recording overflows, the normal resize nudge still asks the program to repaint.
+/// Programs often enable mouse reporting only once. Start that redraw on a blank screen
+/// with the live mouse modes, so later output (including resets) takes precedence.
+fn mouse_redraw(term: &dyn Terminal) -> Option<Vec<u8>> {
+    let modes = term.modes();
+    let size = term.size();
+    // Check the VT01 cell budget before allocating the blank terminal.
+    if modes.mouse_tracking == MouseTracking::Off
+        || usize::from(size.cols) * usize::from(size.rows) > 65_536
+    {
+        return None;
+    }
+    let mut setup = String::new();
+    if modes.alt_screen {
+        private_mode(&mut setup, 1049, true);
+    }
+    append_mouse_modes(&mut setup, &modes);
+    let mut blank = AlacrittyTerminal::new_held(size, 0);
+    blank.feed(setup.as_bytes());
+    blank.take_handoff()
+}
+
+/// Every mode the node's emulator tracks, as an explicit set or reset (ADR-0100 decision 1, step 4), so a window that kept modes
+/// from before (a reconnect) ends with the program's. Modes the emulator does not track (mouse 9, the urxvt encoding 1015,
+/// modifyOtherKeys, 47/1047) are left alone: resetting what the node cannot see could switch off what the program switched on while
+/// the window watched. Origin mode (DECOM) and the scroll region are not written here but with the cursor ([`append_margins`]), since
+/// both move it and cursor positions under DECOM are relative to the region. Two known gaps: xterm.js (the web window)
+/// switches mouse mode 9 off on any of the 1000/1002/1003 resets, so there the repaint does end a 9 the window had; and only the
+/// kitty keyboard protocol's current flags are carried, not the program's stack, so a pop after a late attach gives the window none.
+fn append_modes(out: &mut String, m: &Modes) {
+    append_mouse_modes(out, m);
     private_mode(out, 1004, m.focus_reporting);
     private_mode(out, 1007, m.alternate_scroll);
     private_mode(out, 2004, m.bracketed_paste);
@@ -1059,7 +1085,9 @@ impl TerminalHandle {
             if !inner.drained.load(Ordering::Acquire) {
                 return None;
             }
-            inner.lock().term.take_handoff()
+            let mut shared = inner.lock();
+            let term = shared.term.as_mut();
+            term.take_handoff().or_else(|| mouse_redraw(term))
         })
     }
 
@@ -1685,6 +1713,28 @@ mod tests {
     const ALL_ON: &[u8] = b"main\x1b[?1049h\x1b[HALT\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[?2004h\x1b[?1h\x1b=\x1b[4h\x1b[20h\x1b[>5u\x1b[5 q\x1b[2;3H";
     /// The opposite of every power-on mode (autowrap and alternate scroll are on at power-on).
     const ALL_OFF: &[u8] = b"\x1b[?7l\x1b[?1007l\x1b[?25l";
+
+    #[test]
+    fn mouse_redraw_uses_live_modes_after_resize_overflow_and_honors_resets() {
+        let mut term = AlacrittyTerminal::new_held(Size { cols: 80, rows: 24 }, 0);
+        term.feed(b"\x1b[?1000hdiscarded");
+        for n in 0..65 {
+            term.resize(Size {
+                cols: 81 + n % 2,
+                rows: 24,
+            });
+        }
+        term.feed(b"\x1b[?1002h\x1b[?1006h");
+        assert!(term.take_handoff().is_none());
+        let mut restored =
+            AlacrittyTerminal::from_handoff(mouse_redraw(&term).unwrap(), 0).unwrap();
+        assert_eq!(restored.size(), term.size());
+        assert_eq!(restored.modes(), term.modes());
+        assert!(restored.line(0).trim().is_empty());
+        restored.feed(b"\x1b[?1002l\x1b[?1006l");
+        assert_eq!(restored.modes().mouse_tracking, MouseTracking::Off);
+        assert!(mouse_redraw(&restored).is_none());
+    }
 
     /// ADR-0100 decision 1: every mode the emulator tracks is written as an explicit set (all on) or reset (all off).
     #[test]
