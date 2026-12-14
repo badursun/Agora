@@ -111,6 +111,26 @@ describe('Machines › a machine', () => {
     expect([...document.querySelectorAll('[data-machine-agent-updates] [data-variant="primary"]')].map((b) => b.textContent)).toEqual([]);
   });
 
+  it('reads versions only on request, checks each plan, and never starts an update', async () => {
+    const { updates } = fake(async () => ['a', 'b', 'c'].map((kind) => ({ kind, name: kind, installed: true, selfUpdate: true })));
+    const calls: string[] = [];
+    updates.selfUpdates.actions.plan = async (node, kind) => {
+      calls.push(kind);
+      if (kind === 'a') throw new Error('offline');
+      return planFor(kind === 'b' ? 'other' : node, kind, false);
+    };
+    updates.selfUpdates.actions.start = async () => { calls.push('started'); return ''; };
+    await act(async () => root.render(<MachineAgentUpdates machine={machine('laptop')} updates={updates} />));
+    expect(calls).toEqual([]);
+    await act(async () => button(/^Read versions$/)!.click());
+    await until(() => text().includes('1.0.0'));
+    expect(calls).toEqual(['a', 'b', 'c']);
+    expect(text().match(/Version unavailable/g)).toHaveLength(2);
+    expect(text().match(/Last seen version 1.0.0/g)).toHaveLength(1);
+    await act(async () => root.render(<MachineAgentUpdates machine={machine('remote')} updates={updates} />));
+    expect(text()).not.toContain('1.0.0');
+  });
+
   it("shows one WrongStack row for its terminal and chat kinds, and its Update and Update all ask the terminal kind's plan", async () => {
     const both: MachineKind[] = [
       { kind: 'wrongstack-acp', name: 'WrongStack', installed: true, level: 3, program: 'wstack' },

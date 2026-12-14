@@ -5762,3 +5762,6 @@ self-update-checked = Check completed
 sidebar-fixed-order = Keep projects and agents in a fixed order
 team-confirm-remove-leader = { $agent } will no longer lead this project.
 install-personal-offer = { $publisher } · Offered version { $version }
+self-update-read-versions = Read versions
+self-update-reading-versions = Reading versions…
+self-update-unreadable-version = Version unavailable

@@ -5511,3 +5511,6 @@ self-update-checked = Kontrol tamamlandı
 sidebar-fixed-order = Proje ve ajan sırasını sabit tut
 team-confirm-remove-leader = { $agent } artık bu projenin lideri olmayacak.
 install-personal-offer = { $publisher } · Önerilen sürüm { $version }
+self-update-read-versions = Sürümleri oku
+self-update-reading-versions = Sürümler okunuyor…
+self-update-unreadable-version = Sürüm okunamadı

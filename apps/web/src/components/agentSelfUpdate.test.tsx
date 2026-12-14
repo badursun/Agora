@@ -54,9 +54,9 @@ describe('updating an agent from the window', () => {
     expect(text()).toContain('Update agents on this machine');
     expect(text()).toContain('Not checked');
     // t-5518 (1): with more than one agent, "Update all" too.
-    expect([...document.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Update all', 'Check for update', 'Update', 'Check for update', 'Update']);
+    expect([...document.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Read versions', 'Update all', 'Check for update', 'Update', 'Check for update', 'Update']);
     act(() => root.render(<SelfUpdateList machine={MACHINE} kinds={[KIND]} actions={actions} log={undefined} finished={[]} />));
-    expect([...document.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Check for update', 'Update']);
+    expect([...document.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Read versions', 'Check for update', 'Update']);
   });
 
   it('shows the plan, signs it, then shows the updater\'s lines and how it ended', async () => {

@@ -74,7 +74,7 @@ export function MachineAgentUpdates({ machine, updates }: { machine: MachineMode
       {kinds === 'loading' ? <p className="muted m-0 text-sm" role="status">{t('agents-loading')}</p>
         : kinds === 'failed' ? <p className="muted m-0 text-sm" role="status">{t('machine-agent-updates-failed')}</p>
         : kinds.length === 0 ? <p className="muted m-0 text-sm">{t('machine-agent-updates-none')}</p>
-        : <SelfUpdateList machine={machine} kinds={kinds} actions={selfUpdates.actions} log={selfUpdates.log} finished={selfUpdates.finished ?? []} />}
+        : <SelfUpdateList key={machine.id} machine={machine} kinds={kinds} actions={selfUpdates.actions} log={selfUpdates.log} finished={selfUpdates.finished ?? []} />}
     </div>
   );
 }
