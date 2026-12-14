@@ -1,0 +1,1 @@
+- Codex agents with queued follow-up questions (`Queued follow-up inputs` / `? N questions` / `to answer`) now read as needing you instead of idle or working.

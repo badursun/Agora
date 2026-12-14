@@ -613,6 +613,100 @@ fn codex_unframed_composer_does_not_confirm_two_prompt_rows() {
 }
 
 #[test]
+fn codex_queued_follow_up_questions_read_blocked_without_matching_user_queued_messages() {
+    use agora_core::AgentState;
+    let root = root();
+    let manifest =
+        Manifest::parse(&std::fs::read_to_string(root.join("codex.toml")).unwrap()).unwrap();
+    let detector = Detector::new(&manifest);
+    let ready = Detector::ready(&manifest);
+    let typed = Detector::typed(&manifest);
+    let rule = "─".repeat(120);
+    let inspect = |above: &str, composer: &str, footer: &str| {
+        let screen = format!("{above}\r\n{rule}\r\n› {composer}\r\n{rule}\r\n{footer}");
+        let mut term = AlacrittyTerminal::new(Size {
+            cols: 120,
+            rows: 40,
+        });
+        term.feed(screen.as_bytes());
+        (
+            detector.detect(&term).map(|d| (d.state, d.rule_id)),
+            ready.detect(&term).is_some(),
+            typed.detect(&term).is_some(),
+        )
+    };
+    let idle_footer =
+        "  GPT-6.2-Sol default · /home/user/project\r\n  ← for agents · ? for shortcuts";
+
+    // Singular, plural, remapped keybinding, and queued questions shown while Codex is still working.
+    for (above, label) in [
+        (
+            "Queued follow-up inputs\r\n  ? 1 question\r\n    shift+← to answer",
+            "singular",
+        ),
+        (
+            "Queued follow-up inputs\r\n  ? 2 questions\r\n    shift+← to answer",
+            "plural",
+        ),
+        (
+            "Queued follow-up inputs\r\n  ? 3 questions\r\n    alt+up to answer",
+            "remapped shortcut",
+        ),
+        (
+            "• Working (4s • esc to interrupt)\r\nQueued follow-up inputs\r\n  ? 2 questions\r\n    shift+← to answer",
+            "working with queued questions",
+        ),
+    ] {
+        let (state, is_ready, is_typed) = inspect(above, "Ask a follow-up question", idle_footer);
+        assert_eq!(
+            state,
+            Some((AgentState::Blocked, "queued_questions".to_string())),
+            "{label}"
+        );
+        assert!(!is_ready, "{label}: must not read ready");
+        assert!(!is_typed, "{label}: must not read typed");
+        // Even with text in the composer, queued questions keep typed rules from matching.
+        let (state, _, is_typed) = inspect(
+            above,
+            CURRENT_NOTICE,
+            "  GPT-6.2-Sol default · /home/user/project",
+        );
+        assert_eq!(
+            state,
+            Some((AgentState::Blocked, "queued_questions".to_string())),
+            "{label} typed"
+        );
+        assert!(!is_typed, "{label}: typed must not match while blocked");
+    }
+
+    // A user's own queued follow-up message (no questions) stays working/idle, never blocked.
+    let (state, _, _) = inspect(
+        "• Working (4s • esc to interrupt)\r\nQueued follow-up inputs\r\n  › also run clippy\r\n    shift+← edit last queued message",
+        "Ask a follow-up question",
+        idle_footer,
+    );
+    assert_eq!(
+        state,
+        Some((AgentState::Working, "esc_to_interrupt".to_string()))
+    );
+
+    // Ordinary prose mentioning "to answer" does not trip the rule or block ready/typed detection.
+    let (state, is_ready, _) = inspect(
+        "Let me know when you are ready to answer.",
+        "Ask a follow-up question",
+        idle_footer,
+    );
+    assert_eq!(state, Some((AgentState::Idle, "prompt_box".to_string())));
+    assert!(is_ready);
+    let (_, _, is_typed) = inspect(
+        "Let me know when you are ready to answer.",
+        "Ask the user to answer",
+        "  GPT-6.2-Sol default · /home/user/project",
+    );
+    assert!(is_typed);
+}
+
+#[test]
 fn codex_last_reply_contains_only_assistant_text_after_the_last_person_turn() {
     use agora_adapters::reply::ReplyState;
     let root = root();
