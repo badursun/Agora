@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package agora.v1;
+
+import "agora/v1/team.proto";
+import "agora/v1/flow.proto";
+
+// ADR-0185, team.specialists.v1. Both versions belong to one project's writer.
+message SpecialistRevision {
+  uint64 id = 1; // Version at creation, never recycled.
+  uint64 revision = 2; // Version at the most recent edit, initially id.
+}
+
+message SpecialistDefinition {
+  SpecialistRevision role = 1; // Absent on create, current on edit.
+  string name = 2;
+  string icon = 3;
+  TeamRole base = 4; // Never leader or unspecified.
+  string instructions = 5;
+}
+
+message SpecialistAssignment {
+  TeamAgentIdentity agent = 1;
+  bytes run_id = 2;
+  SpecialistRevision role = 3;
+}
+
+// Only the unscoped owner may change the catalogue. A read never advances the version.
+message SpecialistRequest {
+  string project_id = 1;
+  uint64 expected_team_version = 2;
+  oneof action {
+    bool read = 3;
+    SpecialistDefinition create = 4;
+    SpecialistDefinition edit = 5;
+    SpecialistRevision remove = 6;
+    SpecialistAssignment assign = 7;
+    SpecialistAssignment clear = 8;
+  }
+}
+
+// Full owner read, never the contents of a broadcast event.
+message SpecialistCatalogue {
+  string project_id = 1;
+  uint64 team_version = 2;
+  repeated SpecialistDefinition definitions = 3;
+  repeated SpecialistAssignment assignments = 4;
+}
+
+// Invalidation only. An authorized client re-reads the catalogue at this version.
+message SpecialistChanged {
+  string project_id = 1;
+  uint64 team_version = 2;
+  string local_board_node_id = 3;
+}
+
+// flow.specialists.v1. A pin narrows one named-agent slot in the enclosed statement.
+message SpecialistFlowBinding {
+  string slot = 1;
+  SpecialistRevision role = 2;
+  bytes run_id = 3;
+}
+
+message SpecialistFlowEnable {
+  // signature uses the specialist domain, never a valid legacy enable signature.
+  FlowStatement statement = 1;
+  repeated SpecialistFlowBinding pins = 2; // Nonempty, unique, sorted by slot.
+  uint64 expected_team_version = 3;
+}

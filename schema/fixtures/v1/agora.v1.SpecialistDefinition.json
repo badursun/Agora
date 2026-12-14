@@ -1,0 +1,10 @@
+{
+  "role": {
+    "id": "1",
+    "revision": "1"
+  },
+  "name": "x",
+  "icon": "x",
+  "base": "TEAM_ROLE_LEADER",
+  "instructions": "x"
+}

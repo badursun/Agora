@@ -1,0 +1,12 @@
+{
+  "agent": {
+    "nodeId": "x",
+    "agentId": "x",
+    "firstRunId": "AQID"
+  },
+  "runId": "AQID",
+  "role": {
+    "id": "1",
+    "revision": "1"
+  }
+}

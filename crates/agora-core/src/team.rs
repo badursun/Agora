@@ -10,6 +10,8 @@
 //! counter and can come back (a recreated agent, another node folder), so the same id with another first run is another agent with no
 //! role. A role outlives runs; its binding does not.
 
+pub mod specialists;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ids::{AgentId, NodeId, RunId};
@@ -217,6 +219,7 @@ pub struct TeamApplied {
 /// A project's team at one version.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TeamState {
+    specialists: specialists::Catalogue,
     version: u64,
     members: BTreeMap<AgentIdentity, TeamMember>,
     /// ADR-0155 slice 2: the leader's grant in force, if any.
@@ -239,6 +242,7 @@ impl TeamState {
         let mut team = Self {
             version,
             members: BTreeMap::new(),
+            specialists: specialists::Catalogue::default(),
             grant: None,
             flow: None,
         };
@@ -372,6 +376,16 @@ impl TeamState {
                 current: self.version,
             });
         }
+        // ADR-0185: a legacy command cannot rewrite an active specialist. Ending
+        // the run invalidates its assignment while retaining the base role.
+        if let TeamChange::SetRole { identity, .. }
+        | TeamChange::Bind { identity, .. }
+        | TeamChange::Unbind { identity } = change
+        {
+            if self.specialists.assignments.contains_key(identity) {
+                return Err(TeamError::InvalidChange);
+            }
+        }
         // Every check runs before the first write, so a refusal changes nothing.
         let mut grant_ended = None;
         let changed = match change {
@@ -426,6 +440,9 @@ impl TeamState {
                 Vec::new()
             }
         };
+        if let TeamChange::RunEnded { identity, .. } = change {
+            self.specialists.assignments.remove(identity);
+        }
         // A grant holds only while its leader leads, bound to its run: a change that moved or unbound the leader ends it in this version.
         if self.grant.as_ref().is_some_and(|g| !self.holds(g)) {
             grant_ended = self.grant.take().map(|old| old.version);

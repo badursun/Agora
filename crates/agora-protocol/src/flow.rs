@@ -183,3 +183,41 @@ pub fn shape(s: &FlowStatement, now_ms: u64) -> Result<(), FlowShape> {
     }
     Ok(())
 }
+
+/// ADR-0185. Domain separation means stripping the specialist pins never
+/// produces a signed legacy statement. The inner message includes the exact
+/// project, agent identities, flow digest, budget, lifetime and team version.
+pub fn specialist_message(
+    enable: &crate::v1::SpecialistFlowEnable,
+    now_ms: u64,
+) -> Result<Vec<u8>, FlowShape> {
+    let statement = enable.statement.as_ref().ok_or(FlowShape::Invalid)?;
+    shape(statement, now_ms)?;
+    if enable.expected_team_version.checked_add(1) != Some(statement.team_version)
+        || enable.pins.is_empty()
+        || enable.pins.len() > statement.bindings.len()
+        || !enable.pins.windows(2).all(|w| w[0].slot < w[1].slot)
+    {
+        return Err(FlowShape::Invalid);
+    }
+    let mut out = b"agora-flow-specialists-v1\0".to_vec();
+    field(&mut out, &message_of(statement));
+    for pin in &enable.pins {
+        let role = pin.role.as_ref().ok_or(FlowShape::Invalid)?;
+        if role.id == 0
+            || role.id > role.revision
+            || role.revision > enable.expected_team_version
+            || pin.run_id.len() != 16
+            || !statement.bindings.iter().any(|b| {
+                b.slot == pin.slot && matches!(b.to, Some(flow_role_binding::To::Agent(_)))
+            })
+        {
+            return Err(FlowShape::Invalid);
+        }
+        field(&mut out, pin.slot.as_bytes());
+        field(&mut out, role.id.to_string().as_bytes());
+        field(&mut out, role.revision.to_string().as_bytes());
+        field(&mut out, &pin.run_id);
+    }
+    Ok(out)
+}

@@ -1,0 +1,30 @@
+{
+  "projectId": "x",
+  "teamVersion": "1",
+  "definitions": [
+    {
+      "role": {
+        "id": "1",
+        "revision": "1"
+      },
+      "name": "x",
+      "icon": "x",
+      "base": "TEAM_ROLE_LEADER",
+      "instructions": "x"
+    }
+  ],
+  "assignments": [
+    {
+      "agent": {
+        "nodeId": "x",
+        "agentId": "x",
+        "firstRunId": "AQID"
+      },
+      "runId": "AQID",
+      "role": {
+        "id": "1",
+        "revision": "1"
+      }
+    }
+  ]
+}
