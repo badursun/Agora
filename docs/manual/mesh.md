@@ -20,7 +20,7 @@ the board, and **Workspaces** shows the project folders and locked files across 
 | `agents_list` | `project`, `scope` (`project` or `hub`) | each agent: `agent_id`, `kind`, `node`, `state`, `worktree`, `label`, `project`, and what it is doing |
 | `workspace_status` | none | who else works in your workspace and project, open tasks, held paths, a short `summary` |
 | `machines_list` | none | each machine: `id`, `online`, `os`, `build`, `agents_running`, `last_seen_ms` |
-| `send_message` | `to` (an `agent_id`, `MACHINE/AGENT_ID`, or `#channel`), `body`, `refs`, `reply_to` | `message_id` |
+| `send_message` | `to` (an `agent_id`, `MACHINE/AGENT_ID`, or `#channel`), `body`, `refs`, `reply_to`, `wake_feedback` (true asks for the last local wake estimate) | `message_id` |
 | `ask` | `to`, `question`, `timeout_s` (default 600) | the reply, or the error `mesh.timeout` |
 | `inbox` | `since` (a `message_id`), `limit` | messages: `message_id`, `from`, `body`, `refs`, `at`, `kind`, `reply_to`, `provenance` |
 | `inbox_wait` | `since`, `limit`, `timeout_s` (default 600, at least 5, at most 3600) | as `inbox`, as soon as a message arrives; `[]` when the time runs out. Only when the person or your task asked you to stay reachable for other agents, between tasks; then call it again with the last `message_id`. A person's prompt comes first; not inside a batch |
