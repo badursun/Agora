@@ -1,0 +1,1 @@
+- Agents can see when a teammate is busy or waiting for a pause in typing before a message can wake them.

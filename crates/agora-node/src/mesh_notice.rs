@@ -395,6 +395,8 @@ struct PerRun {
     /// ADR-0167 Amendment A: when the rule first saw this run (a terminal with no input since the node took it up counts as quiet
     /// only from here).
     seen_at: Option<Instant>,
+    // The last tick's terminal quiet check, including the initial wait without any input.
+    waiting_for_quiet: bool,
     /// t-6321: the newest direct item a `skipped reason=no_leader` was recorded for (0: none).
     no_leader_noted: u64,
     first_turn_noted: u64,
@@ -941,6 +943,7 @@ impl Notices {
             let quiet = v.route != Some(Route::Terminal)
                 || !standby
                 || now.saturating_duration_since(v.input_at.unwrap_or(seen_at)) >= timing.quiet;
+            r.waiting_for_quiet = !quiet;
             let direct = |u: &Unread| Unread {
                 count: u.direct,
                 newest: u.direct_newest,
@@ -1101,7 +1104,11 @@ impl Notices {
                     && v.continued_leader
                     && v.run.is_some()
                     && v.state == AgentState::Idle));
-            rule.busy = v.starting || !matches!(v.state, AgentState::Idle | AgentState::Done);
+            rule.busy = v.starting
+                || !matches!(v.state, AgentState::Idle | AgentState::Done)
+                || s.runs
+                    .get(&v.id)
+                    .is_some_and(|r| r.run == v.run && r.waiting_for_quiet);
         }
     }
 
@@ -2282,6 +2289,34 @@ mod tests {
         let newer = mixed(5, 5, 5, 5);
         n.tick(&[enrolled(newer.clone())], t0 + 130 * SEC, 130_000);
         assert_eq!(n.tick(&[enrolled(newer)], t0 + 160 * SEC, 160_000).len(), 1);
+    }
+
+    #[test]
+    fn wake_estimate_observes_quiet_even_without_unread_mail() {
+        let n = Notices::default();
+        n.set_wake_terminal(WakeTerminal::Any);
+        let start = Instant::now();
+        let view = Seen {
+            machine: true,
+            helper: false,
+            route: Some(Route::Terminal),
+            ..seen(AgentState::Idle, None)
+        };
+        let busy = |at, input_at| {
+            let seen = [Seen {
+                input_at,
+                ..view.clone()
+            }];
+            n.tick(&seen, at, 0);
+            let mut rules = std::collections::BTreeMap::new();
+            n.describe_wakes(&seen, &mut rules);
+            rules[&view.id].busy
+        };
+        assert!(busy(start, None));
+        let later = start + n.quiet();
+        assert!(!busy(later, None));
+        assert!(busy(later, Some(later)));
+        assert!(!busy(later + n.quiet(), Some(later)));
     }
 
     #[test]

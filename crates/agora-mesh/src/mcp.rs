@@ -532,6 +532,7 @@ pub struct SendMessageArgs<'a> {
     pub body: &'a str,
     pub refs: Vec<String>,
     pub reply_to: Option<&'a str>,
+    pub wake_feedback: bool,
 }
 
 /// `handoff`'s arguments, read as every path reads them (the broker, and the node before it routes a shared project's handoff
@@ -567,6 +568,10 @@ pub fn send_message_args(a: &Value) -> Option<SendMessageArgs<'_>> {
         body: str_arg(a, "body")?,
         refs: strs_arg(a, "refs")?,
         reply_to: optional_str_arg(a, "reply_to").ok()?,
+        wake_feedback: match a.get("wake_feedback") {
+            None => false,
+            Some(value) => value.as_bool()?,
+        },
     })
 }
 
@@ -1580,20 +1585,16 @@ impl McpConnection {
                     body,
                     refs,
                     reply_to,
+                    wake_feedback,
                 }) = send_message_args(&args)
                 else {
                     return bad();
-                };
-                let feedback = match args.get("wake_feedback") {
-                    None => false,
-                    Some(Value::Bool(b)) => *b,
-                    _ => return bad(),
                 };
                 done(
                     mesh.send_message(me, to, body, &refs, reply_to, now)
                         .map(|m| {
                             let mut answer = json!({"message_id": m});
-                            if feedback && !to.starts_with('#') {
+                            if wake_feedback && !to.starts_with('#') {
                                 let (wake, reason) = mesh.delivery_estimate(me, to);
                                 answer["wake"] = json!(wake);
                                 if let Some(reason) = reason {
@@ -2224,6 +2225,59 @@ mod tests {
         let review = made["task_id"].as_str().unwrap();
         assert!(m.export_tasks().1.iter().any(|t| t.id.as_str() == review
             && t.reviews.as_ref().map(|r| r.as_str()) == Some(work.as_str())));
+    }
+
+    #[test]
+    fn wake_feedback_is_checked_before_routing_a_shared_channel() {
+        for to in ["b", "#project"] {
+            for bad in [Value::Null, json!(1), json!("yes")] {
+                assert!(
+                    send_message_args(&json!({"to":to,"body":"hi","wake_feedback":bad})).is_none()
+                );
+            }
+            assert!(
+                send_message_args(&json!({"to":to,"body":"hi","wake_feedback":false})).is_some()
+            );
+        }
+    }
+
+    #[test]
+    fn busy_is_not_an_immediate_wake_in_either_listing() {
+        let (mut m, mut a, _) = setup();
+        let b = AgentId::new("b");
+        m.set_standby([b.clone()].into());
+        m.set_wake_rules(
+            [(
+                b.clone(),
+                crate::broker::WakeRule {
+                    busy: true,
+                    ..Default::default()
+                },
+            )]
+            .into(),
+        );
+        let (rows, _) = payload(call(&mut a, &mut m, 1, "agents_list", json!({})));
+        let (status, _) = payload(call(&mut a, &mut m, 1, "workspace_status", json!({})));
+        for (agents, key) in [(&rows, "agent_id"), (&status["agents"], "id")] {
+            let row = agents
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r[key] == "b")
+                .unwrap();
+            assert_eq!(row["reach"], "unread");
+            assert_eq!(row["reach_reason"], "busy");
+        }
+        // The delivered item can still wake the recipient later.
+        assert_eq!(
+            m.delivery_estimate(a.agent(), "b"),
+            ("pending", Some("busy"))
+        );
+        m.inbox_wait_changed(&b, true);
+        assert_eq!(
+            crate::awareness::list_row_for(&m, a.agent(), m.agent_info(&b).unwrap(), 1)["reach"],
+            "waiting"
+        );
     }
 
     #[test]

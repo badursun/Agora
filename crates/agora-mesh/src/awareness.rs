@@ -153,10 +153,22 @@ pub fn extra_fields(mesh: &Mesh, a: &AgentInfo, now_ms: u64) -> Map<String, Valu
     m
 }
 
+/// Listings describe what can happen now. A direct send can still be pending until the run is quiet.
+fn listed_reach(
+    mesh: &Mesh,
+    caller: &AgentId,
+    agent: &AgentId,
+) -> (&'static str, Option<&'static str>) {
+    match mesh.reach_for(caller, agent) {
+        (crate::broker::REACH_WAKE, Some("busy")) => (crate::broker::REACH_UNREAD, Some("busy")),
+        result => result,
+    }
+}
+
 /// A local listing for a known caller, using the same evidence as a direct send.
 pub fn list_row_for(mesh: &Mesh, caller: &AgentId, a: &AgentInfo, now_ms: u64) -> Value {
     let mut row = list_row(mesh, a, now_ms);
-    let (reach, reason) = mesh.reach_for(caller, &a.id);
+    let (reach, reason) = listed_reach(mesh, caller, &a.id);
     row["reach"] = json!(reach);
     if let Some(reason) = reason {
         row["reach_reason"] = json!(reason);
@@ -322,7 +334,7 @@ pub fn local_status(mesh: &Mesh, caller: &AgentId, now_ms: u64) -> Result<Value,
         .take(MAX_AGENTS)
         .map(|a| {
             let x = extra_fields(mesh, a, now_ms);
-            let (reach, reason) = mesh.reach_for(caller, &a.id);
+            let (reach, reason) = listed_reach(mesh, caller, &a.id);
             let mut row = json!({
                 "id": a.id.as_str(), "kind": clean(&a.kind, 64), "machine": a.node, "state": a.state,
                 "doing": x["doing"], "since": x["since"], "files_changed": x["files_changed"],
