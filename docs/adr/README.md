@@ -8,7 +8,7 @@ Template:
 
 ```
 # NNNN. Title
-Status: Proposed | Accepted | Superseded by NNNN
+Status: Accepted | Accepted | Superseded by NNNN
 Date: YYYY-MM-DD
 
 ## Context
@@ -195,9 +195,9 @@ Date: YYYY-MM-DD
 | 0176 | Three counts the window cannot see yet: a flow's use, and a folder's held work for a window that opens later | Accepted |
 | 0177 | The board's limits say which limit was hit, and finished cards do not crowd out new ones | Accepted |
 | 0178 | Change flow permission with confirmation on the machine | Accepted |
-| 0179 | Keep the chosen conversation and launch settings across starts | Proposed |
-| 0180 | Report whether a message can wake the recipient | Proposed |
-| 0181 | Show the selected program and update evidence per machine | Proposed |
-| 0182 | Choose a signed system prompt for an agent | Proposed |
-| 0183 | Transfer terminal state at a clean holder handoff | Proposed |
-| 0184 | Reuse a valid server certificate on hub restart | Proposed |
+| 0179 | Keep the chosen conversation and launch settings across starts | Accepted |
+| 0180 | Report whether a message can wake the recipient | Accepted |
+| 0181 | Show the selected program and update evidence per machine | Accepted |
+| 0182 | Choose a signed system prompt for an agent | Accepted |
+| 0183 | Transfer terminal state at a clean holder handoff | Accepted |
+| 0184 | Reuse a valid server certificate on hub restart | Accepted |
