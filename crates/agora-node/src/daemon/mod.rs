@@ -653,6 +653,7 @@ const STARTING_REPORT_WAIT: Duration = Duration::from_secs(2);
 
 /// ADR-0118: the agents' own state reports, judged by the supervisor and told as its other state changes are.
 struct HookReports {
+    chat: Arc<crate::chat::ChatBoard>,
     supervisor: Arc<Mutex<Supervisor>>,
     events: Arc<EventSink>,
     /// ADR-0175 decision 1 (t-6330): the node's mesh, for the mail step of a hook's report.
@@ -708,6 +709,40 @@ fn mail_seen(
 }
 
 impl HookReports {
+    fn note_mismatch(&self, agent: &AgentId, run: Option<[u8; 16]>) {
+        if let (Some(run), Some(ledger)) = (run, self.events.ledger.get()) {
+            if ledger.note_session_mismatch(agent.as_str(), run) {
+                self.chat
+                    .restart_notice(agent, "agent.session_mismatch", &[], now_ms());
+            }
+        }
+    }
+
+    fn accept_report(
+        &self,
+        agent: &AgentId,
+        report: &crate::supervisor::HookReport<'_>,
+        now: Instant,
+    ) -> Result<(), &'static str> {
+        let mut sup = self.supervisor.lock().unwrap_or_else(|e| e.into_inner());
+        let events = match sup.report_hook(agent, report, now) {
+            Ok(events) => events,
+            Err("session") => {
+                let run = sup.mismatched_run(agent, report.session, Some(report.seq));
+                drop(sup);
+                self.note_mismatch(agent, run);
+                return Err("session");
+            }
+            Err(other) => return Err(other),
+        };
+        if !events.is_empty() {
+            let views = sup.list();
+            drop(sup);
+            self.events.supervisor_events(&events, &views);
+        }
+        Ok(())
+    }
+
     /// ADR-0118 T80: a report is taken only from a process inside the agent's own tree, climbing from the one that connected to the
     /// agent's process within [`agora_platform::ANCESTRY_DEPTH`] parents, before its token is looked at (so an outsider learns
     /// nothing of it). A reporter whose parent ended before it connected was reparented and is refused: the accepted cost. An agent
@@ -782,19 +817,7 @@ impl crate::mesh_server::StateReports for HookReports {
             seq,
             session,
         };
-        let (events, views) = {
-            let mut sup = self.supervisor.lock().unwrap_or_else(|e| e.into_inner());
-            let events = sup.report_hook(agent, &report, Instant::now())?;
-            let views = if events.is_empty() {
-                Vec::new()
-            } else {
-                sup.list()
-            };
-            (events, views)
-        };
-        if !events.is_empty() {
-            self.events.supervisor_events(&events, &views);
-        }
+        self.accept_report(agent, &report, Instant::now())?;
         Ok(())
     }
 
@@ -837,19 +860,7 @@ impl crate::mesh_server::StateReports for HookReports {
             state: if blocks { "working" } else { report.state },
             ..*report
         };
-        let (events, views) = {
-            let mut sup = self.supervisor.lock().unwrap_or_else(|e| e.into_inner());
-            let events = sup.report_hook(agent, &report, now)?;
-            let views = if events.is_empty() {
-                Vec::new()
-            } else {
-                sup.list()
-            };
-            (events, views)
-        };
-        if !events.is_empty() {
-            self.events.supervisor_events(&events, &views);
-        }
+        self.accept_report(agent, &report, now)?;
         let verdict = if in_time() { ask_rule(true) } else { None };
         // ADR-0175 decision 6 (t-6332): a verdict gives the model the fixed mail line, as context or a blocked Stop, for the items up
         // to its newest: they are `delivered` until read.
@@ -874,15 +885,22 @@ impl crate::mesh_server::StateReports for HookReports {
             self.check_inside(agent, peer)?;
         }
         let check = after.is_none().then_some((ask.token, ask.session));
-        let facts = match self
-            .supervisor
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .stand_facts(agent, check, ask.event)
-        {
-            Ok(f) => f,
-            Err(e) if after.is_none() => return Err(e),
-            Err(_) => return Ok(StandLook::Gone),
+        let facts = {
+            let sup = self.supervisor.lock().unwrap_or_else(|e| e.into_inner());
+            match sup.stand_facts(agent, check, ask.event) {
+                Err("session") if after.is_none() => {
+                    let run = sup
+                        .hook_mail_facts(agent, ask.event)
+                        .filter(|f| f.role == crate::hook_mail::Role::Stop)
+                        .and_then(|_| sup.mismatched_run(agent, ask.session, None));
+                    drop(sup);
+                    self.note_mismatch(agent, run);
+                    return Err("session");
+                }
+                Ok(f) => f,
+                Err(e) if after.is_none() => return Err(e),
+                Err(_) => return Ok(StandLook::Gone),
+            }
         };
         let Some(mesh) = self.mesh.upgrade() else {
             return Ok(StandLook::Gone);

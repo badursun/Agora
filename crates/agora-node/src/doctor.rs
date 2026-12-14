@@ -413,6 +413,14 @@ pub fn run(inputs: &Inputs) -> Vec<Check> {
     if left > 0 {
         out.push(check("runner-folders-left", Status::Warn, left.to_string()));
     }
+    if let Ok(entries) = crate::ledger::read_entries(&inputs.data_dir) {
+        out.extend(
+            entries
+                .into_iter()
+                .filter(|e| e.session_mismatch)
+                .map(|e| check("session-mismatch", Status::Warn, e.agent_id)),
+        );
+    }
     out.extend(board_rows_aside(&inputs.data_dir));
     out.extend(board_rows_aside_near_full(&inputs.data_dir));
 

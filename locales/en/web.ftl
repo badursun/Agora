@@ -5771,3 +5771,5 @@ restart-last = Continue last conversation
 restart-ordinary = Usual login
 restart-skip = This agent will run commands and change files without asking you first.
 restart-unavailable = Could not start again. Check the machine and conversation in Start an agent.
+
+notice-agent-session_mismatch = A report named a different conversation. The saved conversation is unchanged. To choose another, use Continue one when starting an agent.

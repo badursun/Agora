@@ -917,6 +917,10 @@ its own to that socket, and the node answers it and closes the connection:
   agent are taken. Nothing else is read: no resume command, no text, no approval.
 - The answer is `{"accepted": true}`, also for a report that changes nothing, or a JSON-RPC error (-32001) whose data is
   `agent.report_refused` with its `reason` (`docs/specs/error-codes.md`).
+- ADR-0179. A current, authenticated report or recognized Stop stand that names a different valid session from the one
+  bound to this run is still refused. The node records one `agent.session_mismatch` notice for the run and flags the agent in
+  `agora doctor`. It keeps neither the rejected id nor any other conversation content from the report. An agent started on a
+  new run loses the flag. Choose the conversation explicitly in the folder picker when switching.
 - `--session-from PATH` reads at most 64 KiB of the hook's standard input as JSON and sends the string at that dotted path as
   `session_id`. The command always exits 0 within 2 s, whatever happens, so a hook can never block or allow a tool. It prints nothing
   unless the node's answer has something to say of the run's mail (below).

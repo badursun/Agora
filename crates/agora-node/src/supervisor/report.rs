@@ -177,6 +177,26 @@ impl Supervisor {
         Ok(events)
     }
 
+    /// Called only on a verified report or initial stand refused for its session. A malformed,
+    /// stale or unbound id is not evidence that the conversation changed.
+    pub(crate) fn mismatched_run(
+        &self,
+        id: &AgentId,
+        session: Option<&str>,
+        seq: Option<u64>,
+    ) -> Option<[u8; 16]> {
+        let entry = self.agents.get(id)?;
+        let current = entry.agent.session.as_deref()?;
+        let reported = session?;
+        if !crate::session_files::argv_safe(reported)
+            || current == reported
+            || seq.is_some_and(|s| s <= entry.report_run.last_seq)
+        {
+            return None;
+        }
+        self.live_run_id(id)
+    }
+
     /// ADR-0175 decision 1 (t-6330): what the mail step of a hook's report needs of `id`: the part its kind's manifest gives the hook
     /// event `event`, its run, whether another agent started it, and when input last reached its terminal. `None` when the event has
     /// no part, the agent is not a running terminal agent of a kind given the mesh tools (it could not read what the line is about),

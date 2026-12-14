@@ -159,6 +159,8 @@ pub struct Entry {
     /// ADR-0154: it was started on an earlier conversation the person picked, so a resume that fails at once is never replaced by a new
     /// conversation (`[resume] fresh_argv`), after a restart of the node too. Absent in an older entry: false.
     pub picked: bool,
+    /// A valid hook for this run reported a different conversation. Do not retain its unverified id.
+    pub session_mismatch: bool,
     /// ADR-0155 decision 1: the run of this agent's first start in this ledger, the third part of its team identity. Set only when the
     /// entry is made by a first start (never by a restatement of a process the node takes up, never from a later run), and kept through
     /// restarts and resumes. `None` in an entry from before: such an agent can hold no role until it is started anew.
@@ -625,6 +627,7 @@ impl Entry {
             "confinement": self.confinement,
             "confinement_next": self.confinement_next,
             "picked": self.picked,
+            "session_mismatch": self.session_mismatch,
             "first_run": self.first_run.map(|r| run_hex(&r)),
         })
     }
@@ -770,6 +773,7 @@ impl Entry {
             confinement: level_word(v, "confinement"),
             confinement_next: level_word(v, "confinement_next"),
             picked: flag(v, "picked"),
+            session_mismatch: flag(v, "session_mismatch"),
             first_run: v.get("first_run").and_then(Value::as_str).and_then(hex_run),
             run: v.get("run").and_then(Value::as_str).and_then(hex_run),
         };
@@ -1131,6 +1135,22 @@ impl Ledger {
         }
         e.start_grant_project = bounded(project);
         e.updated_at_ms = now_ms;
+        st.dirty = true;
+        drop(st);
+        let _ = self.flush();
+        true
+    }
+
+    /// One diagnostic per run. A late report cannot mark another run or restore a forgotten row.
+    pub(crate) fn note_session_mismatch(&self, id: &str, run: [u8; 16]) -> bool {
+        let mut st = self.st();
+        let Some(e) = st.entries.get_mut(id) else {
+            return false;
+        };
+        if e.ended || e.run != Some(run) || e.session_mismatch {
+            return false;
+        }
+        e.session_mismatch = true;
         st.dirty = true;
         drop(st);
         let _ = self.flush();
@@ -1685,6 +1705,12 @@ fn apply(st: &mut State, body: &Body, now: u64) -> bool {
             let fresh = !st.entries.contains_key(&a.agent_id);
             let e = st.entries.entry(a.agent_id.clone()).or_default();
             let before = e.clone();
+            if !a.same_process
+                && (st.restarting.contains_key(&a.agent_id)
+                    || <[u8; 16]>::try_from(a.run_id.as_slice()).is_ok_and(|r| e.run != Some(r)))
+            {
+                e.session_mismatch = false;
+            }
             if let Some(new_session) = st.restarting.remove(&a.agent_id) {
                 e.run = None;
                 if new_session {
@@ -3084,6 +3110,33 @@ mod tests {
 
     /// Review of #1221 (F1620): exits held for agents whose start never comes (more than [`MAX_EARLY`] of them) do not keep a new
     /// one out: the oldest goes, and an agent whose exit is recorded just before its start still ends.
+    #[test]
+    fn mismatch_is_recorded_once_for_its_run_and_does_not_change_the_session() {
+        let l = Ledger::in_memory();
+        let id = "agent-1";
+        let Body::AgentStarted(mut a) = started(id, "/wt/a", "") else {
+            unreachable!()
+        };
+        a.run_id = vec![7; 16];
+        l.observe(&Body::AgentStarted(a.clone()), 1);
+        l.observe(
+            &Body::AgentSessionReported(v1::AgentSessionReported {
+                agent_id: id.into(),
+                session_id: "original".into(),
+            }),
+            2,
+        );
+        assert!(!l.note_session_mismatch(id, [8; 16]));
+        assert!(l.note_session_mismatch(id, [7; 16]));
+        assert!(!l.note_session_mismatch(id, [7; 16]));
+        let e = Entry::from_json(&l.get(id).unwrap().to_json()).unwrap();
+        assert!(e.session_mismatch);
+        assert_eq!(e.session_id, "original");
+        a.run_id = vec![8; 16];
+        l.observe(&Body::AgentStarted(a), 3);
+        assert!(!l.get(id).unwrap().session_mismatch);
+    }
+
     #[test]
     fn new_conversation_invalidates_old_identity_and_defers_fast_exit() {
         let l = Ledger::in_memory();

@@ -1746,3 +1746,5 @@ cli-flow-status = Flow permission in { $file } is { $mode }.
 cli-flow-applies = The window shows the permission when this machine reports it again.
 cli-flow-failed = Could not read or update the policy file { $file }: { $reason }
 cli-flow-changed = The policy file { $file } changed while this command was running. Check the file and run the command again.
+
+doctor-session-mismatch = { $detail } · A report named a different conversation. The saved conversation is unchanged. To choose another, use Continue one when starting an agent.

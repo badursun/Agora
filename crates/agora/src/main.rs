@@ -1035,6 +1035,7 @@ fn doctor_sentence(c: &agora_node::doctor::Check) -> Option<&'static str> {
         ("registry-off", _) => key!("doctor-registry-off"),
         ("registry-denied", _) => key!("doctor-registry-denied"),
         ("runner-folders-left", _) => key!("doctor-runner-folders-left"),
+        ("session-mismatch", _) => key!("doctor-session-mismatch"),
         ("board-rows-aside", _) => key!("doctor-board-rows-aside"),
         ("board-rows-aside-unreadable", _) => key!("doctor-board-rows-aside-unreadable"),
         ("board-rows-aside-near-full", _) => key!("doctor-board-rows-aside-near-full"),

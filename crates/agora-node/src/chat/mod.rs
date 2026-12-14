@@ -116,6 +116,7 @@ pub const FOLLOWER_QUEUE: usize = 1024;
 const PRE_BOUND: usize = 64 * 1024;
 /// Notice codes only the node makes. An adapter's item with one of them is dropped: it could otherwise forge the node's own words.
 pub const NODE_NOTICES: &[&str] = &[
+    "agent.session_mismatch",
     "adapter.queue_dropped",
     // ADR-0110: a prompt whose adapter did not confirm it within the node's wait.
     "adapter.no_answer",

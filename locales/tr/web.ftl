@@ -5520,3 +5520,5 @@ restart-last = Son konuşmaya devam et
 restart-ordinary = Olağan oturum
 restart-skip = Bu ajan size sormadan komut çalıştıracak ve dosyaları değiştirecek.
 restart-unavailable = Yeniden başlatılamadı. Ajan başlat penceresinden makineyi ve konuşmayı kontrol edin.
+
+notice-agent-session_mismatch = Bir bildirim farklı bir konuşma belirtti. Kayıtlı konuşma değişmedi. Başka bir konuşma seçmek için ajan başlatırken önceki konuşmalar arasından seçim yapın.

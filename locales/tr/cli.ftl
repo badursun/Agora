@@ -1714,3 +1714,5 @@ cli-flow-status = { $file } dosyasındaki akış izni { $mode }.
 cli-flow-applies = Makine izni yeniden bildirdiğinde pencerede görünür.
 cli-flow-failed = { $file } politika dosyası okunamadı veya güncellenemedi: { $reason }
 cli-flow-changed = Komut çalışırken { $file } politika dosyası değişti. Dosyayı kontrol edip komutu tekrar çalıştırın.
+
+doctor-session-mismatch = { $detail } · Bir bildirim farklı bir konuşma belirtti. Kayıtlı konuşma değişmedi. Başka bir konuşma seçmek için ajan başlatırken önceki konuşmalar arasından seçim yapın.

@@ -1,0 +1,1 @@
+- An agent’s conversation and the machine diagnostic now flag a rejected conversation change without showing the unverified session id (#1285).
