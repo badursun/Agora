@@ -44,7 +44,10 @@ fn the_unread_keys_round_trip_and_decode_in_the_typed_messages() {
     let pool = DescriptorPool::decode(agora_protocol::FILE_DESCRIPTOR_SET).expect("descriptor set");
     let write = std::env::var_os("AGORA_WRITE_FIXTURES").is_some();
     let mut seen = 0;
-    for entry in std::fs::read_dir(dir("mesh-unread-keys")).expect("read dir") {
+    for entry in ["mesh-unread-keys", "mesh-unread-wake"]
+        .into_iter()
+        .flat_map(|name| std::fs::read_dir(dir(name)).expect("read dir"))
+    {
         let path = entry.expect("entry").path();
         let file = path
             .file_name()
@@ -78,7 +81,7 @@ fn the_unread_keys_round_trip_and_decode_in_the_typed_messages() {
             "{path:?}: typed re-encode differs"
         );
     }
-    assert_eq!(seen, 3, "one fixture per case");
+    assert_eq!(seen, 5, "one fixture per case");
 }
 
 #[test]
@@ -129,6 +132,7 @@ fn sixty_four_keys_cost_at_most_512_bytes_more() {
         count: 70,
         oldest_at_ms: 1_796_479_700_000,
         keys: Vec::new(),
+        wake_reason: 0,
     };
     let with = v1::AgentUnreadChanged {
         keys: vec![u64::MAX; 64],
@@ -176,4 +180,47 @@ fn the_unread_key_fields_have_their_numbers() {
         "mesh.unread_keys.v1"
     );
     assert!(agora_protocol::handshake::NAMED.contains(&"mesh.unread_keys.v1"));
+}
+
+#[test]
+fn wake_reasons_and_keys_negotiate_independently() {
+    use agora_protocol::handshake::{MESH_UNREAD_KEYS_V1, MESH_UNREAD_V1, MESH_UNREAD_WAKE_V1};
+    let raw = v1::Event {
+        body: Some(v1::event::Body::AgentUnreadChanged(
+            v1::AgentUnreadChanged {
+                count: 3,
+                keys: vec![7],
+                wake_reason: v1::UnreadWakeReason::NoLeader as i32,
+                ..Default::default()
+            },
+        )),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    for keys in [false, true] {
+        for wake in [false, true] {
+            let mut caps = vec![MESH_UNREAD_V1];
+            if keys {
+                caps.push(MESH_UNREAD_KEYS_V1);
+            }
+            if wake {
+                caps.push(MESH_UNREAD_WAKE_V1);
+            }
+            let bytes = agora_protocol::gated_events::for_link(&raw, &caps);
+            let ev = v1::Event::decode(bytes.as_ref()).expect("unread event");
+            let Some(v1::event::Body::AgentUnreadChanged(u)) = ev.body else {
+                panic!("missing unread count")
+            };
+            assert_eq!(u.count, 3);
+            assert_eq!(!u.keys.is_empty(), keys);
+            assert_eq!(
+                u.wake_reason(),
+                if wake {
+                    v1::UnreadWakeReason::NoLeader
+                } else {
+                    v1::UnreadWakeReason::Unspecified
+                }
+            );
+        }
+    }
 }

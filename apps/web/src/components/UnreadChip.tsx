@@ -29,23 +29,27 @@ export function teamUnread(fleet: readonly Pick<AgentTileModel, 'unreadMessages'
 }
 
 /** "N unread", its full meaning as its name and tooltip. */
-export function UnreadChip({ agent, nested, onOpen }: { agent: Pick<AgentTileModel, 'unreadMessages' | 'closed'>; nested?: boolean; onOpen?: () => void }) {
+export function UnreadChip({ agent, nested, onOpen }: { agent: Pick<AgentTileModel, 'unreadMessages' | 'closed' | 'unreadWakeReason'>; nested?: boolean; onOpen?: () => void }) {
   if (!showsUnread(agent)) return null;
   const count = agent.unreadMessages ?? 0;
-  const full = t('agent-unread-explain', { count });
+  const reason = agent.unreadWakeReason;
+  const explanation = t('agent-unread-explain', { count });
+  const full = reason ? `${explanation}. ${t('agent-unread-why', { reason })}` : explanation;
+  // Tiles have a fixed width. Their accessible name and title carry the full explanation.
+  const label = reason && !nested ? t('agent-unread-wait', { count, reason }) : t('agent-unread', { count });
   if (onOpen && !nested) {
     const tip = `${full}. ${t('agent-unread-open')}`;
     return (
       <button type="button" aria-label={tip} data-tip={tip} data-unread={count} onClick={onOpen}
         className="tip ide-chip w-fit flex-none self-center justify-self-start hover:text-ink">
-        <span aria-hidden>{t('agent-unread', { count })}</span>
+        <span aria-hidden>{label}</span>
       </button>
     );
   }
   const props = nested ? { title: full } : { tabIndex: 0, 'data-tip': full };
   return (
     <span role="img" aria-label={full} data-unread={count} className="tip ide-chip w-fit flex-none self-center justify-self-start" {...props}>
-      <span aria-hidden>{t('agent-unread', { count })}</span>
+      <span aria-hidden>{label}</span>
     </span>
   );
 }

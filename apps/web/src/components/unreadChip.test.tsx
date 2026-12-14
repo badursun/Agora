@@ -69,3 +69,15 @@ describe('the unread chip', () => {
     expect(chip.getAttribute('aria-label')).toBe('Henüz okumadığı 3 Ekip sohbeti mesajı');
   });
 });
+
+it('explains why messages wait without losing the open action or widening a nested tile', () => {
+  const agent = { ...idle, unreadWakeReason: 1 };
+  act(() => root.render(<UnreadChip agent={agent} onOpen={() => {}} />));
+  const button = host.querySelector('button')!;
+  expect(button.textContent).toContain('No leader');
+  expect(button.getAttribute('aria-label')).toContain('Choose one from the agent menu');
+  expect(button.dataset.tip).toContain('Team chat');
+  act(() => root.render(<UnreadChip agent={agent} nested />));
+  expect(host.textContent).toBe('3 unread');
+  expect(host.querySelector('[data-unread]')?.getAttribute('title')).toContain('No leader');
+});

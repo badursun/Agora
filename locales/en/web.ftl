@@ -4912,6 +4912,20 @@ agent-unread-explain = { $count ->
    *[other] { $count } Team chat messages it has not read yet
 }
 # t-2314: the pane header's chip opens Team chat at the messages written to that agent.
+agent-unread-wait = { agent-unread } · { $reason ->
+    [1] No leader
+    [2] Leader only
+    [3] First turn needed
+    [4] Busy
+   *[5] Wake off
+}
+agent-unread-why = { $reason ->
+    [1] No leader. Choose one from the agent menu
+    [2] Only the leader can wake this agent
+    [3] Wait for the first turn to finish
+    [4] The agent is busy or someone is typing
+   *[5] Message wake-ups are off
+}
 agent-unread-open = Show them in Team chat
 # ADR-0175 decision 6: a running agent its machine cannot bring messages to, a neutral chip beside the unread one; the explanation is
 # its tooltip, by the machine's reason (a reason this window does not know reads as `other`).

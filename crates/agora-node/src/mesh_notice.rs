@@ -321,6 +321,8 @@ pub struct Seen {
     pub turned: bool,
     /// ADR-0180: a continued conversation with direct mail filtered to its bound leader.
     pub continued_leader: bool,
+    /// Direct count and newest number before filtering to the leader.
+    pub direct_before_filter: Option<(usize, u64)>,
     /// ADR-0167: the owner enrolled this run in standby (`crate::mesh_standby`). A structured agent so enrolled is woken for messages
     /// addressed to it alone, whatever `mesh.tell_idle` says; Amendment A: a terminal agent too.
     pub enrolled: bool,
@@ -397,6 +399,8 @@ struct PerRun {
     seen_at: Option<Instant>,
     // The last tick's terminal quiet check, including the initial wait without any input.
     waiting_for_quiet: bool,
+    // ADR-0180. A short-lived observation bound to this run and its exact direct unread batch.
+    wake_observation: Option<(Instant, usize, u64, agora_protocol::v1::UnreadWakeReason)>,
     /// t-6321: the newest direct item a `skipped reason=no_leader` was recorded for (0: none).
     no_leader_noted: u64,
     first_turn_noted: u64,
@@ -1091,25 +1095,95 @@ impl Notices {
         seen: &[Seen],
         rules: &mut std::collections::BTreeMap<AgentId, agora_mesh::broker::WakeRule>,
     ) {
-        let s = self.s();
-        for v in seen.iter().filter(|v| {
-            v.route.is_some() && (v.enrolled || v.machine || (v.helper && s.policy.covers(&v.kind)))
-        }) {
+        use agora_protocol::v1::UnreadWakeReason as Why;
+        let mut s = self.s();
+        let State { policy, runs, .. } = &mut *s;
+        let now = Instant::now();
+        for v in seen {
+            let Some(run) = runs.get_mut(&v.id).filter(|r| r.run == v.run) else {
+                continue;
+            };
+            run.wake_observation = None;
+            if v.route.is_none()
+                || !(v.enrolled || v.machine || (v.helper && policy.covers(&v.kind)))
+            {
+                continue;
+            }
             let rule = rules.entry(v.id.clone()).or_default();
-            if v.enrolled || (s.policy.covers(&v.kind) && v.helper) {
+            if v.enrolled || (policy.covers(&v.kind) && v.helper) {
                 rule.leader_only = false;
             }
-            rule.first_turn = !(s.runs.get(&v.id).is_some_and(|r| r.worked)
+            rule.first_turn = !(run.worked
                 || (rule.leader_only
                     && v.continued_leader
                     && v.run.is_some()
                     && v.state == AgentState::Idle));
             rule.busy = v.starting
                 || !matches!(v.state, AgentState::Idle | AgentState::Done)
-                || s.runs
-                    .get(&v.id)
-                    .is_some_and(|r| r.run == v.run && r.waiting_for_quiet);
+                || run.waiting_for_quiet;
+            let filtered = v
+                .unread
+                .as_ref()
+                .map_or((0, 0), |u| (u.direct, u.direct_newest));
+            let (count, newest) = v.direct_before_filter.unwrap_or(filtered);
+            if count == 0
+                || v.waiting
+                || run.hook_seen >= newest
+                || run.told.is_some_and(|(_, n)| n >= newest)
+            {
+                continue;
+            }
+            let reason = if rule.leader_only && rule.leader.is_none() {
+                Why::NoLeader
+            } else if rule.leader_only && filtered.0 == 0 {
+                Why::DifferentLeader
+            } else if rule.first_turn {
+                Why::FirstTurn
+            } else if rule.busy {
+                Why::Busy
+            } else {
+                continue;
+            };
+            run.wake_observation = Some((now, count, newest, reason));
         }
+    }
+
+    /// Only affirm a disabled wake when neither the machine nor enrollment nor a helper rule can wake it.
+    pub(crate) fn wake_disabled(&self, id: &AgentId, run: Option<[u8; 16]>) -> bool {
+        let off = {
+            let s = self.s();
+            if s.policy != TellIdle::Off {
+                return false;
+            }
+            s.wake == WakeTerminal::Off
+        };
+        let standby = self.standby();
+        !standby.1.enrolled(id, run) && (off || standby.1.declined(id, run))
+    }
+
+    /// Discard stale evidence, including a new batch with the same count and a hook winning after the tick.
+    pub(crate) fn unread_reason(
+        &self,
+        id: &AgentId,
+        run: Option<[u8; 16]>,
+        direct: usize,
+        newest: u64,
+        now: Instant,
+    ) -> agora_protocol::v1::UnreadWakeReason {
+        let s = self.s();
+        s.runs
+            .get(id)
+            .filter(|r| {
+                r.run == run && r.hook_seen < newest && r.told.is_none_or(|(_, n)| n < newest)
+            })
+            .and_then(|r| r.wake_observation)
+            .filter(|(at, count, n, _)| {
+                direct == *count
+                    && newest == *n
+                    && now.saturating_duration_since(*at) < Duration::from_secs(10)
+            })
+            .map(|(_, _, _, reason)| reason)
+            .unwrap_or_default()
     }
 
     // Per-run enrollment has its own consent. The early exception always needs the leader.
@@ -1581,6 +1655,7 @@ mod tests {
             helper: true,
             turned: true,
             continued_leader: false,
+            direct_before_filter: None,
             enrolled: false,
             machine: false,
             input_at: None,
@@ -2289,6 +2364,55 @@ mod tests {
         let newer = mixed(5, 5, 5, 5);
         n.tick(&[enrolled(newer.clone())], t0 + 130 * SEC, 130_000);
         assert_eq!(n.tick(&[enrolled(newer)], t0 + 160 * SEC, 160_000).len(), 1);
+    }
+
+    #[test]
+    fn owner_evidence_follows_the_direct_batch_run_and_leader() {
+        use agora_protocol::v1::UnreadWakeReason as Why;
+        let n = Notices::default();
+        n.set_wake_terminal(WakeTerminal::Leader);
+        let mut view = Seen {
+            machine: true,
+            helper: false,
+            route: Some(Route::Terminal),
+            direct_before_filter: Some((2, 8)),
+            ..seen(AgentState::Idle, mixed(2, 8, 0, 0))
+        };
+        let now = Instant::now();
+        assert!(!n.wake_disabled(&view.id, view.run));
+        n.set_wake_terminal(WakeTerminal::Off);
+        assert!(n.wake_disabled(&view.id, view.run));
+        n.set_wake_terminal(WakeTerminal::Leader);
+        let refresh = |v: &Seen, leader: bool| {
+            let seen = std::slice::from_ref(v);
+            n.tick(seen, now, 0);
+            let mut rules = [(
+                v.id.clone(),
+                agora_mesh::broker::WakeRule {
+                    leader_only: true,
+                    leader: leader.then(|| ("n".into(), "a".into())),
+                    ..Default::default()
+                },
+            )]
+            .into();
+            n.describe_wakes(seen, &mut rules);
+            n.unread_reason(&v.id, v.run, 2, 8, Instant::now())
+        };
+        assert_eq!(refresh(&view, false), Why::NoLeader);
+        assert_eq!(n.unread_reason(&view.id, None, 2, 8, now), Why::Unspecified);
+        assert_eq!(
+            n.unread_reason(&view.id, view.run, 2, 9, now),
+            Why::Unspecified
+        );
+        assert_eq!(
+            n.unread_reason(&view.id, view.run, 2, 8, now + 20 * SEC),
+            Why::Unspecified
+        );
+        assert_eq!(refresh(&view, true), Why::DifferentLeader);
+        view.unread = mixed(2, 8, 1, 7);
+        assert_eq!(refresh(&view, true), Why::Busy);
+        view.waiting = true;
+        assert_eq!(refresh(&view, true), Why::Unspecified);
     }
 
     #[test]

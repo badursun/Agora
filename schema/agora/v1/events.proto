@@ -449,6 +449,17 @@ message AgentUnreadChanged {
   // inbox number. The copies of one post get the same key on every machine; no key can be told from a sender, a machine or a number.
   // Sent only on a link that negotiated `mesh.unread_keys.v1`; empty otherwise, and from an older node.
   repeated fixed64 keys = 4;
+  // ADR-0180. A current reason for waiting direct mail, only with mesh.unread_wake.v1.
+  UnreadWakeReason wake_reason = 5;
+}
+
+enum UnreadWakeReason {
+  UNREAD_WAKE_REASON_UNSPECIFIED = 0;
+  UNREAD_WAKE_REASON_NO_LEADER = 1;
+  UNREAD_WAKE_REASON_DIFFERENT_LEADER = 2;
+  UNREAD_WAKE_REASON_FIRST_TURN = 3;
+  UNREAD_WAKE_REASON_BUSY = 4;
+  UNREAD_WAKE_REASON_LOCAL_POLICY = 5;
 }
 
 message AgentSessionReported {

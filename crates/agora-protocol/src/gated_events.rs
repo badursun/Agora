@@ -95,8 +95,14 @@ pub fn for_link<'a, S: AsRef<str>>(payload: &'a [u8], agreed: &[S]) -> Cow<'a, [
             }
             Err(_) => Cow::Borrowed(payload),
         },
-        Some(handshake::MESH_UNREAD_V1) if !has(handshake::MESH_UNREAD_KEYS_V1) => {
-            without_unread_keys(payload)
+        Some(handshake::MESH_UNREAD_V1) => {
+            let keys = has(handshake::MESH_UNREAD_KEYS_V1);
+            let wake = has(handshake::MESH_UNREAD_WAKE_V1);
+            if keys && wake {
+                Cow::Borrowed(payload)
+            } else {
+                filter_unread(payload, keys, wake)
+            }
         }
         Some(_) => Cow::Borrowed(payload),
         None if !has(handshake::SHARE_ITEMS_NOT_GIVEN) => without_items_not_given(payload),
@@ -131,10 +137,21 @@ pub fn without_items_not_given(payload: &[u8]) -> Cow<'_, [u8]> {
 /// ADR-0147 Amendment B: an unread count without its keys, as a link that did not agree on `mesh.unread_keys.v1` gets it; any other
 /// event, or a count that carries none, unchanged (borrowed).
 pub fn without_unread_keys(payload: &[u8]) -> Cow<'_, [u8]> {
+    filter_unread(payload, false, true)
+}
+
+fn filter_unread(payload: &[u8], keys: bool, wake: bool) -> Cow<'_, [u8]> {
     match Event::decode(payload) {
         Ok(mut ev) => match ev.body.as_mut() {
-            Some(Body::AgentUnreadChanged(u)) if !u.keys.is_empty() => {
-                u.keys.clear();
+            Some(Body::AgentUnreadChanged(u))
+                if (!keys && !u.keys.is_empty()) || (!wake && u.wake_reason != 0) =>
+            {
+                if !keys {
+                    u.keys.clear();
+                }
+                if !wake {
+                    u.wake_reason = 0;
+                }
                 Cow::Owned(ev.encode_to_vec())
             }
             _ => Cow::Borrowed(payload),
@@ -340,6 +357,7 @@ mod tests {
                 count: 3,
                 oldest_at_ms: 5,
                 keys,
+                wake_reason: 0,
             })))
         };
         let full = count(vec![7, 8]).encode_to_vec();

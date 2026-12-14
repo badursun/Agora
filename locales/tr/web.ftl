@@ -4755,6 +4755,20 @@ preview-send-earlier-note = Bu teslimat durumu önceki nota ait.
 agent-unread = { $count } okunmamış
 agent-unread-explain = Henüz okumadığı { $count } Ekip sohbeti mesajı
 # t-2314: bölme başlığındaki etiket, Ekip sohbetini o ajana yazılan mesajlarda açar.
+agent-unread-wait = { agent-unread } · { $reason ->
+    [1] Lider yok
+    [2] Yalnızca lider
+    [3] İlk tur bekleniyor
+    [4] Meşgul
+   *[5] Uyandırma kapalı
+}
+agent-unread-why = { $reason ->
+    [1] Lider yok. Ajan menüsünden lider seçin
+    [2] Yalnızca lider uyandırabilir
+    [3] İlk turun bitmesi bekleniyor
+    [4] Ajan meşgul veya biri yazıyor
+   *[5] Mesajla uyandırma kapalı
+}
 agent-unread-open = Ekip sohbetinde göster
 # ADR-0175 karar 6: makinesinin mesaj ulaştıramadığı çalışan ajan; açıklama, makinenin nedenine göre ipucudur.
 agent-wakes-on-mail = Postayla yeniden başlar

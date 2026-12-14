@@ -3386,6 +3386,18 @@ The window's Team chat badge counts each distinct key once across the running ag
 `unread_messages` beyond its number of keys. An agent of an older node, which sends no keys, adds its whole count as before. The
 per-agent counts do not change.
 
+**Wake reasons (ADR-0180).** On a node link that negotiated both `mesh.unread.v1` and `mesh.unread_wake.v1`,
+`AgentUnreadChanged.wake_reason` (5) may explain why direct mail waits. This is independent of the opaque keys.
+The node uses the same leader, first-turn and quiet checks as the notice worker. It drops a stale observation,
+one for a different run or direct batch, and one superseded by a hook or inbox wait. The reason is an estimate,
+never a receipt. It carries no sender, body, path or message identifier. A change to the reason alone follows the
+same five-second limit as a count change. An empty inbox still clears immediately.
+
+The hub clears an unnegotiated or unknown reason before storing the row and clears the reason at count zero.
+`AgentSnapshot.unread_wake_reason` (67) follows the same scope and lifecycle as the unread count.
+The window shows a short explanation in the pane header and the full one in the unread tooltip.
+An older producer or a missing observation leaves the usual count alone.
+
 ### How mail reaches an agent (ADR-0175 decision 6)
 
 So that the window can say an agent cannot receive mail, and a sender on another machine can be told its message waits unread, the

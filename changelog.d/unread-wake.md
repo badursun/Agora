@@ -1,0 +1,1 @@
+- See why direct messages are waiting beside an agent’s unread count. The agent menu lets you choose a project leader when one is missing.

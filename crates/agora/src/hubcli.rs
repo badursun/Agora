@@ -205,6 +205,7 @@ const HUB_CAPABILITIES: &[&str] = &[
     // agreed and cut to 64 and to the count (`agora_hub::session::bound_unread_keys`); every channel post's copies carry one
     // `MeshPost.post_id`. A node offers it from its node step on (`agora_node::uplink_client::CAPABILITIES`).
     agora_protocol::handshake::MESH_UNREAD_KEYS_V1,
+    agora_protocol::handshake::MESH_UNREAD_WAKE_V1,
     // ADR-0175 decision 6 (t-6332 slice C, the hub step): a running agent's last `AgentReachChanged`, in words only, kept in
     // `AgentSnapshot.mesh_reach` and `mesh_reach_reason` and cleared with its process (`agora_hub::projection`); scoped as the agent.
     // No node offers it before its node step, so `an_agents_reach_is_kept_while_it_runs_in_words_only` is its own test.
@@ -5391,11 +5392,15 @@ mod tests {
     /// ADR-0147 Amendment B (t-3966): the hub agrees on an unread count's keys, and a node offers them.
     #[test]
     fn the_hub_agrees_on_unread_keys() {
-        let c = agora_protocol::handshake::MESH_UNREAD_KEYS_V1;
-        assert!(HUB_CAPABILITIES.contains(&c));
-        assert!(!RESERVED_ON_BOTH_SIDES.contains(&c));
-        assert!(!NOT_YET_ON_THE_HUB.contains(&c));
-        assert!(agora_node::uplink_client::CAPABILITIES.contains(&c));
+        for c in [
+            agora_protocol::handshake::MESH_UNREAD_KEYS_V1,
+            agora_protocol::handshake::MESH_UNREAD_WAKE_V1,
+        ] {
+            assert!(HUB_CAPABILITIES.contains(&c));
+            assert!(!RESERVED_ON_BOTH_SIDES.contains(&c));
+            assert!(!NOT_YET_ON_THE_HUB.contains(&c));
+            assert!(agora_node::uplink_client::CAPABILITIES.contains(&c));
+        }
     }
 
     /// ADR-0086 Amendment D: the hub agrees on the replica head with a standby that offers it; no node offers it.

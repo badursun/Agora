@@ -206,6 +206,8 @@ message AgentSnapshot {
   // link that did not agree on `mesh.reach.v1`) and cleared when the agent stops.
   string mesh_reach = 65;
   string mesh_reach_reason = 66;
+  // ADR-0180. Cleared with unread_messages. Unspecified when no current reason is known.
+  UnreadWakeReason unread_wake_reason = 67;
 }
 
 message TerminalSnapshot {

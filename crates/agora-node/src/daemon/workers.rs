@@ -989,6 +989,7 @@ pub(super) fn look_for_notices(
     // t-6321: the covered runs whose direct items can't wake them because no leader is known here, as (count, newest).
     let mut wake_rules = std::collections::BTreeMap::new();
     let mut continued_leader = vec![false; running.len()];
+    let mut direct_before_filter = vec![None; running.len()];
     let mut no_leader: Vec<Option<(usize, u64)>> = vec![None; running.len()];
     // Amendment A, `leader`: a run the machine's line covers (and the owner did not enroll) is woken only for its project's leader's
     // items. The leader is read before the broker's lock is taken again.
@@ -1005,6 +1006,7 @@ pub(super) fn look_for_notices(
             for (&i, leader) in only_line.iter().zip(leaders) {
                 if let Some((_, Some(u))) = facts.get_mut(i) {
                     // ADR-0180: the reason matters on a local board too.
+                    direct_before_filter[i] = Some((u.direct, u.direct_newest));
                     if leader.is_none() && u.direct > 0 {
                         no_leader[i] = Some((u.direct, u.direct_newest));
                     }
@@ -1031,11 +1033,16 @@ pub(super) fn look_for_notices(
         .iter()
         .zip(routes)
         .zip(facts)
-        .zip(no_leader.into_iter().zip(continued_leader))
+        .zip(
+            no_leader
+                .into_iter()
+                .zip(continued_leader)
+                .zip(direct_before_filter),
+        )
         .map(
             |(
                 ((v, (route, entered, input_at)), (waiting, unread)),
-                (no_leader, continued_leader),
+                ((no_leader, continued_leader), direct_before_filter),
             )| {
                 crate::mesh_notice::Seen {
                     id: v.id.clone(),
@@ -1054,6 +1061,7 @@ pub(super) fn look_for_notices(
                     turned: entered,
                     // Only this branch filtered direct mail to the bound leader above.
                     continued_leader,
+                    direct_before_filter,
                     enrolled: notices.standby_enrolled(&v.id, v.run_id),
                     machine: covered.contains(&v.id),
                     input_at,
@@ -1075,15 +1083,40 @@ pub(super) fn look_for_notices(
 /// `mesh.unread_keys.v1`, Amendment B), each carries the keys of its newest items.
 pub(super) fn unread_now(
     mesh: &crate::mesh_server::MeshServer,
-    running: &[AgentId],
+    running: &[&crate::supervisor::AgentView],
     keyed: bool,
 ) -> Vec<(AgentId, crate::unread_feed::UnreadNow)> {
-    mesh.unread_of(running)
+    let ids: Vec<_> = running.iter().map(|v| v.id.clone()).collect();
+    let facts = mesh.unread_of(&ids);
+    let reach = if facts
+        .iter()
+        .any(|(_, u)| u.as_ref().is_some_and(|u| u.direct > 0))
+    {
+        mesh.reach_of(&ids)
+    } else {
+        Default::default()
+    };
+    let at = Instant::now();
+    facts
         .into_iter()
         .zip(running)
-        .map(|((_, unread), id)| {
+        .map(|((waiting, unread), view)| {
+            let id = &view.id;
             let now = unread.map_or_else(crate::unread_feed::UnreadNow::default, |u| {
-                let now = crate::unread_feed::UnreadNow::new(u.count, u.oldest_at_ms);
+                let mut now = crate::unread_feed::UnreadNow::new(u.count, u.oldest_at_ms);
+                if u.direct > 0 && !waiting {
+                    use agora_mesh::broker::{REACH_UNREAD, REACH_WAKE};
+                    let notices = mesh.notices();
+                    now.wake_reason = match reach.get(id).copied() {
+                        Some(REACH_UNREAD) if notices.wake_disabled(id, view.run_id) => {
+                            v1::UnreadWakeReason::LocalPolicy
+                        }
+                        Some(REACH_WAKE | REACH_UNREAD) => {
+                            notices.unread_reason(id, view.run_id, u.direct, u.direct_newest, at)
+                        }
+                        _ => Default::default(),
+                    };
+                }
                 if keyed {
                     now.with_keys(mesh.unread_keys(&u))
                 } else {
@@ -1103,6 +1136,7 @@ pub(super) fn unread_changed(id: &AgentId, now: crate::unread_feed::UnreadNow) -
         count: now.count,
         oldest_at_ms: now.oldest_at_ms,
         keys: now.keys,
+        wake_reason: now.wake_reason as i32,
     })
 }
 
@@ -1121,9 +1155,8 @@ pub(super) fn look_for_unread(
         return;
     }
     let running: Vec<&crate::supervisor::AgentView> = views.iter().filter(|v| v.running).collect();
-    let ids: Vec<AgentId> = running.iter().map(|v| v.id.clone()).collect();
     // Each with its run: a restart or a resume under the same id is told its count again (its `AgentStarted` cleared the hub's).
-    let values: Vec<_> = unread_now(mesh, &ids, ev.unread_keys_link())
+    let values: Vec<_> = unread_now(mesh, &running, ev.unread_keys_link())
         .into_iter()
         .zip(&running)
         .map(|((id, value), v)| (id, (v.run_id, v.restarts), value))
@@ -1217,11 +1250,7 @@ pub(super) fn restate_unread(
     if !ev.unread_link() {
         return;
     }
-    let running: Vec<AgentId> = views
-        .iter()
-        .filter(|v| v.running)
-        .map(|v| v.id.clone())
-        .collect();
+    let running: Vec<_> = views.iter().filter(|v| v.running).collect();
     for (id, now) in unread_now(mesh, &running, ev.unread_keys_link()) {
         if now.count > 0 {
             ev.restate(unread_changed(&id, now));

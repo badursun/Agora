@@ -111,6 +111,8 @@ pub const MESH_UNREAD_V1: &str = "mesh.unread.v1";
 /// link that negotiated this; the hub keeps them in `AgentSnapshot.unread_keys`. A channel post's copies carry one `MeshPost.post_id`.
 /// Named in the schema step; offered by nobody until the hub and node steps.
 pub const MESH_UNREAD_KEYS_V1: &str = "mesh.unread_keys.v1";
+/// ADR-0180. Bounded wake reasons on unread counts.
+pub const MESH_UNREAD_WAKE_V1: &str = "mesh.unread_wake.v1";
 /// ADR-0175 decision 6 (t-6332): the node sends `AgentReachChanged` (how mail reaches an agent, in words) only on a link that negotiated
 /// this; the hub keeps the last in `AgentSnapshot.mesh_reach` and `mesh_reach_reason`. Named in the schema step; offered by nobody until
 /// the node and hub steps.
@@ -330,6 +332,7 @@ pub const NAMED: &[&str] = &[
     MESH_SPAWN_REMOTE,
     MESH_UNREAD_V1,
     MESH_UNREAD_KEYS_V1,
+    MESH_UNREAD_WAKE_V1,
     MESH_REACH_V1,
     FLOW_USE_V1,
     MESH_NOTICE_V1,

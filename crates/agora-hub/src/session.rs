@@ -90,6 +90,7 @@ pub struct NodeSession<S> {
     node_typing: bool,
     /// ADR-0147 Amendment B (t-3966): this link agreed on `mesh.unread_keys.v1`, so an unread count is kept with its keys.
     unread_keys: bool,
+    unread_wake: bool,
 }
 
 impl<S: Deref<Target: EventStore>> NodeSession<S> {
@@ -106,6 +107,7 @@ impl<S: Deref<Target: EventStore>> NodeSession<S> {
             teams: false,
             node_typing: false,
             unread_keys: false,
+            unread_wake: false,
         }
     }
 
@@ -133,6 +135,12 @@ impl<S: Deref<Target: EventStore>> NodeSession<S> {
             .capabilities
             .iter()
             .any(|c| c == agora_protocol::handshake::NODE_TYPING_V1);
+        self.unread_wake = [
+            agora_protocol::handshake::MESH_UNREAD_V1,
+            agora_protocol::handshake::MESH_UNREAD_WAKE_V1,
+        ]
+        .iter()
+        .all(|cap| welcome.capabilities.iter().any(|c| c == *cap));
         self.unread_keys = welcome
             .capabilities
             .iter()
@@ -249,7 +257,7 @@ impl<S: Deref<Target: EventStore>> NodeSession<S> {
             // ADR-0147 Amendment B (t-3966): an unread count with only the keys the hub keeps (none on a link that did not agree).
             bound_quota_time(&ev, now_ms())
                 .or_else(|| bound_typing_reason(&ev))
-                .or_else(|| bound_unread_keys(&ev, self.unread_keys))
+                .or_else(|| bound_unread(&ev, self.unread_keys, self.unread_wake))
         };
         let raw = payload;
         let payload = rewritten.as_deref().unwrap_or(raw);
@@ -369,9 +377,11 @@ fn same_resend(row: &[u8], raw: &[u8]) -> bool {
     {
         if let Some(Body::AgentUnreadChanged(h)) = held.body.as_mut() {
             h.keys.clear();
+            h.wake_reason = 0;
             let mut sent = ev.clone();
             if let Some(Body::AgentUnreadChanged(s)) = sent.body.as_mut() {
                 s.keys.clear();
+                s.wake_reason = 0;
             }
             return sent == held;
         }
@@ -475,7 +485,7 @@ pub(crate) fn bound_typing_reason(ev: &Event) -> Option<Vec<u8>> {
 /// `mesh.unread_keys.v1`, else at most [`agora_protocol::MAX_UNREAD_KEYS`] and never more than its count
 /// ([`agora_protocol::unread_keys_kept`]); `None` when it is a different event or kept as it is. A node cannot make a stored row
 /// large, and a hub never keeps keys a link did not agree to send.
-pub(crate) fn bound_unread_keys(ev: &Event, agreed: bool) -> Option<Vec<u8>> {
+fn bound_unread(ev: &Event, agreed: bool, wake: bool) -> Option<Vec<u8>> {
     use agora_protocol::v1::event::Body;
     let Some(Body::AgentUnreadChanged(u)) = &ev.body else {
         return None;
@@ -485,12 +495,18 @@ pub(crate) fn bound_unread_keys(ev: &Event, agreed: bool) -> Option<Vec<u8>> {
     } else {
         Vec::new()
     };
-    if kept == u.keys {
+    let reason = if wake && u.count > 0 {
+        u.wake_reason() as i32
+    } else {
+        0
+    };
+    if kept == u.keys && reason == u.wake_reason {
         return None;
     }
     let mut bounded = ev.clone();
     if let Some(Body::AgentUnreadChanged(b)) = bounded.body.as_mut() {
         b.keys = kept;
+        b.wake_reason = reason;
     }
     Some(bounded.encode_to_vec())
 }
@@ -1107,6 +1123,70 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn unread_wake_extension_alone_does_not_enable_reasons() {
+        use agora_protocol::handshake::{MESH_UNREAD_V1, MESH_UNREAD_WAKE_V1};
+        for base in [false, true] {
+            let store = SqliteStore::open_in_memory().unwrap();
+            let mut capabilities = vec![MESH_UNREAD_WAKE_V1.to_string()];
+            if base {
+                capabilities.push(MESH_UNREAD_V1.to_string());
+            }
+            let sup = Support {
+                capabilities: capabilities.clone(),
+                ..support()
+            };
+            let mut session = NodeSession::new(&store, "n", &sup);
+            session
+                .hello(
+                    &Hello {
+                        capabilities,
+                        ..node_hello()
+                    },
+                    0,
+                )
+                .unwrap();
+            assert_eq!(session.unread_wake, base);
+        }
+    }
+
+    #[test]
+    fn unread_wake_requires_negotiation_a_count_and_a_known_reason() {
+        use agora_protocol::v1::{AgentUnreadChanged, UnreadWakeReason};
+        let busy = UnreadWakeReason::Busy as i32;
+        for (agreed, count, reason) in [
+            (false, 1, busy),
+            (true, 0, busy),
+            (true, 1, 999),
+            (true, 1, busy),
+        ] {
+            let ev = Event {
+                body: Some(Body::AgentUnreadChanged(AgentUnreadChanged {
+                    count,
+                    wake_reason: reason,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            let raw = bound_unread(&ev, false, agreed);
+            if let Some(bytes) = &raw {
+                assert!(same_resend(bytes, &ev.encode_to_vec()));
+            }
+            let held = raw.map_or(ev, |bytes| Event::decode(bytes.as_slice()).unwrap());
+            let Some(Body::AgentUnreadChanged(u)) = held.body else {
+                panic!("missing count")
+            };
+            assert_eq!(
+                u.wake_reason,
+                if agreed && count > 0 && reason == busy {
+                    busy
+                } else {
+                    0
+                }
+            );
+        }
+    }
+
     /// ADR-0147 Amendment B (t-3966): an unread count keeps its keys only on a link that agreed on `mesh.unread_keys.v1`, at most 64
     /// and never more than its count; a resend that differs only in its keys is the same event, one with another count is not.
     #[test]
@@ -1122,6 +1202,7 @@ pub(crate) mod tests {
                     count,
                     oldest_at_ms: 900,
                     keys,
+                    wake_reason: 0,
                 })),
             }
             .encode_to_vec()

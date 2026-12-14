@@ -85,3 +85,34 @@ describe('an agent\'s unread count', () => {
     expect(since).toBeLessThanOrEqual(Date.now());
   });
 });
+
+it('keeps only a known wake reason for current unread mail from the reporting node', () => {
+  const v = fromSnapshot({ agents: [
+    { agentId: 'n/a', nodeId: 'n', kind: 'k', running: true, unreadMessages: 2, unreadWakeReason: 1 },
+  ] });
+  const reason = () => tiles(v)[0]?.unreadWakeReason;
+  expect(reason()).toBe(1);
+  applyEvent(v, 1, { producerId: 'n', body: 'agentUnreadChanged', agentUnreadChanged: { agentId: 'a', count: 2, wakeReason: 4 } });
+  expect(reason()).toBe(4);
+  expect(unreadOf(1, 0, 0, [], 999)?.reason).toBeUndefined();
+  unread(v, 2, 2, 10);
+  expect(reason()).toBeUndefined();
+  expect(unreadOf(0, 0, 0, [], 1)).toBeUndefined();
+});
+
+it('drops only the reason on a link change and ignores an older link closing', () => {
+  const v = emptyView();
+  const link = (pos: number, up: boolean, generation: number) => applyEvent(v, pos, { producerId: 'hub', body: 'nodeLink', nodeLink: { nodeId: 'n', up, generation } });
+  const mail = (pos: number) => applyEvent(v, pos, { producerId: 'n', body: 'agentUnreadChanged', agentUnreadChanged: { agentId: 'a', count: 2, wakeReason: 4 } });
+  link(1, true, 2);
+  started(v, 2);
+  mail(3);
+  link(4, false, 1);
+  expect(v.agents.get('n/a')?.unread?.reason).toBe(4);
+  link(5, false, 2);
+  expect(v.agents.get('n/a')?.unread).toEqual({ count: 2, sinceMs: 0 });
+  link(6, true, 3);
+  mail(7);
+  link(8, true, 4);
+  expect(v.agents.get('n/a')?.unread?.reason).toBeUndefined();
+});

@@ -77,6 +77,7 @@ export interface AgentTileModel {
   // ADR-0147 Amendment A: the Team chat messages waiting unread for it, as its machine counts them (`AgentSnapshot.unread_messages`,
   // `AgentUnreadChanged`), and since when the oldest of them waits (ms since epoch); unset or 0: none. A count only, never who or what.
   unreadMessages?: number;
+  unreadWakeReason?: number; // UnreadWakeReason, omitted when unknown.
   unreadSinceMs?: number;
   // ADR-0147 Amendment B: an opaque key for each of the newest unread items (at most 64), the same for every copy of one post on any
   // machine, so Team chat's total counts a post once (`teamUnread`); none from a node without `mesh.unread_keys.v1`.

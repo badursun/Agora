@@ -24,6 +24,7 @@ pub struct UnreadNow {
     pub count: u32,
     pub oldest_at_ms: u64,
     pub keys: Vec<u64>,
+    pub wake_reason: agora_protocol::v1::UnreadWakeReason,
 }
 
 impl UnreadNow {
@@ -34,6 +35,7 @@ impl UnreadNow {
             count,
             oldest_at_ms: if count == 0 { 0 } else { oldest_at_ms },
             keys: Vec::new(),
+            wake_reason: Default::default(),
         }
     }
 

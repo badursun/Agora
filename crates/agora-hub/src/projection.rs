@@ -386,6 +386,7 @@ pub struct AgentView {
     /// ADR-0147 Amendment B (t-3966): that event's keys, one per newest unread item (at most 64, never more than the count; none from
     /// a node that sends none), kept and cleared with the count.
     pub unread_keys: Vec<u64>,
+    pub unread_wake_reason: i32,
     /// ADR-0175 decision 6 (t-6332 slice C): the last `AgentReachChanged` of its running process, how mail reaches it (`waiting`,
     /// `wake`, `unread`, `none`, ...) and why for `none`; words only, each at most 32 bytes of `[a-z_]` (any other clears both).
     /// Cleared with the unread count; empty from an older node or a link that did not agree on `mesh.reach.v1`.
@@ -1818,6 +1819,7 @@ impl View {
                     a.unread_messages = 0;
                     a.unread_since_ms = 0;
                     a.unread_keys.clear();
+                    a.unread_wake_reason = 0;
                     a.mesh_reach.clear();
                     a.mesh_reach_reason.clear();
                     // ADR-0161: an agent the node does not take up has no line any more. One it takes up keeps its line: the end of
@@ -1910,6 +1912,10 @@ impl View {
                 let stale = e.generation < n.link_generation
                     || e.reason == agora_protocol::v1::NodeLinkReason::Replaced as i32;
                 if !stale {
+                    // The count survives a disconnect. The old link cannot explain it now.
+                    for a in self.agents.values_mut().filter(|a| a.node_id == e.node_id) {
+                        a.unread_wake_reason = 0;
+                    }
                     n.online = e.up;
                     if e.up {
                         n.link_generation = e.generation;
@@ -2154,6 +2160,7 @@ impl View {
                         unread_messages: 0,
                         unread_since_ms: 0,
                         unread_keys: Vec::new(),
+                        unread_wake_reason: 0,
                         mesh_reach: String::new(),
                         mesh_reach_reason: String::new(),
                         carried_since,
@@ -2212,6 +2219,7 @@ impl View {
                         unread_messages: 0,
                         unread_since_ms: 0,
                         unread_keys: Vec::new(),
+                        unread_wake_reason: 0,
                         mesh_reach: String::new(),
                         mesh_reach_reason: String::new(),
                         carried_since: None,
@@ -2229,6 +2237,7 @@ impl View {
                 a.unread_messages = 0;
                 a.unread_since_ms = 0;
                 a.unread_keys.clear();
+                    a.unread_wake_reason = 0;
                 a.mesh_reach.clear();
                 a.mesh_reach_reason.clear();
                 a.drop_activity(&mut self.activity_version);
@@ -2279,6 +2288,7 @@ impl View {
                     a.unread_since_ms = if e.count == 0 { 0 } else { e.oldest_at_ms };
                     // ADR-0147 Amendment B: bounded again, whatever the store holds (a row from before the hub kept keys).
                     a.unread_keys = agora_protocol::unread_keys_kept(e.count, &e.keys);
+                    a.unread_wake_reason = if e.count > 0 { e.wake_reason() as i32 } else { 0 };
                 }
             }
             Body::AgentSessionReported(e) => {
@@ -2416,6 +2426,7 @@ impl View {
                     a.unread_messages = 0;
                     a.unread_since_ms = 0;
                     a.unread_keys.clear();
+                    a.unread_wake_reason = 0;
                     a.mesh_reach.clear();
                     a.mesh_reach_reason.clear();
                     a.drop_activity(&mut self.activity_version);
@@ -5788,6 +5799,7 @@ mod tests {
                 count,
                 oldest_at_ms: 900,
                 keys,
+                wake_reason: agora_protocol::v1::UnreadWakeReason::Busy as i32,
             })
         };
         let keys = |v: &View| {
@@ -5800,6 +5812,10 @@ mod tests {
         v.apply(&ev("n1", 1, started("a")));
         v.apply(&ev("n1", 2, unread("a", 3, vec![7, 8])));
         assert_eq!(keys(&v), (3, vec![7, 8]));
+        assert_eq!(
+            v.agents["n1/a"].unread_wake_reason,
+            agora_protocol::v1::UnreadWakeReason::Busy as i32
+        );
         // Another node cannot set them.
         v.apply(&ev("n2", 3, unread("a", 1, vec![9])));
         assert_eq!(keys(&v), (3, vec![7, 8]));
