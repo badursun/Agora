@@ -1,1 +1,1 @@
-A hub that has stepped down for a takeover, or whose automatic-takeover lease has lapsed, no longer enrolls new machines: the attempt is answered that the hub moved, and the enrollment code stays unused.
+- A hub that has stepped down for a takeover, or whose automatic-takeover lease has lapsed, no longer enrolls new machines: the attempt is answered that the hub moved, and the enrollment code stays unused.
