@@ -41,8 +41,12 @@ The startup files named on the `Added ... to PATH` lines depend on your shell. O
 The installer checks the download's checksum and the release signature before it changes anything. It never stops an Agora that is
 already running.
 
-**Open a new terminal** to load the updated `PATH`. If `agora` is still missing, run the `export PATH=...` command printed by the
-installer in the terminal you want to use.
+**Open a new terminal** to load the updated `PATH`. If it still cannot find `agora`, follow the step for your system.
+
+- **Linux or macOS** — Run the `export PATH=...` command the installer printed in the terminal you want to use.
+- **Windows (PowerShell)** — Check the default installation with `& "$env:LOCALAPPDATA\Programs\agora\agora.exe" --version`.
+  If the installer printed a different path, use that path between the quotes. Add the folder containing `agora.exe` to your
+  user `PATH`, then open a new terminal.
 
 ## 2. Set up this machine
 

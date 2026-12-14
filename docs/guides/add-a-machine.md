@@ -82,8 +82,9 @@ The new machine says:
 Joined. This machine is "laptop". The certificate authority fingerprint for your Agora (SHA-256) is 1A:6E:50:...; the owner can check it with `agora hub fingerprint`.
 Start this machine with `agora`; it connects to your Agora by itself.
 ```
-It then offers to trust your browsers (as in [Start an agent](add-an-agent.md), step 2): compare each fingerprint with **Settings** >
-**Devices and trust** in the window and answer `y`. You can also do this later with `agora node trust --from-hub` on the new machine.
+If the new machine offers to trust a browser, compare its fingerprint with the one in **Settings** > **Devices and trust**.
+Answer `y` only if they match. If no browser has signed in yet, sign in first, then run `agora node trust --from-hub` on the
+new machine and compare the fingerprints as described in [Start an agent](add-an-agent.md), step 2.
 
 Your Agora closes itself to new machines after one joins (`Your Agora is closed to new machines again.`); open it again for the next one.
 
