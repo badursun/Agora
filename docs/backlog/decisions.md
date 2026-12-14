@@ -169,7 +169,8 @@ GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has
   - To build:
     - 2 (a): an agent's terminal is ended with the pipe agents' session walk; a person's Shell keeps today's.
     - 3 (c): [measured 2026-12-11](../reviews/2026-12-11-pwsh7-confined.md). PowerShell 7.7.0 also fails to start in a confined
-      agent on WHITE. The confined Shell keeps `cmd`.
+      agent on WHITE. The confined Shell keeps `cmd`; the cause (the closed `HKCU` hive) and the decision to leave it are in
+      [the 2026-12-14 measurement](../reviews/2026-12-11-pwsh7-confined.md#measurement-2026-12-14-t-6742-the-cause-is-the-closed-hkcu-hive-so-this-is-a-limit) (t-6742).
     - 4 (a): an additive Review flag on `LocalTaskBoardChanged` and `LocalReviewBoardSnapshot` (approved schema; built in t-6238
       step A, 35a5fbb00).
     - 5: already built before this round (t-577, 271e9d605): `AgentStarted.confinement` / `confinement_on_restart` and the window's

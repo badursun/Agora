@@ -335,7 +335,7 @@ checkpoint and retention decision.
   per-machine allowed-model list is dropped from the plan in favor of ADR-0059 launch-option grants (t-6765, 2026-12-13).
 - [ ] **M2.3 Confinement** (ADR-0047, ADR-0050, ADR-0083)
   - [x] per-project and per-kind choice of the level (decision 1): lines that only raise the default (2026-11-30)
-  - [ ] **win**: the open Windows lines are t-6630 (libuv and Bun blockers), t-6742 (PowerShell 5.1 and 7), t-6743 (the Store
+  - [ ] **win**: the open Windows lines are t-6630 (libuv and Bun blockers), t-6743 (the Store
     PowerShell's child). Keep the npm tree walk until a standing program-reader permission is ready before the default changes (t-6744).
     Measure Windows confinement on real agents before changing the default. Measured 2026-12-01: it does not hold (no
     shipped real kind works confined; the Shell kind and git do), so it stays off; what is left is in follow-ups.md

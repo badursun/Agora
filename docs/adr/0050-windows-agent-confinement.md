@@ -96,8 +96,8 @@ Measured on WHITE (`docs/reviews/2026-12-03-windows-confinement-b.md`), per cand
 | (b2), a private window station per agent | not buildable: `CreateWindowStationW` refuses a normal process (5) | | | | |
 
 Under (b) `node`, `git` and `python` start; Git's `sh`/`bash` fails as under both others (msys, ADR-0105). Windows PowerShell 5.1 fails
-as it did before (it reads `HKCU`); until the person decides whether to grant the agent's SID read on the keys it needs (that edits the
-user's `HKCU` permissions; `docs/backlog/follow-ups.md`), a confined Shell uses `cmd`, and `agora doctor` says why. Tests:
+as it did before (it reads `HKCU`); a confined Shell uses `cmd`, and `agora doctor` says why (a limit, not a to-do: the note of
+2026-12-14 below). Tests:
 `winconfine` (the restricting list, T100 against a normally started DACL, the window entries going with the agent and after a crash,
 a line of another session left alone, a ledger kept when an object cannot be opened, the stop event) and `winsandbox` (T100, `HKCU`
 with a machine key as control, `Local\` names and a user32 program starting). Each is red without the change, except `HKCU`, which
@@ -141,6 +141,15 @@ Negotiate have, and the security system refuses a restricted caller of such a pa
 without restricting SIDs would, which this ADR's decision 1 rules out. What is done instead: a confined agent's git is set to OpenSSL
 (ADR-0078's 2026-12-06 note). Tools with their own TLS (Bun's, Node's, Python's, rustls) are not affected. Other schannel tools cannot
 use HTTPS confined; changing that is a decision on the token, not made here.
+
+**Note, 2026-12-14 (t-6742, white/agent-134): neither PowerShell starts in a confined agent, and that stays.** Measured on WHITE
+([the review](../reviews/2026-12-11-pwsh7-confined.md#measurement-2026-12-14-t-6742-the-cause-is-the-closed-hkcu-hive-so-this-is-a-limit)):
+Windows PowerShell 5.1 and PowerShell 7.7.0 start without confinement and fail with "Requested registry access is not allowed" with it.
+The confined token opens no key of the user's hive, `HKCU` itself included, and PowerShell reads a policy value there on every start,
+whether or not the key exists. Granting it would take read and traverse for `Users` or `Everyone` on `HKCU`, `Software`,
+`Software\Policies` and `Software\Policies\Microsoft`, written into the user's registry for each start: a hive this ADR keeps closed
+on purpose (Amendment C), opened to every confined agent. So the Windows `worktree` profile has no PowerShell; the confined Shell is
+`cmd`. Nothing in the token changes.
 
 **Note, 2026-12-06 (t-2858, white/agent-73): `agora confinement prepare-folder`.** Amendment B's decision 2 stays: Agora never changes
 a folder's ACL by itself (`SELF_GRANT_WRITE_OWNER = false`). The maintainer, 2026-12-05 ("evet aynen öyle kanka", recorded in

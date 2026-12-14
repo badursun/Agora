@@ -99,3 +99,10 @@ Run `agora node flow status` as the user that runs the node on that machine. Set
 `agora node flow give`, or `agora node flow give_and_check`. The latter two let agents receive flow tasks, and
 `give_and_check` also allows checks. If the node was started with `--data DIR`, use the same argument on these commands.
 The setting appears in the window when the node advertises it to the hub. The policy entries for other permissions are preserved.
+
+## Confined agents on Windows
+
+Confinement on Windows is off unless the machine turns it on. A confined agent can read none of your account's registry (`HKCU`): your
+settings, the names of your installed programs and your policies stay closed to it, as the files in your profile do. Windows
+PowerShell 5.1 and PowerShell 7 read a policy value in `HKCU` each time they start, so they do not start in a confined agent; its
+shell is `cmd`, and `agora doctor` says why. This is a limit of the rule that keeps your registry closed, not a fault to report.
