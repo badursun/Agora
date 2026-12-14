@@ -19,8 +19,9 @@ use agora_i18n::key;
 use agora_node::holder_link::{
     agent_id_fits, holder_proof, key_path, proof_asked, read_frame, socket_path, write_frame,
     AgentInfo, AgentState, PipeData, Refusal, Reply, Request, StartPipeRequest, StartRequest,
-    TerminalInfo, LINK_VERSION, LINK_VERSION_PASS, LINK_VERSION_PIPES, LINK_VERSION_TERMINAL_AGENT,
-    MAX_FRAME, MAX_HELD_AGENTS, PROOF_KEY_LEN, WRITE_SLICE,
+    TerminalInfo, VtPart, LINK_VERSION, LINK_VERSION_PASS, LINK_VERSION_PIPES,
+    LINK_VERSION_TERMINAL_AGENT, LINK_VERSION_VT, MAX_FRAME, MAX_HELD_AGENTS, PROOF_KEY_LEN,
+    WRITE_SLICE,
 };
 use agora_node::holder_note::info_path;
 pub(crate) use agora_node::holder_note::read_identity;
@@ -144,6 +145,7 @@ struct Agent {
     reader: Option<TerminalReader>,
     /// Output read and not yet taken (a running agent's is taken at attach; an ended agent's stays until released).
     held: HeldBuffer,
+    snapshot: Option<VtPart>,
     exit: Option<ExitStatus>,
     /// The terminal ended: every process closed its side, and nothing more can be read.
     eof: bool,
@@ -651,6 +653,32 @@ impl Holder {
             }
             Request::Attach if attached => self.refuse(Refusal::BadRequest),
             Request::Attach => return self.attach(),
+            Request::SaveVt(part) => {
+                if self
+                    .node
+                    .as_ref()
+                    .is_none_or(|n| n.version < LINK_VERSION_VT)
+                    || beside.is_some()
+                {
+                    self.refuse(Refusal::BadRequest);
+                } else if let Some(a) = self
+                    .agent(&part.agent)
+                    .filter(|a| a.term.pid() == part.pid && a.exit.is_none())
+                {
+                    match VtPart::receive(&mut a.snapshot, part) {
+                        Ok(true) => {
+                            self.send(&Reply::Ok, None);
+                        }
+                        Ok(false) => {}
+                        Err(_) => self.detach(),
+                    }
+                } else {
+                    // Ignore a disappearing run's prefix. Only the last part expects an answer.
+                    if part.offset as usize + part.data.len() == part.total as usize {
+                        self.refuse(Refusal::BadRequest);
+                    }
+                }
+            }
             Request::Start(s) => self.start(&s, None, false),
             // ADR-0162 (b): only on a link of version 4, and only with the read end of a pipe beside the frame under a variable's name.
             // Every refusal closes the descriptor (it is dropped with `beside`) and starts nothing.
@@ -839,6 +867,7 @@ impl Holder {
             term,
             reader: None,
             held: HeldBuffer::default(),
+            snapshot: None,
             exit: None,
             eof: false,
             ending: None,
@@ -868,6 +897,22 @@ impl Holder {
         }
         let count = self.agents.len();
         for i in 0..count {
+            let saved = self.agents[i].snapshot.take();
+            let a = &self.agents[i];
+            if let Some(saved) = saved.filter(|p| {
+                self.node
+                    .as_ref()
+                    .is_some_and(|n| n.version >= LINK_VERSION_VT)
+                    && a.exit.is_none()
+                    && !a.held.dropped()
+                    && p.complete_for(&a.id, a.term.pid())
+            }) {
+                for part in VtPart::split(&saved.agent, saved.pid, &saved.data) {
+                    if !self.send(&Reply::LoadVt(part), None) {
+                        return false;
+                    }
+                }
+            }
             let a = &self.agents[i];
             let ended = a.exit.is_some();
             let terminal = if ended { None } else { a.term.handle().ok() };
@@ -1130,6 +1175,7 @@ mod tests {
             term,
             reader: None,
             held: HeldBuffer::default(),
+            snapshot: None,
             exit: None,
             eof: false,
             ending: None,
@@ -1179,6 +1225,7 @@ mod tests {
             LINK_VERSION_PROOF,
             LINK_VERSION_PASS,
             LINK_VERSION_TERMINAL_AGENT,
+            LINK_VERSION_VT,
         ] {
             let home = std::env::temp_dir().join(format!("agora-hold-v{version}-{me}"));
             let _ = std::fs::remove_dir_all(&home);

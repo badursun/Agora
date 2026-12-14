@@ -339,20 +339,30 @@ impl Supervisor {
         let id = r.id.clone();
         let (kind, project, worktree) = (r.kind.clone(), r.project.to_string(), r.folder.clone());
         let private_config = r.private_config.clone();
-        let Held { info, terminal } = held;
+        let Held {
+            info,
+            terminal,
+            snapshot,
+        } = held;
         let Some(master) = terminal else {
             return Err(SupervisorError::Spawn("no terminal".into()));
         };
-        let size = self.cfg.terminal.size;
         self.restore(r)?;
         let made = agora_platform::held_pty(master, info.info.pid, session.control_of(id.as_str()))
-            .and_then(|pty| TerminalHandle::start_with_output(pty, self.cfg.terminal, &info.buffer))
+            .and_then(|pty| {
+                TerminalHandle::start_held(
+                    pty,
+                    self.cfg.terminal,
+                    &info.buffer,
+                    snapshot,
+                    session.supports_vt(),
+                )
+            })
             // #925: the process started under the earlier node; files it wrote then are still its own.
             .map(|t| match started {
                 Some(bound) => t.started_after(bound),
                 None => t,
-            })
-            .map(TerminalHandle::into_held);
+            });
         let terminal = match made {
             Ok(t) => t,
             Err(e) => {
@@ -408,6 +418,7 @@ impl Supervisor {
         });
         // Two resizes so the program gets a window change even when the size did not differ.
         if let Ok(ctl) = terminal.input_handle() {
+            let size = terminal.vt_size();
             let _ = ctl.resize(size.cols, size.rows.saturating_sub(1).max(1));
             let _ = ctl.resize(size.cols, size.rows);
         }

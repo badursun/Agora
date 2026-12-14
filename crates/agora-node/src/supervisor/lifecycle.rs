@@ -395,8 +395,15 @@ impl Supervisor {
                 }
             };
             let made = agora_platform::held_pty(master, pid, session.control_of(id.as_str()))
-                .and_then(|pty| TerminalHandle::start(pty, terminal_options))
-                .map(TerminalHandle::into_held);
+                .and_then(|pty| {
+                    TerminalHandle::start_held(
+                        pty,
+                        terminal_options,
+                        &[],
+                        None,
+                        session.supports_vt(),
+                    )
+                });
             let terminal = match made {
                 Ok(t) => t,
                 Err(_) => {
@@ -447,6 +454,34 @@ impl Supervisor {
     /// holder hands it after that are counted as given and lost, as with a kill, and the next node rebuilds only waiting requests and the
     /// newest options, config and commands from them (ADR-0093, ADR-0104 O1). Adapters the node runs itself are left as they are.
     pub fn let_go_held(&mut self, until: Instant) -> Vec<SupervisorEvent> {
+        // A service stop keeps the supervisor alive and never calls shutdown. Drain the terminals
+        // here alongside the adapters. One shared deadline bounds all panes, including holder I/O.
+        let jobs: Vec<_> = self
+            .agents
+            .iter_mut()
+            .filter_map(|(id, e)| {
+                let term = e.terminal.as_mut()?;
+                Some((id.clone(), term.pid(), term.handoff_job()?))
+            })
+            .collect();
+        let handoff = if jobs.is_empty() {
+            None
+        } else {
+            let holder = self.holder.clone();
+            std::thread::Builder::new()
+                .name("terminal-handoff".into())
+                .spawn(move || {
+                    for (id, pid, drain) in jobs {
+                        let bytes = drain();
+                        if Instant::now() < until {
+                            if let (Some(holder), Some(bytes)) = (&holder, bytes) {
+                                holder.save_vt(id.as_str(), pid, &bytes);
+                            }
+                        }
+                    }
+                })
+                .ok()
+        };
         for e in self.adapters.values_mut() {
             e.restart_at = None;
             if let Some(a) = e.adapter.as_mut().filter(|a| a.is_held()) {
@@ -460,7 +495,10 @@ impl Supervisor {
         }
         // A queued prompt whose send was waiting for its answer has just been told it was given (`HostError::Detached`): its result
         // is taken below with the rest. Each send's thread holds a handle on the results until it has put its own there.
-        while Arc::strong_count(&self.sent) > 1 && Instant::now() < until {
+        while (Arc::strong_count(&self.sent) > 1
+            || handoff.as_ref().is_some_and(|job| !job.is_finished()))
+            && Instant::now() < until
+        {
             std::thread::sleep(Duration::from_millis(2));
         }
         let mut events = Vec::new();

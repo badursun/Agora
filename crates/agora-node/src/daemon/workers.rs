@@ -1367,6 +1367,7 @@ pub(super) fn take_up_held(
             .is_err()
         {
             ended.push(crate::holder_link::Held {
+                snapshot: None,
                 info: crate::holder_link::TerminalInfo {
                     info: crate::holder_link::AgentInfo {
                         agent: id,

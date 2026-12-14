@@ -1,0 +1,1 @@
+- After a clean machine service restart, a held terminal can keep its screen and mouse scrolling when the recording fits in memory and both processes support the handoff (#1287).

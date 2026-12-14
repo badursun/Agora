@@ -3308,6 +3308,9 @@ pub(crate) trait PtyControlOps: Send + Sync {
     fn pid(&self) -> u32;
     /// ADR-0079: the node stops and leaves a held agent running: its terminal stops being read and `kill` does nothing from now on.
     fn detach(&self) {}
+    fn detach_draining(&self) {
+        self.detach();
+    }
 }
 
 impl PtyControl {
@@ -3333,6 +3336,10 @@ impl PtyControl {
     /// master closes. A terminal the node owns outright ignores this (dropping it kills the agent, as before).
     pub fn detach(&self) {
         self.inner.detach();
+    }
+    /// Stop the reader while a live consumer drains its output through disconnection.
+    pub fn detach_draining(&self) {
+        self.inner.detach_draining();
     }
 }
 

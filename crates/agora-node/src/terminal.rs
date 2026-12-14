@@ -265,6 +265,8 @@ fn broadcast(s: &mut Shared, out: &Output) {
 }
 
 struct Inner {
+    draining: AtomicBool,
+    drained: AtomicBool,
     shared: Mutex<Shared>,
     changed: Condvar,
 }
@@ -916,13 +918,42 @@ impl TerminalHandle {
         options: TerminalOptions,
         earlier: &[u8],
     ) -> io::Result<Self> {
+        let term = AlacrittyTerminal::with_scrollback(options.size, options.scrollback);
+        Self::start_term(pty, term, earlier)
+    }
+
+    pub(crate) fn start_held(
+        pty: Box<dyn Pty>,
+        options: TerminalOptions,
+        earlier: &[u8],
+        snapshot: Option<Vec<u8>>,
+        record: bool,
+    ) -> io::Result<Self> {
+        let term = snapshot
+            .and_then(|data| AlacrittyTerminal::from_handoff(data, options.scrollback))
+            .unwrap_or_else(|| {
+                if record {
+                    AlacrittyTerminal::new_held(options.size, options.scrollback)
+                } else {
+                    AlacrittyTerminal::with_scrollback(options.size, options.scrollback)
+                }
+            });
+        Self::start_term(pty, term, earlier).map(Self::into_held)
+    }
+
+    fn start_term(
+        pty: Box<dyn Pty>,
+        mut term: AlacrittyTerminal,
+        earlier: &[u8],
+    ) -> io::Result<Self> {
         let pid = pty.pid();
         let control = pty.control()?;
-        let mut term = AlacrittyTerminal::with_scrollback(options.size, options.scrollback);
         if !earlier.is_empty() {
             term.feed(earlier);
         }
         let inner = Arc::new(Inner {
+            draining: AtomicBool::new(false),
+            drained: AtomicBool::new(false),
             shared: Mutex::new(Shared {
                 term: Box::new(term),
                 seq: 0,
@@ -1003,6 +1034,33 @@ impl TerminalHandle {
         if let Some(c) = &self.control {
             c.detach();
         }
+    }
+
+    pub(crate) fn vt_size(&self) -> Size {
+        self.inner.lock().term.size()
+    }
+
+    /// Hand off ownership of the reader to the bounded shutdown worker. The actor must observe
+    /// queue disconnection, not just the synthetic exit returned by a detached PTY.
+    pub(crate) fn handoff_job(
+        &mut self,
+    ) -> Option<impl FnOnce() -> Option<Vec<u8>> + Send + 'static + use<>> {
+        if !self.held {
+            return None;
+        }
+        // Keep the original control for shutdown's detach even if the worker cannot be spawned.
+        let control = self.control.as_ref()?.clone();
+        let thread = self.thread.take()?;
+        let inner = Arc::clone(&self.inner);
+        Some(move || {
+            inner.draining.store(true, Ordering::Release);
+            control.detach_draining();
+            thread.join().ok()?;
+            if !inner.drained.load(Ordering::Acquire) {
+                return None;
+            }
+            inner.lock().term.take_handoff()
+        })
     }
 
     pub fn pid(&self) -> u32 {
@@ -1394,7 +1452,7 @@ fn run(mut pty: Box<dyn Pty>, inner: &Inner) {
                         broadcast(s, &Output::Data(Arc::from(chunk)));
                     }
                 });
-                if Instant::now() >= next_check {
+                if Instant::now() >= next_check && !inner.draining.load(Ordering::Acquire) {
                     if ended {
                         break;
                     }
@@ -1403,10 +1461,14 @@ fn run(mut pty: Box<dyn Pty>, inner: &Inner) {
                 }
             }
             // Closed: the process side of the terminal is gone (killed or exited).
-            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Disconnected) => {
+                inner.drained.store(true, Ordering::Release);
+                break;
+            }
             Err(RecvTimeoutError::Timeout) => {
                 settle_quiet(inner);
-                if matches!(pty.try_wait(), Ok(Some(_))) {
+                if matches!(pty.try_wait(), Ok(Some(_))) && !inner.draining.load(Ordering::Acquire)
+                {
                     break;
                 }
             }
@@ -1563,6 +1625,8 @@ mod tests {
 
     fn inner(term: AlacrittyTerminal) -> Arc<Inner> {
         Arc::new(Inner {
+            draining: AtomicBool::new(false),
+            drained: AtomicBool::new(false),
             shared: Mutex::new(Shared {
                 term: Box::new(term),
                 seq: 0,

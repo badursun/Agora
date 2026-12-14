@@ -65,6 +65,15 @@ fn info(state: AgentState) -> AgentInfo {
 fn every_request_matches_its_fixture_both_ways() {
     let cases: Vec<(&str, Request)> = vec![
         ("hello-v1", Request::Hello { version: 1 }),
+        ("hello-v6", Request::Hello { version: 6 }),
+        (
+            "vt-save",
+            Request::SaveVt(
+                agora_node::holder_link::VtPart::split("a1", 4242, b"VT01P\x00\x18\x00")
+                    .next()
+                    .unwrap(),
+            ),
+        ),
         ("attach", Request::Attach),
         ("start", Request::Start(start())),
         (
@@ -123,6 +132,14 @@ fn every_reply_matches_its_fixture_both_ways() {
                 code: Refusal::Busy,
                 holder_version: 1,
             },
+        ),
+        (
+            "vt-load",
+            Reply::LoadVt(
+                agora_node::holder_link::VtPart::split("a1", 4242, b"VT01P\x00\x18\x00")
+                    .next()
+                    .unwrap(),
+            ),
         ),
         ("ok", Reply::Ok),
         (
@@ -229,4 +246,31 @@ fn replies_that_name_an_agent_fit_a_frame_with_any_id_the_holder_takes() {
         fresh: vec![vec![b'o'; agora_platform::HELD_LINE_MAX]],
     });
     assert!(pipe.encode().len() <= MAX_FRAME);
+}
+
+#[test]
+fn vt_requires_the_complete_ordered_run_and_digest() {
+    use agora_node::holder_link::VtPart;
+    let data = vec![b'x'; 200_000];
+    let parts: Vec<_> = VtPart::split("a1", 42, &data).collect();
+    assert_eq!(parts.len(), 2);
+    let mut slot = None;
+    assert!(VtPart::receive(&mut slot, parts[1].clone()).is_err());
+    for corrupt in 0..3 {
+        assert!(!VtPart::receive(&mut slot, parts[0].clone()).unwrap());
+        let mut next = parts[1].clone();
+        match corrupt {
+            0 => next.data[0] ^= 1,
+            1 => next.pid += 1,
+            _ => next.agent.push('2'),
+        }
+        assert!(VtPart::receive(&mut slot, next).is_err());
+        assert!(slot.is_none());
+    }
+    assert!(!VtPart::receive(&mut slot, parts[0].clone()).unwrap());
+    assert!(VtPart::receive(&mut slot, parts[1].clone()).unwrap());
+    let saved = slot.unwrap();
+    assert!(saved.complete_for("a1", 42));
+    assert!(!saved.complete_for("a1", 43));
+    assert_eq!(saved.data, data);
 }

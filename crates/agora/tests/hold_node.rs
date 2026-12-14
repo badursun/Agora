@@ -260,6 +260,80 @@ fn holder_here() -> bool {
     agora_platform::HOLDER_BUILT
 }
 
+/// ADR-0183: run by itself under a peak-memory meter.
+#[test]
+#[ignore = "50 held panes, requires an exclusive measurement window"]
+fn measure_clean_handoff_50_panes() {
+    if !holder_here() {
+        return;
+    }
+    let _serial = serial();
+    let rig = Rig::new("bench-vt", &agent_ps(
+        "i=0; while [ $i -lt 256 ]; do echo abcdefghijklmnopqrstuvwxyz; i=$((i+1)); done; echo quiet-screen; sleep 600",
+        "1..256 | ForEach-Object { Write-Output abcdefghijklmnopqrstuvwxyz }; Write-Output quiet-screen; Start-Sleep 600",
+    ));
+    let node = rig.node();
+    let ids: Vec<_> = (0..50).map(|_| rig.launch(&node)).collect();
+    for id in &ids {
+        assert!(held(&node, id));
+        wait_for("the quiet screen", || {
+            screen(&node, id).contains("quiet-screen")
+        });
+    }
+    let start = Instant::now();
+    drop(node);
+    let stopped = start.elapsed();
+    let start = Instant::now();
+    let node = rig.node();
+    for id in &ids {
+        assert!(screen(&node, id).contains("quiet-screen"));
+    }
+    eprintln!(
+        "50 panes: shutdown {stopped:?}, restore and verify {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn a_quiet_screen_and_mouse_tracking_survive_two_clean_node_restarts() {
+    if !holder_here() {
+        return;
+    }
+    let _serial = serial();
+    let rig = Rig::new("quiet-vt", &agent_ps(
+        r"printf '\033[?1002h\033[?1006hquiet-screen'; sleep 600",
+        "$esc=[char]27; [Console]::Write(($esc+'[?1002h'+$esc+'[?1006hquiet-screen')); Start-Sleep 600",
+    ));
+    let mut node = rig.node();
+    let id = rig.launch(&node);
+    assert!(held(&node, &id));
+    wait_for("the quiet screen", || {
+        screen(&node, &id).contains("quiet-screen")
+    });
+    let snap = |node: &Node| {
+        node.supervisor
+            .lock()
+            .unwrap()
+            .terminal(&AgentId::new(&id))
+            .unwrap()
+            .snapshot()
+    };
+    let original = snap(&node);
+    let pid = pid_of(&node, &id);
+    if !agora_platform::TERMINAL_IN_BAND {
+        assert_ne!(original.modes.mouse_tracking, agora_vt::MouseTracking::Off);
+    }
+    for _ in 0..2 {
+        drop(node);
+        node = rig.node();
+        assert_eq!(pid_of(&node, &id), pid);
+        let after = snap(&node);
+        assert_eq!(after.lines, original.lines);
+        assert_eq!(after.modes.mouse_tracking, original.modes.mouse_tracking);
+        assert_eq!(after.modes.mouse_encoding, original.modes.mouse_encoding);
+    }
+}
+
 #[test]
 fn an_agent_outlives_its_node_and_the_next_node_takes_it_up_with_the_output_written_meanwhile() {
     if !holder_here() {
@@ -319,6 +393,12 @@ fn an_agent_outlives_its_node_and_the_next_node_takes_it_up_with_the_output_writ
     wait_for("the output written meanwhile", || {
         screen(&node, &id).contains("written-meanwhile")
     });
+    let after = screen(&node, &id);
+    assert!(
+        after.contains("got-one"),
+        "the screen before detach: {after}"
+    );
+    assert_eq!(after.matches("written-meanwhile").count(), 1);
     type_into(&node, &id, &format!("two{ENTER}"));
     wait_for("the answer after the reattach", || {
         screen(&node, &id).contains("got-two")

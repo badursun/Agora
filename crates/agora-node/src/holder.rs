@@ -123,6 +123,10 @@ impl HolderSession {
         r
     }
 
+    pub(crate) fn supports_vt(&self) -> bool {
+        self.client().version >= crate::holder_link::LINK_VERSION_VT
+    }
+
     /// Starts an agent in the holder: its pid and its terminal, ready to read (the master is close-on-exec).
     pub fn start(&self, request: &StartRequest) -> Result<(u32, TerminalHandle), LinkError> {
         self.start_terminal(request, false, None)
@@ -706,6 +710,18 @@ impl HolderHub {
     #[doc(hidden)]
     pub fn lose_next_start_reply(&self) {
         self.lose_reply.store(true, Ordering::Release);
+    }
+
+    /// Never start a holder for a shutdown. Only the existing authenticated link can accept this run.
+    pub(crate) fn save_vt(&self, agent: &str, pid: u32, data: &[u8]) {
+        let session = self
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(session) = session {
+            let _ = session.call(|c| c.save_vt(agent, pid, data));
+        }
     }
 
     fn set_current(&self, s: Option<Arc<HolderSession>>) {

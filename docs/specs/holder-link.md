@@ -581,3 +581,30 @@ before collecting the leader. The unreaped leader keeps its PID as the session I
 after a forced group kill. Jobs started with job control, `nohup` or `disown` are covered while they remain in the session.
 A job that creates a new session with `setsid` remains outside it. A person's Shell retains its existing process-group behavior.
 macOS also retains group-only cleanup for terminal and pipe agents. Windows already supervises held terminals with job objects.
+
+## Terminal handoff (ADR-0183, link version 6)
+
+The node offers version 6 with the holder proof, falling back through version 5 on a version mismatch.
+Only a version 6 connection uses the following tags. A node with a live held terminal records its initial
+size, each parser input, resize and synchronized-update timeout in memory. Replaying these operations on the
+same backend restores both screens, scroll region, cursor, pen, modes and partial escape sequences. There
+is no file, hub transfer or event-store entry. The recording stops and is discarded above 1 MiB, 64 resizes
+or 65,536 cells per screen. Ordinary terminals do not record.
+
+The node stops its reader and drains its queue through disconnection. The last byte consumed by this actor
+is the boundary. All subsequent output stays on the PTY or in the holder's ordinary detached buffer.
+The worker shares the existing shutdown drain deadline with held adapters. A failed transfer never stops
+the held process.
+
+- Request 17 (`SaveVt`) and reply 76 (`LoadVt`) carry the agent id as text, live pid as u32, recording length
+  and byte offset as u32, SHA-256 of the entire recording as 32 bytes and a length-prefixed chunk. Each
+  chunk is 128 KiB except possibly the last. Parts are consecutive from offset zero. The holder answers
+  `Ok` only after a complete, verified transfer on the attached link for that process.
+- During `Attach`, the holder sends the saved parts immediately before the corresponding `Terminal`.
+  It consumes the snapshot once. Ending, releasing or replacing the run discards its state. An overflow
+  in detached output, missing or invalid snapshot, or older peer uses the ordinary redraw path.
+  The node replays the buffered suffix once, then starts the live reader.
+- The recording begins with ASCII `VT01` and the initial columns and rows (two little-endian u16s).
+  Each record is a byte tag followed by its fields. Tag 1 holds a little-endian u32 byte count and that
+  many parser bytes, tag 2 another size, and tag 3 ends a timed-out synchronized update. Unknown tags
+  or a truncated record discard the entire snapshot.

@@ -209,6 +209,11 @@ impl Style {
 }
 
 pub trait Terminal: Send {
+    /// Take a complete local handoff once, after the reader has drained. Unsupported or over budget returns None.
+    fn take_handoff(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+
     /// Process bytes written by the program. Never panics on malformed input.
     fn feed(&mut self, bytes: &[u8]);
     /// Apply what the backend holds back until a time passes, with no new bytes: a synchronized update (`CSI ? 2026 h`) the program

@@ -1,5 +1,7 @@
 //! Backend on `alacritty_terminal` (ADR-0012).
 
+mod handoff;
+
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -161,6 +163,7 @@ fn style(fg: AColor, bg: AColor, f: Flags) -> Style {
 }
 
 pub struct AlacrittyTerminal {
+    recording: Option<handoff::Recording>,
     term: Term<Listener>,
     parser: Processor,
     listener: Listener,
@@ -212,6 +215,7 @@ impl AlacrittyTerminal {
         let term = Term::new(config.clone(), &Dims(size), listener.clone());
         Self {
             term,
+            recording: None,
             parser: Processor::new(),
             listener,
             size,
@@ -397,8 +401,12 @@ impl AlacrittyTerminal {
 }
 
 impl Terminal for AlacrittyTerminal {
+    fn take_handoff(&mut self) -> Option<Vec<u8>> {
+        self.finish_recording()
+    }
     fn feed(&mut self, bytes: &[u8]) {
         self.settle();
+        self.record_feed(bytes);
         self.advance_bounded(bytes);
     }
 
@@ -407,6 +415,7 @@ impl Terminal for AlacrittyTerminal {
     fn settle(&mut self) -> bool {
         match self.parser.sync_timeout().sync_timeout() {
             Some(deadline) if Instant::now() >= deadline => {
+                self.record_settle();
                 self.parser.stop_sync(&mut self.term);
                 true
             }
@@ -420,6 +429,7 @@ impl Terminal for AlacrittyTerminal {
 
     fn resize(&mut self, size: Size) {
         let size = Self::clamped(size);
+        self.record_resize(size);
         self.term.resize(Dims(size));
         self.size = size;
     }

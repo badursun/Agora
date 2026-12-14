@@ -35,6 +35,8 @@ pub const LINK_VERSION_PASS: u16 = 4;
 
 /// Version 5 adds `StartAgent`, so the holder can apply the session cleanup only to terminal agents.
 pub const LINK_VERSION_TERMINAL_AGENT: u16 = 5;
+/// ADR-0183: a drained terminal's VT snapshot, only in memory on this link.
+pub const LINK_VERSION_VT: u16 = 6;
 
 /// Whether this build speaks link version `v`.
 pub fn version_spoken(v: u16) -> bool {
@@ -43,6 +45,7 @@ pub fn version_spoken(v: u16) -> bool {
         || v == LINK_VERSION_PROOF
         || v == LINK_VERSION_PASS
         || v == LINK_VERSION_TERMINAL_AGENT
+        || v == LINK_VERSION_VT
 }
 
 /// Whether a link of version `v` asks the holder's proof (ADR-0137): 3 and every later version.
@@ -286,9 +289,117 @@ pub struct PipeData {
 /// One pipe agent as `AttachPipes` reports it.
 pub type HeldPipe = PipeData;
 
+const VT_CHUNK: usize = 128 * 1024;
+const VT_LIMIT: usize = 1 << 20;
+
+/// ADR-0183. The PID belongs to the live agent on this exclusive holder link.
+/// The final byte of the recording is the drain boundary. A prefix is never restored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VtPart {
+    pub agent: String,
+    pub pid: u32,
+    pub total: u32,
+    pub offset: u32,
+    pub digest: [u8; 32],
+    pub data: Vec<u8>,
+}
+
+fn vt_digest(data: &[u8]) -> [u8; 32] {
+    let mut digest = [0; 32];
+    digest.copy_from_slice(ring::digest::digest(&ring::digest::SHA256, data).as_ref());
+    digest
+}
+
+impl VtPart {
+    pub fn split<'a>(agent: &'a str, pid: u32, data: &'a [u8]) -> impl Iterator<Item = Self> + 'a {
+        let digest = vt_digest(data);
+        data.chunks(VT_CHUNK)
+            .enumerate()
+            .map(move |(i, part)| Self {
+                agent: agent.to_owned(),
+                pid,
+                total: data.len() as u32,
+                offset: (i * VT_CHUNK) as u32,
+                digest,
+                data: part.to_vec(),
+            })
+    }
+
+    fn put(&self, e: &mut Enc) {
+        e.str(&self.agent);
+        e.u32(self.pid);
+        e.u32(self.total);
+        e.u32(self.offset);
+        e.0.extend_from_slice(&self.digest);
+        e.bytes(&self.data);
+    }
+
+    fn get(d: &mut Dec<'_>) -> Result<Self, LinkError> {
+        let part = Self {
+            agent: d.str()?,
+            pid: d.u32()?,
+            total: d.u32()?,
+            offset: d.u32()?,
+            digest: d.key()?,
+            data: d.bytes()?.to_vec(),
+        };
+        if !part.valid() {
+            return Err(LinkError::Malformed("vt part"));
+        }
+        Ok(part)
+    }
+
+    fn valid(&self) -> bool {
+        agent_id_fits(&self.agent)
+            && self.pid != 0
+            && self.total as usize <= VT_LIMIT
+            && self.offset < self.total
+            && (self.offset as usize).is_multiple_of(VT_CHUNK)
+            && self.data.len() == VT_CHUNK.min((self.total - self.offset) as usize)
+    }
+
+    /// Reject a gap, overlap, different run or failed digest. A completed part owns the whole snapshot.
+    pub fn receive(slot: &mut Option<Self>, mut part: Self) -> Result<bool, LinkError> {
+        let mut next = slot.take();
+        if !part.valid() {
+            return Err(LinkError::Malformed("vt size"));
+        }
+        if part.offset == 0 {
+            next = Some(part);
+        } else if let Some(prefix) = next.as_mut().filter(|p| {
+            p.agent == part.agent
+                && p.pid == part.pid
+                && p.total == part.total
+                && p.digest == part.digest
+                && p.data.len() == part.offset as usize
+        }) {
+            prefix.data.append(&mut part.data);
+        } else {
+            return Err(LinkError::Malformed("vt offset"));
+        }
+        let complete = next
+            .as_ref()
+            .is_some_and(|p| p.data.len() == p.total as usize);
+        if complete
+            && next
+                .as_ref()
+                .is_some_and(|p| vt_digest(&p.data) != p.digest)
+        {
+            return Err(LinkError::Malformed("vt digest"));
+        }
+        *slot = next;
+        Ok(complete)
+    }
+
+    pub fn complete_for(&self, agent: &str, pid: u32) -> bool {
+        self.agent == agent && self.pid == pid && self.data.len() == self.total as usize
+    }
+}
+
 /// What a node sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
+    SaveVt(VtPart),
     Hello {
         version: u16,
     },
@@ -351,6 +462,7 @@ pub enum Request {
 /// What the holder answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
+    LoadVt(VtPart),
     HelloOk {
         version: u16,
         holder_pid: u32,
@@ -419,6 +531,8 @@ const T_CHALLENGE: u8 = 13;
 const T_START_PASSING: u8 = 14;
 const T_START_PIPE_PASSING: u8 = 15;
 const T_START_AGENT: u8 = 16;
+const T_SAVE_VT: u8 = 17;
+const T_LOAD_VT: u8 = 76;
 const T_HELLO_OK: u8 = 64;
 const T_REFUSED: u8 = 65;
 const T_OK: u8 = 66;
@@ -655,6 +769,10 @@ impl Request {
                 e.u8(T_HELLO);
                 e.u16(*version);
             }
+            Self::SaveVt(part) => {
+                e.u8(T_SAVE_VT);
+                part.put(&mut e);
+            }
             Self::Attach => e.u8(T_ATTACH),
             Self::Start(s) => {
                 e.u8(T_START);
@@ -722,6 +840,7 @@ impl Request {
         let mut d = Dec(payload);
         let r = match d.u8()? {
             T_HELLO => Self::Hello { version: d.u16()? },
+            T_SAVE_VT => Self::SaveVt(VtPart::get(&mut d)?),
             T_ATTACH => Self::Attach,
             T_START => Self::Start(decode_start(&mut d)?),
             T_START_PASSING => Self::StartPassing {
@@ -883,6 +1002,10 @@ impl Reply {
                 e.u8(*code as u8);
                 e.u16(*holder_version);
             }
+            Self::LoadVt(part) => {
+                e.u8(T_LOAD_VT);
+                part.put(&mut e);
+            }
             Self::Ok => e.u8(T_OK),
             Self::Started { agent, pid } => {
                 e.u8(T_STARTED);
@@ -958,6 +1081,7 @@ impl Reply {
                 code: Refusal::from_u8(d.u8()?).ok_or(LinkError::Malformed("refusal"))?,
                 holder_version: d.u16()?,
             },
+            T_LOAD_VT => Self::LoadVt(VtPart::get(&mut d)?),
             T_OK => Self::Ok,
             T_STARTED => Self::Started {
                 agent: d.str()?,
@@ -1295,6 +1419,7 @@ fn in_band(
 /// One terminal `Attach` handed over: what it is, what was buffered, and (for a running agent) the terminal itself.
 #[derive(Debug)]
 pub struct Held {
+    pub snapshot: Option<Vec<u8>>,
     pub info: TerminalInfo,
     pub terminal: Option<TerminalHandle>,
 }
@@ -1316,6 +1441,10 @@ impl Client {
     /// Connects and says hello with the newest version this build speaks; a holder that answers `VersionMismatch` with an older
     /// version of its own (one built before ADR-0093) is greeted again with that one.
     pub fn connect(socket: &Path) -> Result<Self, LinkError> {
+        match Self::connect_with_version(socket, LINK_VERSION_VT) {
+            Err(LinkError::Refused(Refusal::VersionMismatch, v)) if v < LINK_VERSION_VT => {}
+            other => return other,
+        }
         match Self::connect_with_version(socket, LINK_VERSION_TERMINAL_AGENT) {
             Err(LinkError::Refused(Refusal::VersionMismatch, v))
                 if v < LINK_VERSION_TERMINAL_AGENT => {}
@@ -1474,14 +1603,62 @@ impl Client {
         }
     }
 
+    pub(crate) fn save_vt(&mut self, agent: &str, pid: u32, data: &[u8]) -> Result<(), LinkError> {
+        if self.version < LINK_VERSION_VT || data.is_empty() || data.len() > VT_LIMIT {
+            return Ok(());
+        }
+        for part in VtPart::split(agent, pid, data) {
+            write_frame(&mut self.stream, &Request::SaveVt(part).encode(), None)?;
+        }
+        match Self::read_reply(&mut self.stream)?.0 {
+            Reply::Ok => Ok(()),
+            Reply::Refused {
+                code,
+                holder_version,
+            } => Err(LinkError::Refused(code, holder_version)),
+            _ => Err(LinkError::Malformed("answer to save vt")),
+        }
+    }
+
     /// Takes over the terminals (decision 4): the holder ends its own reads first, then hands each terminal and its buffer over.
     pub fn attach(&mut self) -> Result<Vec<Held>, LinkError> {
         write_frame(&mut self.stream, &Request::Attach.encode(), None)?;
         let mut held = Vec::new();
+        let mut snapshot = None;
         loop {
-            let (reply, terminal) = Self::read_reply(&mut self.stream)?;
+            let (payload, terminal) = read_frame(&mut self.stream, REPLY_WAIT)?
+                .ok_or_else(|| LinkError::Io(io::Error::from(io::ErrorKind::TimedOut)))?;
+            let reply = match Reply::decode(&payload) {
+                Err(_)
+                    if self.version >= LINK_VERSION_VT
+                        && payload.first() == Some(&T_LOAD_VT)
+                        && terminal.is_none() =>
+                {
+                    snapshot = None;
+                    continue;
+                }
+                other => other?,
+            };
+            let (reply, terminal) = in_band(reply, terminal)?;
             match reply {
-                Reply::Terminal(info) => held.push(Held { info, terminal }),
+                Reply::LoadVt(part) if self.version >= LINK_VERSION_VT && terminal.is_none() => {
+                    let _ = VtPart::receive(&mut snapshot, part);
+                }
+                Reply::Terminal(info) => {
+                    let snapshot = snapshot
+                        .take()
+                        .filter(|p| {
+                            terminal.is_some()
+                                && !info.buffer_dropped
+                                && p.complete_for(&info.info.agent, info.info.pid)
+                        })
+                        .map(|p| p.data);
+                    held.push(Held {
+                        info,
+                        terminal,
+                        snapshot,
+                    });
+                }
                 Reply::AttachDone { count } if count as usize == held.len() => return Ok(held),
                 Reply::Refused {
                     code,
@@ -1829,14 +2006,12 @@ mod holder_identity_tests {
                     .flatten()
                     .map(|(p, _)| Request::decode(&p).unwrap())
             };
-            if refuse_v5 {
+            for version in [LINK_VERSION_VT, LINK_VERSION_TERMINAL_AGENT]
+                .into_iter()
+                .filter(|_| refuse_v5)
+            {
                 let mut newer = listener.accept().unwrap();
-                assert_eq!(
-                    next(&mut newer),
-                    Some(Request::Hello {
-                        version: LINK_VERSION_TERMINAL_AGENT
-                    })
-                );
+                assert_eq!(next(&mut newer), Some(Request::Hello { version }));
                 let refusal = Reply::Refused {
                     code: Refusal::VersionMismatch,
                     holder_version: LINK_VERSION,
@@ -2012,11 +2187,11 @@ mod holder_identity_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("hold.sock");
         let listener = agora_platform::local_listen(&path).unwrap();
-        // The node offers versions 5, 4 and 3 before versions that do not support the holder proof.
+        // The node offers versions 6, 5, 4 and 3 before versions that do not support the holder proof.
         let hellos = if agora_platform::HOLDER_PROOF_REQUIRED {
-            3
-        } else {
             4
+        } else {
+            5
         };
         let serve = std::thread::spawn(move || {
             let mut seen = Vec::new();
@@ -2065,6 +2240,7 @@ mod holder_identity_tests {
         let seen = serve.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         let mut expected = vec![
+            LINK_VERSION_VT,
             LINK_VERSION_TERMINAL_AGENT,
             LINK_VERSION_PASS,
             LINK_VERSION_PROOF,

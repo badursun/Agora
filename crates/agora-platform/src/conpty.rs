@@ -1430,6 +1430,7 @@ const LOST: ExitStatus = ExitStatus {
 
 /// What a held agent's terminal in the node and its controls share.
 struct HeldPtyShared {
+    draining: AtomicBool,
     /// The node is stopping and leaves the agent running: nothing ends it from here on, and the output is not read any more.
     detached: AtomicBool,
     /// The reader is asked to stop.
@@ -1483,6 +1484,7 @@ pub fn held_pty(
 ) -> io::Result<Box<dyn Pty>> {
     let TerminalHandle { input, output } = terminal;
     let shared = Arc::new(HeldPtyShared {
+        draining: AtomicBool::new(false),
         detached: AtomicBool::new(false),
         stop: AtomicBool::new(false),
         done: AtomicBool::new(false),
@@ -1510,14 +1512,15 @@ pub fn held_pty(
                 if ok == 0 || n == 0 {
                     break;
                 }
-                // Never blocks for ever: a full queue is tried again while the node still reads. A chunk still queued (or this one) when
-                // the node lets go is lost to the next node, as on Unix: it was out of the pipe already.
+                // Clean handoff drains through disconnection, including the final read if the queue was full.
+                // A normal drop disconnects the receiver before joining this thread.
                 let mut chunk = buf[..n as usize].to_vec();
                 loop {
                     match tx.try_send(chunk) {
                         Ok(()) => break,
                         Err(std::sync::mpsc::TrySendError::Full(back))
-                            if !reading.stop.load(Ordering::Acquire) =>
+                            if !reading.stop.load(Ordering::Acquire)
+                                || reading.draining.load(Ordering::Acquire) =>
                         {
                             chunk = back;
                             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -1678,6 +1681,11 @@ impl PtyControlOps for HeldPtyControl {
 
     fn pid(&self) -> u32 {
         self.pid
+    }
+
+    fn detach_draining(&self) {
+        self.shared.draining.store(true, Ordering::Release);
+        self.shared.detach();
     }
 
     fn detach(&self) {
