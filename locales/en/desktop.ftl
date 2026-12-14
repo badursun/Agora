@@ -51,3 +51,14 @@ desktop-notify-needs-you =
         [one] An agent needs you.
        *[other] { $count } agents need you.
     }
+
+# Local flow permission (ADR-0178)
+desktop-flow-title = Flow permission
+desktop-flow-intro = Allow flows to do the following on this machine.
+desktop-flow-off = Off
+desktop-flow-give = Assign tasks to agents
+desktop-flow-give_and_check = Assign tasks to agents and run checks
+desktop-flow-save = Save permission
+desktop-flow-saved = Saved. The Machines page will update when this machine reports the new permission.
+desktop-flow-changed = This setting changed while the window was open. Close it and open it again.
+desktop-flow-failed = The local permission could not be read or saved. Check that the machine is connected and that Agora is up to date.

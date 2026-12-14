@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "flow-policy",
+  "description": "Read and save flow permission from the packaged local confirmation window.",
+  "windows": ["flow-policy"],
+  "local": true,
+  "permissions": ["allow-flow-settings-form", "allow-save-flow-settings"]
+}

@@ -135,15 +135,56 @@ impl LinkState {
 
     /// Writes the state for `agora status`; a failure is ignored (the link itself never depends on it).
     pub fn write(&self, dir: &Path) {
-        let tmp = dir.join(format!("{FILE}.tmp"));
-        if std::fs::write(&tmp, self.encode()).is_ok() {
-            let _ = std::fs::rename(&tmp, dir.join(FILE));
+        write_note(dir, &self.encode());
+    }
+
+    /// The local desktop also needs the identity of the connection the node took.
+    /// Older readers still see `up` on its first line.
+    pub(crate) fn write_connected(dir: &Path, machine: &str, url: &str, ca_pem: &str) {
+        use rustls::pki_types::{pem::PemObject, CertificateDer};
+
+        if !url.starts_with("wss://")
+            || [machine, url]
+                .iter()
+                .any(|text| text.chars().any(char::is_control))
+        {
+            Self::Up.write(dir);
+            return;
+        }
+        let Some(Ok(ca)) = CertificateDer::pem_slice_iter(ca_pem.as_bytes()).next() else {
+            Self::Up.write(dir);
+            return;
+        };
+        let digest = ring::digest::digest(&ring::digest::SHA256, ca.as_ref());
+        let fingerprint = digest
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect::<Vec<_>>()
+            .join(":");
+        if agora_platform::close_to_others(dir).is_err() {
+            Self::Up.write(dir);
+            return;
+        }
+        let text = format!(
+            "up\n{}\n{machine}\n{url}\n{fingerprint}\n",
+            std::process::id()
+        );
+        if agora_platform::write_private(&dir.join(FILE), text.as_bytes()).is_err() {
+            Self::Up.write(dir);
         }
     }
 
     /// Removes the file (a node that starts, so an earlier run's state is never read as this one's).
     pub fn clear(dir: &Path) {
         let _ = std::fs::remove_file(dir.join(FILE));
+    }
+}
+
+fn write_note(dir: &Path, text: &str) {
+    let tmp = dir.join(format!("{FILE}.tmp"));
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, dir.join(FILE));
     }
 }
 

@@ -174,6 +174,7 @@ mod alternatescmd;
 mod certs;
 mod confinementcmd;
 mod explaincmd;
+mod flowcmd;
 mod followcmd;
 mod frontdoor;
 mod githubcmd;
@@ -187,6 +188,7 @@ mod mcpbridge;
 mod mcplaunch;
 mod meshbridge;
 mod meshstandbycmd;
+mod nodepolicy;
 mod orchestrate;
 mod paircmd;
 mod panelcmd;
@@ -468,6 +470,7 @@ pub(crate) struct Opts {
     actions: Option<String>,
     include_skip_permissions: bool,
     untrust: bool,
+    policy_revision: Option<String>,
     positional: Vec<String>,
 }
 
@@ -485,6 +488,7 @@ fn parse(args: &[String]) -> Option<Opts> {
             "--socket" => o.socket = Some(it.next()?.into()),
             "--manifests" => o.manifests = Some(it.next()?.into()),
             "--data" => o.data = Some(it.next()?.into()),
+            "--if-policy-revision" => o.policy_revision = Some(it.next()?.clone()),
             "--untrust" => o.untrust = true,
             "--cwd" => o.cwd = Some(it.next()?.clone()),
             "--worktree" => o.separate_worktree = true,
@@ -869,6 +873,7 @@ pub(crate) fn route<'a>(words: &[&'a str], opts: &Opts) -> Option<Run<'a>> {
         ["node", "untrust"] => Box::new(trustcli::node_untrust),
         // ADR-0041 Amendment B, A2: whether typing into this machine's agents through the hub asks for a grant, chosen here.
         ["node", "typing"] => Box::new(typingcmd::typing),
+        ["node", "flow"] => Box::new(flowcmd::flow),
         ["node", "trust-alternates"] => Box::new(alternatescmd::trust),
         ["node", "secret"] => Box::new(secretcmd::secret),
         ["node", "account"] => Box::new(accountcmd::account),

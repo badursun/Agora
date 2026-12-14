@@ -305,8 +305,9 @@ moves by itself (the old diagram with animated links is gone):
   report back when it connects", nodes are autonomous). **Forget…** is on its management page. An offline machine also shows "last seen"
   on its row in the agent list and in its tooltip.
 - **Add a machine** opens the join steps from the page header for the owner.
-- **Manage** opens only the selected machine. **Flow permission** shows what it allows and offers the owner the path and copyable
-  settings for the local policy file. Machine settings, maintenance, other permissions, and activity have their own sections.
+- **Manage** opens only the selected machine. **Flow permission** shows what it allows and offers the owner commands to run
+  locally, with the policy file path and values below. On the machine running the desktop app, **Change** opens local confirmation.
+  Machine settings, maintenance, other permissions, and activity have their own sections.
   **All machines** returns to the list. Right-click on a machine still offers shortcuts.
 
 ![One machine](screens/machines-redesign-one-machine-light.png)

@@ -4,7 +4,7 @@ A thin Tauri shell around the hub's page (ADR-0048). It asks for a hub address a
 certificate's fingerprint for the user to compare with `agora hub fingerprint`, makes one TLS handshake with the hub trusting only
 that certificate (a hub that does not answer or is not signed by it is reported on the connect screen and not remembered), and then
 opens the hub's own page. The connection goes
-through a loopback tunnel (`crates/agora-desktop-tunnel`) that trusts only that CA. The hub's page gets no access to the shell beyond asking for a notification (below).
+through a loopback tunnel (`crates/agora-desktop-tunnel`) that trusts only that CA. The page receives only the shell commands listed in ADR-0048 and ADR-0178.
 
 The saved loopback port keeps the page's sign-in and device key at the same origin. If that port is busy, the app uses another port
 for this run only (which needs its own sign-in). The next start tries the saved port again, so the original sign-in returns once
@@ -24,6 +24,11 @@ local network and never asks (seen on macOS 27 with an unsigned bundle). Its tex
 identity, so the permission the user grants never applies to it.
 
 The window's title follows the page's, so the number of approvals waiting that the hub's page puts in its title shows in the taskbar.
+
+**Flow permission** (ADR-0178): on the machine where the desktop app and node run, open **Machines → Manage → Flow permission → Change**.
+The app checks the selected machine against the running node and its pinned hub. Choose a permission and click **Save permission** in the
+local window. Install a matching version of the desktop app and the CLI. For a node using a custom data directory, launch the desktop
+executable with `--node-data /absolute/path`. On other machines, use `agora node flow` locally.
 
 **The menu bar** (`src-tauri/src/menu.rs`): on macOS the app builds the standard menus itself (the app's menu with Settings… <kbd>⌘</kbd><kbd>,</kbd>,
 which opens the hub page's Settings, then Hide, Hide Others, Show All and Quit; File with Close Pane <kbd>⌘</kbd><kbd>W</kbd>, Reopen Closed Tab <kbd>⇧</kbd><kbd>⌘</kbd><kbd>T</kbd> and Close Window <kbd>⇧</kbd><kbd>⌘</kbd><kbd>W</kbd>; Edit; View; Window with Minimize, Zoom and Bring All to Front; Help). On Windows and Linux

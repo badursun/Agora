@@ -424,3 +424,9 @@ app's version, which it could also guess from its behaviour. It cannot use the c
 **Alternative considered.** An initialization script could set a read-only global (`window.<name> = { version, page }`) with no command
 at all. That gives every page and frame the window loads the same two constants, outside the grant that limits the other commands to the
 tunnel's page, and its test is weaker. The command is recommended.
+
+## Local flow permission (ADR-0178)
+
+The current tunnel's main page may call `open_flow_settings` with a machine id to check availability or open the packaged confirmation.
+The app matches the id, hub address and pinned CA against the live identity in the running node's data folder. The hub's page never
+passes a setting or path. Only the bundled page in the `flow-policy` window has the local permissions to read and save the choice.

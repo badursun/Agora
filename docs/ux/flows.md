@@ -57,7 +57,8 @@ this task** (the owner) asks once. The task's history shows each step as "**Flow
   once the flow stopped or ended, no checks this hour, t-6579);
   **The steps** (the same list as Set up, read-only, with "n here" on the steps tasks are at); **Tasks in the flow** (title, step, holder,
   run line); **Who does each part** (each slot and whom it is bound to); **Machines** (each machine's own choice). **Manage** opens that
-  machine's **Flow permission** section with its current status and the local policy settings the owner can copy.
+  machine's **Flow permission** section with its current status and local commands. For the machine this desktop app runs on,
+  **Change** opens a separate local confirmation. The policy file path is also shown.
 - **Paused, ended, stopped:** the line of the board over the same page, with **Set up again…**.
 
 ## Set up a flow (frames 4, 4b)
@@ -80,7 +81,7 @@ Owner only, with this device's key; a wide dialog.
   start (New Reviewer · Starting, then the agent's name with **Give it the role**); giving the role stays the person's click.
 - **Machines:** each machine of the project with its own choice: **Gives work and runs checks**, **Gives work; runs no checks**, or
   **Off: its agents get no work from the flow**, and a line naming where the checks would run. Each choice is set in that machine's
-  local policy file (ADR-0169 decision 6). The Flow page links to the machine's management page for the path and settings.
+  local policy file (ADR-0169 decision 6). The Flow page links to the machine's management page for the commands and file path.
 - **Limits:** **Tasks** (10), **Steps a task** (50), **Checks an hour** (20), **For** (4 hours, 1 to 24). **Also give tasks to agents
   that act without asking** is off unless ticked.
 - **When a flow is in force**, a needs-you line says this replaces it and that tasks it gave stay with their agents.

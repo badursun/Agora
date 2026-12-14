@@ -80,6 +80,7 @@ cli-usage =
       agora node trust --from-hub [--yes --fingerprint FP]... [--include-others] [--replace] [--data DIR]
       agora node untrust DEVICE_ID [--data DIR]
       agora node typing ask | free | status [--data DIR]
+      agora node flow status | off | give | give_and_check [--data DIR]
       agora node secret set NAME | list | remove NAME [--data DIR]
       agora node account add KIND LABEL | list | use KIND ID|default | status ID | login ID | trust ID | remove ID [--data DIR] [--manifests DIR]
       agora history purge [--data DIR]
@@ -1738,3 +1739,10 @@ cli-team-reset-kept-running = The local service runs on this machine, so it keep
 cli-team-reset-kept-unreadable = { $path } could not be read, so this machine takes no team from your Agora at all. Remove that file while the local service is stopped. Nothing was changed.
 cli-team-reset-kept-failed = The team this machine keeps in { $dir } could not be changed. Nothing was changed.
 cli-team-grant-skip-disclosure = The leader may also give tasks to agents that act without asking for your OK.
+
+# Local flow policy
+cli-flow-usage = On this machine, run agora node flow status, agora node flow off, agora node flow give or agora node flow give_and_check. Use --data DIR if this machine uses a custom data folder.
+cli-flow-status = Flow permission in { $file } is { $mode }.
+cli-flow-applies = The window shows the permission when this machine reports it again.
+cli-flow-failed = Could not read or update the policy file { $file }: { $reason }
+cli-flow-changed = The policy file { $file } changed while this command was running. Check the file and run the command again.

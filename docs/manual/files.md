@@ -31,7 +31,7 @@ Do not change these unless the person asks, and show them the change first.
 | Path | What it is |
 | --- | --- |
 | `machine.toml` | what this machine runs (its roles, which interface opens, the hub's address and folder); written by `agora` the first time; never a secret |
-| `data/policy` | what the owner allows on this machine: `key = value` lines, `#` for comments. The hub can never widen it. The node reads it only when it starts, except its `signed_commands` line, which it follows within seconds (`agora node typing free` and `agora node typing ask` rewrite it), and a line it does not understand makes it refuse launch options that skip permissions. A file it cannot read, or a `signed_commands` line without `=` or with a value that is not command names separated by commas, makes every command that changes something need a grant. `agora doctor` shows how it was read |
+| `data/policy` | what the owner allows on this machine: `key = value` lines, `#` for comments. The hub can never widen it. Most settings are read at start. The node follows changes to `signed_commands` and `flow` while it runs. A line it does not understand makes it refuse launch options that skip permissions. A file it cannot read, or a `signed_commands` line without `=` or with a value that is not command names separated by commas, makes every command that changes something need a grant. `agora doctor` shows how it was read |
 | `data/trusted-devices` | the devices whose signatures this machine accepts; change it with `agora node trust` and `agora node untrust` only. The owner's own devices among them are listed in `data/trusted-devices.owners` (trusted from the hub's list of the owner's devices with a yes, or added by hand); only they may confirm the hub's address record (ADR-0086). A device trusted before that, or approved from another device, is offered by `agora node trust --from-hub` to be marked |
 
 ## Files only Agora writes
@@ -92,3 +92,10 @@ Run it for a checkout whose reference stores you have verified, before starting 
 The node keeps the record privately on that machine. If the files or their reference directories change, Git stops answering for that checkout and its derived worktrees. Verify the new settings before registering them again. To remove the record, run `agora node trust-alternates /path/to/checkout --untrust`. Run `agora doctor` to see registered checkouts.
 
 This protection relies on confinement. An unconfined agent runs as your account and can change that account's files, including the registry.
+
+## Flow permission
+
+Run `agora node flow status` as the user that runs the node on that machine. Set the permission with `agora node flow off`,
+`agora node flow give`, or `agora node flow give_and_check`. The latter two let agents receive flow tasks, and
+`give_and_check` also allows checks. If the node was started with `--data DIR`, use the same argument on these commands.
+The setting appears in the window when the node advertises it to the hub. The policy entries for other permissions are preserved.

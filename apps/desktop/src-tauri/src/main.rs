@@ -1,6 +1,6 @@
 //! The desktop shell (ADR-0048): a window that remembers one hub, carries its connections through a loopback tunnel that trusts only
 //! the CA the user confirmed, and shows the hub's own page. The shell's commands are for its own local screen (`capabilities/default.json`);
-//! the hub's page, loaded from `http://127.0.0.1:<port>/`, is a remote origin and may call three only: `notify_agents`, which asks for a
+//! the hub's page, loaded from `http://127.0.0.1:<port>/`, is a remote origin and may call only scoped commands, including `notify_agents`, which asks for a
 //! notification the shell words itself (`hub_page_grant`, ADR-0048 Amendment A, `notify.rs`), `open_hub_in_browser`,
 //! which opens the remembered hub's own address in the person's browser, where previews open (ADR-0048 Amendment B), and `page_zoom`,
 //! one of the View menu's zoom steps for the keys a native accelerator cannot carry (ADR-0048 Amendment C, `zoom.rs`). On a Mac the
@@ -10,6 +10,7 @@
 mod busy;
 mod connectlog;
 mod drop;
+mod flow_policy;
 mod menu;
 mod nav;
 mod notify;
@@ -77,13 +78,14 @@ struct PageZoom(Mutex<zoom::Level>);
 #[derive(Default)]
 struct FrameGrants(Mutex<Vec<u16>>);
 
-/// The hub page's shell commands (ADR-0048 Amendments A, B, C and H): notification, open the hub in a browser, zoom and app release.
+/// The hub page's shell commands: notification, browser, zoom, app release and opening a separate local flow confirmation.
 /// Each command checks the page is the current tunnel's.
-const HUB_PAGE_COMMANDS: [&str; 4] = [
+const HUB_PAGE_COMMANDS: [&str; 5] = [
     "allow-notify-agents",
     "allow-open-hub-in-browser",
     "allow-page-zoom",
     "allow-app-release",
+    "allow-open-flow-settings",
 ];
 
 /// The grant of those commands to the page of the tunnel on `port`, made when the tunnel opens (t-4727; it was a capability file for
@@ -1305,6 +1307,7 @@ fn main() {
     let name = context.package_info().name.clone();
     tauri::Builder::default()
         .manage(Tunnels::default())
+        .manage(flow_policy::FlowSettings::default())
         .manage(Notices::default())
         .manage(AppOrigin::default())
         .manage(PageZoom::default())
@@ -1510,7 +1513,10 @@ fn main() {
             open_hub_in_browser,
             page_zoom,
             app_release,
-            window_frame
+            window_frame,
+            flow_policy::open_flow_settings,
+            flow_policy::flow_settings_form,
+            flow_policy::save_flow_settings
         ])
         .build(context)
         .unwrap_or_else(|e| cannot_start(&name, &e.to_string()))
@@ -1920,7 +1926,7 @@ mod tests {
         }
     }
 
-    /// The page's grants (`hub_page_grant`): its four commands, the main window, the tunnel's page only (each command checks the
+    /// The page's grants (`hub_page_grant`): its commands, the main window, the tunnel's page only (each command checks the
     /// tunnel's own port too, `on_hub_page`), never local. Its address pattern as Tauri reads it: the page's path with any query and
     /// fragment, never the plugin frame page of the same origin (t-4727 F1804), another path, port, scheme or host.
     #[test]
@@ -1932,7 +1938,8 @@ mod tests {
                 "allow-notify-agents",
                 "allow-open-hub-in-browser",
                 "allow-page-zoom",
-                "allow-app-release"
+                "allow-app-release",
+                "allow-open-flow-settings"
             ]
         );
         let pattern =
@@ -1975,7 +1982,16 @@ mod tests {
             .any(|p| p == "allow-notify-agents"
                 || p == "allow-open-hub-in-browser"
                 || p == "allow-page-zoom"
-                || p == "allow-app-release"));
+                || p == "allow-app-release"
+                || p == "allow-open-flow-settings"));
+        let flow: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/flow-policy.json")).unwrap();
+        assert_eq!(flow["windows"], serde_json::json!(["flow-policy"]));
+        assert_eq!(
+            flow["permissions"],
+            serde_json::json!(["allow-flow-settings-form", "allow-save-flow-settings"])
+        );
+        assert!(flow.get("remote").is_none());
     }
 
     /// The grants as Tauri applies them, the page's as the shell adds it (`hub_page_grant`): a page at the tunnel's address reaches
@@ -1989,13 +2005,18 @@ mod tests {
         let app = tauri::test::mock_builder()
             .manage(super::Tunnels::default())
             .manage(super::Notices::default())
+            .manage(super::flow_policy::FlowSettings::default())
+            .manage(super::Locale(std::sync::Mutex::new("en".to_string())))
             .manage(super::SafeStart(AtomicBool::new(false)))
             .invoke_handler(tauri::generate_handler![
                 super::ca_fingerprint,
                 super::notify_agents,
                 super::open_hub_in_browser,
                 super::page_zoom,
-                super::app_release
+                super::app_release,
+                super::flow_policy::open_flow_settings,
+                super::flow_policy::flow_settings_form,
+                super::flow_policy::save_flow_settings
             ])
             .build(tauri::generate_context!(test = true))
             .unwrap();
@@ -2096,6 +2117,39 @@ mod tests {
             .err(),
             Some(serde_json::json!("refused"))
         );
+        let open = serde_json::json!({ "machine": "desk", "open": true });
+        assert_eq!(
+            call(
+                &main,
+                "open_flow_settings",
+                "http://127.0.0.1:4100/",
+                open.clone()
+            )
+            .err(),
+            Some(serde_json::json!("refused"))
+        );
+        assert!(refused(call(
+            &main,
+            "open_flow_settings",
+            "http://127.0.0.1:4100/plugin-frame.html",
+            open
+        )));
+        for source in ["http://127.0.0.1:4100/", main.url().unwrap().as_str()] {
+            assert!(refused(call(
+                &main,
+                "flow_settings_form",
+                source,
+                serde_json::json!({})
+            )));
+            assert!(refused(call(
+                &main,
+                "save_flow_settings",
+                source,
+                serde_json::json!({
+                    "mode": "give_and_check", "revision": "0".repeat(64)
+                })
+            )));
+        }
         for cmd in [
             "ca_fingerprint",
             "saved",

@@ -1249,7 +1249,7 @@ pub async fn run_once(
     stop: &AtomicBool,
 ) -> Result<(), LinkError> {
     let offers = offers_for(link.state_dir.as_deref());
-    run_once_noting(link, sink, stop, &AtomicBool::new(false), offers).await
+    run_once_noting(link, sink, stop, &AtomicBool::new(false), offers, None).await
 }
 
 /// [`run_once`], and sets `accepted` once the hub has taken this connection (its `ResumeOk` arrived).
@@ -1259,6 +1259,7 @@ async fn run_once_noting(
     stop: &AtomicBool,
     accepted: &AtomicBool,
     offers: PolicyOffers,
+    connected_url: Option<&std::sync::Mutex<Option<String>>>,
 ) -> Result<(), LinkError> {
     // ADR-0086 step 2: the link's own address first, then the addresses of the hub record this node keeps; the first that answers
     // with the pinned CA's certificate for its name is used. A node without a record dials as before.
@@ -1274,6 +1275,9 @@ async fn run_once_noting(
         async |urls: &[String]| dial_first(link, urls).await,
         async |url: &str| dial_hub(link, url).await,
         async |url: &str, stream: Dialled| {
+            if let Some(mut pending) = connected_url.and_then(|url| url.lock().ok()) {
+                *pending = Some(url.to_string());
+            }
             talk_at(link, sink, stop, accepted, offers, url, stream).await
         },
     )
@@ -4173,13 +4177,32 @@ pub fn spawn(sink: Arc<EventSink>, link: HubLink) -> std::io::Result<UplinkHandl
                             // The offers this dial says, read once: the `Hello` carries this value and the watcher compares against it,
                             // so a change at any moment after it is seen.
                             let dialled_offers = offers_for(dialled.state_dir.as_deref());
-                            let run =
-                                run_once_noting(&dialled, &sink, &stop, &accepted, dialled_offers);
+                            let connected_url = std::sync::Mutex::new(None);
+                            let run = run_once_noting(
+                                &dialled,
+                                &sink,
+                                &stop,
+                                &accepted,
+                                dialled_offers,
+                                Some(&connected_url),
+                            );
                             let up = async {
                                 while !accepted.load(Ordering::Acquire) {
                                     tokio::time::sleep(Duration::from_millis(50)).await;
                                 }
-                                note(crate::link_state::LinkState::Up);
+                                if let Some(dir) = &dialled.state_dir {
+                                    let url = connected_url.lock().ok().and_then(|url| url.clone());
+                                    if let Some(url) = url {
+                                        crate::link_state::LinkState::write_connected(
+                                            dir,
+                                            sink.node_id(),
+                                            &url,
+                                            &dialled.ca_pem,
+                                        );
+                                    } else {
+                                        crate::link_state::LinkState::Up.write(dir);
+                                    }
+                                }
                                 if let Some(source) = dialled.certs.clone() {
                                     let pem = dialled.cert_pem.clone();
                                     drop(tokio::task::spawn_blocking(move || {

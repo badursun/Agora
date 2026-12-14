@@ -29,9 +29,10 @@ fn now_ms() -> u64 {
 
 /// What a node's data folder can hold before anything else: the lock a node that ran there keeps, what these commands and
 /// `agora node enroll` write before its first start, and the policy file `agora node typing` writes (t-3740).
-const NODE_DATA_FILES: [&str; 5] = [
+const NODE_DATA_FILES: [&str; 6] = [
     agora_node::daemon::HOME_LOCK_FILE,
     agora_node::daemon::POLICY_FILE,
+    crate::nodepolicy::LOCK_FILE,
     TRUSTED_DEVICES_FILE,
     device_trust::REVOCATIONS_FILE,
     agora_node::link_state::FILE,

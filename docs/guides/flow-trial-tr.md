@@ -5,7 +5,9 @@ bir kartı alır, geliştirici ajana verir, testleri çalıştırır, sonra ince
 sonrası için. Ne olduğunu ve neden bu sırayla denendiğini `docs/reviews/2026-12-13-flow-dogfood.md` ("First trial") anlatır.
 
 Başlamadan önce: ekibinizde bir **geliştirici** ve bir **inceleyici** rolü olmalı (Takım sayfası; bkz. [team.md](../manual/team.md)), ikisi de çalışıyor olmalı,
-ve akışın komutları çalıştıracağı makinenin ayarı `flow = give_and_check` olmalı.
+ve akışın komutları çalıştıracağı makinenin ayarı `flow = give_and_check` olmalı. Ayarı o makinede
+`agora node flow give_and_check` komutuyla yapabilirsin. Komut eski bir sürümde yoksa Makineler → Yönet'te belirtilen yerel politika
+dosyasını düzenle.
 
 ## On adım
 

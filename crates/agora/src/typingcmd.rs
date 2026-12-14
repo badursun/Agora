@@ -3,22 +3,15 @@
 //! policy file (the rules are [`agora_node::typing`]); the node follows that line within seconds. Nothing is sent to the node or the
 //! hub, and no window can make this change.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 use agora_i18n::key;
-use agora_node::daemon::{policy_of, POLICY_FILE};
+use agora_node::daemon::policy_of;
 use agora_node::typing::{self, Refusal, Typing};
 
 use crate::trustcli::refuse_wrong_data_folder;
-use crate::{home, Opts, Say};
-
-fn policy_file(o: &Opts) -> PathBuf {
-    o.data
-        .clone()
-        .unwrap_or_else(|| home().join("data"))
-        .join(POLICY_FILE)
-}
+use crate::{nodepolicy, Opts, Say};
 
 /// The policy file's text; a file that is not there is an empty policy.
 fn read(say: &Say, file: &Path) -> Result<String, ExitCode> {
@@ -81,7 +74,23 @@ pub fn typing(say: &Say, o: &Opts) -> ExitCode {
         return code;
     }
     let args: Vec<&str> = o.positional.iter().map(String::as_str).collect();
-    let file = policy_file(o);
+    let file = nodepolicy::path(o);
+    let _guard = match args.as_slice() {
+        ["ask" | "free"] => match nodepolicy::lock(&file) {
+            Ok(guard) => Some(guard),
+            Err(error) => {
+                say.err(
+                    key!("cli-typing-failed"),
+                    &[
+                        ("file", file.display().to_string().into()),
+                        ("reason", error.to_string().into()),
+                    ],
+                );
+                return ExitCode::FAILURE;
+            }
+        },
+        _ => None,
+    };
     let text = match read(say, &file) {
         Ok(text) => text,
         Err(code) => return code,

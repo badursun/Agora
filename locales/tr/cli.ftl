@@ -80,6 +80,7 @@ cli-usage =
       agora node trust --from-hub [--yes --fingerprint PARMAK_İZİ]... [--include-others] [--replace] [--data DİZİN]
       agora node untrust CİHAZ_ID [--data DİZİN]
       agora node typing ask | free | status [--data DİZİN]
+      agora node flow status | off | give | give_and_check [--data DİZİN]
       agora node secret set AD | list | remove AD [--data DİZİN]
       agora node account add KIND LABEL | list | use KIND ID|default | status ID | login ID | trust ID | remove ID [--data DIR] [--manifests DIR]
       agora history purge [--data DİZİN]
@@ -1706,3 +1707,10 @@ cli-team-reset-kept-running = Yerel hizmet bu makinede çalışıyor, bu yüzden
 cli-team-reset-kept-unreadable = { $path } okunamadı, bu yüzden bu makine Agora'nızdan hiçbir ekip almıyor. Yerel hizmet durmuşken o dosyayı kaldırın. Hiçbir şey değiştirilmedi.
 cli-team-reset-kept-failed = Bu makinenin { $dir } içinde tuttuğu ekip değiştirilemedi. Hiçbir şey değiştirilmedi.
 cli-team-grant-skip-disclosure = Lider, sizin onayınızı sormadan çalışan ajanlara da görev verebilir.
+
+# Yerel akış izni
+cli-flow-usage = Bu makinede agora node flow status, agora node flow off, agora node flow give veya agora node flow give_and_check çalıştırın. Node özel bir veri klasörü kullanıyorsa --data DİZİN ekleyin.
+cli-flow-status = { $file } dosyasındaki akış izni { $mode }.
+cli-flow-applies = Makine izni yeniden bildirdiğinde pencerede görünür.
+cli-flow-failed = { $file } politika dosyası okunamadı veya güncellenemedi: { $reason }
+cli-flow-changed = Komut çalışırken { $file } politika dosyası değişti. Dosyayı kontrol edip komutu tekrar çalıştırın.

@@ -46,3 +46,14 @@ desktop-notify-needs-you =
         [one] Bir ajan sizi bekliyor.
        *[other] { $count } ajan sizi bekliyor.
     }
+
+# Yerel akış izni (ADR-0178)
+desktop-flow-title = Akış izni
+desktop-flow-intro = Akışların bu makinede neler yapabileceğini seçin.
+desktop-flow-off = Kapalı
+desktop-flow-give = Ajanlara görev atayabilir
+desktop-flow-give_and_check = Ajanlara görev atayabilir ve denetim çalıştırabilir
+desktop-flow-save = İzni kaydet
+desktop-flow-saved = Kaydedildi. Makine yeni izni bildirdiğinde Makineler sayfası güncellenir.
+desktop-flow-changed = Pencere açıkken ayar değişti. Pencereyi kapatıp yeniden açın.
+desktop-flow-failed = Yerel izin okunamadı veya kaydedilemedi. Makinenin bağlı ve Agora'nın güncel olduğunu kontrol edin.

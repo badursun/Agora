@@ -13,6 +13,9 @@ const COMMANDS: &[&str] = &[
     "page_zoom",
     "app_release",
     "window_frame",
+    "open_flow_settings",
+    "flow_settings_form",
+    "save_flow_settings",
 ];
 
 // A failure is returned, so cargo reports it as the build script's error (t-5869: no `expect`).

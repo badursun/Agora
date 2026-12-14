@@ -35,6 +35,7 @@ describe('machine management', () => {
     expect(html).toContain('Rename…');
     expect(html).toContain('aria-label="Flow permission"');
     expect(html).toContain('Receive tasks and run checks');
+    expect(html).toContain('agora node flow give_and_check');
     expect(html).toContain('%USERPROFILE%\\.agora\\data\\policy');
   });
 
@@ -51,6 +52,7 @@ describe('machine management', () => {
     const html = draw(desk.id, false);
     expect(html).toContain('aria-label="Flow permission"');
     expect(html).not.toContain('flow =');
+    expect(html).not.toContain('agora node flow');
     expect(draw(undefined, false)).not.toContain('Add a machine');
   });
 });
