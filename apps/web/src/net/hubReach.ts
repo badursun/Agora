@@ -36,3 +36,14 @@ export async function loadReach(token: string, fetcher: typeof fetch = fetch): P
     return undefined;
   }
 }
+
+/**
+ * The page's own address when another device could open it: nothing on this machine's own names (`localhost`, a loopback address),
+ * where a code would lead a phone nowhere. The address only: no path, no token, no code.
+ */
+export function openAddress(loc: Pick<Location, 'protocol' | 'host' | 'hostname'> | undefined = typeof window === 'undefined' ? undefined : window.location): string | undefined {
+  if (!loc || !/^https?:$/.test(loc.protocol)) return undefined;
+  const h = loc.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!h || h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^127\./.test(h) || h === '0.0.0.0') return undefined;
+  return `${loc.protocol}//${loc.host}`;
+}

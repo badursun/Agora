@@ -71,7 +71,7 @@ import { idleMinutes, setIdleMinutes, watchIdle, type IdleMinutes } from './net/
 import { ScreenPasswordSettings } from './components/Locks';
 import { PublicNames, SignedInSettings } from './components/SignedIn';
 import { ReachSettings } from './components/ReachSettings';
-import { loadReach } from './net/hubReach';
+import { loadReach, openAddress } from './net/hubReach';
 import { Console, type ConsoleProject } from './components/Console';
 import type { SettingsHost } from './shell/place';
 import { settingsTarget } from './shell/places/settings/sections';
@@ -1796,7 +1796,7 @@ export function App() {
       onSet={async (password, current) => { const r = await setPassword(hub.token, password, current); void refreshInfo(); return r; }} /> : undefined,
     sessions: hub ? <>
       <SignedInSettings load={loadSessions} end={endOwn} />
-      {role === 'owner' && <ReachSettings load={() => loadReach(hub.token)} />}
+      {role === 'owner' && <ReachSettings load={() => loadReach(hub.token)} address={openAddress()} />}
     </> : undefined,
   };
   // t-5518 step 2: a machine's page (#/machines/<id>) runs its agents' own updaters, with what Settings → Agents had for them.

@@ -14,7 +14,12 @@ let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => { setLanguage('en'); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
-const show = async (load: () => Promise<Reach | undefined>) => { await act(async () => { root.render(<ReachSettings load={load} />); }); };
+const reachLoaded = () => host.querySelector('[data-reach]') !== null;
+const show = async (load: () => Promise<Reach | undefined>, address?: string) => {
+  await act(async () => { root.render(<ReachSettings load={load} address={address} />); });
+  // the code's chunk loads on demand: wait for it, a loaded machine included
+  for (let i = 0; i < 100 && address && reachLoaded() && !host.querySelector('svg[data-qr]'); i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+};
 
 describe('the reach card', () => {
   it('says each way in as words, and what it cannot check', async () => {
@@ -47,5 +52,18 @@ describe('the reach card', () => {
     await show(async () => undefined);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('could not be read');
     expect(host.querySelector('[data-reach]')).toBeNull();
+  });
+  it('draws a QR code of the address given, and only the address, once the card has its answer', async () => {
+    await show(async () => base, 'https://box.tail1234.ts.net');
+    const svg = host.querySelector('svg[data-qr]');
+    expect(svg?.getAttribute('aria-label')).toBe('QR code of https://box.tail1234.ts.net');
+    expect(svg?.querySelector('path')?.getAttribute('d')?.startsWith('M4 4h7')).toBe(true);
+    expect(host.querySelector('[data-reach-open]')?.textContent).toContain('Open it from another device');
+  });
+  it('draws no code without an address (this machine\'s own names) and none while the answer failed', async () => {
+    await show(async () => base);
+    expect(host.querySelector('svg[data-qr]')).toBeNull();
+    await show(async () => undefined, 'https://box.tail1234.ts.net');
+    expect(host.querySelector('svg[data-qr]')).toBeNull();
   });
 });

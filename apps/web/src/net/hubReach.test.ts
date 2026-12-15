@@ -33,3 +33,21 @@ describe('loadReach', () => {
     }
   });
 });
+
+import { openAddress } from './hubReach';
+
+// ADR-0067 Amendment A, A5.4: the QR is of the page's own address, and only where another device could use it.
+describe('openAddress', () => {
+  const at = (protocol: string, host: string, hostname = host.replace(/:\d+$/, '')) => openAddress({ protocol, host, hostname });
+  it('is the origin of a name or an address another device can reach, port kept, nothing else', () => {
+    expect(at('https:', 'box.tail1234.ts.net')).toBe('https://box.tail1234.ts.net');
+    expect(at('https:', '192.168.1.5:7443')).toBe('https://192.168.1.5:7443');
+    expect(at('http:', '[fd7a:115c:a1e0::1]:7443', '[fd7a:115c:a1e0::1]')).toBe('http://[fd7a:115c:a1e0::1]:7443');
+  });
+  it('is nothing on this machine\'s own names, in a desktop webview or with no page', () => {
+    for (const host of ['localhost:7443', '127.0.0.1:7443', 'app.localhost', '0.0.0.0:7443']) expect(at('https:', host), host).toBeUndefined();
+    expect(openAddress({ protocol: 'https:', host: '[::1]:7443', hostname: '[::1]' })).toBeUndefined();
+    expect(at('tauri:', 'localhost')).toBeUndefined();
+    expect(openAddress(undefined)).toBeUndefined();
+  });
+});

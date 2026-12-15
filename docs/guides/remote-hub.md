@@ -194,6 +194,8 @@ at a public name the hub lists cannot reach the hub's own ports and must not han
 steps show `wss://HUB:7443` to fill in with the address the hub listens on (the one `agora hub code` prints) and say why, and a preview
 says in words that previews open only at the hub's own address and port, instead of "Previews are not available from this window".
 
+The owner's Settings, under Where you're signed in, has a read-only "Reach from anywhere" card (what the hub listens on, Tailscale, the address Agora set up, Funnel, public names) and, when the window is open at a name another device can use, a QR code of that address to open it from a phone. The code holds the address only, never a sign-in code or a token; a window at `localhost` shows none.
+
 **What was not tested against a real tunnel.** All of the above was tested with a fake proxy: a real `agora` hub process and
 real sockets on this machine, with the headers a proxy would send written by hand. Nobody has yet run it behind a real
 Cloudflare Tunnel, or behind another real proxy. In particular these are taken from the provider's documentation and not

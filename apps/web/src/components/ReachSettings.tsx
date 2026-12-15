@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { t } from '../i18n';
 import type { Reach } from '../net/hubReach';
 import { visible } from '../net/view';
 import { SettingsCard } from './SettingsCard';
 
+const QrAddress = lazy(() => import('./QrAddress'));
+
 // ADR-0067 Amendment A, A2: for the owner, read only: how this Agora can be reached from outside the machine. Nothing here changes it.
-export function ReachSettings({ load }: { load: () => Promise<Reach | undefined> }) {
+export function ReachSettings({ load, address }: { load: () => Promise<Reach | undefined>; address?: string }) {
   const [reach, setReach] = useState<Reach>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -38,6 +40,15 @@ export function ReachSettings({ load }: { load: () => Promise<Reach | undefined>
             </li>
           ))}
         </ul>
+      )}
+      {reach && address && (
+        <div className="set-item" data-reach-open>
+          <Suspense fallback={null}><QrAddress address={address} label={t('reach-qr-label', { address: visible(address) })} /></Suspense>
+          <span className="set-item__main">
+            <span className="set-item__name">{t('reach-qr')}</span>
+            <span className="set-item__meta mono"><bdi>{visible(address)}</bdi></span>
+          </span>
+        </div>
       )}
       <p className="set-item__meta m-0">{t('reach-https-note')}</p>
     </SettingsCard>
