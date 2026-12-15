@@ -1,0 +1,1 @@
+- The shared `agora-mesh` skill tells agents that a reply is not progress: they continue the task they hold, end a turn with a commit or a note on the task, and give back a task they do not work on.
