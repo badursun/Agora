@@ -221,3 +221,39 @@ pub fn specialist_message(
     }
     Ok(out)
 }
+
+/// Local storage only (ADR-0185). Tag zero is invalid protobuf, so a reader
+/// expecting a legacy FlowStatement cannot execute a stripped specialist flow.
+/// Store the complete verified enable including the signature and pins.
+pub fn specialist_record(enable: &crate::v1::SpecialistFlowEnable) -> Vec<u8> {
+    use prost::Message;
+    let mut record = Vec::with_capacity(2 + enable.encoded_len());
+    record.extend_from_slice(&[0, 1]);
+    enable.encode_raw(&mut record);
+    record
+}
+
+#[cfg(test)]
+mod specialist_tests {
+    use super::*;
+    use prost::Message;
+
+    #[test]
+    fn a_specialist_record_is_never_a_legacy_statement() {
+        let enable = crate::v1::SpecialistFlowEnable {
+            expected_team_version: 3,
+            statement: Some(FlowStatement {
+                signature: vec![1; 64],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let record = specialist_record(&enable);
+        assert!(FlowStatement::decode(record.as_slice()).is_err());
+        assert_eq!(record.get(..2), Some([0, 1].as_slice()));
+        assert_eq!(
+            crate::v1::SpecialistFlowEnable::decode(&record[2..]).ok(),
+            Some(enable)
+        );
+    }
+}

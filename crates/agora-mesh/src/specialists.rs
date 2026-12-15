@@ -123,12 +123,22 @@ pub fn change(action: Action) -> Result<Change, TeamError> {
 }
 
 /// Check already verified pins against the committed team before each step.
-/// The caller still checks reachability, policy and reviewer independence.
+/// Use the flow's own version: unrelated team edits may advance the team,
+/// and a replacement can have the same TOML hash. The caller still checks
+/// expiry, reachability, policy and reviewer independence.
 pub fn pins_match(team: &TeamState, enable: &v1::SpecialistFlowEnable) -> bool {
     let Some(s) = &enable.statement else {
         return false;
     };
-    !enable.pins.is_empty()
+    let Some(kept) = team.flow() else {
+        return false;
+    };
+    enable.expected_team_version.checked_add(1) == Some(s.team_version)
+        && s.team_version == kept.version
+        && s.flow_sha256 == kept.sha256
+        && s.expires_at_ms == kept.expires_at_ms
+        && !enable.pins.is_empty()
+        && kept.statement == agora_protocol::flow::specialist_record(enable)
         && enable.pins.iter().all(|pin| {
             let Some(v1::flow_role_binding::To::Agent(wire)) = s
                 .bindings
@@ -159,7 +169,7 @@ pub fn pins_match(team: &TeamState, enable: &v1::SpecialistFlowEnable) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use agora_core::team::TeamMember;
+    use agora_core::team::{KeptFlow, TeamChange, TeamMember};
     #[test]
     fn only_the_bound_agent_and_revision_satisfy_the_pin() {
         let id = AgentIdentity {
@@ -208,6 +218,10 @@ mod tests {
         assert_eq!(restore("p", bare(3), wire.clone()).unwrap(), team);
         let mut enable = v1::SpecialistFlowEnable {
             statement: Some(v1::FlowStatement {
+                team_version: 4,
+                signature: vec![7; 64],
+                flow_sha256: vec![7; 32],
+                expires_at_ms: 1000,
                 bindings: vec![v1::FlowRoleBinding {
                     slot: "design".into(),
                     to: Some(v1::flow_role_binding::To::Agent(
@@ -223,11 +237,79 @@ mod tests {
             }],
             expected_team_version: 3,
         };
+        assert!(!pins_match(&team, &enable));
+        let install = |team: &mut TeamState, version, signed: &v1::SpecialistFlowEnable| {
+            let flow = KeptFlow {
+                version,
+                sha256: [7; 32],
+                expires_at_ms: 1000,
+                statement: agora_protocol::flow::specialist_record(signed),
+            };
+            team.apply(team.version(), &TeamChange::FlowSet { flow })
+                .unwrap();
+        };
+        install(&mut team, 4, &enable);
         assert!(pins_match(&team, &enable));
+        let mut competing = enable.clone();
+        let other_statement = competing.statement.as_mut().unwrap();
+        other_statement.bindings.push(v1::FlowRoleBinding {
+            slot: "review".into(),
+            to: Some(v1::flow_role_binding::To::Role(TeamRole::Reviewer as i32)),
+        });
+        other_statement.signature = vec![8; 64];
+        assert!(
+            !pins_match(&team, &competing),
+            "runtime accepted a competing binding"
+        );
+        // A later team's signed enable must not run on an older snapshot,
+        // even if the same specialist is present at the same revision.
+        let mut future = enable.clone();
+        future.expected_team_version = 4;
+        future.statement.as_mut().unwrap().team_version = 5;
+        assert!(
+            !pins_match(&team, &future),
+            "runtime accepted a pin ahead of the team snapshot"
+        );
+        let mut replaced = team.clone();
+        install(&mut replaced, 5, &future);
+        assert!(!pins_match(&replaced, &enable));
+        assert!(pins_match(&replaced, &future));
+        let mut wrong_hash = enable.clone();
+        wrong_hash.statement.as_mut().unwrap().flow_sha256[0] ^= 1;
+        assert!(!pins_match(&team, &wrong_hash));
+        let mut wrong_expiry = enable.clone();
+        wrong_expiry.statement.as_mut().unwrap().expires_at_ms += 1;
+        assert!(!pins_match(&team, &wrong_expiry));
+        let mut wrong_version = enable.clone();
+        wrong_version.expected_team_version = u64::MAX;
+        assert!(!pins_match(&team, &wrong_version));
         enable.pins[0].run_id[0] = 3;
         assert!(!pins_match(&team, &enable));
         enable.pins[0].run_id[0] = 2;
-        team.apply_specialist(3, Change::Delete(role)).unwrap();
+        let mut other = team.definition(role).unwrap().clone();
+        other.name = "Accessibility".into();
+        team.apply_specialist(4, Change::Create(other.clone()))
+            .unwrap();
+        assert!(pins_match(&team, &enable));
+        let mut edited = team.clone();
+        other.name = "Updated UX".into();
+        edited
+            .apply_specialist(5, Change::Edit(role, other))
+            .unwrap();
+        edited
+            .apply_specialist(
+                6,
+                Change::Assign(
+                    id,
+                    Assignment {
+                        role: Revision { id: 2, revision: 6 },
+                        run: RunId::new([2; 16]),
+                    },
+                ),
+            )
+            .unwrap();
+        assert!(!pins_match(&edited, &enable));
+        team.apply_specialist(5, Change::Delete(role)).unwrap();
         assert!(!pins_match(&team, &enable));
     }
 }

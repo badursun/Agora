@@ -59,6 +59,15 @@ as one length-prefixed field using the same encoding as the flow message.
 For each pin append four more fields in order, the slot, decimal id, decimal
 revision and raw 16-byte run id. The signature is in the enclosed statement.
 
+The local record for a verified specialist enable starts with bytes 0 and 1
+followed by the encoded SpecialistFlowEnable. Zero is an invalid protobuf tag,
+so a legacy FlowStatement reader refuses the record. The prefix is not sent
+on the wire. Match the complete stored record, including signature and pins,
+before using a binding. At runtime compare the statement's team version, flow digest and
+expiry with the installed flow. The statement version must follow the
+expected team version. A later unrelated team edit leaves this check valid.
+Replacing the flow invalidates old pins even when the TOML is identical.
+
 Recheck the exact assignment and live run before dispatch, alongside all
 existing permissions, budgets and reviewer independence checks. A stale
 pin requires confirmation. Never substitute another member by base role.
