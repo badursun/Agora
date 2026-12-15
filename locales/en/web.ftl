@@ -5963,3 +5963,6 @@ questions-on-card = { $count ->
     [one] 1 question waits for you
    *[other] { $count } questions wait for you
 }
+
+# t-1797364488373052 (fork): an agent's tab.
+layout-tab-agent = { $project } - { $name }

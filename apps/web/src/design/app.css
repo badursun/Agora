@@ -231,7 +231,7 @@
      avatar and the × always stay. What gives way keeps its words for a screen reader, and `relative` keeps those words inside the tab. The × keeps its room while hidden (opacity only), so nothing moves when the pointer comes. */
   .tab-strip .pane-tab { position: relative; max-width: none; }
   .tab-strip .pane-tab[aria-selected='true'] { max-width: 100%; }
-  .tab-strip .pane-tab > [data-pane-name] { max-width: 10rem; }
+  .tab-strip .pane-tab > [data-pane-name] { max-width: 15rem; } /* fork: room for "Project - Agent" */
   .pane-tab:is([data-squeeze='1'], [data-squeeze='2'], [data-squeeze='3'], [data-squeeze='4'], [data-squeeze='5'], [data-squeeze='6']) > [data-agent-number],
   .pane-tab:is([data-squeeze='2'], [data-squeeze='3'], [data-squeeze='4'], [data-squeeze='5'], [data-squeeze='6']) > [data-finished-unseen],
   .pane-tab:is([data-squeeze='3'], [data-squeeze='4'], [data-squeeze='5'], [data-squeeze='6']) > [data-pane-name],
@@ -1804,4 +1804,14 @@ body:has([data-safe-mode='bar']) [data-safe-mode='float'] { display: none; }
   --inputs-surface: var(--surface-1); --inputs-text: var(--text); --inputs-line: var(--border);
   --buttons-surface: var(--surface-2); --buttons-text: var(--text); --buttons-line: var(--border);
   --code-blocks-surface: var(--surface-1); --code-blocks-text: var(--text); --code-blocks-line: var(--border);
+}
+
+/* t-1797364488373052 (fork): an agent's one mark (AgentGlyph.tsx): the state's ring around the avatar, the number as a count on its corner. */
+.agent-glyph { position: relative; display: inline-flex; flex: none; }
+.agent-glyph--s .state-ring { width: 1.625rem; height: 1.625rem; }
+.agent-glyph__no {
+  position: absolute; inset-block-start: -0.3rem; inset-inline-end: -0.45rem; min-width: 1.125rem; height: 1.125rem; padding-inline: 0.25rem;
+  display: grid; place-items: center; border-radius: var(--radius-full); border: 1px solid var(--border);
+  background: var(--surface-raised, var(--surface-1)); color: var(--text); font-size: 0.75rem; font-weight: 600; line-height: 1;
+  font-variant-numeric: tabular-nums; pointer-events: none;
 }

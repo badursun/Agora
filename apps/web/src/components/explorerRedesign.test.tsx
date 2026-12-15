@@ -201,13 +201,14 @@ describe('pane tabs and bars', () => {
   it('names each agent tab with its avatar and its whole name, in its tooltip too', () => {
     act(() => root.render(<Harness ws={split} />));
     const tab = host.querySelector<HTMLElement>('#tab-p-a1') as HTMLElement;
-    expect(tab.firstElementChild?.classList.contains('kit-avatar')).toBe(true);
-    expect(tab.querySelector('[data-pane-name]')?.textContent).toBe('claude · amber');
+    // t-1797364488373052 (fork): the agent's one mark leads, and the name says its project first.
+    expect(tab.firstElementChild?.classList.contains('agent-glyph')).toBe(true);
+    expect(tab.querySelector('[data-pane-name]')?.textContent).toBe('proj - claude · amber');
     // t-3963: the kind leaves with its " · " (app.css `.pane-name`), never as "c.. · amber"; the colour word is a part of its own.
-    expect(tab.querySelector('[data-pane-name] .pane-name__front')?.textContent).toBe('claude · ');
+    expect(tab.querySelector('[data-pane-name] .pane-name__front')?.textContent).toBe('proj - claude · ');
     expect(tab.querySelector('[data-pane-name] .pane-name__last')?.textContent).toBe('amber');
-    expect(tab.title).toBe('claude · amber');
-    expect(tab.querySelector('.kit-mark')).not.toBeNull();
+    expect(tab.title).toBe('proj - claude · amber');
+    expect(tab.querySelector('.state-ring')).not.toBeNull();
     // The bar is measured on its own (app.css `.pane-bar`). t-3977: split and maximize are in ⋯, not the bar; the bar's tools are the
     // agent's views (one segmented control, the one shown pressed) and ⋯.
     const bar = tab.closest('.pane-bar') as HTMLElement;
@@ -230,8 +231,8 @@ describe('pane tabs and bars', () => {
         {...barePanels(hiddenFleet, (c) => <p>{c.agent?.name}</p>)} welcome={null} />
     </div>));
     const tab = host.querySelector<HTMLElement>('#tab-p-hidden')!;
-    expect(tab.title).toBe('clau\\u{3164}de\\u{202e} · teal\\u{e000}');
-    expect(tab.querySelector('[data-pane-name]')?.textContent).toBe('clau\\u{3164}de\\u{202e} · teal\\u{e000}');
+    expect(tab.title).toBe('proj - clau\\u{3164}de\\u{202e} · teal\\u{e000}');
+    expect(tab.querySelector('[data-pane-name]')?.textContent).toBe('proj - clau\\u{3164}de\\u{202e} · teal\\u{e000}');
   });
 
   it('verifies pane labels across format, control, and supplementary private-use characters', () => {
@@ -244,8 +245,8 @@ describe('pane tabs and bars', () => {
           {...barePanels(hiddenFleet, (c) => <p>{c.agent?.name}</p>)} welcome={null} />
       </div>));
       const tab = host.querySelector<HTMLElement>('#tab-p-edge')!;
-      expect(tab.title).toBe(`co${escaped}dex · teal`);
-      expect(tab.querySelector('[data-pane-name]')?.textContent).toBe(`co${escaped}dex · teal`);
+      expect(tab.title).toBe(`proj - co${escaped}dex · teal`);
+      expect(tab.querySelector('[data-pane-name]')?.textContent).toBe(`proj - co${escaped}dex · teal`);
     }
   });
 

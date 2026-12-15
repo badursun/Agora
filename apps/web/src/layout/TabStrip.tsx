@@ -9,6 +9,25 @@ import { squeezeLevel, stripOverflow, tabSignal } from './overflow';
 // `word`: the state's own words where they differ from its name (an agent stopped with its machine, `shownState`).
 export interface StripTab { id: string; label: string; active: boolean; state?: UiState; word?: string; failed?: boolean }
 
+/** t-1797364488373052 (fork): brings the tab `id` whole into view by scrolling the strip alone. `scrollIntoView` also scrolled every
+ *  ancestor that can scroll, the panes' own boxes with `overflow: hidden` included, so after a few tabs the whole tab area slid sideways
+ *  and stayed there. */
+export function reveal(strip: HTMLElement, id: string | undefined): void {
+  const tab = id ? document.getElementById(`tab-${id}`) : null;
+  if (!tab || !strip.contains(tab)) return;
+  const box = strip.getBoundingClientRect();
+  const r = tab.getBoundingClientRect();
+  if (r.left < box.left) strip.scrollLeft -= box.left - r.left;
+  else if (r.right > box.right) {
+    strip.scrollLeft += Math.min(r.right - box.right, r.left - box.left);
+    // A tab only partly in view is not drawn (`data-cut`), so the row would start with a gap: it starts at the next whole tab instead,
+    // and the room left over is after the last tab, where the row ends anyway.
+    const start = strip.getBoundingClientRect().left;
+    const first = [...strip.children].map((c) => c.getBoundingClientRect()).find((c) => c.right > start + 1);
+    if (first && first.left < start - 1) strip.scrollLeft += first.right - start;
+  }
+}
+
 // The tab row of a group. When the tabs are wider than the space they scroll sideways, the edge that has more fades, the tab in front is
 // always brought into view, and a "more" menu lists the tabs that are cut off so none is out of reach (also on a touch screen). The tabs
 // themselves (drag, close, keys) are the caller's; this only owns the strip around them.
@@ -53,11 +72,11 @@ export function TabStrip({ tabs, onPick, children, trailing }: { tabs: readonly 
     const el = strip.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     // A strip that got narrower keeps the tab in front in view, so the others (cut off, drawn in the "more" menu) are what leave.
-    const ro = new ResizeObserver(() => { measure(); document.getElementById(`tab-${frontRef.current}`)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }); });
+    const ro = new ResizeObserver(() => { measure(); reveal(el, frontRef.current); });
     ro.observe(el);
     return () => ro.disconnect();
   }, [measure]);
-  useEffect(() => { if (front) document.getElementById(`tab-${front}`)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }); }, [front, tabs.length]);
+  useEffect(() => { if (strip.current) reveal(strip.current, front); }, [front, tabs.length]);
 
   // The menu lists the tabs that are cut off, each with its state (a mark and in words), so one that needs you is never out of reach unseen.
   const hidden = (): MenuItem[] => tabs.filter((x) => hiddenIds.includes(x.id)).map((x) => ({
