@@ -314,8 +314,9 @@ impl KeptSession {
 /// put back is never more than a window could have been shown, and a write stays small. A larger report is not kept, and the one before
 /// it is dropped, as it was replaced (as on the hub).
 const MAX_KEPT_REPORT: usize = 64 * 1024;
-/// A kept session file larger than this (three reports and the always answers, ADR-0101) is not read.
-const MAX_KEPT_BYTES: u64 = 3 * MAX_KEPT_REPORT as u64 + 64 + MAX_KEPT_ALWAYS as u64 * 1024;
+/// A kept session file larger than this (three reports, the always answers, and the framing the file adds around each of them, about
+/// 7 bytes a part: 256 is room for the 19 parts, ADR-0101, F2744) is not read.
+const MAX_KEPT_BYTES: u64 = 3 * MAX_KEPT_REPORT as u64 + 256 + MAX_KEPT_ALWAYS as u64 * 1024;
 
 /// The file a kept session of `agent` is written to, in the ledger's folder; `None` for an id that is not a plain node-made id.
 fn kept_file(dir: &Path, agent: &str) -> Option<PathBuf> {
@@ -2859,6 +2860,82 @@ mod tests {
             9,
         );
         assert!(l.kept_session("agent-1").always.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// F2744: a kept session file is never refused by the reader's own size bound while every part of it is within what is kept: the
+    /// three reports at their largest and the sixteen always answers at theirs, with the framing the file adds around each.
+    #[test]
+    fn a_kept_session_of_the_largest_parts_is_read_back() {
+        use prost::Message;
+        let dir = temp("kept-largest");
+        let l = Ledger::open(&dir, 1).unwrap();
+        // Strings grown one byte at a time until the message is exactly as large as is kept.
+        let fill = |max: usize, make: &dyn Fn(String) -> usize| {
+            let mut n = 0;
+            while make("a".repeat(n)) < max {
+                n += 1;
+            }
+            "a".repeat(n)
+        };
+        let options = |pad: String| v1::AgentSessionOptions {
+            agent_id: "agent-1".into(),
+            current_mode: pad,
+            ..Default::default()
+        };
+        let config = |pad: String| v1::AgentSessionConfig {
+            agent_id: "agent-1".into(),
+            options: vec![v1::SessionConfigOption {
+                description: pad,
+                ..Default::default()
+            }],
+        };
+        let commands = |pad: String| v1::AgentCommands {
+            agent_id: "agent-1".into(),
+            commands: vec![v1::AgentCommand {
+                description: pad,
+                ..Default::default()
+            }],
+        };
+        let always = |i: usize, pad: String| v1::AgentAlwaysAllowed {
+            agent_id: "agent-1".into(),
+            approval_id: format!("ap-{i:02}"),
+            action: pad,
+            ..Default::default()
+        };
+        let o = options(fill(MAX_KEPT_REPORT, &|p| options(p).encoded_len()));
+        let c = config(fill(MAX_KEPT_REPORT, &|p| config(p).encoded_len()));
+        let m = commands(fill(MAX_KEPT_REPORT, &|p| commands(p).encoded_len()));
+        let a = fill(1024, &|p| always(0, p).encoded_len());
+        assert_eq!(
+            o.encoded_len(),
+            MAX_KEPT_REPORT,
+            "control: as large as is kept"
+        );
+        l.observe(&started("agent-1", "/wt/a", ""), 2);
+        l.observe(&Body::AgentSessionOptions(o), 3);
+        l.observe(&Body::AgentSessionConfig(c), 3);
+        l.observe(&Body::AgentCommands(m), 3);
+        for i in 0..MAX_KEPT_ALWAYS {
+            l.observe(&Body::AgentAlwaysAllowed(always(i, a.clone())), 4);
+        }
+        let kept_here = l.kept_session("agent-1");
+        assert!(
+            kept_here.options.is_some()
+                && kept_here.config.is_some()
+                && kept_here.commands.is_some()
+        );
+        assert_eq!(kept_here.always.len(), MAX_KEPT_ALWAYS);
+        l.flush_all().unwrap();
+        let file = dir.join(LEDGER_DIR).join("kept-agent-1.pb");
+        let size = std::fs::metadata(&file).unwrap().len();
+        let again = Ledger::open(&dir, 5).unwrap();
+        let back = again.kept_session("agent-1");
+        assert_eq!(
+            back,
+            kept_here,
+            "a kept session of the largest parts was not read back: the file is {size} bytes, the reader's bound is {MAX_KEPT_BYTES}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
