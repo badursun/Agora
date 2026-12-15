@@ -1169,7 +1169,7 @@ impl Pairing {
     // ---- a browser signing in (section 6) ----
 
     /// A browser asks to sign in. Not behind the switch (that is for machines); behind the limits, checked before anything is made or
-    /// anyone is told: a key that is locked out or over its rates, the 4 pending requests of the hub and 2 of one address key are
+    /// anyone is told: a key that is locked out or over its rates, the 3 pending requests of the hub and 1 of one address key are
     /// refused with `pair.limit` and touch no request that is waiting. `name` is what the owner's card says ("Chrome on Mac"): bounded
     /// text with no control or hidden character, written by the page, never trusted.
     pub fn browser_request(
@@ -2891,6 +2891,10 @@ mod browser_tests {
         );
         p.approve_as(4_000, &c.pair_id, false, "ersin").unwrap();
         assert_eq!(
+            p.approve_as(5_000, &c.pair_id, false, "another-owner"),
+            Err(Refusal::State("approved"))
+        );
+        assert_eq!(
             p.browser_poll(6_000, ip(1), &c.pair_id, &c.poll_token),
             Ok(BrowserState::Approved {
                 approver: "ersin".to_string()
@@ -3049,9 +3053,10 @@ mod browser_tests {
         assert!(p.cards(1_000 + BROWSER_MS + 6_000).0.is_empty());
         // Approving after the time is refused.
         let c = ask(&mut p, 500_000, 2);
-        assert!(p
-            .approve_as(500_000 + BROWSER_MS, &c.pair_id, false, "")
-            .is_err());
+        assert_eq!(
+            p.approve_as(c.expires_ms, &c.pair_id, false, ""),
+            Err(Refusal::Expired)
+        );
     }
 
     #[test]
@@ -3060,7 +3065,7 @@ mod browser_tests {
         let c = ask(&mut p, 1_000, 1);
         p.approve_as(2_000, &c.pair_id, false, "").unwrap();
         assert_eq!(
-            p.browser_poll(1_000 + BROWSER_MS + 3_000, ip(1), &c.pair_id, &c.poll_token),
+            p.browser_poll(c.expires_ms, ip(1), &c.pair_id, &c.poll_token),
             Ok(BrowserState::Expired)
         );
     }

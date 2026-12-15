@@ -159,7 +159,9 @@ address only, never against the window's 5, so a host cannot close the owner's w
 - **The poll token is the capability.** The hub makes it with the system CSPRNG, at least **256 bits**, and returns it **once**, in the response that
   creates the request, together with the number. The page keeps it in memory only (not in a URL, not in `localStorage`, not in a log, never in
   the card) and sends it in a request header on each poll. The hub stores only its SHA-256 and compares in constant time. It lives as long as the
-  request (3 minutes at most) and is void on approve, deny, cancel, expiry, the switch closing and a hub restart. Pairing for a browser is only
+  request (3 minutes at most). Approval alone leaves the token usable until the deadline. The first terminal poll answer consumes
+  it. After denial or expiry it can only retrieve the outcome while the record is kept. Cancellation and hub restart discard it.
+  Pairing for a browser is only
   accepted over TLS or from loopback (`pair.insecure_transport` otherwise), because the session is returned to the poll that proves the token.
   The hub's front listener is TLS for every non-loopback peer, and a reverse proxy that ends TLS (`tailscale serve`, a tunnel) reaches it from
   loopback, so this check has nothing to refuse in `agora-hub` and is not coded there; an embedder that serves the routes over plain HTTP on
@@ -174,14 +176,13 @@ address only, never against the window's 5, so a host cannot close the owner's w
   minutes**, and for the whole hub to **10 a minute and 60 in 10 minutes**, counted when a request is **attempted**, before anything is allocated or
   anyone is notified. Polling is limited to one poll per 2 seconds per token, 60 a minute per address key and 300 a minute for the hub; a poll over
   the rate gets `pair.limit` and does not extend anything.
-- **Notices are coalesced.** The pending requests are state the owner's windows read as one list (at most 4 cards, each shown once). A push
+- **Notices are coalesced.** The pending requests are state the owner's windows read as one list (each card shown once). A push
   notification (ADR-0051) for a request (a machine's, and a browser's once that path is built) is sent at most **once a minute for the hub**;
   requests that arrive during the cooldown are counted into the next one ("3 requests to join your Agora are waiting"), and window updates are batched to at most one a second. The trace "one
   legitimate request, then 10,000 attempts to replace it from the same address" therefore produces: the legitimate request still pending, at
   most 3 admissions a minute from that address (the rest refused before any state), and at most one notice a minute, not 10,001.
-- Accepted: a flood from many addresses can fill the 4 pending slots (bounded by the rates above) and make a real request get `pair.limit` for up to
-  3 minutes; it cannot cancel or replace anyone's request, cannot produce more than one notice a minute, and is visible to the owner, who can close
-  the switch. Browser sign-in works only for an owner who is signed in somewhere to approve it; a hub with no signed-in window shows "ask the owner".
+- Accepted: a flood from many addresses can fill the 3 browser slots (bounded by the rates above) and make a real request get `pair.limit` for up to
+  3 minutes; it cannot cancel or replace anyone's request, cannot produce more than one notice a minute, and is visible to the owner, who can deny the pending requests. Browser sign-in works only for an owner who is signed in somewhere to approve it; a hub with no signed-in window shows "ask the owner".
 - On approval the hub makes a session for the polling browser: the poll that presents the token receives the session **once**, and the token is
   void from then. Anything else about sessions is as today (ADR-0049, #450). **The session is a bearer token, not a cookie** (amended 2026-12-15,
   ADR-0067 Amendment A5.1: the window has kept a bearer since ADR-0049): it is sent in the response header `x-agora-session` of that one poll,
@@ -436,8 +437,9 @@ Web: `apps/web/src/net/pairing.ts` (pure: the notices, the state, the rules), `u
   the session in `x-agora-session`. Differences from literal proto3 JSON, none of them a schema change: `pairId` is hex (as the window
   keeps ids) and `expiresMs` is a number.
 - **Errors** are `{"error": "<stable code>"}`: `pair.limit` (429, `Retry-After`), `pair.unknown` (404: a wrong token, an unknown or
-  already collected id, a bad id and a locked-out address look the same), `protocol.invalid_message` (400, a name that is not bounded
-  text: 1 to 64 bytes, no control, bidirectional or zero-width character), and 404 with no body for a hub that does not pair.
+  already collected id, and a bad id look the same), `protocol.invalid_message` (400, a name that is not bounded text: 1 to 64 bytes,
+  no control, bidirectional or zero-width character), and 404 with no body for a hub that does not pair. A locked-out address
+  receives `pair.limit`.
 - **Not behind the switch** (section 2). Admission is checked first: an address locked out, over 3 a minute or 20 in 10 minutes, the hub's
   3 pending (a refused request makes no card and no notice and tells when room appears) and the address's 1 pending. A request is kept
   3 minutes, plus 30 seconds so a late poll still hears how it ended, then forgotten.

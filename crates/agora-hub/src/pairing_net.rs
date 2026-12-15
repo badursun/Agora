@@ -572,7 +572,7 @@ pub fn owner_command(
         Some(C::PairStatus(_)) => Ok((pairing.with(status), String::new())),
         Some(C::PairApprove(a)) => {
             let node = pairing.with(|p| {
-                p.tick(now);
+                p.tick(mono());
                 p.pending_node_id(&a.pair_id).map(str::to_string)
             });
             // A node id that belongs to another machine is refused unless the owner says "replace"; the request stays pending.
@@ -585,7 +585,10 @@ pub fn owner_command(
                 Err(_) => Err(Error::new(ErrorCode::Internal)),
                 Ok(true) => Err(Refusal::State("name_in_use").to_error()),
                 Ok(false) => pairing
-                    .with(|p| p.approve_as(now, &a.pair_id, a.replace, &who.user))
+                    .with(|p| {
+                        // Check the deadline when the decision acquires the pairing state.
+                        p.approve_as(mono(), &a.pair_id, a.replace, &who.user)
+                    })
                     .map(|()| (empty(), node_name))
                     .map_err(|r| r.to_error()),
             }
@@ -595,7 +598,7 @@ pub fn owner_command(
                 .with(|p| p.pending_node_id(&d.pair_id).map(str::to_string))
                 .unwrap_or_default();
             pairing
-                .with(|p| p.deny(now, &d.pair_id))
+                .with(|p| p.deny(mono(), &d.pair_id))
                 .map(|()| (empty(), node))
                 .map_err(|r| r.to_error())
         }
@@ -714,7 +717,6 @@ pub fn browser_pair(
         return Reply::status(404);
     }
     report_rates(hub);
-    let now = mono();
     // The address of the client as the hub works it out (a trusted proxy's header, or the peer); unknown is one shared key, so a
     // proxy that tells nothing can hold one request at a time, not many.
     let addr = client
@@ -749,7 +751,7 @@ pub fn browser_pair(
             .unwrap_or_default()
     };
     match op {
-        Op::Ask { name } => match pairing.with(|p| p.browser_request(now, addr, name)) {
+        Op::Ask { name } => match pairing.with(|p| p.browser_request(mono(), addr, name)) {
             Ok(c) => {
                 audit(
                     hub,
@@ -775,7 +777,8 @@ pub fn browser_pair(
             Err(r) => refused(r),
         },
         Op::Poll { id, token } => {
-            match pairing.with(|p| p.browser_poll(now, addr, &hex_id(id), token)) {
+            let id = hex_id(id);
+            match pairing.with(|p| p.browser_poll(mono(), addr, &id, token)) {
                 Ok(BrowserState::Pending { expires_ms }) => Reply {
                     status: 200,
                     body: serde_json::json!({ "pending": true, "expiresMs": to_wall(expires_ms) })
@@ -828,7 +831,8 @@ pub fn browser_pair(
             }
         }
         Op::Cancel { id, token } => {
-            match pairing.with(|p| p.browser_cancel(now, addr, &hex_id(id), token)) {
+            let id = hex_id(id);
+            match pairing.with(|p| p.browser_cancel(mono(), addr, &id, token)) {
                 Ok(()) => {
                     pairing.wake();
                     Reply {
