@@ -203,6 +203,11 @@ pub(super) fn task_dispatch_claiming(
     };
     // ADR-0147 Amendment C point 2: the agent now runs a dispatched task (forgotten when the task is given back or ends for it).
     dispatches.claimed(&given.agent, &given.task_id, given.shared);
+    if let Some(run) = run {
+        dispatches
+            .progress
+            .record(&id, run, &given.task_id, false, Instant::now());
+    }
     let (delivered, sent) = if let Some(token) = token {
         // Decided now, after the claim (which may have waited for the hub), from its live screen read now (never the paced
         // detection's last result): a turn that began meanwhile, or a screen no rule names, gets the prompt held, not pasted over it.

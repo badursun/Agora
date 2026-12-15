@@ -35,6 +35,8 @@ the same entries when you search from elsewhere in the window.
   folders, whether those agents may act without asking, the limits and 1 to 30 days), "Stop letting agents start agents in {project}"
   and "Stop the agents started by agents in {project}", each with a confirm; only for a machine that keeps such permissions. Team ›
   "What the leader may do" lists those machines, each a link to its card. Screens: `screens/start-grant-*.png`.
+  The node policy file also accepts `mesh.stop_progress = agent-1, agent-3` for selected local agent IDs.
+  It defaults to `off` and takes effect at node startup. See [task reminders](../manual/mesh.md).
 - **Agents:** installed kinds, integration level per kind, default mode (terminal or chat), registry sources. In the web window today:
   This device → Agents (`#/device/agents`) shows, for one machine at a time, the agents it can start as a grid of cards (installed first,
   under "On this machine" with their count; the public list's agents it can start but nobody tried in Agora, folded under "Not tried in

@@ -46,6 +46,8 @@ pub enum Say {
     Context,
     /// Block the stop with [`line`] as its reason.
     Block,
+    /// Separate private report result, never a mail delivery or a background wake.
+    Progress,
 }
 
 impl Say {
@@ -54,6 +56,7 @@ impl Say {
         match self {
             Self::Context => "context",
             Self::Block => "block",
+            Self::Progress => "progress",
         }
     }
 

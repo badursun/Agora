@@ -949,13 +949,37 @@ impl crate::mesh_server::StateReports for HookReports {
                         .hook_mail(agent, *run, seen, now, now_ms(), commit)
                 })
         };
-        let blocks =
+        // Mail wins. A task reminder belongs only to a synchronous Stop on a selected run.
+        let progress = |commit: bool, eligible: bool| {
+            let Some(((Some(run), seen), mesh)) = judged.as_ref().zip(mesh.as_deref()) else {
+                return false;
+            };
+            ask.event == "Stop"
+                && seen.role == crate::hook_mail::Role::Stop
+                && mesh.dispatches().progress.block(
+                    agent,
+                    *run,
+                    eligible && seen.quiet && !seen.stop_hook_active && seen.direct == 0,
+                    now,
+                    commit,
+                )
+        };
+        let mail_blocks =
             in_time() && ask_rule(false).is_some_and(|v| v.say == crate::hook_mail::Say::Block);
+        let remind = !mail_blocks && in_time() && progress(false, true);
+        let blocks = mail_blocks || remind;
         let report = crate::supervisor::HookReport {
             state: if blocks { "working" } else { report.state },
             ..*report
         };
         self.accept_report(agent, &report, now)?;
+        if !mail_blocks && in_time() && progress(true, remind) {
+            return Ok(Some(crate::hook_mail::Verdict {
+                say: crate::hook_mail::Say::Progress,
+                count: 0,
+                newest: 0,
+            }));
+        }
         let verdict = if in_time() { ask_rule(true) } else { None };
         // ADR-0175 decision 6 (t-6332): a verdict gives the model the fixed mail line, as context or a blocked Stop, for the items up
         // to its newest: they are `delivered` until read.

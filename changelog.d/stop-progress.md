@@ -1,0 +1,1 @@
+- You can turn on a reminder for selected terminal agents to record progress or release a claimed task before ending a turn. It is off by default (t-7218).

@@ -1985,6 +1985,9 @@ impl MeshServer {
 
     /// Give back the exact claim of a failed dispatch. Shared failures are retried on reconnection.
     pub fn give_back(&self, given: &crate::task_dispatch::Given) {
+        self.dispatches()
+            .progress
+            .forget(&given.agent, &given.task_id);
         self.dispatches().task_over(&given.agent, &given.task_id);
         if !given.shared {
             self.dispatch_release_with_anchor(&given.agent, &given.task_id, given.anchor.as_ref());
@@ -2425,6 +2428,7 @@ impl MeshServer {
 
     /// ADR-0156 slice 3 (agora-ac P2): the fixed notice to the agent a transfer took a task from.
     pub(crate) fn notify_task_moved(&self, to: &AgentId, task: &str, now_ms: u64) {
+        self.dispatches.progress.forget(to, task);
         self.mesh
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -2591,6 +2595,7 @@ impl MeshServer {
 
     /// ADR-0156 slice 3 (t-3205 S6): the fixed notice to the agent the owner took a task back from.
     pub(crate) fn notify_task_taken_back(&self, to: &AgentId, task: &str, now_ms: u64) {
+        self.dispatches.progress.forget(to, task);
         self.mesh
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -3086,6 +3091,7 @@ impl MeshServer {
     /// never a mesh-typed prompt): every `inbox_wait` its connections have open ends at once, with what its inbox holds (`[]` when
     /// nothing), so the agent's turn ends and it reads what the person wrote (the maintainer's decision, 2026-11-27).
     pub fn person_input(&self, agent: &AgentId) {
+        self.dispatches.progress.person_input(agent);
         if let Some(a) = self
             .agents
             .lock()

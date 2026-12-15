@@ -1717,3 +1717,5 @@ cli-flow-failed = { $file } politika dosyası okunamadı veya güncellenemedi: {
 cli-flow-changed = Komut çalışırken { $file } politika dosyası değişti. Dosyayı kontrol edip komutu tekrar çalıştırın.
 
 doctor-session-mismatch = { $detail } · Bir bildirim farklı bir konuşma belirtti. Kayıtlı konuşma değişmedi. Başka bir konuşma seçmek için ajan başlatırken önceki konuşmalar arasından seçim yapın.
+
+cli-stop-progress = Durmadan önce üstlendiğin görevin ilerlemesini task_checkpoint ile kaydet veya görevi task_release ile bırak.

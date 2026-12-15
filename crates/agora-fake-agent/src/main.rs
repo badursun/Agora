@@ -168,9 +168,18 @@ fn main() -> ExitCode {
             Err(_) => ExitCode::from(1),
         };
     }
+    let mut codex_hooks = String::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--script" => path = args.next(),
+            // The node gives Codex one TOML assignment per event. Its command groups have the same shape as Claude's.
+            "-c" => {
+                let Some(entry) = args.next().filter(|s| s.starts_with("hooks.")) else {
+                    return ExitCode::from(2);
+                };
+                codex_hooks.push_str(&entry);
+                codex_hooks.push('\n');
+            }
             // ADR-0118: a hooks settings file, as Claude Code takes one (`[hooks] flag`); frames with `hook` run its commands.
             "--settings" => settings = args.next(),
             // ADR-0158: read by the relay (above), which is already running.
@@ -204,6 +213,7 @@ fn main() -> ExitCode {
     let hooks: serde_json::Value = settings
         .and_then(|f| std::fs::read_to_string(f).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
+        .or_else(|| toml::from_str(&codex_hooks).ok())
         .unwrap_or_default();
     let report = |frame: &agora_fake_agent::Frame| {
         if let (Some(program), Some(state)) = (&reporter, &frame.report) {
@@ -333,7 +343,12 @@ fn main() -> ExitCode {
                     // so a test sees what the hook said.
                     if let Ok(out) = child.wait_with_output() {
                         let text = String::from_utf8_lossy(&out.stdout);
-                        let said = format!("HOOK[{event}]:{}", text.lines().next().unwrap_or(""));
+                        let line = text.lines().next().unwrap_or("");
+                        let said = if codex_hooks.is_empty() {
+                            format!("HOOK[{event}]:{line}")
+                        } else {
+                            format!("HOOK[{event}]:{}:{line}", out.status.code().unwrap_or(-1))
+                        };
                         print!("{said}\r\n");
                         let _ = io::stdout().flush();
                         if let Some(log) = std::env::var_os("AGORA_FAKE_HOOK_LOG") {

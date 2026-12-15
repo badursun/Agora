@@ -10,6 +10,8 @@ pub const POLICY_FILE: &str = "policy";
 pub struct Policy {
     /// Messages may cross to and from agents on other nodes (`mesh.remote`, default true; ADR-0031).
     pub mesh_remote: bool,
+    /// Exact local agent ids whose Stop hook may ask for a task checkpoint. Empty by default.
+    pub stop_progress: std::collections::BTreeSet<String>,
     /// Agents on other machines may ask this node to start helpers (`mesh.remote_helpers`, default true; ADR-0119), only while
     /// `mesh.remote` is on too. Each start still needs a person's signed decision here, or a standing grant one created.
     pub remote_helpers: bool,
@@ -246,6 +248,7 @@ impl Default for Policy {
             // ADR-0147 Amendment C point 1: off unless the owner turns it on.
             tell_idle: crate::mesh_notice::TellIdle::Off,
             mesh_standby: true,
+            stop_progress: Default::default(),
             wake_terminal: crate::mesh_notice::WakeTerminal::Leader,
             wake_resume: crate::mesh_notice::WakeTerminal::Leader,
             signed_commands: crate::grants::SignedCommands::default(),
@@ -561,6 +564,22 @@ pub fn policy_of(text: &str) -> Policy {
                 },
                 // ADR-0167 Amendment A: anything but off, leader or any turns it off (a typo never widens) and is a line not
                 // understood.
+                "mesh.stop_progress" => {
+                    let ids = unquote(v);
+                    p.stop_progress.clear();
+                    if ids != "off" {
+                        for id in ids.split(',').map(str::trim) {
+                            if !id.strip_prefix("agent-").is_some_and(|s| {
+                                !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+                            }) {
+                                p.stop_progress.clear();
+                                p.problems.push(line.chars().take(80).collect());
+                                break;
+                            }
+                            p.stop_progress.insert(id.to_owned());
+                        }
+                    }
+                }
                 "mesh.wake_terminal" => match crate::mesh_notice::WakeTerminal::parse(unquote(v)) {
                     Some(w) => p.wake_terminal = w,
                     None => {
@@ -1175,5 +1194,24 @@ mod resume_default_tests {
         .resume;
         assert!(none.kinds_set);
         assert!(!none.covers_or_default("wrongstack-acp", dir, &structured()));
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::policy_of;
+    #[test]
+    fn only_explicit_local_agents_get_stop_reminders() {
+        for value in ["", "off", "*", "agent-1, all", "other/agent-1"] {
+            assert!(policy_of(&format!("mesh.stop_progress = {value}"))
+                .stop_progress
+                .is_empty());
+        }
+        assert_eq!(
+            policy_of("mesh.stop_progress = agent-1, agent-23")
+                .stop_progress
+                .len(),
+            2
+        );
     }
 }

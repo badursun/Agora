@@ -957,6 +957,14 @@ its own to that socket, and the node answers it and closes the connection:
   blocked only after a turn of it ended and while its terminal had no input for 120 s; the line during a turn is not held. Only a kind
   given the mesh tools (`[mcp]`) is told. The node writes each line it gave to `<data>/mesh-notices.log` (`hook_context`,
   `hook_block`). A report without `event` (an older command) is answered as before.
+- t-7218, task progress. At startup `mesh.stop_progress = agent-1, agent-3` selects exact local IDs (default `off`).
+  Only a synchronous `Stop` with the stop role may return the private report result `{"accepted":true,"progress":true}`.
+  The command prints a localized block reason and exits 0 before standby. No task text or mail receipt is involved.
+  The node observes successful claims, dispatches and checkpoints for the run, keeping up to 128 tasks in memory.
+  A task without a checkpoint in the last five minutes can cause one reminder per run per five minutes across all tasks.
+  A person’s input, an active retry, or a mail block takes precedence. The next Stop passes the progress check unconditionally.
+  The node forgets tasks on observed completion, release, handoff or withdrawal. A change elsewhere that the node has
+  yet to observe can leave a stale reminder. The check never contacts the board or reads the checkout.
 - t-6331, standing by in the `Stop` hook (ADR-0175 decision 1, third bullet): a `Stop` line may also carry `"stand_s": N`
   (`agora agent report --stand N`, written by the node for a kind with `[hooks] stand`, `docs/specs/agent-manifest.md`). The node then holds the connection, on its own thread, for at most
   min(N, 1800) − 10 seconds, counted from the connection's start (less than 20 s: answered at once, `stood` `short`). A line with

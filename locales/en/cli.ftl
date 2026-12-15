@@ -1749,3 +1749,5 @@ cli-flow-failed = Could not read or update the policy file { $file }: { $reason 
 cli-flow-changed = The policy file { $file } changed while this command was running. Check the file and run the command again.
 
 doctor-session-mismatch = { $detail } · A report named a different conversation. The saved conversation is unchanged. To choose another, use Continue one when starting an agent.
+
+cli-stop-progress = Before stopping, record progress on your claimed task with task_checkpoint or release it with task_release.

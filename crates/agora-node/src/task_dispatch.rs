@@ -161,7 +161,12 @@ struct State {
 
 /// The node's dispatches that have not reached their agent yet.
 #[derive(Default)]
-pub struct Dispatches(Mutex<State>);
+pub struct Dispatches {
+    state: Mutex<State>,
+    pub(crate) progress: progress::Progress,
+}
+
+mod progress;
 
 fn queue_full() -> Error {
     Error::new(ErrorCode::AgentQueueFull).with("limit", MAX_HELD as i64)
@@ -169,7 +174,7 @@ fn queue_full() -> Error {
 
 impl Dispatches {
     fn st(&self) -> std::sync::MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// ADR-0147 Amendment C point 2: a dispatch claimed task `task_id` (of the hub's shared board when `shared`) for `agent`.

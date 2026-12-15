@@ -657,6 +657,58 @@ pub(super) fn route(
     mesh: &Arc<Mutex<Mesh>>,
     links: &Links<'_>,
 ) -> Step {
+    let step = route_inner(text, s, mesh, links);
+    let agent = s.conn.agent();
+    let progress = &links.dispatches.progress;
+    // Both boards answer these tools synchronously. Observe only a successful reply on the bound connection.
+    if progress.enabled(agent) {
+        if let (Some(run), Step::Reply(Message::Response { result, .. })) =
+            (s.github_reporting_run, &step)
+        {
+            if result["isError"] == false {
+                if let Some(task) = task_end_call(text) {
+                    progress.forget(agent, &task);
+                } else if let Some((task, checkpoint)) = progress_call(text, result) {
+                    progress.record(agent, run, &task, checkpoint, Instant::now());
+                }
+            }
+        }
+    }
+    step
+}
+
+fn progress_call(text: &str, result: &Value) -> Option<(String, bool)> {
+    if !text.contains("task_") {
+        return None;
+    }
+    let Message::Request { method, params, .. } = agora_protocol::jsonrpc::parse_line(text).ok()?
+    else {
+        return None;
+    };
+    if method != "tools/call" {
+        return None;
+    }
+    let name = params["name"].as_str()?;
+    match name {
+        "task_claim" | "task_checkpoint" => Some((
+            params["arguments"]["task_id"].as_str()?.to_owned(),
+            name == "task_checkpoint",
+        )),
+        "task_take_next" => {
+            let reply: Value = serde_json::from_str(result["content"][0]["text"].as_str()?).ok()?;
+            (reply["outcome"] == "claimed")
+                .then_some((reply["task"]["task_id"].as_str()?.to_owned(), false))
+        }
+        _ => None,
+    }
+}
+
+fn route_inner(
+    text: &str,
+    s: &mut Session<'_>,
+    mesh: &Arc<Mutex<Mesh>>,
+    links: &Links<'_>,
+) -> Step {
     let (remote, allowed, shares) = (links.remote, links.allowed, links.shares);
     // ADR-0112: what the node offers now (the hub may have reconnected since the last line).
     let fleet = links.fleet.offered(allowed);
@@ -1315,8 +1367,7 @@ fn stand_reply(
         let within =
             crate::hook_mail::stand_for(ask.secs).unwrap_or(crate::hook_mail::ANSWER_WITHIN);
         let answer = report_reply_within(text, agent, peer, Some(reports), arrived, within)?;
-        let plain =
-            matches!(&answer, Message::Response { result, .. } if result.get("mail").is_none());
+        let plain = matches!(&answer, Message::Response { result, .. } if result.get("mail").is_none() && result.get("progress").is_none());
         if !plain {
             return Some(answer);
         }

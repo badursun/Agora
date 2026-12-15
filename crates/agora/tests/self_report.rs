@@ -224,6 +224,21 @@ fn rig_in(
     .unwrap();
     if !policy.is_empty() {
         std::fs::create_dir_all(home.join("data")).unwrap();
+        // A repository without a remote is identified by its root commit.
+        let mut policy = policy.to_owned();
+        if policy.contains("@PROJECT@") {
+            let root = Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .unwrap();
+            assert!(root.status.success());
+            policy = policy.replace(
+                "@PROJECT@",
+                &format!("#{}", String::from_utf8(root.stdout).unwrap().trim()),
+            );
+        }
         std::fs::write(home.join("data/policy"), policy).unwrap();
     }
     let mut rig = Rig {
@@ -562,7 +577,6 @@ fn sender(
     std::io::BufReader<agora_platform::LocalStream>,
     agora_platform::LocalStream,
 ) {
-    use std::io::{BufRead, Write};
     let script = rig.repo.join(".sender-script.toml");
     std::fs::write(&script, "[[frame]]\ntext = \"Sender\"\ndelay_ms = 120000\n").unwrap();
     let launch = serde_json::to_string(&[
@@ -588,6 +602,18 @@ fn sender(
         .expect("an agent id")
         .trim_matches(|c: char| !c.is_alphanumeric() && c != '-')
         .to_string();
+    let (r, w) = relay(rig, &id);
+    (id, r, w)
+}
+
+fn relay(
+    rig: &Rig,
+    id: &str,
+) -> (
+    std::io::BufReader<agora_platform::LocalStream>,
+    agora_platform::LocalStream,
+) {
+    use std::io::{BufRead, Write};
     let end = Instant::now() + Duration::from_secs(20);
     let w = loop {
         let found = find(&rig.home, &format!("r/{id}.sock"));
@@ -610,7 +636,7 @@ fn sender(
     let mut line = String::new();
     r.read_line(&mut line).unwrap();
     assert!(line.contains("\"result\""), "{line}");
-    (id, r, w)
+    (r, w)
 }
 
 fn send_message(
@@ -1028,5 +1054,134 @@ fn remove_agent_temps(root: &Path) {
                 todo.push((e.path(), depth + 1));
             }
         }
+    }
+}
+
+/// t-7235. A reply is not a checkpoint. Only the opted-in holder's first Stop should ask for progress.
+/// Mail standby is disabled so that an allowed Stop returns immediately, even on the retry.
+#[test]
+fn codex_stop_requests_progress_once_only_for_an_opted_in_holder() {
+    use serde_json::{json, Value};
+    use std::io::{BufRead, Write};
+
+    if !sh_on_path()
+        || !agora_platform::HOOK_COMMANDS_POSIX
+        || !agora_platform::PTY_SUPPORTED
+        || !agora_platform::LOCAL_SOCKETS_SUPPORTED
+    {
+        return;
+    }
+    for case in ["off", "checkpoint", "released", "stale"] {
+        let home =
+            std::env::temp_dir().join(format!("srep-progress-{case}-{}", std::process::id()));
+        let log = home.join("hook.log");
+        let go = home.join("go");
+        let retry = home.join("retry");
+        let hooks = format!(
+            r#"AGORA_FAKE_HOOK_LOG = {}
+[mcp]
+method = "cli_flag"
+path = ".mcp.json"
+format = "json"
+flag = ["--relay", "--mcp-config", "{{config_file}}"]
+[hooks]
+format = "codex_config_flags"
+session = "session_id"
+stand = "blocking_stop"
+stand_max_s = 60
+[[hooks.event]]
+name = "Stop"
+state = "idle"
+mail = "stop"
+"#,
+            json!(log)
+        );
+        let script = format!(
+            r#"[[frame]]
+text = "Acknowledged"
+wait_file = {}
+hook = "Stop"
+hook_input = '{{"stop_hook_active":false}}'
+[[frame]]
+text = "Retry"
+wait_file = {}
+hook = "Stop"
+hook_input = '{{"stop_hook_active":true}}'
+delay_ms = 120000
+"#,
+            json!(go),
+            json!(retry)
+        );
+        let mut policy = String::from("mesh.wake_terminal = off\n");
+        if case == "checkpoint" {
+            policy.push_str("board.local_review = @PROJECT@\n");
+        }
+        if case != "off" {
+            policy.push_str("mesh.stop_progress = agent-1\n");
+        }
+        let rig = rig_in(
+            home.clone(),
+            home.join("demo"),
+            None,
+            &policy,
+            fake_agent(),
+            &hooks,
+            &script,
+            AGORA,
+        )
+        .unwrap();
+        let (mut r, mut w) = relay(&rig, "agent-1");
+        let mut call = |id: u8, name: &str, args: Value| -> Value {
+            let request = json!({"jsonrpc":"2.0", "id":id, "method":"tools/call",
+                "params":{"name":name, "arguments":args}});
+            writeln!(w, "{request}").unwrap();
+            let mut line = String::new();
+            r.read_line(&mut line).unwrap();
+            let reply: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(reply["result"]["isError"], false, "{case} {name}: {reply}");
+            serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let task = call(1, "task_create", json!({"title":HOSTILE}));
+        call(2, "task_claim", json!({"task_id":task["task_id"]}));
+        match case {
+            "checkpoint" => {
+                call(
+                    3,
+                    "task_checkpoint",
+                    json!({"task_id":task["task_id"],"summary":"Tests ready","branch":"main"}),
+                );
+            }
+            "released" => {
+                call(
+                    3,
+                    "task_release",
+                    json!({"task_id":task["task_id"],"reason":"Reassign"}),
+                );
+            }
+            _ => {}
+        }
+        send_message(&mut r, &mut w, "#demo", "Acknowledged");
+        std::fs::write(go, "").unwrap();
+        let lines = wait_hook_lines(&log, 1);
+        let output = lines[0]
+            .strip_prefix("HOOK[Stop]:0:")
+            .expect("Stop must exit 0");
+        if case != "stale" {
+            assert!(output.is_empty(), "{case}: {output}");
+            rig.wait_state("idle");
+            continue;
+        }
+        assert!(
+            !output.is_empty(),
+            "opted-in Stop allowed a claim with no progress"
+        );
+        let block: Value = serde_json::from_str(output).unwrap();
+        assert_eq!(block["decision"], "block");
+        let reason = block["reason"].as_str().unwrap();
+        assert!(!reason.is_empty() && !reason.contains("approve"));
+        rig.wait_state("working");
+        std::fs::write(retry, "").unwrap();
+        assert_eq!(wait_hook_lines(&log, 2)[1], "HOOK[Stop]:0:");
+        rig.wait_state("idle");
     }
 }

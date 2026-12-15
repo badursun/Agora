@@ -1195,6 +1195,10 @@ fn report_reply_within(
             id,
             result: json!({"accepted": true}),
         },
+        Ok(Some(v)) if v.say == crate::hook_mail::Say::Progress => Message::Response {
+            id,
+            result: json!({"accepted": true, "progress": true}),
+        },
         Ok(Some(v)) => Message::Response {
             id,
             result: json!({"accepted": true, "mail": {"say": v.say.word(), "count": v.count}}),

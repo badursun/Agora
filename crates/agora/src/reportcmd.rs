@@ -114,6 +114,11 @@ const MAX_COUNT: u64 = 9999;
 /// read; the text is the node's fixed line.
 fn mail_output(answer: &[u8], event: &str) -> Option<String> {
     let v: Value = serde_json::from_slice(answer).ok()?;
+    if event == "Stop" && v["result"]["accepted"] == true && v["result"]["progress"] == true {
+        let catalog = agora_i18n::Catalog::for_locale(&agora_i18n::catalog::locale_from_env());
+        let reason = catalog.render(agora_i18n::key!("cli-stop-progress"), &[])?;
+        return Some(json!({"decision":"block", "reason":reason}).to_string());
+    }
     let mail = v.get("result")?.get("mail")?;
     let say = agora_node::hook_mail::Say::parse(mail.get("say")?.as_str()?)?;
     let count = mail
@@ -129,6 +134,7 @@ fn mail_output(answer: &[u8], event: &str) -> Option<String> {
             }
             json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": line}})
         }
+        agora_node::hook_mail::Say::Progress => return None,
         agora_node::hook_mail::Say::Block => json!({"decision": "block", "reason": line}),
     };
     Some(out.to_string())
@@ -499,6 +505,16 @@ mod tests {
         assert!(!stop_hook_active(br#"{"stop_hook_active":"true"}"#));
         // t-6382 F1: nothing read says nothing, and is taken as active.
         assert!(stop_hook_active(b""));
+    }
+
+    #[test]
+    fn only_a_synchronous_stop_can_print_the_local_progress_reason() {
+        let answer = br#"{"result":{"accepted":true,"progress":true,"reason":"untrusted"}}"#;
+        assert!(mail_output(answer, "PostToolUse").is_none());
+        assert!(wake_line(answer).is_none());
+        let output = mail_output(answer, "Stop").unwrap();
+        assert!(!output.contains("untrusted"));
+        assert!(output.contains("task_checkpoint") && output.contains("task_release"));
     }
 
     /// ADR-0175 decision 1: the hook output is the tool's own keys and the node's fixed line with its count, nothing else; an answer
