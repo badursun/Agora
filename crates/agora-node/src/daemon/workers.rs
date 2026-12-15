@@ -392,7 +392,10 @@ pub(super) fn mail_resume_round(
                 continue;
             }
         }
-        match crate::control::resume_agent_as(ctx, due.agent.as_str(), false, false, true) {
+        let result = notices.with_mail_resume(&due.agent, Instant::now(), || {
+            crate::control::resume_agent_as(ctx, due.agent.as_str(), false, false, true)
+        });
+        match result {
             Ok((_, fresh)) => {
                 state.tried(&due, true, now);
                 notices.resumed_for_mail(&due.agent);
@@ -1209,7 +1212,9 @@ pub(super) fn look_for_reach(
             .into_iter()
             .map(|(id, until)| (id, Phase::Dormant(until), RESUME)),
     );
-    for (id, reach) in feed.look(now, &values) {
+    // Read after sampling the broker: if the resume already finished, its AgentStarted is ahead of us.
+    let resuming = mesh.notices().resuming_for_mail(now);
+    for (id, reach) in feed.look_during_resume(now, &values, resuming.as_ref()) {
         ev.record(reach_changed(&id, reach));
     }
 }

@@ -3225,8 +3225,26 @@ fn a_task_handed_to_an_ended_agent_on_another_node_resumes_it() {
     let hub = hubside("dormant-giver");
     let addr = hub.listen("127.0.0.1:0");
     let project = agora_core::ProjectId::portable("06ab78a2-d589-4494-8a79-4d505677ef3c").unwrap();
-    // `kind`: `adapted` (an adapter agent, its mesh reached through its relay) or `once` (a terminal agent that ends by itself 1.5 s
-    // after it starts, with status 0, as a finished session does).
+    let launch = |cfg: &agora_node::daemon::NodeConfig, name: &str, folder: &Path, kind: &str| {
+        let launched = Client::connect(&cfg.socket)
+            .unwrap()
+            .call(command_request::Command::AgentLaunch(v1::AgentLaunch {
+                path: agora_node::directory::inspect(&folder.to_string_lossy(), name, false)
+                    .unwrap()
+                    .0
+                    .path,
+                project_id: project.to_string(),
+                kind: kind.into(),
+                ..Default::default()
+            }))
+            .unwrap()
+            .unwrap();
+        let Some(command_ok::Result::AgentLaunch(launched)) = launched.result else {
+            panic!("agent launch must return its ID");
+        };
+        AgentId::new(launched.agent_id)
+    };
+    // `kind`: `adapted` (an adapter agent, its mesh reached through its relay) or `once` (a terminal agent that ends by itself when its script finishes).
     let start = |name: &str, dir: PathBuf, kind: &str| {
         let manifests = dir.join("manifests");
         let folder = dir.join("repo");
@@ -3249,7 +3267,14 @@ fn a_task_handed_to_an_ended_agent_on_another_node_resumes_it() {
         )
         .unwrap();
         let script = dir.join("once-script.toml");
-        std::fs::write(&script, "[[frame]]\ntext = \"done\"\ndelay_ms = 1500\n").unwrap();
+        std::fs::write(
+            &script,
+            format!(
+                "[[frame]]\ntext='done'\nwait_file={:?}\n",
+                dir.join("finish").to_string_lossy()
+            ),
+        )
+        .unwrap();
         std::fs::write(
             manifests.join("once.toml"),
             format!(
@@ -3281,23 +3306,7 @@ fn a_task_handed_to_an_ended_agent_on_another_node_resumes_it() {
         let uplink = spawn(Arc::clone(&node.events), link).unwrap();
         node.events
             .checkout_discovered(name, &project.to_string(), &folder);
-        let launched = Client::connect(&cfg.socket)
-            .unwrap()
-            .call(command_request::Command::AgentLaunch(v1::AgentLaunch {
-                path: agora_node::directory::inspect(&folder.to_string_lossy(), name, false)
-                    .unwrap()
-                    .0
-                    .path,
-                project_id: project.to_string(),
-                kind: kind.into(),
-                ..Default::default()
-            }))
-            .unwrap()
-            .unwrap();
-        let Some(command_ok::Result::AgentLaunch(launched)) = launched.result else {
-            panic!("agent launch must return its ID");
-        };
-        let id = AgentId::new(launched.agent_id);
+        let id = launch(&cfg, name, &folder, kind);
         let conn = (kind == "adapted").then(|| {
             let mut conn = adapter_relay(&node.mesh.socket_path(&id));
             mcp(
@@ -3339,6 +3348,7 @@ fn a_task_handed_to_an_ended_agent_on_another_node_resumes_it() {
         .to_string();
     call(&mut from, "task_claim", json!({"task_id":task}));
     // The receiver's session ends by itself (its script is over): its node keeps it dormant and tells the hub `resume`.
+    std::fs::write(receiver_home.join("finish"), b"").unwrap();
     wait("the receiver dormant on its node", || {
         receiver_node.mesh.is_dormant(&receiver_id)
     });
@@ -3351,6 +3361,48 @@ fn a_task_handed_to_an_ended_agent_on_another_node_resumes_it() {
             .get(&receiver)
             .is_some_and(|a| !a.running && a.mesh_reach == "resume")
     });
+    // Keep the new run alive through the assertions. A second agent on the same node lets us observe a real
+    // reach sample while the receiver has rejoined the mesh but its process has not been put back yet.
+    std::fs::write(
+        receiver_home.join("once-script.toml"),
+        "[[frame]]\ntext='ready'\ninput=true\n",
+    )
+    .unwrap();
+    let probe = launch(
+        &cfg,
+        "dormant-receiver",
+        &receiver_home.join("repo"),
+        "once",
+    );
+    let probe_key = format!("dormant-receiver/{}", probe.as_str());
+    let mut conn = agora_platform::local_connect(&receiver_node.mesh.socket_path(&probe)).unwrap();
+    mcp(
+        &mut conn,
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-03-26"}),
+    );
+    wait("the other agent can receive mail", || {
+        hub.state
+            .hub
+            .view()
+            .0
+            .agents
+            .get(&probe_key)
+            .is_some_and(|a| a.mesh_reach == "unread")
+    });
+    let mesh = Arc::clone(&receiver_node.mesh);
+    let state = Arc::clone(&hub.state);
+    receiver_node
+        .supervisor
+        .lock()
+        .unwrap()
+        .set_spawn_hook(Arc::new(move || {
+            mesh.set_standby([probe.clone()].into_iter().collect());
+            wait("a reach sample during resume", || {
+                state.hub.view().0.agents[&probe_key].mesh_reach == "wake"
+            });
+        }));
     call(
         &mut from,
         "handoff",
@@ -3386,11 +3438,18 @@ fn a_task_handed_to_an_ended_agent_on_another_node_resumes_it() {
             .any(|f| f.path().extension().is_some_and(|ext| ext == "handoff")),
         "the handoff kept on its node"
     );
+    // The local audit can precede the hub's AgentStarted. Check ownership on the new run itself.
+    wait("the hub saw the resumed run", || {
+        hub.state.hub.view().0.agents[&receiver].running
+    });
+    let view = hub.state.hub.view().0;
+    assert!(view.agents[&receiver].running);
     assert_eq!(
-        hub.state.hub.view().0.tasks[&format!("{project}/{task}")].owner,
+        view.tasks[&format!("{project}/{task}")].owner,
         receiver,
         "still its own"
     );
+    assert!(view.agents[&receiver].carried_since.is_some());
 }
 
 /// ADR-0109 over the real hub uplink and the node's MCP and durable inbox paths.

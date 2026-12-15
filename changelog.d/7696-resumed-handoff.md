@@ -1,0 +1,1 @@
+- A task handed to an agent on another machine now stays assigned when the handoff wakes the agent (ADR-0167).

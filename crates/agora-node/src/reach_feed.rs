@@ -85,8 +85,22 @@ impl ReachFeed {
         now: Instant,
         agents: &[(AgentId, Phase, Reach)],
     ) -> Vec<(AgentId, Reach)> {
+        self.look_during_resume(now, agents, None)
+    }
+
+    /// A mail resume rejoins the broker before its process is put back and AgentStarted is recorded.
+    /// Neither a missing view nor the new run's reach may replace the old run's resume in that gap.
+    pub(crate) fn look_during_resume(
+        &mut self,
+        now: Instant,
+        agents: &[(AgentId, Phase, Reach)],
+        resuming: Option<&AgentId>,
+    ) -> Vec<(AgentId, Reach)> {
         let mut out = Vec::new();
         self.told.retain(|id, told| {
+            if Some(id) == resuming {
+                return true;
+            }
             if agents
                 .iter()
                 .any(|(a, phase, _)| a == id && *phase == told.phase)
@@ -103,6 +117,9 @@ impl ReachFeed {
             false
         });
         for (id, phase, value) in agents {
+            if Some(id) == resuming {
+                continue;
+            }
             let told = self.told.entry(id.clone()).or_insert(Told {
                 phase: *phase,
                 value: None,
@@ -240,5 +257,35 @@ mod tests {
         );
         // A running agent that ends and is not dormant: nothing (the hub cleared it at the exit).
         assert!(f.look(t0 + 7 * S, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_mail_resume_keeps_only_its_own_reach_until_the_start_or_failure() {
+        let now = Instant::now();
+        let id = a("x");
+        let dormant = Phase::Dormant(1_000);
+        for success in [true, false] {
+            let mut f = ReachFeed::new();
+            assert_eq!(
+                f.look(now, &[(id.clone(), dormant, RESUME)]),
+                [(id.clone(), RESUME)]
+            );
+            // Rejoined, no process in the view yet. A neighbour still reports its own change.
+            assert_eq!(
+                f.look_during_resume(now + S, &[(a("y"), P, WAITING)], Some(&id)),
+                [(a("y"), WAITING)]
+            );
+            if success {
+                // Even a visible process can precede its AgentStarted.
+                let visible = [(id.clone(), P, UNREAD)];
+                assert!(f
+                    .look_during_resume(now + 2 * S, &visible, Some(&id))
+                    .is_empty());
+                assert_eq!(f.look(now + 3 * S, &visible), [(id.clone(), UNREAD)]);
+            } else {
+                assert_eq!(f.look(now + 2 * S, &[]), [(id.clone(), CLEARED)]);
+                assert!(f.look(now + 3 * S, &[]).is_empty());
+            }
+        }
     }
 }

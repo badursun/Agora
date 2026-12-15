@@ -436,6 +436,8 @@ struct State {
     plan_kept: Vec<(String, u32, u64, u64)>,
     /// t-6322: agents the node resumed for mail whose next run is not seen yet: that run's notice skips Amendment C's first turn.
     for_mail: std::collections::HashSet<AgentId>,
+    /// The one mail worker is starting this agent. Keep its previous reach until the start is recorded or fails.
+    resuming: Option<(AgentId, Instant)>,
     timing: Timing,
     runs: HashMap<AgentId, PerRun>,
     /// ADR-0167: standby wakes per run and window (`None`: [`STANDBY_BUDGET`] in [`STANDBY_WINDOW`]); tests shorten it.
@@ -602,6 +604,33 @@ impl Notices {
             .max()
             .map(crate::quota_routes::level)
             .filter(|l| matches!(*l, "critical" | "exhausted"))
+    }
+
+    /// The mail worker resumes one agent at a time. Never hold the notice lock over a spawn.
+    pub(crate) fn with_mail_resume<T>(
+        &self,
+        id: &AgentId,
+        now: Instant,
+        start: impl FnOnce() -> T,
+    ) -> T {
+        struct Clear<'a>(&'a Notices);
+        impl Drop for Clear<'_> {
+            fn drop(&mut self) {
+                self.0.s().resuming = None;
+            }
+        }
+        self.s().resuming = Some((id.clone(), now));
+        let _clear = Clear(self);
+        start()
+    }
+
+    /// Bound a stuck start to one mail grace interval plus ten seconds for process startup.
+    pub(crate) fn resuming_for_mail(&self, now: Instant) -> Option<AgentId> {
+        let s = self.s();
+        let (id, since) = s.resuming.as_ref()?;
+        (now.saturating_duration_since(*since)
+            < crate::mail_resume::GRACE + Duration::from_secs(10))
+        .then(|| id.clone())
     }
 
     /// t-6322 (ADR-0167 Amendment B point 4): the node resumed `agent` for mail; its next run's first notice does not wait for a first
@@ -911,6 +940,7 @@ impl Notices {
             plan_windows: _,
             plan_kept: _,
             for_mail,
+            resuming: _,
             timing,
             runs,
             budget,
@@ -1895,6 +1925,36 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn a_panicking_mail_resume_does_not_keep_reach_deferred() {
+        let notices = on();
+        let now = Instant::now();
+        let failure = std::panic::catch_unwind(|| {
+            notices.with_mail_resume(&AgentId::new("x"), now, || panic!("spawn failed"));
+        });
+        assert!(failure.is_err());
+        assert_eq!(notices.resuming_for_mail(now), None);
+    }
+
+    #[test]
+    fn reach_is_deferred_only_until_the_resume_returns_or_times_out() {
+        let notices = on();
+        let id = AgentId::new("x");
+        let now = Instant::now();
+        let deadline = now + crate::mail_resume::GRACE + Duration::from_secs(10);
+        let result = notices.with_mail_resume(&id, now, || {
+            assert_eq!(notices.resuming_for_mail(now), Some(id.clone()));
+            assert_eq!(
+                notices.resuming_for_mail(deadline - Duration::from_millis(1)),
+                Some(id.clone())
+            );
+            assert_eq!(notices.resuming_for_mail(deadline), None);
+            Err::<(), _>("spawn failed")
+        });
+        assert_eq!(result, Err("spawn failed"));
+        assert_eq!(notices.resuming_for_mail(now), None);
     }
 
     /// t-6322 (ADR-0167 Amendment B point 4): a run the node resumed for mail gets its notice without a first turn (no person opened
