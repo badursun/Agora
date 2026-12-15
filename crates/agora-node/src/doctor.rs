@@ -1002,6 +1002,60 @@ fn shutdown_notice_check(available: Option<bool>) -> Option<Check> {
     (available == Some(false)).then(|| check("shutdown-notice-missing", Status::Warn, ""))
 }
 
+/// t-8085: a disk with less than this share of its size free is low (ten in a hundred).
+const LOW_DISK_PERCENT: u128 = 10;
+/// ...and so is one with less than this many bytes free (5 GiB), whatever its size.
+const LOW_DISK_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+
+/// `(mount, total bytes, free bytes)` of the disk that holds `folder` (its nearest existing folder when it is not made yet), as
+/// [`agora_platform::disks`] reads it; `None` where that is not read.
+pub fn disk_space_of(folder: &Path) -> Option<(String, u64, u64)> {
+    let mut at = folder;
+    while !at.exists() {
+        at = at.parent()?;
+    }
+    agora_platform::disks(&[at])
+        .ok()?
+        .into_iter()
+        .find(|d| d.holds.contains(&0))
+        .map(|d| (d.mount, d.total_bytes, d.free_bytes))
+}
+
+/// t-8085: one note (`disk-low`, detail: the folder, args: `free` in GB and `percent` of the disk) per disk that holds one of `folders`
+/// (the node's data folder, the hub's) and has under 10% or under 5 GiB free: a node on a full disk cannot start, and one that runs
+/// loses what it writes. `space` reads a folder's disk (see [`disk_space_of`]); two folders on one disk are one note.
+pub fn disk_checks(
+    folders: &[&Path],
+    space: impl Fn(&Path) -> Option<(String, u64, u64)>,
+) -> Vec<Check> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for folder in folders {
+        let Some((mount, total, free)) = space(folder) else {
+            continue;
+        };
+        if total == 0 || seen.contains(&mount) {
+            continue;
+        }
+        seen.push(mount);
+        if free < LOW_DISK_BYTES || u128::from(free) * 100 < u128::from(total) * LOW_DISK_PERCENT {
+            // One decimal in GB; two under 1 GB, where one would say "0.0".
+            let gb = if free < 1024 * 1024 * 1024 {
+                let hundredths = u128::from(free) * 100 / (1024 * 1024 * 1024);
+                format!("{}.{:02}", hundredths / 100, hundredths % 100)
+            } else {
+                let tenths = u128::from(free) * 10 / (1024 * 1024 * 1024);
+                format!("{}.{}", tenths / 10, tenths % 10)
+            };
+            let percent = u128::from(free) * 100 / u128::from(total);
+            let mut c = check("disk-low", Status::Warn, folder.display().to_string());
+            c.args = vec![("free", gb), ("percent", percent.to_string())];
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// ADR-0151 (Linux): whether confined agents get a user and mount namespace of their own here (`confined-namespaces`), or why not
 /// (`confined-namespaces-off`, detail: the probe's code). No line on other systems.
 fn namespaces_check(os: &str, namespaces: agora_platform::NamespaceSupport) -> Option<Check> {
@@ -3367,5 +3421,51 @@ mod tests {
         for kept in [Kept::NoList, list, refused("signature")] {
             assert!(healthy(&rule_list_checks(&kept, &home, 0)));
         }
+    }
+    /// t-8085: a disk under 10% or under 5 GiB free is named, with its folder and what is left; a roomy one, an exact boundary, two
+    /// folders on one disk and an unreadable disk are not.
+    #[test]
+    fn a_low_disk_is_noted_once_with_its_folder_and_what_is_free() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let disk = |mount: &'static str, total: u64, free: u64| {
+            move |_: &Path| Some((mount.to_string(), total, free))
+        };
+        let a = Path::new("/data/a");
+        let b = Path::new("/data/b");
+        // Control: plenty of room (40%), and exactly 10% and exactly 5 GiB are not "under".
+        assert!(disk_checks(&[a], disk("/", 1000 * GIB, 400 * GIB)).is_empty());
+        assert!(
+            disk_checks(&[a], disk("/", 1000 * GIB, 100 * GIB)).is_empty(),
+            "exactly 10%"
+        );
+        assert!(
+            disk_checks(&[a], disk("/", 20 * GIB, 5 * GIB)).is_empty(),
+            "exactly 5 GiB"
+        );
+        // Under 10% of a big disk.
+        let low = disk_checks(&[a], disk("/", 1000 * GIB, 40 * GIB));
+        assert_eq!(low.len(), 1);
+        assert_eq!((low[0].id, low[0].status), ("disk-low", Status::Warn));
+        assert_eq!(low[0].detail, "/data/a");
+        assert_eq!(
+            low[0].args,
+            vec![("free", "40.0".to_string()), ("percent", "4".to_string())]
+        );
+        // Under 5 GiB of a small disk, though 20% of it.
+        let small = disk_checks(&[a], disk("/", 20 * GIB, 4 * GIB + GIB / 2));
+        assert_eq!(small[0].args[0], ("free", "4.5".to_string()));
+        let tiny = disk_checks(&[a], disk("/", 20 * GIB, GIB / 4));
+        assert_eq!(
+            tiny[0].args[0],
+            ("free", "0.25".to_string()),
+            "under 1 GB: two decimals"
+        );
+        // Two folders on one disk: one note, for the first; on two disks: two.
+        assert_eq!(disk_checks(&[a, b], disk("/", 1000 * GIB, GIB)).len(), 1);
+        let two = |p: &Path| Some((p.display().to_string(), 1000 * GIB, GIB));
+        assert_eq!(disk_checks(&[a, b], two).len(), 2);
+        // A disk that cannot be read, or reports no size, gives no note.
+        assert!(disk_checks(&[a], |_: &Path| None).is_empty());
+        assert!(disk_checks(&[a], disk("/", 0, 0)).is_empty());
     }
 }

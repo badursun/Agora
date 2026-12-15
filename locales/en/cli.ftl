@@ -245,6 +245,7 @@ doctor-confined-shared-shm = Confined agents on this machine share /dev/shm (POS
 doctor-confined-namespaces = Each confined agent gets a /dev/shm of its own here, and a terminal space of its own when it may make terminals.
 # K19: Linux without logind: no shutdown notice reaches the node.
 doctor-shutdown-notice-missing = This machine does not tell the local service when it shuts down or restarts (no logind on the system bus, as in a container or a system without systemd): the local service saves its state only when it is told to stop, so what it was writing at that moment can be cut short.
+doctor-disk-low = The disk that holds { $detail } has only { $free } GB free ({ $percent }% of it). A local service cannot start on a full disk, and one that runs loses what it cannot save. Free some space on that disk.
 doctor-confined-namespaces-off = Confined agents get no namespaces of their own here ({ $detail ->
     [userns_restricted] Ubuntu lets a program have user namespaces only under an AppArmor profile that allows them; `sudo agora confinement enable-namespaces` writes one for Agora
     [userns_disabled] unprivileged user namespaces are switched off: kernel.unprivileged_userns_clone = 0
