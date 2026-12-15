@@ -5592,9 +5592,10 @@ machine-agent-installed-unknown = Kurulu sürüm bilinmiyor
 machine-agent-source-managed = Yönetilen kurulum
 machine-agent-last-check = Son kontrol:
 machine-agent-last-update = Son güncelleme:
-machine-agent-evidence-unknown = bilinmiyor
 machine-agent-check-failed = Kontrol başarısız
-machine-agent-check-unsupported = desteklenmiyor
+machine-agent-no-check-support = Bu ajan için sürüm kontrolü yok
+machine-agent-no-check-recorded = Kayıtlı kontrol yok
+machine-agent-no-update-recorded = Kayıtlı güncelleme yok
 
 restart-last = Son konuşmaya devam et
 restart-ordinary = Olağan oturum

@@ -266,13 +266,44 @@ describe('a machine\'s page', () => {
     expect(read).toEqual(['laptop', 'vps']);
   });
 
+  it('lists no registry kind and no row that has neither an action nor anything the machine knows of it', async () => {
+    const { updates } = fake(async () => [
+      { kind: 'codex', name: 'Codex', installed: true, selfUpdate: true, updateCheck: true },
+      { kind: 'registry-auggie', name: 'Auggie CLI', installed: true, program: 'auggie' },
+      { kind: 'bare', name: 'Bare tool', installed: true, program: 'bare' },
+      { kind: 'known', name: 'Known tool', installed: true, program: 'known' },
+    ]);
+    const withVersions = { ...updates, loadVersions: async () => ({ versions: [
+      { kind: 'codex', detectedVersion: '1.2.3', checkSupported: true },
+      { kind: 'registry-auggie', detectedVersion: '3.0.0' },
+      { kind: 'bare' },
+      { kind: 'known', detectedVersion: '9.0.0' },
+    ] }) };
+    await act(async () => root.render(<MachineAgentUpdates machine={machine('laptop')} updates={withVersions} />));
+    await until(() => text().includes('Installed version 9.0.0'));
+    expect(text()).toContain('Known tool');
+    expect(text()).not.toContain('Auggie CLI');
+    expect(text()).not.toContain('Bare tool');
+  });
+
+  it('says in plain statements what it has not recorded or cannot do, not a label with a status word', async () => {
+    const { updates } = fake(async () => [{ kind: 'codex', name: 'Codex', installed: true, selfUpdate: true, updateCheck: false }]);
+    const withVersions = { ...updates, loadVersions: async () => ({ versions: [{ kind: 'codex', detectedVersion: '1.2.3', checkSupported: false }] }) };
+    await act(async () => root.render(<MachineAgentUpdates machine={machine('laptop')} updates={withVersions} />));
+    await until(() => text().includes('Installed version 1.2.3'));
+    expect(text()).toContain('No version check for this agent');
+    expect(text()).toContain('No update recorded');
+    expect(text()).not.toMatch(/unsupported|unknown|Last (checked|updated):/);
+  });
+
   it('keeps the existing update actions and shows unknown evidence when an older machine refuses the query', async () => {
     const { updates } = fake();
     const withVersions = { ...updates, loadVersions: async () => { throw new CommandError('protocol.capability_missing'); } };
     await act(async () => root.render(<MachineAgentUpdates machine={machine('old')} updates={withVersions} />));
     expect(text()).toContain('Installed version unknown');
-    expect(text()).toContain('Last checked: unknown');
-    expect(text()).toContain('Last updated: unknown');
+    expect(text()).toContain('No check recorded');
+    expect(text()).toContain('No update recorded');
+    expect(text()).not.toMatch(/Last (checked|updated):/);
     expect(button(/^Update all$/)).toBeTruthy();
   });
 

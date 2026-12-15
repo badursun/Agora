@@ -1,0 +1,1 @@
+- Machine page, agent versions: it no longer lists the public registry's agents that are not installed, nor an agent with nothing to show, and says in plain words what it has not recorded ("No check recorded", "No version check for this agent", "No update recorded") (t-6651).

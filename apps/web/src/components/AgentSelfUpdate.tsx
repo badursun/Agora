@@ -46,8 +46,9 @@ function versionCheck(version?: agora.v1.IAgentVersionInfo) {
   return undefined;
 }
 
-function versionDate(ms: number, now: number) {
-  return ms > 0 && ms < 8.64e15 ? <time dateTime={new Date(ms).toISOString()}>{when(ms, now)}</time> : t('machine-agent-evidence-unknown');
+/** The moment of a recorded check or update, or nothing when none is recorded. */
+function versionTime(ms: number, now: number) {
+  return ms > 0 && ms < 8.64e15 ? <time dateTime={new Date(ms).toISOString()}>{when(ms, now)}</time> : undefined;
 }
 
 export function AgentVersionEvidence({ version, seen }: { version?: agora.v1.IAgentVersionInfo; seen?: string }) {
@@ -56,13 +57,15 @@ export function AgentVersionEvidence({ version, seen }: { version?: agora.v1.IAg
     : version?.source === sources.AGENT_VERSION_SOURCE_PERSONAL ? 'install-personal' : undefined;
   const check = versionCheck(version);
   const now = Date.now();
+  const checkedAt = versionTime(Number(version?.lastCheck?.atMs), now);
+  const updatedAt = versionTime(Number(version?.lastUpdate?.atMs), now);
   return <div className="text-xs font-normal text-muted">
     <div>{installed ? t('machine-agent-installed-version', { version: installed }) : seen ? t('self-update-last-version', { version: seen }) : t('machine-agent-installed-unknown')}
       {source && <> · {t(source)}</>}</div>
-    <div>{t('machine-agent-last-check')} {version && !version.lastCheck && !version.checkSupported
-      ? t('machine-agent-check-unsupported') : versionDate(Number(version?.lastCheck?.atMs), now)}
+    <div>{version && !version.lastCheck && !version.checkSupported ? t('machine-agent-no-check-support')
+      : checkedAt ? <>{t('machine-agent-last-check')} {checkedAt}</> : t('machine-agent-no-check-recorded')}
       {check && <> · {t(check, { version: plainText(version?.lastCheck?.offeredVersion ?? '', 40) })}</>}</div>
-    <div>{t('machine-agent-last-update')} {versionDate(Number(version?.lastUpdate?.atMs), now)}</div>
+    <div>{updatedAt ? <>{t('machine-agent-last-update')} {updatedAt}</> : t('machine-agent-no-update-recorded')}</div>
   </div>;
 }
 

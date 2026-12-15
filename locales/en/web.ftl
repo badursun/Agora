@@ -5852,9 +5852,10 @@ machine-agent-installed-unknown = Installed version unknown
 machine-agent-source-managed = Managed installation
 machine-agent-last-check = Last checked:
 machine-agent-last-update = Last updated:
-machine-agent-evidence-unknown = unknown
 machine-agent-check-failed = Check failed
-machine-agent-check-unsupported = unsupported
+machine-agent-no-check-support = No version check for this agent
+machine-agent-no-check-recorded = No check recorded
+machine-agent-no-update-recorded = No update recorded
 
 restart-last = Continue last conversation
 restart-ordinary = Usual login

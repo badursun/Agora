@@ -106,10 +106,12 @@ export function MachineAgentUpdates({ machine, updates }: { machine: MachineMode
   const other = new Map<string, MachineKind>();
   if (versions) for (const row of listed) {
     const key = programKey(row);
-    if (!row.installed || !row.kind || row.kind === 'shell' || activePrograms.has(key)) continue;
+    if (!row.installed || !row.kind || row.kind === 'shell' || isRegistryKind(row.kind) || activePrograms.has(key)) continue;
     const first = other.get(key);
     if (!first || (!versions.get(first.kind)?.detectedVersion && versions.get(row.kind)?.detectedVersion)) other.set(key, row);
   }
+  // A row with no action and nothing the machine knows of it (no version, no check, no update) says nothing, so it is not listed.
+  const shown = [...other.values()].filter((row) => { const info = versions?.get(row.kind); return !!(info?.detectedVersion || info?.lastCheck || info?.lastUpdate); });
   return (
     <div className="kit-card grid gap-2 p-4" data-machine-agent-updates={machine.id}>
       {kinds === 'loading' ? <p className="muted m-0 text-sm" role="status">{t('agents-loading')}</p>
@@ -119,12 +121,12 @@ export function MachineAgentUpdates({ machine, updates }: { machine: MachineMode
             log={selfUpdates.log} finished={selfUpdates.finished ?? []} versions={versions}
             reloadVersions={report ? () => setReload((value) => value + 1) : undefined}
             refreshing={!!loadVersions && (reply === 'loading' || !!report?.refreshing)} />}
-          {other.size > 0 && <ul className="m-0 grid list-none gap-2 p-0">
-            {[...other.values()].map((row) => <li key={row.kind} className="install-row"><div className="min-w-0 break-words font-medium">
+          {shown.length > 0 && <ul className="m-0 grid list-none gap-2 p-0">
+            {shown.map((row) => <li key={row.kind} className="install-row"><div className="min-w-0 break-words font-medium">
               {plainText(row.name || row.kind, 40)}<AgentVersionEvidence version={versions?.get(row.kind)} />
             </div></li>)}
           </ul>}
-          {!updating.length && !other.size && <p className="muted m-0 text-sm">{t('machine-agent-updates-none')}</p>}
+          {!updating.length && !shown.length && <p className="muted m-0 text-sm">{t('machine-agent-updates-none')}</p>}
         </>}
     </div>
   );
