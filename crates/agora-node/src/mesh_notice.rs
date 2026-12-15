@@ -1310,7 +1310,7 @@ fn audit_line(path: &Path, now_ms: u64, tag: &str, agent: &AgentId, count: usize
 }
 
 /// ADR-0167, for `agora doctor`: the agents whose standby wakes stopped at the budget within the last [`STANDBY_WINDOW`] before
-/// `now_ms` and that have had no notice sent since, read from the audit file in `data_dir`, sorted.
+/// `now_ms` and that have had no notice sent (`sent`, or for a terminal agent `confirmed`) since, read from the audit file in `data_dir`, sorted.
 pub fn over_budget(data_dir: &Path, now_ms: u64) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(data_dir.join(AUDIT_FILE)) else {
         return Vec::new();
@@ -1329,7 +1329,7 @@ pub fn over_budget(data_dir: &Path, now_ms: u64) -> Vec<String> {
         }
         if line.ends_with(" skipped reason=budget") {
             held.insert(id.to_string());
-        } else if line.ends_with(" sent") {
+        } else if line.ends_with(" sent") || line.ends_with(" confirmed") {
             held.remove(id);
         }
     }
@@ -2733,6 +2733,29 @@ mod tests {
         assert_eq!(over_budget(&d, 5_000_010), ["agent-2", "agent-4"]);
         assert_eq!(over_budget(&d, 5_000_003 + hour), ["agent-4"]);
         assert!(over_budget(&d, 5_000_004 + hour).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A terminal agent's wake that got through (the Enter was sent and the box showed it taken) ends with `confirmed`, not `sent`: the
+    /// run is no longer held at the budget, however its notice was delivered ("no notice sent since").
+    #[test]
+    fn doctor_does_not_name_a_terminal_run_whose_wake_got_through() {
+        let d = std::env::temp_dir().join(format!("agora-notice-over-t-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join(AUDIT_FILE),
+            [
+                "5000000 mesh_notice sent-run count=3 skipped reason=budget",
+                "5000001 mesh_notice sent-run count=4 sent",
+                "5000002 mesh_notice term-run count=3 skipped reason=budget",
+                "5000003 mesh_notice term-run count=4 confirmed",
+                "5000004 mesh_notice held-run count=3 skipped reason=budget",
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        assert_eq!(over_budget(&d, 5_000_010), ["held-run"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
