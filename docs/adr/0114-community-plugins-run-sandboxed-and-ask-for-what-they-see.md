@@ -858,6 +858,38 @@ No `schema/` change: the plugin messages are `postMessage` types and the hub's l
 3. **Grant count:** the 32-pattern window total (D1) is the cap.
 4. **Conversation links** wait for a later amendment. The terminal client has no plugins.
 
+## Amendment D, hub link grants (Proposed)
+
+Status: Proposed, 2026-12-15 (t-6676).
+
+D3 requires a person to review a changed link declaration. A local development grant
+can keep the declarations the person saw. A hub grant is shared across windows.
+`PluginGrantSet` already verifies the package SHA-256 the person reviewed, and
+`PluginInfo` identifies the package a window fetched. `PluginGrantList` currently
+returns only the grant's version and capabilities. The version can stay the same
+when a package is replaced, and separate package and grant reads can observe
+different installations.
+
+- Add an optional package SHA-256 field to `PluginGrant` for the link declarations
+  the person reviewed. The hub records the SHA-256 checked by `PluginGrantSet` for
+  packages declaring `links.handle`, including a review that leaves the capability
+  off.
+- In the same transaction that replaces a package, carry the link grant's binding
+  forward only when its reviewed declarations equal the new package's declarations.
+  A changed or removed declaration clears the binding. The other capabilities keep
+  their existing grant behavior.
+- A window offers a hub package's links only when the package it checked has the
+  grant's bound SHA-256 and the person granted `links.handle`. An older grant or hub
+  that supplies no binding leaves this capability held for review. The pending
+  click uses the same checked package identity as the frame receiving it.
+- Verify unchanged declarations across updates, changed declarations at the same
+  version, denied and legacy grants, and package and grant reads on either side of
+  a concurrent update.
+
+This changes the protocol only by appending an optional field. The remaining
+decisions in Amendment D are unaffected. Implementation starts after the maintainer
+accepts the amendment and explicitly approves the schema change.
+
 ## Status of the build (2026-12-13, t-6792)
 
 Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
