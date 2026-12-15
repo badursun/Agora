@@ -1087,6 +1087,7 @@ audit-action-grantrevoke = Bir izni geri aldı
 audit-action-projectlist = Projeleri listeledi
 audit-action-agentlist = Ajanları listeledi
 audit-action-agentkinds = Ajan türlerini listeledi
+audit-action-agentversions = Kurulu ajan sürümlerini okudu
 audit-action-usagereport = Harcamalara baktı
 
 start-no-machines = Henüz çevrimiçi makine yok.

@@ -1147,6 +1147,7 @@ audit-action-grantrevoke = Took back a permission
 audit-action-projectlist = Listed projects
 audit-action-agentlist = Listed agents
 audit-action-agentkinds = Listed agent kinds
+audit-action-agentversions = Read installed agent versions
 audit-action-usagereport = Looked at spending
 
 start-no-machines = No machine is online yet.
