@@ -60,9 +60,10 @@ Constraints:
 
 2. **A per-run token in the agent's environment.** The node sets `AGORA_AGENT_SOCKET` (the endpoint's path) and
    `AGORA_REPORT_TOKEN` (32 random bytes, hex) for a terminal agent with verified, configured hooks. A replacement process
-   receives a fresh token. A node taking up a holder-backed terminal process uses screen detection until its next launch.
-   The node does not persist or restore the reporting token or sequence on reattachment. A report must carry the token of the
-   agent's current run. [Seventh-round decision 19](../backlog/decisions.md#decided-waiting-on-the-build), option (a), accepted 2026-12-13 by the maintainer (t-6784).
+   receives a fresh token. The node keeps the reporting token and the last accepted sequence in memory for the current
+   process. After taking up a holder-backed terminal, the node uses screen detection until it launches a replacement process
+   with a fresh reporting token. A report must carry the token of the agent's current run.
+   [Seventh-round decision 19](../backlog/decisions.md#decided-waiting-on-the-build), option (a), accepted 2026-12-13 by the maintainer (t-6784).
    - What the token does: a report from an earlier run (a hook still running after a restart) is refused; a report sent to another
      agent's endpoint without that agent's token is refused. That protects where an agent can connect to a neighbour's socket but
      cannot read the neighbour's environment: a confined agent on a Linux kernel without pathname-socket control (ADR-0083), when its
@@ -378,7 +379,9 @@ The maintainer resolved these questions on 2026-11-27.
 
 Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.
 
-- Claude Code's `[hooks]` section ships in `manifests/agents/claude-code.toml`, so the lines that say it ships after a check on a real version are out of date. What is still open is the restore of the report token on a verified take-up (card t-6784).
+- Claude Code's `[hooks]` section ships in `manifests/agents/claude-code.toml`.
+- On holder take-up, the node uses the terminal's screen until the agent starts its next process. The reporting token and
+  sequence are runtime state, so take-up does not restore them from disk or from the holder (decision 2, t-6784).
 - `mesh_server.rs` and `daemon.rs` are now the folders `crates/agora-node/src/mesh_server/` and `daemon/`.
 
 ## Amendment B (Accepted): follow a primary terminal session after a conversation switch

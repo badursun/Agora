@@ -100,9 +100,9 @@ GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has
   - 16 (a), t-6727: let the owner set a refused buffer aside and start a new one. Keep the set-aside for inspection.
   - 17 (a), t-6715: on macOS, stop jobs across the session and check process identity immediately before each signal.
   - 18 (a), t-6783: stop taking v1/v2 holder links on Unix in the next minor release and name a refused holder in doctor.
-  - 19 (a), t-6784: record screen detection for a taken-up terminal agent until its next launch. Do not keep a token on disk.
+  - 19 (a), t-6784 (shipped): a taken-up terminal agent uses screen detection until its next launch. The reporting token stays in runtime memory.
   - 20 (b), t-6737: retain the append-only history after token revocation. The t-575 follow-up is closed by the maintainer's 2026-12-13 decision.
-  - 21 (a), t-6701: turn off Codex's own startup update check and use the application's agent update choice.
+  - 21 (a), t-6701 (shipped in `666a6f554`): Codex skips its startup update check and uses the machine's agent update controls.
   - 22 (b), t-6767: record archive-tree and binary downloads as the install paths in place of npm-global, package-manager and vendor scripts.
   - 23 (b), t-6765: drop the per-model list and retain launch-option grants.
   - 24 (b), t-6764: offer to clean build output. Drop the size hint and the offer to remove a workspace that holds work.
