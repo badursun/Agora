@@ -19,26 +19,22 @@ The combined full node run for F2708, F2732 and F2735 passed 1,835 tests with 18
 full run had one failure in the existing resume process reconciliation test. That test passed three times on its own with
 the same binary. Formatting, node Clippy for all targets and document checks passed for the delivered patches.
 
-## Remaining findings
+## Remaining findings: all closed (14 and 15 December)
 
-| Finding | State | Evidence still needed |
+Each was proved red alone on main (or dropped), fixed narrowly, gated and reviewed by agent-224 before it went in.
+
+| Finding | Result | Where |
 | --- | --- | --- |
-| F2729 | Patch prepared and held. The 53 uplink tests passed with it. Its new test uses accessors introduced by the patch. | An independent red test or a mutation proof of the caller's use of the agreed capabilities. |
-| F2767 | The Git worktree metadata change was reviewed statically. No patch from this replay was put forward. | Independent evidence and a review that the metadata restore remains confined to the verified folder during the operation. |
-| F2768 | The Git file listing and classification change was reviewed statically. No patch from this replay was put forward. | Independent evidence for the claimed containment behavior. Check ordinary listing and measure the cost of the new folder opens. |
-| F2759 | Defensive patch prepared and held. The 39 existing link renewal tests passed. Agent-42 took the next review. | Separate evidence for the stale renewal behavior. Existing renewal tests alone do not establish this finding. |
-| Sandbox, Git metadata confinement | Hunk and prior batch evidence in the initial handoff. This replay did not isolate the finding or run its test. | A separately reviewed fix and per-finding evidence. |
-| Sandbox, runner path validation | Hunk and prior batch evidence in the initial handoff. This replay did not isolate the finding or run its test. | A separately reviewed fix and per-finding evidence. |
-| Sandbox, program folder confinement | Hunk and prior batch evidence in the initial handoff. This replay did not isolate the finding or run its test. | A separately reviewed fix and per-finding evidence. |
-| F2755 | Device trust revocation patch and prior module result in the initial handoff. Outside this replay's assignment after reallocation. | Individual review and verification of the signed revocation behavior. |
-| F2756 | Device trust storage patch and prior module result in the initial handoff. Outside this replay's assignment after reallocation. | Individual review and verification of the fail-closed and recovery behavior. |
-| F2766 | The prior handoff says the regression remained red with the candidate Git change. No further reproduction was run here. | A reviewed fix with evidence that the operation remains offline and legitimate Git reads still work. |
-| F2737 | Static review only. The ACP patch handles both display labels and identifiers. | Evidence for the output bound and for correct selection identity after applying it. |
-| F2738 | Static review only. The adapter shutdown queue change is separate from F2739. | A targeted shutdown test and review of the event delivery contract during shutdown. |
-| F2739 | Static review only. The handoff includes a test for a queued call and a call already being written. | An independent before-and-after run and the adapter crate gate. |
-| F2740 | Static review only. The Linux folder-boundary patch is in the initial handoff. | Per-finding proof and a Linux platform check that ordinary grants still work. |
-
-The initial handoff records F2702, F2703 and F2731 as green on the base. No patches were carried for them here.
+| Sandbox x3 (forged Git folder, `runner/../`, program path that resolves to a root) | fixed | `d7fd96162` |
+| F2755, F2756 device trust | fixed | `1d05ca54e`, `80157ef45` |
+| F2759 stale link renewal | fixed (the held patch was not used) | `507084fb1` |
+| F2766, F2767, F2768 Git | fixed | `5b6943ccc` |
+| F2740 platform | fixed | `9dc2315d4` |
+| F2729 uplink agreed capabilities | **dropped, no defect**: `on_welcome` already keeps only what both sides offered, and the held patch only added accessors for its own test. Taking the filter out of `on_welcome` turns two existing tests red (`a_gated_arm_goes_without_its_body_to_a_hub_that_did_not_agree`, `a_resumed_link_that_agreed_hears_the_last_typing_report_again`), so the caller's use of the agreed set is already guarded | none |
+| F2737 ACP permission request | fixed. The held test was a false red (its line was exactly `MAX_LINE`, which the node accepts); the new test pads the smallest valid request to exactly `MAX_LINE` in four places and checks every emitted line (40, 8, 31 and 41 bytes over on main). Titles and the always label are cut at 4096 bytes; an always option whose id is longer is not offered, because the signed id is never cut | `69b61f6bd` |
+| F2739 call queued when the node lets an adapter go | fixed: the check in `write_loop` ran only for calls with a policy check, so a `session/cancel` was written after the let-go and its caller got `Timeout`, not `Exited`. The held test hung for ever when it failed; it now collects both answers and ends the reader before asserting | `f60b06b0b` |
+| F2738 shutdown behind a full event queue | fixed, not as the held patch did: `release()` makes the reader stop at the first event after the request, so an adapter that says one last thing before its reply is not heard out. `shutdown` now puts the queue in a discarding state (the reader goes on and drops events). Red on main: 5.000 s of a 5 s grace; red with `release()`; green with the discard | `f6e1b4ee5` |
+| F2722 shared URL tool bridge (`mcpbridge.rs`) | fixed: a line cut inside a character, or not UTF-8, ended the bridge, and a long line went out as several messages. Red-first on a seam that holds main's own expression (5 of 7 cases wrong) | `125aefcfc` |
 
 ## Hunks without per-finding evidence
 
