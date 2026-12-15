@@ -1,10 +1,12 @@
 //! ADR-0135 decision 2 (t-6820, step 4): when the hub makes a replay checkpoint ([`crate::hub::replay_checkpoint`]).
 //!
 //! A thread of its own looks every [`TICK`] and makes one when the newest is [`EVERY_EVENTS`] events behind the log, or [`EVERY`] old
-//! with anything new after it; never more often than [`MIN_GAP`], so a failing disk costs one try per gap, not one per look. At a clean
+//! with anything new after it; never more often than [`MIN_GAP`]. A try that fails (a full disk) still counts as a try: when the newest is
+//! under [`EVERY_EVENTS`] behind, the next one waits [`EVERY`], not [`MIN_GAP`]; when it is over, one try per gap. At a clean
 //! stop the hub makes a last one if the newest is behind by a tail a start would not mind ([`STOP_TAIL_MAX`] events), so the next start
 //! is short. A hub that is fenced (stepped down for another, or its lease lapsed: ADR-0086) makes none: the database beside it may be
-//! another hub's by now.
+//! another hub's by now. The fence is checked right before the write, not held across it: a hub superseded in that window can still write
+//! one file, which a start refuses (its anchors do not match the other hub's log), so it costs nothing.
 //!
 //! The checkpoint is made from the log, not from the hub's live view ([`crate::hub::replay_checkpoint::make`]), so no live state gets
 //! into it and a hub's own requests never wait on it.
@@ -94,7 +96,8 @@ pub fn spawn(hub: Arc<Hub>, db: PathBuf, write: Write) {
 }
 
 /// At a clean stop: a last checkpoint when the newest is behind by a tail of at most [`STOP_TAIL_MAX`] events (and by anything), and
-/// the hub is not fenced. A longer tail is left to the scheduled one: a stop never waits on a long replay.
+/// the hub is not fenced. A longer tail is left to the scheduled one: a stop never waits on a long replay. The caller bounds the wait with a 1 s timeout; a write already running is cut at the runtime's
+/// shutdown (about 2 s at most), and the older file stays.
 pub fn at_stop(hub: &Hub, db: &Path, write: Write) -> Option<u64> {
     let newest = hub.store().last_pos().ok()?;
     let behind = newest.saturating_sub(replay_checkpoint::held_position(db).unwrap_or(0));
