@@ -1,0 +1,1 @@
+- The web app loads about 18 kB less (gzip): it no longer carries the protobuf writers of messages it only reads (t-7222).

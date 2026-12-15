@@ -780,6 +780,21 @@ demo window's ready time and 93 to 140 ms off the sign-in page's at 4×, with th
 no longer generates the hub-to-hub standby's `replica.proto`, which the window never uses: 19.7 kB of the entry chunk raw and 1.7 kB
 gzip.
 
+### The window encodes only what it sends (t-7222, 2026-12-15)
+
+`pbjs` writes an `encode` for every message, and tree shaking cannot drop one: each is assigned onto its class. The window sends
+five message types (`CommandRequest`, `Subscribe`, `RelayCredit`, `Ping`, `TaskChanged`) and sizes held events with `Event`, so
+`apps/web/pruneEncode.ts` (a build-only Vite plugin on `src/gen/agora.js`) keeps the `encode` of those and of the messages they
+carry (340 of 534 classes) and drops the other 194. It reads the app's own code for `Name.encode(` calls and fails the build when one
+names a class it dropped, or when it finds none, so a new message the window sends is never lost silently. Decode is untouched, and the
+scripts and tests that import `src/gen/agora.js` directly still have every `encode`.
+
+Measured on 157c11783, a clean export each: the whole app as embedded 1,571,583 to 1,553,822 (−17,761), the window gzip 721,978 to
+704,201 (−17,777), the entry unchanged. Removing every `encode` would have saved 44,468; what is left needs `Event.encode`, used
+for the early-held byte bound that mirrors the hub's (`holdEarly`), and the commands' nested messages. Also tried and not worth it:
+dropping `create` (−287 B, the repeats compress), re-encoding `oak.webp` (already about quality 80; −13 kB costs visible grain),
+unused CSS rules (about 3 kB) and unused locale keys (about 3.5 kB a language, most keys are built from a prefix).
+
 ### Only the chosen language is loaded (t-6517, 2026-12-12)
 
 English is the source and the fallback, so its messages stay in the entry chunk; Turkish (and any later language) is its own chunk
