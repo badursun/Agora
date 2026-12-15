@@ -25,6 +25,7 @@ use crate::store::{EventStore, StoreError};
 mod local_boards;
 mod process_runs;
 pub(crate) mod quota_routes;
+pub(crate) mod snap;
 pub(crate) mod teams;
 pub(crate) use local_boards::valid_local_board_change;
 
@@ -2893,21 +2894,34 @@ impl View {
 
     pub(crate) fn rebuild_observing(
         store: &impl EventStore,
-        mut observe: impl FnMut(&Event),
+        observe: impl FnMut(&Event),
     ) -> Result<(Self, u64), StoreError> {
-        let mut view = Self::default();
-        let mut pos = 0;
-        let mut forged = false;
+        Self::rebuild_from(store, None, observe).map(|(view, pos, _)| (view, pos))
+    }
+
+    /// [`rebuild_observing`](Self::rebuild_observing) that goes on from `start`, a view and the position it holds (a checkpoint,
+    /// ADR-0135), instead of from nothing. Returns the view, the last position folded in, and how many stored events were read. A view
+    /// that was distrusted (a forged event before its position) stays so, and is distrusted up to the new end, as a replay of the whole
+    /// log gives.
+    pub(crate) fn rebuild_from(
+        store: &impl EventStore,
+        start: Option<(Self, u64)>,
+        mut observe: impl FnMut(&Event),
+    ) -> Result<(Self, u64, u64), StoreError> {
+        let (mut view, mut pos) = start.unwrap_or_default();
+        let mut forged = view.distrusted_until > 0;
+        let mut read = 0u64;
         loop {
             let batch = store.events_after(pos, 1000)?;
             if batch.is_empty() {
                 if forged {
                     view.distrusted_until = pos;
                 }
-                return Ok((view, pos));
+                return Ok((view, pos, read));
             }
             for e in batch {
                 pos = e.pos;
+                read += 1;
                 // A payload that does not decode was stored by a newer build; skip it rather than fail.
                 if let Ok(ev) = Event::decode(e.payload.as_slice()) {
                     forged |= is_forged(&ev);
@@ -2940,7 +2954,7 @@ impl View {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::store::SqliteStore;
     use agora_protocol::v1::*;
@@ -3815,7 +3829,7 @@ mod tests {
         assert!(rebuilt.early.contains_key("n1/b"));
     }
 
-    fn ev(producer: &str, seq: u64, body: Body) -> Event {
+    pub(crate) fn ev(producer: &str, seq: u64, body: Body) -> Event {
         Event {
             producer_id: producer.into(),
             seq,
@@ -3972,7 +3986,7 @@ mod tests {
         assert!(!v.nodes.contains_key("ghost"));
     }
 
-    fn started(id: &str) -> Body {
+    pub(crate) fn started(id: &str) -> Body {
         Body::AgentStarted(AgentStarted {
             first_run_id: Vec::new(),
             start_grant_id: String::new(),
@@ -3999,7 +4013,7 @@ mod tests {
         })
     }
 
-    fn state(id: &str, s: AgentState, reported: bool) -> Body {
+    pub(crate) fn state(id: &str, s: AgentState, reported: bool) -> Body {
         Body::AgentStateChanged(AgentStateChanged {
             agent_id: id.into(),
             state: s as i32,

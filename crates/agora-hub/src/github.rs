@@ -18,8 +18,8 @@ const MAX_DELIVERY_HISTORY: usize = 256;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct DeliveryHistory {
-    latest_position: u64,
-    receipts: VecDeque<GitHubDeliveryObserved>,
+    pub(crate) latest_position: u64,
+    pub(crate) receipts: VecDeque<GitHubDeliveryObserved>,
 }
 
 fn valid_delivery(receipt: &GitHubDeliveryObserved) -> bool {

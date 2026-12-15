@@ -24,7 +24,7 @@ pub(crate) struct LocalBoardView {
     /// task-only change leaves it; an older node's board never sets it (a Review board, as before).
     pub team_only: bool,
     pub tasks: BTreeMap<String, LocalTaskBoardRow>,
-    touched: BTreeSet<String>,
+    pub(super) touched: BTreeSet<String>,
 }
 
 fn bounded_id(id: &str, max: usize) -> bool {
