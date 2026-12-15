@@ -380,3 +380,32 @@ Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-
 
 - Claude Code's `[hooks]` section ships in `manifests/agents/claude-code.toml`, so the lines that say it ships after a check on a real version are out of date. What is still open is the restore of the report token on a verified take-up (card t-6784).
 - `mesh_server.rs` and `daemon.rs` are now the folders `crates/agora-node/src/mesh_server/` and `daemon/`.
+
+## Amendment B (Proposed): follow a primary terminal session after a conversation switch
+
+Status: Proposed, 2026-12-15 (t-7224, #1285). Decision 6 remains in force pending acceptance.
+
+On 2026-12-15, Claude Code 2.1.346 in an interactive macOS scratch terminal reported
+`hook_event_name=SessionStart` with `source=startup` at launch. After `/clear` it reported
+`source=clear`, and after choosing an earlier conversation in `/resume` it reported
+`source=resume`. Each switch changed `session_id` from the immediately preceding id.
+All three events had a session id. The capture kept event names, sources, and the change
+indicator only.
+
+Proposed exception to decision 6:
+
+- A node may adopt a different id from its primary, interactive Claude Code terminal session
+  when a node-installed `SessionStart` hook reports `resume` or `clear`. The report must use
+  the current run's valid token, pass the existing freshness checks, and be attributable to
+  the primary session. Child, subagent, and one-shot sessions may never change the held id.
+  An event name or source supplied by the reporter is insufficient to establish its origin.
+- Verify that the new id is valid, belongs to the primary session in its own project, and is
+  held by no other agent. Check ownership and update the held id together so a forged report
+  or a concurrent switch cannot move another agent's session. When attribution or ownership
+  cannot be verified, keep the current id and refuse the switch.
+- Record the previous id in the node's owner-only audit when the new id is adopted. Resume
+  and restart then use the newly held id. The audit needs no transcript contents or paths.
+
+Before implementation, demonstrate how the node distinguishes the primary hook from a child
+that inherits the run's environment. Verify both switch sources, stale and wrong-run tokens,
+a competing owner, and child and one-shot reports with fake agents.
