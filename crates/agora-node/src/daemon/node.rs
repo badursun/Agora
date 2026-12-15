@@ -890,6 +890,11 @@ impl Node {
                     for_abort.unregister(id);
                     shared_abort.agent_ended(id.as_str());
                 }));
+            // ADR-0187 (fork): the agents' questions to the person, kept on this node; each change is a `PersonQuestionChanged`.
+            let questions = Arc::new(crate::person_questions::Questions::open(&cfg.data_dir));
+            let tell = Arc::clone(&events);
+            questions.on_change(Box::new(move |q| tell.person_question_changed(q)));
+            mesh.set_questions(questions);
             // ADR-0088: an agent's `preview_suggest` becomes `PreviewSuggested`, bounded per agent.
             let say = Arc::clone(&events);
             mesh.set_preview_suggest(Arc::new(crate::preview::Suggestions::new(Box::new(

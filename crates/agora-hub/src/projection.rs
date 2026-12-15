@@ -594,6 +594,9 @@ pub struct View {
     /// (`<node>/<workspace id>`), with when its node recorded it. An all-zero event, or a new process of that node (its clocks start
     /// again), drops it.
     pub(crate) workspace_held: BTreeMap<String, (agora_protocol::v1::WorkspaceHeldChanged, u64)>,
+    /// ADR-0187 (fork): the open questions of agents to the person, keyed `<node>/<question_id>`, as their nodes last said them
+    /// (`node_id` set); an answered or withdrawn one is dropped.
+    pub(crate) person_questions: BTreeMap<String, agora_protocol::v1::PersonQuestionChanged>,
     pub agent_workspaces: BTreeMap<String, String>,
     pub nodes: BTreeMap<String, NodeView>,
     /// ADR-0124: positions of startup events, used to replay cleanup a stored board has yet to apply.
@@ -1023,6 +1026,8 @@ pub(crate) fn named_node(body: &Body) -> Result<Option<&str>, &'static str> {
         | Body::AgentStartRefused(_)
         | Body::PreviewSuggested(_)
         | Body::PreviewChanged(_)
+        // ADR-0187 (fork): an agent of the producer asked the person.
+        | Body::PersonQuestionChanged(_)
         | Body::GithubStateReported(_)
         | Body::GithubDeliveryObserved(_)
         // ADR-0142: an install on the producer's own machine; it names no other node.
@@ -1428,6 +1433,7 @@ impl View {
             .retain(|k, w| keep(k) && !hidden.contains(w.node_id.as_str()));
         v.agent_workspaces.retain(|k, _| keep(k));
         v.workspace_held.retain(|k, _| keep(k));
+        v.person_questions.retain(|k, _| keep(k));
         v.terminals.retain(|k, _| keep(k));
         v.approvals.retain(|k, _| keep(k));
         v.agents.retain(|k, _| keep(k));
@@ -2678,6 +2684,17 @@ impl View {
             Body::FlowUseChanged(e) => self.flow_use(producer, e),
             // ADR-0169 Amendment B (t-6526): read by the hub's notices (its hub step), not kept in the view.
             Body::FlowPersonMessage(_) => {}
+            // ADR-0187 (fork): an agent's open question to the person, kept until answered or withdrawn.
+            Body::PersonQuestionChanged(e) => {
+                let key = format!("{producer}/{}", e.question_id);
+                if e.state == "open" {
+                    let mut kept = e.clone();
+                    kept.node_id = producer.to_string();
+                    self.person_questions.insert(key, kept);
+                } else {
+                    self.person_questions.remove(&key);
+                }
+            }
             // ADR-0173 (t-5974 step 2b): the latest per folder, while it holds.
             Body::WorkspaceHeldChanged(e) => {
                 let key = q(&e.workspace_id);

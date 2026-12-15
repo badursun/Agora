@@ -1374,6 +1374,119 @@ pub trait PreviewSuggest: Send + Sync {
 }
 
 type SuggestSlot = Mutex<Option<Arc<dyn PreviewSuggest>>>;
+type QuestionsSlot = Mutex<Option<Arc<crate::person_questions::Questions>>>;
+
+/// ADR-0187 (fork): the answer to an agent's `ask_person` or `my_questions`; `None` when the line is not one.
+fn questions_reply(
+    conn: &McpConnection,
+    line: &str,
+    mesh: &Mutex<Mesh>,
+    questions: &crate::person_questions::Questions,
+) -> Option<Message> {
+    use crate::person_questions::State;
+    if !conn.initialized() {
+        return None;
+    }
+    let Ok(Message::Request { id, method, params }) = agora_protocol::jsonrpc::parse_line(line)
+    else {
+        return None;
+    };
+    let name = params.get("name").and_then(Value::as_str);
+    if method != "tools/call"
+        || !matches!(
+            name,
+            Some(agora_mesh::mcp::ASK_PERSON_TOOL | agora_mesh::mcp::MY_QUESTIONS_TOOL)
+        )
+    {
+        return None;
+    }
+    let args = params.get("arguments").cloned().unwrap_or(json!({}));
+    let text = |k: &str| args.get(k).and_then(Value::as_str);
+    let invalid = |id| {
+        Some(Message::ErrorResponse {
+            id,
+            code: agora_mesh::mcp::invalid_params_error(),
+            data: None,
+        })
+    };
+    let refused = |code: &str| agora_mesh::mcp::ok_tool_result(&json!({"error": {"code": code}}));
+    let agent = conn.agent();
+    let now = now_ms();
+    let shown = |q: &crate::person_questions::Question| {
+        json!({
+            "question_id": q.id, "task_id": q.task, "question": q.question, "reason": q.reason,
+            "refs": q.refs, "asked_at_ms": q.asked_at_ms, "state": q.state.word(),
+            "answer": q.answer, "answered_at_ms": q.answered_at_ms,
+        })
+    };
+    let result = if name == Some(agora_mesh::mcp::ASK_PERSON_TOOL) {
+        let (Some(question), Some(reason)) = (text("question"), text("reason")) else {
+            return invalid(id);
+        };
+        let refs: Vec<String> = args
+            .get("refs")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (project, task) = {
+            let m = mesh.lock().unwrap_or_else(|e| e.into_inner());
+            let project = m
+                .agent_info(agent)
+                .map(|i| i.project.clone())
+                .unwrap_or_default();
+            let task = text("task_id")
+                .map(str::to_string)
+                .or_else(|| m.claimed_task_id(agent))
+                .unwrap_or_default();
+            (project, task)
+        };
+        match questions.ask(
+            crate::person_questions::Asker {
+                agent: agent.as_str(),
+                project: &project,
+                task: &task,
+            },
+            question,
+            reason,
+            &refs,
+            now,
+        ) {
+            Ok(q) => {
+                crate::log_line!("question: {} asked {} ({})", agent.as_str(), q.id, q.task);
+                agora_mesh::mcp::ok_tool_result(&json!({
+                    "question_id": q.id, "task_id": q.task,
+                    "note": "Asked. Go on with other work; the answer comes to your inbox starting with this id. my_questions lists it.",
+                }))
+            }
+            Err(r) => refused(r.code()),
+        }
+    } else if let Some(withdraw) = text("withdraw") {
+        match questions.withdraw(agent.as_str(), withdraw, now) {
+            Ok(q) => agora_mesh::mcp::ok_tool_result(&shown(&q)),
+            Err(r) => refused(r.code()),
+        }
+    } else {
+        let state = match text("state") {
+            None => None,
+            Some("open") => Some(State::Open),
+            Some("answered") => Some(State::Answered),
+            Some("withdrawn") => Some(State::Withdrawn),
+            Some(_) => return invalid(id),
+        };
+        let list: Vec<Value> = questions
+            .of(agent.as_str(), state)
+            .iter()
+            .map(shown)
+            .collect();
+        agora_mesh::mcp::ok_tool_result(&json!({"questions": list}))
+    };
+    Some(Message::Response { id, result })
+}
 
 /// The answer to an agent's `preview_suggest`; `None` when the line is not one.
 fn preview_reply(
@@ -1844,6 +1957,8 @@ pub struct MeshServer {
     /// ADR-0118: who takes the agents' own state reports.
     state_reports: Arc<ReportSlot>,
     preview_suggest: Arc<SuggestSlot>,
+    /// ADR-0187 (fork): the questions to the person.
+    questions: Arc<QuestionsSlot>,
     /// ADR-0155: the node's record of who each agent is, for the team tools.
     identities: Arc<IdentitiesSlot>,
     /// ADR-0155 slice 2: who carries out a leader's `task_give`; without it the tool is not listed.

@@ -421,7 +421,7 @@ use agora_protocol::v1::{
     GitHubStateReported, HubRecord, LocalTaskBoardRow, LocalTaskBoardState, QuotaRouteObserved,
     StandbyGrant, TaskAnchor, TaskCheckpoint, TaskFields, TaskFlowRun, TaskHandoffDeliveryChanged,
     TaskHistoryEntry, TaskPickedUp, TaskReview, TaskTransferRecord, TeamGrant, TeamRefusal,
-    WorkspaceHeldChanged, WorkspaceRegistered,
+    PersonQuestionChanged, WorkspaceHeldChanged, WorkspaceRegistered,
 };
 
 snap_pb!(
@@ -448,7 +448,8 @@ snap_pb!(
     TeamGrant,
     TeamRefusal,
     WorkspaceHeldChanged,
-    WorkspaceRegistered
+    WorkspaceRegistered,
+    PersonQuestionChanged
 );
 snap_enum!(LocalTaskBoardState);
 
@@ -533,6 +534,7 @@ snap_struct!(View {
     leases,
     workspaces,
     workspace_held,
+    person_questions,
     agent_workspaces,
     nodes,
     node_starts,

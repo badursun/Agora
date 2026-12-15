@@ -21,7 +21,7 @@ import { CommandPalette, type PaletteItem } from './components/CommandPalette';
 import { settingsPaletteEntries, settingsSelection } from './settings/search';
 import { ContextMenuHost } from './layout/ContextMenu';
 import { useAgentNamesVersion, withOwnNames } from './net/agentNames';
-import { demoAccounts, demoAgents, demoApprovals, demoBoards, demoLastReply, demoList, demoMachines, demoMailbox, demoMessages, demoPreviewActions, demoPreviewState, demoProjects, demoQuota, demoSessions, demoTeamChatPost, demoTeamPost, demoFlowMessages, demoRenamed, demoRenameMachine, demoRestart, demoRestartMachine, demoNoMail, withDemoReach } from './fixtures';
+import { demoAccounts, demoAgents, demoApprovals, demoBoards, demoLastReply, demoList, demoMachines, demoMailbox, demoMessages, demoPreviewActions, demoPreviewState, demoProjects, demoQuota, demoSessions, demoTeamChatPost, demoTeamPost, demoFlowMessages, demoRenamed, demoRenameMachine, demoQuestions, demoRestart, demoRestartMachine, demoNoMail, withDemoReach } from './fixtures';
 import { QuotaProvider } from './components/Quota';
 import { DefaultLoginAccess, type LoginMachine } from './components/DefaultLogins';
 import { demoDiff, demoFiles } from './demoWorkspace';
@@ -73,6 +73,7 @@ import { PublicNames, SignedInSettings } from './components/SignedIn';
 import { ReachSettings } from './components/ReachSettings';
 import { loadReach, openAddress } from './net/hubReach';
 import { Console, type ConsoleProject } from './components/Console';
+import { QuestionsInbox } from './components/QuestionsInbox';
 import type { SettingsHost } from './shell/place';
 import { settingsTarget } from './shell/places/settings/sections';
 import { chatLine, type ChatSource } from './net/chat';
@@ -1170,6 +1171,9 @@ export function App() {
   })) : []), [live]);
   // The names the person gave agents in this window: a new one rebuilds everything named from `tiles()`.
   const agentNames = useAgentNamesVersion();
+  // ADR-0187 (fork): the agents' open questions (a new list only when the view's changes).
+  const questionsMap = live?.questions;
+  const openQuestions = useMemo(() => (hub ? [...(questionsMap?.values() ?? [])] : demoQuestions()), [hub, questionsMap, questionsMap?.size, live?.pos]);
   const agents = useMemo(() => {
     if (!hub) return withOwnNames(demoNoMail() ? withDemoReach(demoAgents) : demoAgents, agentNames);
     if (!live) return [];
@@ -1937,6 +1941,8 @@ export function App() {
           setClipboardDenied(true);
           setClipboardOpening({ owner: clipboardOwnerNow });
         }} close={() => { clipboardTarget.current = undefined; setClipboardOpening(undefined); void sharedClipboard.refresh(); }} />}
+      {/* ADR-0187 (fork): the agents' open questions to the person, as an inbox in the corner. */}
+      <QuestionsInbox questions={openQuestions} fleet={agents} now={Date.now()} />
       {palette && <CommandPalette items={needsSignIn ? items : [...items, ...settingsPaletteEntries({
         reach: settingsHost.reach,
         ...(shellDrawn ? {} : { legacy: { devices: deviceProps.device ? 'device' : deviceProps.others?.length ? 'devices' : undefined } }),

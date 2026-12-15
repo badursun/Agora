@@ -123,6 +123,87 @@ mod server_tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// ADR-0187 (fork): `ask_person` keeps the question with the agent's claimed card and answers its id at once; `my_questions`
+    /// lists it (as after a compaction), withdraws it, and filters by state; a line that is neither tool is not taken.
+    #[test]
+    fn an_agent_asks_the_person_and_lists_its_questions_again() {
+        let mut mesh = Mesh::new(Limits::default());
+        let me = AgentId::new("agent-7");
+        mesh.join(
+            AgentInfo {
+                id: me.clone(),
+                kind: "claude-code".into(),
+                node: "n".into(),
+                project: "p".into(),
+                label: String::new(),
+                worktree: "/w".into(),
+                state: String::new(),
+            },
+            0,
+        );
+        let mut conn = McpConnection::new(me.clone());
+        let _ = conn.handle(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#, &mut mesh, 0);
+        let mesh = Mutex::new(mesh);
+        let qs = crate::person_questions::Questions::in_memory();
+        let call = |tool: &str, args: &str| {
+            format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{tool}","arguments":{args}}}}}"#
+            )
+        };
+        let body = |m: Option<Message>| -> serde_json::Value {
+            let Some(Message::Response { result, .. }) = m else {
+                panic!("not a response: {m:?}")
+            };
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let asked = body(questions_reply(
+            &conn,
+            &call(
+                "ask_person",
+                r#"{"question":"Which port?","reason":"the preview","task_id":"t-9"}"#,
+            ),
+            &mesh,
+            &qs,
+        ));
+        assert_eq!(
+            (asked["question_id"].as_str(), asked["task_id"].as_str()),
+            (Some("q-1"), Some("t-9"))
+        );
+        assert!(matches!(
+            questions_reply(
+                &conn,
+                &call("ask_person", r#"{"question":"no reason"}"#),
+                &mesh,
+                &qs
+            ),
+            Some(Message::ErrorResponse { .. })
+        ));
+        let mine = body(questions_reply(
+            &conn,
+            &call("my_questions", "{}"),
+            &mesh,
+            &qs,
+        ));
+        assert_eq!(mine["questions"][0]["question"], "Which port?");
+        assert_eq!(mine["questions"][0]["reason"], "the preview");
+        assert_eq!(mine["questions"][0]["state"], "open");
+        let gone = body(questions_reply(
+            &conn,
+            &call("my_questions", r#"{"withdraw":"q-1"}"#),
+            &mesh,
+            &qs,
+        ));
+        assert_eq!(gone["state"], "withdrawn");
+        let open = body(questions_reply(
+            &conn,
+            &call("my_questions", r#"{"state":"open"}"#),
+            &mesh,
+            &qs,
+        ));
+        assert_eq!(open["questions"].as_array().unwrap().len(), 0);
+        assert!(questions_reply(&conn, &call("inbox", "{}"), &mesh, &qs).is_none());
+    }
+
     /// ADR-0088: `preview_suggest` is answered by the node for the asking agent, with the port checked and the note cut to 200 bytes.
     #[test]
     fn an_agents_preview_suggestion_is_checked_and_raised_for_it() {

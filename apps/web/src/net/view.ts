@@ -460,7 +460,22 @@ export interface PersonV { messageId: string; personId: string; name: string; de
 /** t-3741: the channel a person's post to everyone in a project goes to (`[#team]` at the agents). */
 export const TEAM_CHANNEL = '#team';
 
+/** ADR-0187 (fork): an agent's open question to the person, keyed `<node>/<question id>`. Its text is the agent's own (untrusted). */
+export interface PersonQuestion {
+  key: string; nodeId: string; questionId: string;
+  /** The agent's hub-wide id (`<node>/<agent>`), as `View.agents` keys it. */
+  agentId: string;
+  projectId: string; taskId: string; question: string; reason: string; askedAtMs: number;
+}
+
+const questionOf = (nodeId: string, e: agora.v1.PersonQuestionChanged.$Properties): PersonQuestion => ({
+  key: `${nodeId}/${e.questionId ?? ''}`, nodeId, questionId: e.questionId ?? '', agentId: `${nodeId}/${e.agentId ?? ''}`,
+  projectId: e.projectId ?? '', taskId: e.taskId ?? '', question: e.question ?? '', reason: e.reason ?? '', askedAtMs: num(e.askedAtMs),
+});
+
 export interface View {
+  /** ADR-0187 (fork): open questions of agents to the person (absent: none known). */
+  questions?: Map<string, PersonQuestion>;
   pos: number;
   workspaces: Map<string, WorkspaceV>;
   agentWorkspaces: Map<string, string>;
@@ -561,6 +576,11 @@ export function fromSnapshot(s: agora.v1.Snapshot.$Properties): View {
   for (const w of s.workspaces ?? []) v.workspaces.set(w.workspaceId ?? '', { nodeId: w.nodeId ?? '', projectId: w.projectId ?? '', path: w.path ?? '', gitRoot: w.gitRoot ?? '', branch: w.branch ?? '', managed: !!w.managedWorktree, filesChanged: w.filesChanged ?? 0 });
   for (const a of s.agentWorkspaces ?? []) v.agentWorkspaces.set(a.agentId ?? '', a.workspaceId ?? '');
   // ADR-0176: each folder that still holds work, as the hub keeps its last event (ids already hub-wide, as `workspaces`).
+  // ADR-0187 (fork): the open questions, each with its node.
+  for (const pq of s.personQuestions ?? []) {
+    const x = questionOf(pq.nodeId ?? '', pq);
+    (v.questions ??= new Map()).set(x.key, x);
+  }
   for (const h of s.workspaceHeld ?? []) {
     const w = v.workspaces.get(h.workspaceId ?? '');
     if (w) w.held = heldOf(h);
@@ -838,6 +858,13 @@ function applyAt(v: View, pos: number, ev: Ev): void {
     case 'agentWorkspaceBound': v.agentWorkspaces.set(q(e.agentWorkspaceBound.agentId), q(e.agentWorkspaceBound.workspaceId)); break;
     case 'workspaceStatusChanged': { const w = v.workspaces.get(q(e.workspaceStatusChanged.workspaceId)); if (w) w.filesChanged = e.workspaceStatusChanged.filesChanged ?? 0; break; }
     // ADR-0173 (t-5974 step 3): all zero says the folder holds nothing any more; each clock says since when.
+    // ADR-0187 (fork): an agent's question to the person was asked, answered or withdrawn.
+    case 'personQuestionChanged': {
+      const x = questionOf(producer, e.personQuestionChanged);
+      if (e.personQuestionChanged.state === 'open') (v.questions ??= new Map()).set(x.key, x);
+      else v.questions?.delete(x.key);
+      break;
+    }
     case 'workspaceHeldChanged': {
       const h = e.workspaceHeldChanged; const w = v.workspaces.get(q(h.workspaceId));
       if (w) w.held = heldOf(h);

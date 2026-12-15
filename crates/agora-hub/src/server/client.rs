@@ -304,6 +304,12 @@ fn fit_core(snapshot: &mut v1::Snapshot) {
         &mut remaining,
         "workspace_held",
     );
+    s.person_questions = keep_fitting(
+        std::mem::take(&mut s.person_questions),
+        21,
+        &mut remaining,
+        "person_questions",
+    );
     s.sign_ins = keep_fitting(
         std::mem::take(&mut s.sign_ins),
         15,
@@ -429,6 +435,8 @@ fn fitted_window_snapshot(
             .values()
             .map(|(held, _)| held.clone())
             .collect(),
+        // ADR-0187 (fork): the open questions this window may see (`Scope::filter_view`).
+        person_questions: view.person_questions.values().cloned().collect(),
         // ADR-0086 step 2: the owner's only (a member's or scoped window's cut never holds it: `Scope::filter_view`).
         hub_record: if owner { view.hub_record.clone() } else { None },
         // t-606: the pending sign-ins, the owner's only (signing an agent in acts for the machine's account).

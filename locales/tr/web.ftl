@@ -5686,3 +5686,20 @@ specialists-unassign = Atamayı kaldır
 specialists-none = Bu rol için kayıtlı uzmanlık yok.
 specialists-shorten = Talimat başlangıç sınırını aşıyor. İlk { $limit } karakteri alıp başlatmadan önce gözden geçirmek ister misiniz?
 audit-action-specialistrequest = Proje uzmanlıklarına erişti
+
+# ADR-0187 (fork): the agents' questions to the person.
+questions-title = Seni bekleyen ajanlar
+questions-badge = { $count ->
+    [one] Sana 1 soru var
+   *[other] Sana { $count } soru var
+}
+questions-why = Neden:
+questions-answer-label = { $id } için cevap
+questions-answer-placeholder = Cevabın (Ctrl+Enter gönderir)
+questions-send = Cevapla
+questions-send-failed = Gönderilemedi. Yeniden dene.
+questions-close = Kapat
+questions-on-card = { $count ->
+    [one] 1 soru seni bekliyor
+   *[other] { $count } soru seni bekliyor
+}

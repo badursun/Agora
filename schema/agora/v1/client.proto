@@ -307,6 +307,9 @@ message Snapshot {
   // snapshot's form, as `workspaces`; times on the folder's node's clock, as the live event's), scoped as the live event: only the
   // folders this window sees. Empty from an older hub.
   repeated WorkspaceHeldChanged workspace_held = 20;
+  // ADR-0187 (fork badursun/Agora): the open questions of agents to the person, as their nodes last said them (`node_id` set), scoped
+  // as the live `PersonQuestionChanged`: only agents this window sees. Empty from an older hub.
+  repeated PersonQuestionChanged person_questions = 21;
 }
 
 // A pending sign-in as the hub keeps it: the node's announcement, and the terminal a running TERMINAL method uses (empty: none).

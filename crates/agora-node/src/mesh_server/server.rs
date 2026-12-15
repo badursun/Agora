@@ -47,6 +47,7 @@ impl MeshServer {
             shared_launch: Arc::new(Mutex::new(None)),
             state_reports: Arc::new(Mutex::new(None)),
             preview_suggest: Arc::new(Mutex::new(None)),
+            questions: Arc::new(Mutex::new(None)),
             identities: Arc::new(Mutex::new(None)),
             leader_gives: Arc::new(Mutex::new(None)),
             task_prompts: Mutex::new(None),
@@ -451,6 +452,19 @@ impl MeshServer {
     }
 
     /// ADR-0088: who raises an agent's preview suggestions. Connections made after this list `preview_suggest`.
+    /// ADR-0187 (fork): the node's questions to the person; `ask_person` and `my_questions` are offered once set.
+    pub fn set_questions(&self, questions: Arc<crate::person_questions::Questions>) {
+        *self.questions.lock().unwrap_or_else(|e| e.into_inner()) = Some(questions);
+    }
+
+    /// ADR-0187 (fork): the node's questions to the person, once set.
+    pub fn questions(&self) -> Option<Arc<crate::person_questions::Questions>> {
+        self.questions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     pub fn set_preview_suggest(&self, suggest: Arc<dyn PreviewSuggest>) {
         *self
             .preview_suggest
@@ -1446,8 +1460,19 @@ impl MeshServer {
         let mut m = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
         let limits = m.limits();
         m.deliver_person_post(person, name, to, body, post_id, now_ms())
-            .map(|_| ())
-            .map_err(|e| e.to_error(&limits))
+            .map_err(|e| e.to_error(&limits))?;
+        drop(m);
+        // ADR-0187 (fork): a person's message to this one agent that starts with one of its open question ids answers that question.
+        if post_id.is_empty() {
+            if let (Some(qs), Some((id, answer))) =
+                (self.questions(), crate::person_questions::answer_in(body))
+            {
+                if let Ok(q) = qs.answer(to.as_str(), id, person, answer, now_ms()) {
+                    crate::log_line!("question: {} answered {}", to.as_str(), q.id);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// ADR-0039 amendment B: the hub says `project` became shared. Hands over this node's unfinished work for it (it is no longer
@@ -2947,6 +2972,7 @@ impl MeshServer {
             let launch_slot = Arc::clone(&self.shared_launch);
             let report_slot = Arc::clone(&self.state_reports);
             let suggest_slot = Arc::clone(&self.preview_suggest);
+            let questions_slot = Arc::clone(&self.questions);
             let identities_slot = Arc::clone(&self.identities);
             let gives_slot = Arc::clone(&self.leader_gives);
             let statements_slot = Arc::clone(&self.hub_statements);
@@ -3022,6 +3048,10 @@ impl MeshServer {
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner())
                                     .clone();
+                                let questions = questions_slot
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .clone();
                                 let reports = report_slot
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner())
@@ -3059,6 +3089,7 @@ impl MeshServer {
                                                 launch,
                                                 reports,
                                                 preview,
+                                                questions,
                                                 typed: &typed,
                                                 stands: &stands,
                                                 typed_at: &typed_at,

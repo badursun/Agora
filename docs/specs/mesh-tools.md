@@ -35,6 +35,20 @@ the node per MCP connection; agents cannot impersonate each other.
 | `agent_wait` | `{ agent_id, state: "idle"\|"working"\|"blocked"\|"done"\|"exited", timeout_s?: number (default 600, at most 3600) }` | `{ agent_id, state }` or `mesh.timeout` |
 | `agent_output` | `{ agent_id, lines?: number (default 40, at most 200) }` | `{ agent_id, source: "screen"\|"transcript", lines }` |
 
+## Asking the person (ADR-0187, fork)
+
+`ask_person { question, reason, task_id?, refs? }` keeps a question for the person on the agent's node (`<data>/person-questions.json`)
+and answers `{ question_id, task_id }` at once; it never waits. `task_id` is the board card it is about (the agent's claimed task on
+the node's board when left out). `my_questions { state?, withdraw? }` lists the agent's own questions, oldest first (id, card,
+question, reason, asked at, state `open`/`answered`/`withdrawn`, the answer), from the node's file, so after a compaction or a node
+restart too; `withdraw` takes back one of its own open questions. Limits: 20 open per agent, 10 asked an hour, 500 kept on a node,
+answered ones kept 7 days; a question at most 2000 bytes and its reason 500, cleaned of control and hidden characters. Refusals:
+`question.empty`, `question.too_many_open`, `mesh.rate_limited`, `question.not_found`, `question.not_open`.
+Each change is a node event `PersonQuestionChanged`; the hub keeps the open ones for the window (`Snapshot.person_questions`), which
+shows them as an inbox in the corner. The person answers with a Team chat message to that agent starting with the question id
+(`q-3: ...`): it reaches the agent's inbox as any person's message (and wakes it), and the node marks the question answered.
+A board card shows how many of its questions wait (ADR-0187 decision 0: never as the card's checkpoint, which would replace the agent's).
+
 ## Taking the next task
 
 ADR-0131 (Amendment A): an idle agent asks for the next task with `task_take_next`; nothing is ever typed into a terminal for it and

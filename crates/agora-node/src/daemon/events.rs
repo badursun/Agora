@@ -208,6 +208,11 @@ impl EventSink {
             Body::AgentStartRefused(a) => r(&mut a.folder),
             // G023 (t-580): the note an agent writes in a preview suggestion, as the start card's folder is replaced.
             Body::PreviewSuggested(p) => r(&mut p.note),
+            // ADR-0187: an agent's question and reason are its own words, as a preview note is.
+            Body::PersonQuestionChanged(q) => {
+                r(&mut q.question);
+                r(&mut q.reason);
+            }
             Body::HandoffCreated(h) => {
                 r(&mut h.summary);
                 h.refs.iter_mut().for_each(r);
@@ -1501,6 +1506,23 @@ impl EventSink {
         if let Some(t) = &*last {
             self.restate(Body::NodeTyping(t.clone()));
         }
+    }
+
+    /// ADR-0187 (fork): an agent's question to the person was asked, answered or withdrawn.
+    pub fn person_question_changed(&self, q: &crate::person_questions::Question) {
+        self.record(Body::PersonQuestionChanged(v1::PersonQuestionChanged {
+            question_id: q.id.clone(),
+            agent_id: q.agent.clone(),
+            project_id: q.project.clone(),
+            task_id: q.task.clone(),
+            question: q.question.clone(),
+            reason: q.reason.clone(),
+            asked_at_ms: q.asked_at_ms,
+            state: q.state.word().to_string(),
+            closed_at_ms: q.answered_at_ms,
+            // The hub sets it in its snapshot; the live event's node is its producer.
+            node_id: String::new(),
+        }));
     }
 
     /// ADR-0088: an agent says its app listens on `port` (a card with Open for the person; never an open, no authority).

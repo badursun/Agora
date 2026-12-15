@@ -1505,6 +1505,14 @@ impl Mesh {
         }
     }
 
+    /// ADR-0187 (fork): the id of a task `agent` has claimed, if it holds one (the first by id).
+    pub fn claimed_task_id(&self, agent: &AgentId) -> Option<String> {
+        self.tasks.iter().find_map(|(id, t)| match t.task.state() {
+            TaskState::Claimed(a) if a == agent => Some(id.as_str().to_string()),
+            _ => None,
+        })
+    }
+
     /// The title of a task `agent` has claimed, if it holds one (the first by id).
     pub fn claimed_task(&self, agent: &AgentId) -> Option<&str> {
         self.tasks.values().find_map(|t| match t.task.state() {
