@@ -91,7 +91,9 @@ Owner only, with this device's key; a wide dialog.
   Named agents show the current specialty beside their name. Flow routing still uses the assigned team role or the specific agent.
 - **Machines:** each machine of the project with its own choice: **Gives work and runs checks**, **Gives work; runs no checks**, or
   **Off: its agents get no work from the flow**, and a line naming where the checks would run. **Manage** opens the selected
-  machine's local permission controls and copyable commands inside Set up a flow. A warning that identifies a machine offers its
+  machine's Flow permission panel inside Set up a flow. On the local desktop, **Change permission** opens native confirmation
+  and **Terminal commands** expands the command list. For remote machines and in the browser, the panel shows the commands
+  directly and names the machine where they run. A warning that identifies a machine offers its
   **Manage** shortcut. The setup and signing confirmation show the warnings for each affected part together. Check permission
   warnings follow the possible assignments on each path through the flow and name the affected check steps. When a role can receive
   work on several machines, the warning names the ones that can receive that work and still need check permission. Opening or closing

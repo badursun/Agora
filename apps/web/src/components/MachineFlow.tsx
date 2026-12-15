@@ -3,6 +3,7 @@ import { t } from '../i18n';
 import { copyOrSay } from '../net/copyRefused';
 import { desktopFlow } from '../net/desktopFlow';
 import { machineFlowChoice } from '../net/flowLive';
+import { visible } from '../net/hidden';
 import type { MachineModel } from '../net/view';
 import type { FlowMachine, MachineFlowChoice } from '../flows/flowSource';
 import { Icon } from './Icon';
@@ -36,42 +37,49 @@ export function MachineFlowPermission({ machine, owner }: { machine: FlowMachine
     return () => { active = false; };
   }, [machine.online, owner, machine.id]);
   const path = machine.os === 'windows' ? '%USERPROFILE%\\.agora\\data\\policy' : '~/.agora/data/policy';
+  const canChangeLocally = machine.online === true && local;
+  const commands = <div className="grid gap-3">
+    <p className="m-0 text-xs text-muted">{t('machine-flow-run-on', { machine: visible(machine.name) })}</p>
+    <ul className="m-0 grid list-none gap-1 p-0">
+      {modes.map((value) => {
+        const command = commandFor(value);
+        return <li key={value} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+          <span className="grid gap-1 text-xs"><b>{t(modeLabel[value])}</b><code dir="ltr" className="text-muted">{command}</code></span>
+          <Button size="sm" variant="ghost" aria-label={t('machine-flow-copy', { value: command })} onClick={async () => {
+            setCopied(await copyOrSay(command) ? value : undefined);
+          }}><Icon name="copy" className="size-3.5" />{t(copied === value ? 'machine-flow-copied' : 'machine-flow-copy-button')}</Button>
+        </li>;
+      })}
+    </ul>
+    <p className="sr-only" aria-live="polite">{copied && t('machine-flow-copied-line', { value: commandFor(copied) })}</p>
+    <p className="m-0 text-xs text-muted">{t('machine-flow-reconnect')}</p>
+    <details className="border-t border-line pt-2">
+      <summary className="cursor-pointer text-xs"><code dir="ltr">{path}</code></summary>
+      <div className="mt-2 grid gap-2 text-xs text-muted">
+        <p className="m-0">{t('machine-flow-edit')}</p>
+        <ul className="m-0 grid list-none gap-1 p-0">
+          {modes.map((value) => <li key={value}><code dir="ltr">{`flow = ${value}`}</code></li>)}
+        </ul>
+        <p className="m-0">{t('machine-flow-custom-path')}</p>
+      </div>
+    </details>
+  </div>;
   return <section className="kit-card grid min-w-0 content-start gap-3" aria-label={t('machine-flow-title')}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="machine-section-title"><Icon name="flow" className="size-4 text-muted" />{t('machine-flow-title')}</h3>
       <Pill tone={known && current !== 'off' ? 'finished' : 'plain'}>{t(known ? modeLabel[current] : 'machine-flow-unavailable')}</Pill>
     </div>
-    {owner && <>
-      {machine.online && local && <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={async () => {
+    {owner && (canChangeLocally ? <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="primary" onClick={async () => {
           setOpenFailed(!await desktopFlow(machine.id, true));
-        }}>{t('flow-setup-change-open')}</Button>
-        {openFailed && <span className="text-xs text-muted" role="status">{t('machine-flow-unavailable')}</span>}
-      </div>}
-      <p className="m-0 text-xs text-muted">{t('agents-group-here')}</p>
-      <ul className="m-0 grid list-none gap-1 p-0">
-        {modes.map((value) => {
-          const command = commandFor(value);
-          return <li key={value} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
-            <span className="grid gap-1 text-xs"><b>{t(modeLabel[value])}</b><code dir="ltr" className="text-muted">{command}</code></span>
-            <Button size="sm" variant="ghost" aria-label={t('machine-flow-copy', { value: command })} onClick={async () => {
-              setCopied(await copyOrSay(command) ? value : undefined);
-            }}><Icon name="copy" className="size-3.5" />{t(copied === value ? 'machine-flow-copied' : 'machine-flow-copy-button')}</Button>
-          </li>;
-        })}
-      </ul>
-      <p className="sr-only" aria-live="polite">{copied && t('machine-flow-copied-line', { value: commandFor(copied) })}</p>
-      <p className="m-0 text-xs text-muted">{t('machine-flow-reconnect')}</p>
+        }}>{t('machine-flow-change')}</Button>
+        {openFailed && <span className="text-xs text-muted" role="status">{t('machine-flow-open-failed')}</span>}
+      </div>
       <details className="border-t border-line pt-2">
-        <summary className="cursor-pointer text-xs"><code dir="ltr">{path}</code></summary>
-        <div className="mt-2 grid gap-2 text-xs text-muted">
-          <p className="m-0">{t('machine-flow-edit')}</p>
-          <ul className="m-0 grid list-none gap-1 p-0">
-            {modes.map((value) => <li key={value}><code dir="ltr">{`flow = ${value}`}</code></li>)}
-          </ul>
-          <p className="m-0">{t('machine-flow-custom-path')}</p>
-        </div>
+        <summary className="cursor-pointer text-xs">{t('machine-flow-terminal')}</summary>
+        <div className="mt-2">{commands}</div>
       </details>
-    </>}
+    </> : commands)}
   </section>;
 }
