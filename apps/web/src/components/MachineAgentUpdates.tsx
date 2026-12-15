@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import type { agora } from '../gen/agora';
 import { t } from '../i18n';
 import { isRegistryKind, plainText } from '../net/agentKinds';
 import { canSelfUpdate } from '../net/agentSelfUpdate';
 import type { FleetMachine } from '../net/agentSelfUpdateAll';
 import type { MachineModel } from '../net/view';
-import { SelfUpdateList, type SelfUpdateKind, type SelfUpdates } from './AgentSelfUpdate';
+import { AgentVersionEvidence, SelfUpdateList, type SelfUpdateKind, type SelfUpdates } from './AgentSelfUpdate';
 import { SelfUpdateAllDialog } from './AgentSelfUpdateAll';
 import { Icon } from './Icon';
 import { Button } from './kit';
@@ -21,11 +22,13 @@ export interface MachineKind { kind: string; name: string; installed?: boolean; 
 /** What asks a machine for its agents, and runs their own updaters. */
 export interface AgentUpdates {
   loadKinds: (node: string) => Promise<readonly MachineKind[]>;
-  selfUpdates: SelfUpdates;
+  loadVersions?: (node: string) => Promise<agora.v1.IAgentVersionsResult | null | undefined>;
+  selfUpdates?: SelfUpdates;
 }
 
 /** `IntegrationLevel.L1_MANIFEST`: a terminal kind, the one whose `[process] launch` names the program its `[update]` runs. */
 const L1_MANIFEST = 2;
+const programKey = (row: MachineKind) => row.program && !isRegistryKind(row.kind) ? `program\n${row.program}` : `kind\n${row.kind}`;
 
 /** The agents installed on a machine that run their own updater: not the plain terminal, not the public list's untested ones; one row
  *  per kind, by name. t-6441: kinds that run one program (a terminal kind and its chat kind, such as WrongStack's `wrongstack` and
@@ -42,7 +45,7 @@ export function updateKinds(list: readonly MachineKind[]): SelfUpdateKind[] {
   for (const k of list) {
     if (!k.installed || !k.kind || k.kind === 'shell' || isRegistryKind(k.kind) || seen.has(k.kind)) continue;
     seen.add(k.kind);
-    const key = k.program ? `program\n${k.program}` : `kind\n${k.kind}`;
+    const key = programKey(k);
     const row = rows.get(key);
     if (!row) { rows.set(key, { kind: k, names: [k.name] }); continue; }
     if (!row.names.includes(k.name)) row.names.push(k.name);
@@ -57,24 +60,72 @@ export function updateKinds(list: readonly MachineKind[]): SelfUpdateKind[] {
 /** A machine's page: its agents' Check and Update, and "Update all" (the list Settings → Agents had). Nothing when the machine does
  *  not run agents' own updaters. */
 export function MachineAgentUpdates({ machine, updates }: { machine: MachineModel; updates: AgentUpdates }) {
-  const [kinds, setKinds] = useState<SelfUpdateKind[] | 'loading' | 'failed'>('loading');
-  const able = canSelfUpdate(machine);
-  const { loadKinds } = updates;
+  const [kinds, setKinds] = useState<readonly MachineKind[] | 'loading' | 'failed'>('loading');
+  const [reply, setReply] = useState<agora.v1.IAgentVersionsResult | 'loading' | undefined>('loading');
+  const [reload, setReload] = useState(0);
+  const { loadKinds, loadVersions, selfUpdates } = updates;
+  const able = !!selfUpdates && canSelfUpdate(machine);
+  const show = able || !!loadVersions;
+  let lastRun: string | undefined;
+  for (const run of selfUpdates?.finished ?? []) if (run.node === machine.id) lastRun = run.updateId;
   useEffect(() => {
-    if (!able) return undefined;
+    if (!show) return undefined;
     let live = true;
     setKinds('loading');
-    loadKinds(machine.id).then((list) => { if (live) setKinds(updateKinds(list)); }, () => { if (live) setKinds('failed'); });
+    loadKinds(machine.id).then((list) => { if (live) setKinds(list); }, () => { if (live) setKinds('failed'); });
     return () => { live = false; };
-  }, [able, machine.id, loadKinds]);
-  if (!able) return null;
-  const { selfUpdates } = updates;
+  }, [show, machine.id, loadKinds]);
+  useEffect(() => {
+    if (!loadVersions) return undefined;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    setReply('loading');
+    const read = async (retries: number) => {
+      try {
+        const answer = await loadVersions(machine.id);
+        if (!active) return;
+        setReply(answer?.refreshing && retries === 0 ? {} : answer ?? undefined);
+        // The first read may start a bounded probe on the machine. Poll only while it is in flight.
+        if (answer?.refreshing && retries > 0) timer = setTimeout(() => void read(retries - 1), 1000);
+      } catch {
+        // Older nodes refuse the query. Leave the version evidence unknown.
+        if (active) setReply(undefined);
+      }
+    };
+    void read(10);
+    return () => { active = false; clearTimeout(timer); };
+  }, [loadVersions, machine.id, lastRun, reload]);
+  if (!show) return null;
+  const report = reply === 'loading' ? undefined : reply;
+  const versions = loadVersions ? new Map<string, agora.v1.IAgentVersionInfo>() : undefined;
+  if (!report?.refreshing) for (const row of report?.versions ?? []) if (row.kind) versions?.set(row.kind, row);
+  const listed = typeof kinds === 'string' ? [] : kinds;
+  const updating = able ? updateKinds(listed) : [];
+  const activeKinds = new Set(updating.map((row) => row.kind));
+  const activePrograms = new Set(listed.filter((row) => activeKinds.has(row.kind)).map(programKey));
+  const other = new Map<string, MachineKind>();
+  if (versions) for (const row of listed) {
+    const key = programKey(row);
+    if (!row.installed || !row.kind || row.kind === 'shell' || activePrograms.has(key)) continue;
+    const first = other.get(key);
+    if (!first || (!versions.get(first.kind)?.detectedVersion && versions.get(row.kind)?.detectedVersion)) other.set(key, row);
+  }
   return (
     <div className="kit-card grid gap-2 p-4" data-machine-agent-updates={machine.id}>
       {kinds === 'loading' ? <p className="muted m-0 text-sm" role="status">{t('agents-loading')}</p>
         : kinds === 'failed' ? <p className="muted m-0 text-sm" role="status">{t('machine-agent-updates-failed')}</p>
-        : kinds.length === 0 ? <p className="muted m-0 text-sm">{t('machine-agent-updates-none')}</p>
-        : <SelfUpdateList key={machine.id} machine={machine} kinds={kinds} actions={selfUpdates.actions} log={selfUpdates.log} finished={selfUpdates.finished ?? []} />}
+        : <>
+          {updating.length > 0 && selfUpdates && <SelfUpdateList key={machine.id} machine={machine} kinds={updating} actions={selfUpdates.actions}
+            log={selfUpdates.log} finished={selfUpdates.finished ?? []} versions={versions}
+            reloadVersions={report ? () => setReload((value) => value + 1) : undefined}
+            refreshing={!!loadVersions && (reply === 'loading' || !!report?.refreshing)} />}
+          {other.size > 0 && <ul className="m-0 grid list-none gap-2 p-0">
+            {[...other.values()].map((row) => <li key={row.kind} className="install-row"><div className="min-w-0 break-words font-medium">
+              {plainText(row.name || row.kind, 40)}<AgentVersionEvidence version={versions?.get(row.kind)} />
+            </div></li>)}
+          </ul>}
+          {!updating.length && !other.size && <p className="muted m-0 text-sm">{t('machine-agent-updates-none')}</p>}
+        </>}
     </div>
   );
 }
@@ -84,7 +135,7 @@ export function MachineAgentUpdates({ machine, updates }: { machine: MachineMode
 export function UpdateAllAgentsButton({ machines, updates }: { machines: readonly MachineModel[]; updates: AgentUpdates }) {
   const [fleet, setFleet] = useState<FleetMachine[] | 'asking'>();
   const able = machines.filter(canSelfUpdate);
-  if (able.length < 2) return null;
+  if (able.length < 2 || !updates.selfUpdates) return null;
   const open = async () => {
     setFleet('asking');
     const got = await Promise.all(able.map(async (m): Promise<FleetMachine | undefined> => {

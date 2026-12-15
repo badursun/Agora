@@ -3,9 +3,10 @@
 // on the Machines page's head; Settings → Agents only links there. A machine is asked what it has when its view opens or the button is pressed, never before.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
 import { demoSettingsKinds } from '../fixtures';
+import { CommandError } from '../net/live';
 import { actionBytes, type SelfUpdateAction, type SelfUpdatePlan } from '../net/agentSelfUpdate';
 import type { MachineModel } from '../net/view';
 import { AgentsSettings } from './AgentsSettings';
@@ -131,12 +132,12 @@ describe('Machines › a machine', () => {
   it('reads versions only on request, checks each plan, and never starts an update', async () => {
     const { updates } = fake(async () => ['a', 'b', 'c'].map((kind) => ({ kind, name: kind, installed: true, selfUpdate: true })));
     const calls: string[] = [];
-    updates.selfUpdates.actions.plan = async (node, kind) => {
+    updates.selfUpdates!.actions.plan = async (node, kind) => {
       calls.push(kind);
       if (kind === 'a') throw new Error('offline');
       return planFor(kind === 'b' ? 'other' : node, kind, false);
     };
-    updates.selfUpdates.actions.start = async () => { calls.push('started'); return ''; };
+    updates.selfUpdates!.actions.start = async () => { calls.push('started'); return ''; };
     await act(async () => root.render(<MachineAgentUpdates machine={machine('laptop')} updates={updates} />));
     expect(calls).toEqual([]);
     await act(async () => button(/^Read versions$/)!.click());
@@ -234,6 +235,67 @@ describe('Settings → Agents', () => {
 });
 
 describe('a machine\'s page', () => {
+  it('shows installed versions and dated check and update evidence for the selected machine', async () => {
+    const { updates } = fake(async () => [
+      { kind: 'codex', name: 'Codex', installed: true, selfUpdate: true, updateCheck: true },
+      { kind: 'plain-acp', name: 'Plain tool chat', installed: true, program: 'plain' },
+      { kind: 'plain', name: 'Plain tool', installed: true, program: 'plain' },
+    ]);
+    const read: string[] = [];
+    const withVersions = { ...updates, loadVersions: async (node: string) => {
+      read.push(node);
+      return { versions: [{ kind: 'codex', source: 1, detectedVersion: node === 'laptop' ? '1.2.3' : '2.0.0',
+        checkSupported: true, lastCheck: { atMs: 1_790_000_000_000, outcome: 2, offeredVersion: '1.3.0' },
+        lastUpdate: { atMs: 1_789_900_000_000, fromVersion: '1.1.0', toVersion: '1.2.3' } },
+        { kind: 'plain', source: 2, detectedVersion: '9.0.0' }] };
+    } };
+    const draw = (focus: string) => <NetworkView machines={[machine('laptop'), machine('vps')]} agents={[]} hubName="hub" focus={focus} agentUpdates={withVersions} />;
+    await act(async () => root.render(draw('laptop')));
+    expect(text()).toContain('Installed version 1.2.3');
+    expect(text()).toContain('Last checked');
+    expect(text()).toContain('Last updated');
+    expect(text()).toContain('1.3.0');
+    expect(text()).toContain('Installed version 9.0.0');
+    expect(text()).not.toContain('Plain tool chat');
+    expect([...document.querySelectorAll('time')].map((time) => time.getAttribute('datetime'))).toEqual(expect.arrayContaining([
+      new Date(1_790_000_000_000).toISOString(), new Date(1_789_900_000_000).toISOString(),
+    ]));
+    await act(async () => root.render(draw('vps')));
+    expect(text()).toContain('Installed version 2.0.0');
+    expect(text()).not.toContain('Installed version 1.2.3');
+    expect(read).toEqual(['laptop', 'vps']);
+  });
+
+  it('keeps the existing update actions and shows unknown evidence when an older machine refuses the query', async () => {
+    const { updates } = fake();
+    const withVersions = { ...updates, loadVersions: async () => { throw new CommandError('protocol.capability_missing'); } };
+    await act(async () => root.render(<MachineAgentUpdates machine={machine('old')} updates={withVersions} />));
+    expect(text()).toContain('Installed version unknown');
+    expect(text()).toContain('Last checked: unknown');
+    expect(text()).toContain('Last updated: unknown');
+    expect(button(/^Update all$/)).toBeTruthy();
+  });
+
+  it('retries a refreshing report on a machine without an updater and stops when the report is ready', async () => {
+    vi.useFakeTimers();
+    try {
+      const { updates } = fake(async () => [{ kind: 'codex', name: 'Codex', installed: true }]);
+      const loadVersions = vi.fn()
+        .mockResolvedValueOnce({ refreshing: true, versions: [{ kind: 'codex', detectedVersion: '1.0.0' }] })
+        .mockResolvedValueOnce({ versions: [{ kind: 'codex', detectedVersion: '2.0.0' }] });
+      const readOnly = { loadKinds: updates.loadKinds, loadVersions };
+      await act(async () => root.render(<MachineAgentUpdates machine={machine('laptop', [])} updates={readOnly} />));
+      expect(text()).not.toContain('Installed version 1.0.0');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(text()).toContain('Installed version 2.0.0');
+      expect(button(/^Update$/)).toBeUndefined();
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(loadVersions.mock.calls).toEqual([['laptop'], ['laptop']]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the updates of only the machine a link chose', async () => {
     const { updates, asked } = fake();
     await act(async () => root.render(<NetworkView machines={[machine('laptop'), machine('vps')]} agents={[]} hubName="hub" focus="vps" agentUpdates={updates} />));

@@ -393,6 +393,8 @@ export function App() {
       updateCheck: !!k.updateCheck,
     }));
   }, [api]);
+  const loadAgentVersions = useCallback<NonNullable<AgentUpdates['loadVersions']>>(async (node) =>
+    (await api?.command(node, { agentVersions: {} }))?.agentVersions, [api]);
   // ADR-0134 decision 4 (M3.10): a machine's accounts for a kind, signed by this device (the machine answers its owner only). The owner's
   // window only: a member's or viewer's has no account row and names no account.
   const loadAccounts = useMemo(() => (api && device && ownsMachines(role) ? async (node: string, kind: string): Promise<AccountRow[]> => {
@@ -1800,8 +1802,9 @@ export function App() {
     </> : undefined,
   };
   // t-5518 step 2: a machine's page (#/machines/<id>) runs its agents' own updaters, with what Settings → Agents had for them.
-  const agentUpdates: AgentUpdates | undefined = deviceProps.loadKinds && deviceProps.selfUpdates
-    ? { loadKinds: deviceProps.loadKinds, selfUpdates: deviceProps.selfUpdates } : !hub && demoAgentUpdates() ? demoAgentUpdatesHere : undefined;
+  const agentUpdates: AgentUpdates | undefined = deviceProps.loadKinds && ownsMachines(role)
+    ? { loadKinds: deviceProps.loadKinds, loadVersions: loadAgentVersions, selfUpdates: deviceProps.selfUpdates }
+    : !hub && demoAgentUpdates() ? demoAgentUpdatesHere : undefined;
   const settingsHost: SettingsHost = {
     reach: { hub: !!hub, agents: !!deviceProps.loadKinds, shared: !!deviceProps.shared },
     waiting: deviceProps.others?.filter((d) => d.waiting && !d.removed).length ?? 0,

@@ -26,3 +26,10 @@ selected program through the same lookup as the kind list. Managed versions come
 record. Personal versions come from the manifest's version probe when the node permits it. The node
 keeps the previous successful update and the latest explicit check separately. A failed check or
 changed program cannot establish that the installed version is current.
+
+## Machine page (t-7288)
+
+An owner's machine page requests the version report when opened and after an updater finishes on
+that machine. Each installed agent shows its detected version, the last explicit check and the last
+successful update. Values without evidence are unknown, including on an older machine that refuses
+the query. The window retries a refreshing report for a bounded time.

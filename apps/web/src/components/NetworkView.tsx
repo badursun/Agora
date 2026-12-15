@@ -230,7 +230,7 @@ export function NetworkView({ machines: all, agents, hubName, onForget, focus, n
     {/* t-5518 step 2: the machine a link chose (Settings → Agents, the palette) shows its agents' updates under the cards. */}
     {focusedOnline && agentUpdates && linkLive && <section aria-label={t('machine-section-agent-updates')} className="kit-card grid gap-2">
       <h2 className="machine-section-title">{t('machine-section-agent-updates')}</h2>
-      <MachineAgentUpdates machine={focusedOnline} updates={agentUpdates} />
+      <MachineAgentUpdates key={focusedOnline.id} machine={focusedOnline} updates={agentUpdates} />
     </section>}
 
     {!selected && old.length > 0 && <details className="kit-card machines-old">

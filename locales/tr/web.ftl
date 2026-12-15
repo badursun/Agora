@@ -5578,6 +5578,14 @@ install-personal-offer = { $publisher } · Önerilen sürüm { $version }
 self-update-read-versions = Sürümleri oku
 self-update-reading-versions = Sürümler okunuyor…
 self-update-unreadable-version = Sürüm okunamadı
+machine-agent-installed-version = Kurulu sürüm { $version }
+machine-agent-installed-unknown = Kurulu sürüm bilinmiyor
+machine-agent-source-managed = Yönetilen kurulum
+machine-agent-last-check = Son kontrol:
+machine-agent-last-update = Son güncelleme:
+machine-agent-evidence-unknown = bilinmiyor
+machine-agent-check-failed = Kontrol başarısız
+machine-agent-check-unsupported = desteklenmiyor
 
 restart-last = Son konuşmaya devam et
 restart-ordinary = Olağan oturum

@@ -1,5 +1,5 @@
 import { StartApproval } from './components/StartApproval';
-import type { AgentUpdates } from './components/MachineAgentUpdates';
+import type { AgentUpdates, MachineKind } from './components/MachineAgentUpdates';
 import type { WorkspaceActions } from './components/WorkspaceCleanup';
 import type { UpdateActions } from './net/nodeUpdate';
 import type { InstallActions } from './components/AgentInstall';
@@ -510,7 +510,7 @@ export const demoAgentUpdates = () => { try { return new URLSearchParams(locatio
 export const withAgentUpdates = <M extends { online: boolean; capabilities?: readonly string[] }>(list: readonly M[]): M[] =>
   list.map((m) => (m.online ? { ...m, capabilities: [...(m.capabilities ?? []), SELF_UPDATE_CAPABILITY] } : m));
 // t-6441: as a real machine lists them, Antigravity and WrongStack each twice, a terminal kind and a chat kind running one program.
-const demoUpdateKinds = [
+const demoUpdateKinds: readonly MachineKind[] = [
   ...demoSettingsKinds.slice(0, 2),
   { kind: 'antigravity', name: 'Antigravity', installed: true, level: 2, program: 'agy' },
   { ...demoSettingsKinds[2]!, program: 'agy' },
@@ -521,7 +521,15 @@ const demoUpdateKinds = [
 export function useDemoAgentUpdates(): AgentUpdates {
   const selfUpdates = useDemoSelfUpdates();
   const loadKinds = useCallback(async (node: string) => (node === 'laptop' || node === 'blackview' ? demoUpdateKinds : demoUpdateKinds.slice(0, 4)), []);
-  return useMemo(() => ({ loadKinds, selfUpdates }), [loadKinds, selfUpdates]);
+  const loadVersions = useCallback<NonNullable<AgentUpdates['loadVersions']>>(async (node) => ({
+    versions: (await loadKinds(node)).flatMap(({ kind, updateCheck }) => {
+      const demo = demoUpdaters[kind];
+      if (!demo) return [];
+      return [{ kind, source: kind === 'codex' ? 1 : 2, detectedVersion: demo.from, checkSupported: !!updateCheck,
+        ...(updateCheck ? { lastCheck: { atMs: demoSettingsNow, outcome: 2, offeredVersion: demo.to }, lastUpdate: { atMs: demoSettingsNow - 86_400_000 } } : {}) }];
+    }),
+  }), [loadKinds]);
+  return useMemo(() => ({ loadKinds, loadVersions, selfUpdates }), [loadKinds, loadVersions, selfUpdates]);
 }
 
 // The Settings page on demo data (#/gallery/settings[/section]): every section filled, nothing sent anywhere. The review surface for the

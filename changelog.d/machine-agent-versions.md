@@ -1,0 +1,1 @@
+- The machine page shows installed agent versions and the last recorded check and update.

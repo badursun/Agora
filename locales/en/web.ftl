@@ -5838,6 +5838,14 @@ install-personal-offer = { $publisher } · Offered version { $version }
 self-update-read-versions = Read versions
 self-update-reading-versions = Reading versions…
 self-update-unreadable-version = Version unavailable
+machine-agent-installed-version = Installed version { $version }
+machine-agent-installed-unknown = Installed version unknown
+machine-agent-source-managed = Managed installation
+machine-agent-last-check = Last checked:
+machine-agent-last-update = Last updated:
+machine-agent-evidence-unknown = unknown
+machine-agent-check-failed = Check failed
+machine-agent-check-unsupported = unsupported
 
 restart-last = Continue last conversation
 restart-ordinary = Usual login

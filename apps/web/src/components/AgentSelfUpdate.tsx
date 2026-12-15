@@ -1,9 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState } from 'react';
+import { agora } from '../gen/agora.js';
 import { t } from '../i18n';
 import { npmAllowCommand, npmUpdateCommand, planHolds, programHash, selfUpdateErrorKey, type SelfUpdateFinished, type SelfUpdateLine, type SelfUpdatePlan } from '../net/agentSelfUpdate';
 import { plainText } from '../net/agentKinds';
 import { visible } from '../net/hidden';
+import { when } from '../net/time';
 import { Icon } from './Icon';
 import { Button, CopyChip, KeyValue, Tag } from './kit';
 import { isolated } from './pairChoice';
@@ -29,15 +31,53 @@ export interface SelfUpdates {
  *  plan a check of it; `check` absent (a machine that does not say) offers Check as before. */
 export interface SelfUpdateKind { kind: string; name: string; check?: boolean }
 
+const outcomes = agora.v1.AgentVersionCheckOutcome;
+const sources = agora.v1.AgentVersionSource;
+
+function versionCheck(version?: agora.v1.IAgentVersionInfo) {
+  const check = version?.lastCheck;
+  switch (check?.outcome) {
+    case outcomes.AGENT_VERSION_CHECK_OUTCOME_CURRENT: return 'self-update-current';
+    case outcomes.AGENT_VERSION_CHECK_OUTCOME_AVAILABLE:
+      if (plainText(check.offeredVersion ?? '', 40)) return 'self-update-available';
+      break;
+    case outcomes.AGENT_VERSION_CHECK_OUTCOME_FAILED: return 'machine-agent-check-failed';
+  }
+  return undefined;
+}
+
+function versionDate(ms: number, now: number) {
+  return ms > 0 && ms < 8.64e15 ? <time dateTime={new Date(ms).toISOString()}>{when(ms, now)}</time> : t('machine-agent-evidence-unknown');
+}
+
+export function AgentVersionEvidence({ version, seen }: { version?: agora.v1.IAgentVersionInfo; seen?: string }) {
+  const installed = plainText(version?.detectedVersion ?? '', 40);
+  const source = version?.source === sources.AGENT_VERSION_SOURCE_MANAGED ? 'machine-agent-source-managed'
+    : version?.source === sources.AGENT_VERSION_SOURCE_PERSONAL ? 'install-personal' : undefined;
+  const check = versionCheck(version);
+  const now = Date.now();
+  return <div className="text-xs font-normal text-muted">
+    <div>{installed ? t('machine-agent-installed-version', { version: installed }) : seen ? t('self-update-last-version', { version: seen }) : t('machine-agent-installed-unknown')}
+      {source && <> · {t(source)}</>}</div>
+    <div>{t('machine-agent-last-check')} {version && !version.lastCheck && !version.checkSupported
+      ? t('machine-agent-check-unsupported') : versionDate(Number(version?.lastCheck?.atMs), now)}
+      {check && <> · {t(check, { version: plainText(version?.lastCheck?.offeredVersion ?? '', 40) })}</>}</div>
+    <div>{t('machine-agent-last-update')} {versionDate(Number(version?.lastUpdate?.atMs), now)}</div>
+  </div>;
+}
+
 // ADR-0166: "Update agents" on a machine that runs agents' own updaters (it offers `agent.self_update.v1`). Each agent it has can be
 // checked or updated; either opens the machine's own plan for a person to read and sign. Nothing runs until then, and the machine checks
 // the signed plan again before it does.
-export function SelfUpdateList({ machine, kinds, actions, log, finished }: {
+export function SelfUpdateList({ machine, kinds, actions, log, finished, versions: reports, reloadVersions, refreshing }: {
   machine: { id: string; name: string };
   kinds: readonly SelfUpdateKind[];
   actions: SelfUpdateActions;
   log: ReadonlyMap<string, SelfUpdateLine[]> | undefined;
   finished: readonly SelfUpdateFinished[];
+  versions?: ReadonlyMap<string, agora.v1.IAgentVersionInfo>;
+  reloadVersions?: () => void;
+  refreshing?: boolean | null;
 }) {
   const [open, setOpen] = useState<{ kind: SelfUpdateKind; check: boolean }>();
   const [all, setAll] = useState(false);
@@ -56,6 +96,8 @@ export function SelfUpdateList({ machine, kinds, actions, log, finished }: {
     return measured ?? (last && plainText(last.to || last.from, 24));
   };
   const statusOf = (k: SelfUpdateKind) => {
+    const report = reports?.get(k.kind);
+    if (report) return versionCheck(report);
     const read = versions.get(k.kind);
     const last = latest.get(k.kind);
     return checkStatus(k.check, versionOf(k.kind), last, read && read.after === last?.updateId ? read.program : undefined);
@@ -89,8 +131,8 @@ export function SelfUpdateList({ machine, kinds, actions, log, finished }: {
       <div className="set-kinds-add__head">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 id={`self-update-${machine.id}`} className="set-kinds-add__title">{t('self-update-list-title')}</h4>
-          <Button size="sm" variant="ghost" disabled={reading || !!open || all} onClick={() => void readVersions()}>
-            {t(reading ? 'self-update-reading-versions' : 'self-update-read-versions')}
+          <Button size="sm" variant="ghost" disabled={reading || refreshing === true || !!open || all} onClick={reloadVersions ?? (() => void readVersions())}>
+            {t(reading || refreshing ? 'self-update-reading-versions' : 'self-update-read-versions')}
           </Button>
           {/* t-5518 (1): every agent here, one after another, after one look at all the plans. */}
           {kinds.length > 1 && <Button size="sm" variant={newer ? "primary" : "secondary"} disabled={reading} onClick={() => setAll(true)}>{t('self-update-all-machine')}</Button>}
@@ -107,12 +149,12 @@ export function SelfUpdateList({ machine, kinds, actions, log, finished }: {
             <li key={k.kind} className="install-row flex-wrap">
               {/* A name wraps between words rather than being cut, and keeps room for a word: where the buttons' words are long (Turkish on
                   a phone), the two go under it together. */}
-              <div className="min-w-[5.5rem] flex-1 break-words font-medium"><span>{plainText(k.name || k.kind, 40)}</span>
-                <span className="block text-xs font-normal text-muted">
+              <div className={`min-w-[5.5rem] flex-1 break-words font-medium${reports ? ' basis-full sm:basis-auto' : ''}`}><span>{plainText(k.name || k.kind, 40)}</span>
+                {reports ? <AgentVersionEvidence version={reports.get(k.kind)} seen={version} /> : <span className="block text-xs font-normal text-muted">
                   {version === '' && <>{t('self-update-unreadable-version')} · </>}
                   {version && <>{t('self-update-last-version', { version })} · </>}
-                  {t(status, { version: last?.latest ?? '' })}
-                </span>
+                  {status && t(status, { version: last?.latest ?? '' })}
+                </span>}
               </div>
               <span className="ms-auto flex gap-2">
                 {k.check !== false && <Button size="sm" variant="ghost" disabled={reading} onClick={() => setOpen({ kind: k, check: true })}>{t('self-update-check')}</Button>}
