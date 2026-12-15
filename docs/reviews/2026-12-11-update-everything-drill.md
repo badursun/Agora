@@ -9,7 +9,7 @@ hub runs it without `--web`. No release was cut and nothing of this machine's ow
 temporary folder in `~/.cache` (`TMPDIR`), removed at the end, with no process left.
 
 **Result: green, 19 of 19 checks, after one fix to C3b that the drill found.** macOS: green, 19 of 19 (see [macOS](#macos)).
-Windows: not run yet. WHITE matters for `replace_executable` over a running hub's program.
+Windows: green, 19 of 19 on each of three runs in a row (see [Windows](#windows)).
 
 ## What it does (`scripts/e2e-update-everything.mjs`)
 
@@ -85,3 +85,37 @@ This Mac's own Agora runs as a login service (`~/Library/LaunchAgents/agora-node
 - Before and after, `~/Library/LaunchAgents` listed the same files and `launchctl list` the same Agora labels. The fake `launchctl`
   was never called, and its LaunchAgents folder stayed empty: the front door (`agora --ui none`) and both supervisors reach no login
   service. No process of the drill was left, and its temporary folder was removed.
+
+## Windows
+
+Date: 2026-12-15. Machine: WHITE, Windows 11 Pro build 26300, x86_64, Google Chrome 158 (the installed Chrome, driven by
+playwright-core). Debug builds of `main` at 20877b59c (v0.3.75) by `scripts/e2e-node-update-build.sh` under Git Bash: every machine
+starts on 0.3.75, and 0.3.77 is the same tree stamped two patch versions higher (an 83 MB debug program: the script strips nothing on
+Windows, and it is under a release's 200 MiB limit). Nothing of WHITE's own Agora was touched: every file lived in a scratch folder
+(`TMP`, `TEMP` and `TMPDIR` pointed at it, which keeps Unix socket paths short), on loopback, with no scheduled task or login service
+involved; the live node, its agents and its hub link were not started, stopped or changed. No process of the drill was left, and its
+folder was emptied.
+
+**Result: green, 19 of 19 checks, on each of three runs in a row (53 to 54 s each).** Every check of the table above passed as on
+Linux and macOS, over `replace_executable` on a running hub: the program on disk is replaced while the hub, its node and their
+supervisors run from it (the earlier file stays beside it as `agora.exe.old*`), a put-back after (a) and after (b) puts the earlier
+program back the same way, and (c) ends with the hub's machine, your Agora and the other machine on 0.3.77 and both fake agents
+answering.
+
+What the run needed. The script is Unix only, so it ran from a scratch port of it (not committed):
+- the release target `x86_64-pc-windows-msvc` and `.exe` names (a release's asset is `agora-<target>.exe`, which the manifest check
+  already accepts), the `ssh-keygen` and `curl` that Windows ships, and Chrome by its path;
+- for (a), a program that ends at once: `fn main() {}`, built with `rustc`;
+- for (b), a program whose hub never starts. Its first form was a small wrapper that starts the real 0.3.77 for everything but
+  `hub run` (Windows has no `exec`). That failed in (b): the hub went back to 0.3.75 as it should, but the hub's machine's node stayed
+  on 0.3.77, with no node supervisor left for that home and "Agora could not start: The system cannot find the file specified. (os
+  error 2)" in its log. With the program itself refusing `hub run` while a flag file exists (a scratch patch of `main`, no wrapper)
+  all 19 checks pass, and the update path was the same in both: the failure came with the wrapper, a process that is not the program
+  on disk. It was not investigated further;
+- the web app built before the program. The script builds the program first and the web app after it, and `crates/agora/build.rs`
+  embeds `apps/web/dist` when the program is built, so a program built first had no window and its hub answered "not found" at
+  `/` (the newer one is built after the web app, so it has one). Where an earlier build had left a `dist` in place, as on the Linux and
+  macOS runs, this did not show.
+
+Not covered: release builds and signed releases (a debug build and a test key were used), and a hub or node run by the Windows login
+service.
