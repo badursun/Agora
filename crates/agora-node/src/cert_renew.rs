@@ -292,6 +292,28 @@ pub fn check_renewed(
         PairError::CertificateInvalid("validity") => Rejected::Validity,
         _ => Rejected::Chain,
     })?;
+    // For client authentication only: the pairing check asks that it says so, not that it says nothing else (a hub issues no other).
+    let (_, pem) =
+        x509_parser::pem::parse_x509_pem(cert_pem.as_bytes()).map_err(|_| Rejected::Chain)?;
+    let (_, x509) =
+        x509_parser::parse_x509_certificate(&pem.contents).map_err(|_| Rejected::Chain)?;
+    let usage = x509
+        .extended_key_usage()
+        .ok()
+        .flatten()
+        .ok_or(Rejected::Usage)?
+        .value;
+    if !usage.client_auth
+        || usage.any
+        || usage.server_auth
+        || usage.code_signing
+        || usage.email_protection
+        || usage.time_stamping
+        || usage.ocsp_signing
+        || !usage.other.is_empty()
+    {
+        return Err(Rejected::Usage);
+    }
     // The persisted private key is the one the certificate was made for (the request carries its public half, checked above).
     if !pair_matches(cert_pem, &pending.key_pem) || cert_public_key(cert_pem).is_none() {
         return Err(Rejected::Key);
@@ -381,6 +403,18 @@ mod tests {
         usage: ExtendedKeyUsagePurpose,
         is_ca: bool,
     ) -> String {
+        issue_usages(ca, request, node, life_secs, vec![usage], is_ca)
+    }
+
+    /// [`issue`] with any list of extended key usages.
+    fn issue_usages(
+        ca: &Ca,
+        request: &Pending,
+        node: &str,
+        life_secs: i64,
+        usages: Vec<ExtendedKeyUsagePurpose>,
+        is_ca: bool,
+    ) -> String {
         use rcgen::CertificateSigningRequestParams;
         let mut csr = CertificateSigningRequestParams::from_pem(&request.csr_pem).unwrap();
         let p = &mut csr.params;
@@ -391,7 +425,7 @@ mod tests {
             IsCa::ExplicitNoCa
         };
         p.key_usages = vec![KeyUsagePurpose::DigitalSignature];
-        p.extended_key_usages = vec![usage];
+        p.extended_key_usages = usages;
         p.not_before = OffsetDateTime::now_utc() - Duration::minutes(5);
         p.not_after = OffsetDateTime::now_utc() + Duration::seconds(life_secs);
         let issuer = Issuer::new(ca.params.clone(), &ca.key);
@@ -587,6 +621,49 @@ mod tests {
             true,
         );
         assert!(check_renewed(&ca.pem, &as_ca, "m", &fresh, &current, now()).is_err());
+    }
+
+    /// "Is for client authentication only" (the doc of `check_renewed`): a certificate that also says it may serve, sign code or the
+    /// like is not one the hub issues, whatever else it is right in.
+    #[test]
+    fn an_answer_that_is_for_more_than_client_authentication_is_rejected() {
+        let ca = ca("ca");
+        let (fresh, _, current) = good(&ca, "m");
+        // Control: client authentication alone is accepted.
+        let plain = issue_usages(
+            &ca,
+            &fresh,
+            "m",
+            90 * DAY,
+            vec![ExtendedKeyUsagePurpose::ClientAuth],
+            false,
+        );
+        assert_eq!(
+            check_renewed(&ca.pem, &plain, "m", &fresh, &current, now()),
+            Ok(())
+        );
+        let mut accepted = Vec::new();
+        for (what, extra) in [
+            ("server", ExtendedKeyUsagePurpose::ServerAuth),
+            ("code signing", ExtendedKeyUsagePurpose::CodeSigning),
+            ("email", ExtendedKeyUsagePurpose::EmailProtection),
+            ("time stamping", ExtendedKeyUsagePurpose::TimeStamping),
+            ("ocsp", ExtendedKeyUsagePurpose::OcspSigning),
+        ] {
+            let wide = issue_usages(
+                &ca,
+                &fresh,
+                "m",
+                90 * DAY,
+                vec![ExtendedKeyUsagePurpose::ClientAuth, extra],
+                false,
+            );
+            let got = check_renewed(&ca.pem, &wide, "m", &fresh, &current, now());
+            if got != Err(Rejected::Usage) {
+                accepted.push(format!("client and {what}: {got:?}"));
+            }
+        }
+        assert!(accepted.is_empty(), "{accepted:#?}");
     }
 
     #[test]
