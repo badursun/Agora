@@ -138,6 +138,10 @@ pub const CLIPBOARD_V1: &str = "clipboard.v1";
 pub const AGENT_SELF_UPDATE_V1: &str = "agent.self_update.v1";
 /// ADR-0181: the node answers the owner's installed version and update evidence query.
 pub const AGENT_VERSIONS_V1: &str = "agent.versions.v1";
+/// ADR-0067 Amendment A3 (t-6760): the node on the hub's own machine turns Tailscale access on or off for a signed `RemoteAccess`.
+/// Named in the schema step; offered by nobody until the node step, and then only while its policy `remote.from_window` is on. Not in the
+/// hub's published list (that list is full): the hub reads it from its own machine's link, never a window.
+pub const REMOTE_ACCESS_V1: &str = "remote.access.v1";
 /// ADR-0170 (t-5861): a node keeps start grants and starts agents an agent asks for under them with no card (`StartGrantSet`,
 /// `StartGrantEnd`, `StartedAgentsStop`, `GrantListResult.start_grants`, `AgentStarted.start_grant_id`). Named in the schema step; offered
 /// by nobody until the node and hub steps.
@@ -343,6 +347,7 @@ pub const NAMED: &[&str] = &[
     CLIPBOARD_V1,
     AGENT_SELF_UPDATE_V1,
     AGENT_VERSIONS_V1,
+    REMOTE_ACCESS_V1,
     AGENT_START_GRANT_V1,
     FILES_FOLDER_CREATE_V1,
     GIT_CLONE_V1,

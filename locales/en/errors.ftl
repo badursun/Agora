@@ -24,6 +24,7 @@ node-policy_denied = { $rule ->
        *[other] Machine { $node_id } does not allow this (rule: { $rule }).
     }
 node-resource_limit = Machine limit reached for { $resource } (limit: { $limit }).
+remote-not_hub_machine = Access from outside can only be changed on the machine that runs your Agora hub, not on { $node_id }.
 workspace-unknown = This machine did not make { $path } for an agent, so it cleans nothing there.
 project-not_found = Project { $project_id } was not found.
 worktree-dirty = There are uncommitted changes in { $path }.

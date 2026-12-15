@@ -23,6 +23,7 @@ node-policy_denied = { $rule ->
        *[other] { $node_id } makinesi buna izin vermiyor (kural: { $rule }).
     }
 node-resource_limit = { $resource } için makine sınırına ulaşıldı (sınır: { $limit }).
+remote-not_hub_machine = Dışarıdan erişim yalnızca Agora merkezini çalıştıran makinede değiştirilebilir, { $node_id } makinesinde değil.
 workspace-unknown = Bu makine { $path } klasörünü bir ajan için oluşturmadı, orada hiçbir şey temizlemez.
 project-not_found = { $project_id } projesi bulunamadı.
 worktree-dirty = { $path } içinde kaydedilmemiş değişiklikler var.

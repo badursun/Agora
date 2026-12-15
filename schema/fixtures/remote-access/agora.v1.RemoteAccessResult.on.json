@@ -1,0 +1,5 @@
+{
+  "operation": "REMOTE_ACCESS_OP_TAILSCALE_ON",
+  "address": "https://hub.tail1234.ts.net:8443",
+  "port": 8443
+}

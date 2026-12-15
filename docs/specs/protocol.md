@@ -4705,6 +4705,28 @@ replays its first answer. The build plan is `docs/reviews/2026-12-06-t3205-check
   uncommitted files. The target starts in its own checkout from the refs.
 - Golden fixtures: `schema/fixtures/v1/` for the new messages.
 
+### Turn Tailscale access on or off from the window (ADR-0067 Amendment A3, t-6760)
+
+`CommandRequest.remote_access` (230, `RemoteAccess`) and its answer `CommandOk.remote_access` (110, `RemoteAccessResult`), capability
+`remote.access.v1`. Schema step only (t-6760 step 1): nothing offers the capability yet. The capability is named in
+`agora_protocol::handshake::NAMED` but not in the hub's published list (that list is full, 32 of 32): it is negotiated on a node's link and
+the hub reads it for its own machine's node, never a window.
+
+- **Who and where.** Only an unscoped owner's request, and only to the node on the machine the hub runs on; any other node is refused
+  `remote.not_hub_machine` (`node_id`). The hub cannot make the request: it holds no device key. A session alone cannot either: the
+  signature is a trusted device's.
+- **Signature.** ES256 (fixed 64 bytes, r then s) by `signer_device_id`, a device the node trusts (ADR-0061), over the bytes
+  `agora-remote-access-v1`, NUL, `node_id`, NUL, `operation`, NUL, `port`, NUL, `expires_at_ms`, NUL, `nonce`: `operation` is the ASCII word
+  `tailscale-on` or `off`; `port` and `expires_at_ms` are decimal (`port` is `0` for `off` and, for `tailscale-on`, `0` means the default HTTPS
+  port); `nonce` is the 16 bytes in lowercase hex. `node_id` is the node's own id, so a request for one machine is refused on another.
+- **Freshness.** `expires_at_ms` is at most 5 minutes after the node's clock and not past; the `nonce` is single-use on the node until then
+  (a repeat is `device.signature_invalid`, the node keeps at most 256 nonces and refuses further requests rather than forget one).
+- **What the node does** (built in the next steps): the same code as `agora remote tailscale --serve [--port N]` or `agora remote off`, with
+  every refusal of rung 3 kept; the node's policy `remote.from_window` (default off) can forbid it (`node.policy_denied`). Rung 3's own
+  refusals are machine-local codes that were never sent; over this command they come back as `RemoteAccessResult.refusal` (the code, e.g.
+  `remote.password_required`) and `refusal_param` (a port or a user name), with nothing changed, so the window can say why in words.
+- Golden fixtures: `schema/fixtures/remote-access/` (only added); `crates/agora-protocol/tests/remote_access.rs`.
+
 ### Restart a closed directory agent (ADR-0179)
 
 Only an unscoped owner can send `AgentRestart` to a machine advertising `agent.restart.v1`.

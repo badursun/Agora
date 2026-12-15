@@ -1,0 +1,5 @@
+{
+  "operation": "REMOTE_ACCESS_OP_TAILSCALE_ON",
+  "refusal": "remote.serve_port_in_use",
+  "refusalParam": "8443"
+}

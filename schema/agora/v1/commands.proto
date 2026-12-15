@@ -311,6 +311,9 @@ message CommandRequest {
     AgentPromptReview agent_prompt_review = 227;
     SpecialistRequest specialist_request = 228; // ADR-0185, team.specialists.v1
     AgentVersions agent_versions = 229; // ADR-0181, agent.versions.v1. Unscoped owner only.
+    // ADR-0067 Amendment A3 (t-6760), remote.access.v1: turn Tailscale access on or off on the hub's own machine. Signed by a device
+    // the node trusts; unscoped owner only; sent only to the hub machine's node.
+    RemoteAccess remote_access = 230;
   }
 }
 
@@ -449,6 +452,7 @@ message CommandOk {
     AgentPromptDetails agent_prompt_details = 107;
     SpecialistCatalogue specialist_catalogue = 108;
     AgentVersionsResult agent_versions = 109; // ADR-0181.
+    RemoteAccessResult remote_access = 110; // ADR-0067 Amendment A3.
     ProjectGitHubConnected project_github_connected = 105; // ADR-0172: the read-only binding the connect wrote.
   }
 }
@@ -1353,6 +1357,40 @@ message AgentListResult {
 
 // ADR-0030: which agents this node can start.
 message AgentKinds {}
+
+enum RemoteAccessOp {
+  REMOTE_ACCESS_OP_UNSPECIFIED = 0;
+  // `agora remote tailscale --serve [--port N]` on the node's machine.
+  REMOTE_ACCESS_OP_TAILSCALE_ON = 1;
+  // `agora remote off`.
+  REMOTE_ACCESS_OP_OFF = 2;
+}
+
+// ADR-0067 Amendment A3 (t-6760), capability `remote.access.v1`. The node verifies `signature` (ES256, fixed 64 bytes r || s) by
+// `signer_device_id`, a device this node trusts, over `agora-remote-access-v1 NUL node_id NUL operation NUL port NUL expires_at_ms NUL
+// nonce` (`operation` the ASCII words `tailscale-on` and `off`, `port` and `expires_at_ms` in decimal, `port` 0 for `off`, `nonce` in
+// lowercase hex; docs/specs/protocol.md). `nonce` is 16 bytes, single-use on the node until `expires_at_ms`, which may be at most 5
+// minutes after the node's clock. `port` 0 on `tailscale-on` means the default HTTPS port. A hub cannot make one: it holds no device key.
+message RemoteAccess {
+  RemoteAccessOp operation = 1;
+  uint32 port = 2;
+  uint64 expires_at_ms = 3;
+  bytes nonce = 4;
+  string signer_device_id = 5;
+  bytes signature = 6;
+}
+
+// What the node did. `address` is the https address of the way in that is now on (empty for `off`). A refusal of the kind rung 3
+// gives on the command line (ADR-0067: no password, a port in use, Tailscale missing, ...) is not an error frame: it comes back here as
+// the machine-local code in `refusal` (such as `remote.password_required`) and, where that code has one, its single parameter in
+// `refusal_param` (a port number or a user name); nothing was changed.
+message RemoteAccessResult {
+  RemoteAccessOp operation = 1;
+  string address = 2;
+  uint32 port = 3;
+  string refusal = 4;
+  string refusal_param = 5;
+}
 
 // ADR-0181: the selected installed program and its update evidence, for the machine's page.
 // Asks only the node named by CommandRequest.target_node.

@@ -53,6 +53,9 @@ const NOT_YET_ON_THE_HUB: &[&str] = &[];
 /// slice 2's `usage.quota_view.v1` with t-2155's build step, ADR-0155 slice 2's `team.leader_give.v1` with t-2128 S5a.
 #[cfg(test)]
 const RESERVED_ON_BOTH_SIDES: &[&str] = &[
+    // ADR-0067 Amendment A3 (t-6760 step 1): named with its schema; the node step offers it under its policy `remote.from_window` and the
+    // hub step agrees on it (the hub then reads it from its own machine's link only).
+    agora_protocol::handshake::REMOTE_ACCESS_V1,
     // ADR-0086 Amendment E (t-3558 S3): the hub and a standby state it together from S6 (the candidate; S4 the lease and S5a the
     // voter are built inert before it).
     agora_protocol::handshake::HUB_AUTO_TAKEOVER_V1,

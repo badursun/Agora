@@ -1,0 +1,7 @@
+{
+  "operation": "REMOTE_ACCESS_OP_OFF",
+  "expiresAtMs": "1797400000000",
+  "nonce": "IiIiIiIiIiIiIiIiIiIiIg==",
+  "signerDeviceId": "web-3fa9c1",
+  "signature": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=="
+}

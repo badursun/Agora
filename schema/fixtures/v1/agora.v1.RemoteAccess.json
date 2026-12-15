@@ -1,0 +1,8 @@
+{
+  "operation": "REMOTE_ACCESS_OP_TAILSCALE_ON",
+  "port": 1,
+  "expiresAtMs": "1",
+  "nonce": "AQID",
+  "signerDeviceId": "x",
+  "signature": "AQID"
+}

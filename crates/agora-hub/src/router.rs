@@ -1057,6 +1057,10 @@ impl Router {
             Some(command_request::Command::AgentVersions(_)) => {
                 Some(agora_protocol::handshake::AGENT_VERSIONS_V1)
             }
+            // ADR-0067 Amendment A3: only a node that verifies and runs it (the one on the hub's own machine) gets it.
+            Some(command_request::Command::RemoteAccess(_)) => {
+                Some(agora_protocol::handshake::REMOTE_ACCESS_V1)
+            }
             // ADR-0170: a start grant goes only to a node that keeps and checks one.
             Some(
                 command_request::Command::StartGrantSet(_)
@@ -2132,6 +2136,31 @@ mod tests {
         );
         assert!(old_rx.try_recv().is_err());
         assert!(r.send("new", versions("new")).is_ok());
+        assert!(matches!(new_rx.try_recv(), Ok(ToNode::Command { .. })));
+    }
+
+    /// ADR-0067 Amendment A3 (t-6760): a signed turn on or off of a way in goes only to a node that offers `remote.access.v1`.
+    #[test]
+    fn remote_access_goes_only_to_a_node_that_offers_it() {
+        let r = Router::new();
+        let (_old, mut old_rx) = r.register_with_capabilities("old", vec!["agents.install".into()]);
+        let (_new, mut new_rx) = r.register_with_capabilities(
+            "new",
+            vec![agora_protocol::handshake::REMOTE_ACCESS_V1.into()],
+        );
+        let ask = |node| {
+            let mut request = req(node);
+            request.command = Some(command_request::Command::RemoteAccess(
+                v1::RemoteAccess::default(),
+            ));
+            request
+        };
+        assert_eq!(
+            r.send("old", ask("old")).err().unwrap().code,
+            ErrorCode::ProtocolCapabilityMissing
+        );
+        assert!(old_rx.try_recv().is_err());
+        assert!(r.send("new", ask("new")).is_ok());
         assert!(matches!(new_rx.try_recv(), Ok(ToNode::Command { .. })));
     }
 

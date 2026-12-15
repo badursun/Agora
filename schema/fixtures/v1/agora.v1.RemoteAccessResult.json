@@ -1,0 +1,7 @@
+{
+  "operation": "REMOTE_ACCESS_OP_TAILSCALE_ON",
+  "address": "x",
+  "port": 1,
+  "refusal": "x",
+  "refusalParam": "x"
+}

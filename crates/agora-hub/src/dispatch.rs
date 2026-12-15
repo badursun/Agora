@@ -208,6 +208,8 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
                 || (who.role == Role::Owner && who.projects.is_none()))
             // ADR-0181: the machine's installed programs and update evidence are the unscoped owner's.
             && (!matches!(c, C::AgentVersions(_)) || unscoped_owner)
+            // ADR-0067 Amendment A3 (t-6760): turning a way in on or off is the unscoped owner's; the node checks the device's signature.
+            && (!matches!(c, C::RemoteAccess(_)) || unscoped_owner)
             // ADR-0170: a machine's start grant (setting, ending it, stopping what it started) is its owner's, unscoped; the node checks
             // the grant's signature against its own owner devices.
             && (!matches!(c, C::StartGrantSet(_) | C::StartGrantEnd(_) | C::StartedAgentsStop(_))
@@ -2165,6 +2167,7 @@ mod tests {
             C::AgentSelfUpdatePlan(v1::AgentSelfUpdatePlan::default()),
             C::AgentSelfUpdate(v1::AgentSelfUpdate::default()),
             C::AgentVersions(v1::AgentVersions {}),
+            C::RemoteAccess(v1::RemoteAccess::default()),
             // ADR-0170: so is a machine's start grant.
             C::StartGrantSet(v1::StartGrantSet::default()),
             C::StartGrantEnd(v1::StartGrantEnd::default()),
