@@ -1,1 +1,0 @@
-- A message to a shared web tool (a URL server with a secret header) that is longer than 4 MiB, or not valid text, no longer ends the tool or reaches the server in two pieces: the bridge skips that line and reads the next.

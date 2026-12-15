@@ -6,6 +6,35 @@ Each release lists what a person using Agora can now do. The reasons are in `doc
 
 _Nothing yet._
 
+## 0.3.76
+
+- Update the hub first, then the machines: the hub serves the window, and signing in by approval, the machine page's agent versions and the dispatch-failure reasons need both sides on 0.3.76.
+- The reminder for terminal agents that end a turn without progress is off until the machine's policy file names the agents (`mesh.stop_progress = agent-1, agent-3`, read when the node starts).
+- The hub's store stays at version 28: going back to 0.3.75 needs no backup.
+- The desktop app still updates separately from `agora update`: from the installer beside this release, or with
+  `install.sh --desktop` / `install.ps1 -Desktop`.
+- **Sign in by asking the owner**: the sign-in screen has "Ask the owner to approve this browser": it shows a number, the owner compares it on a card in a window they are already signed in to and approves, and this browser is signed in without typing a code (ADR-0067 Amendment A, A5.1). The code still works beside it.
+- **Reach from anywhere**: the owner's Settings shows, read only, how Agora can be reached from outside the machine: the screen password, the address it listens on, Tailscale and the address Agora set up, Funnel and foreign rules as warnings, and public names (ADR-0067).
+- In an interactive Claude Code terminal, Resume follows the conversation you choose with /resume or start with /clear.
+- Shared task history now shows why an assignment returned to open, including a change of leader before delivery, in the window and terminal client (t-6712).
+- The machine page shows installed agent versions and the last recorded check and update.
+- Codex terminals skip the startup update prompt. You can update Codex from the machine’s Agents page.
+- Flow setup and signing confirmation now show the right policy warning when two machines have the same name (ADR-0169).
+- You can turn on a reminder for selected terminal agents to record progress or release a claimed task before ending a turn. It is off by default (t-7218).
+- **Signing in by approval (hub side)**: a browser at any of the hub's names can ask to sign in, and the owner's window gets a card with a number to compare; the session goes to that browser once, only after the owner approves (ADR-0067 Amendment A, A5.1; the window's own screen follows).
+- Plugin packages can declare terminal link patterns for their own panels. The package checks and install screen show the patterns before they are granted.
+- The doctor names agents whose most recent attempt to deliver a waiting message found text already in their input box.
+- The node log now says when unread messages could not wake an idle terminal agent because its input box already held text.
+- The web app loads about 18 kB less (gzip): it no longer carries the protobuf writers of messages it only reads (t-7222).
+- `agora doctor` no longer lists a terminal agent as held at the wake budget after a later wake of it got through (ADR-0167).
+- **Reach from anywhere**: the owner's Settings shows a QR code of the address the window is open at, so a phone can open it; the address only, never a code or token, and none at `localhost` (ADR-0067).
+- The shared `agora-mesh` skill tells agents that a reply is not progress: they continue the task they hold, end a turn with a commit or a note on the task, and give back a task they do not work on.
+- A message to a shared web tool (a URL server with a secret header) that is longer than 4 MiB, or not valid text, no longer ends the tool or reaches the server in two pieces: the bridge skips that line and reads the next.
+- **Window at a way in**: a window opened at a tailnet or tunnel name no longer puts that name in the "Add a machine" command (it shows the address to fill in and says why), and a preview says in words that it opens only at Agora's own address and port (ADR-0067).
+- **Terminal client**: the owner can stop a flow from the board: `x` stops the flow's run of the selected card and `X` stops the whole flow, each after a confirmation (ADR-0169).
+- A permission request from an ACP agent with a very long tool title or option name no longer gets lost: the title and the "always allow" label are cut, and an "always allow" option whose id is too long is not offered (you can still allow once).
+- Machine Flow permissions put the local desktop control first and name the machine where terminal commands must run.
+
 ## 0.3.75
 
 - Update the hub first, then the machines: the hub serves the window, and the specialist, Conversation and update-check features need both sides on 0.3.75.

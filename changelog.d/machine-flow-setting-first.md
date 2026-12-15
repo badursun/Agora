@@ -1,1 +1,0 @@
-- Machine Flow permissions put the local desktop control first and name the machine where terminal commands must run.

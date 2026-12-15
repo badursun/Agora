@@ -1,1 +1,0 @@
-- `agora doctor` no longer lists a terminal agent as held at the wake budget after a later wake of it got through (ADR-0167).

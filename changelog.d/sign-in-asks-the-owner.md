@@ -1,1 +1,0 @@
-- **Sign in by asking the owner**: the sign-in screen has "Ask the owner to approve this browser": it shows a number, the owner compares it on a card in a window they are already signed in to and approves, and this browser is signed in without typing a code (ADR-0067 Amendment A, A5.1). The code still works beside it.

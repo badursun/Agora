@@ -1,1 +1,0 @@
-- **Reach from anywhere**: the owner's Settings shows a QR code of the address the window is open at, so a phone can open it; the address only, never a code or token, and none at `localhost` (ADR-0067).

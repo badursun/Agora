@@ -1,1 +1,0 @@
-- **Terminal client**: the owner can stop a flow from the board: `x` stops the flow's run of the selected card and `X` stops the whole flow, each after a confirmation (ADR-0169).

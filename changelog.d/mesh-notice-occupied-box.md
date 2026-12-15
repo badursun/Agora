@@ -1,1 +1,0 @@
-- The node log now says when unread messages could not wake an idle terminal agent because its input box already held text.

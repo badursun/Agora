@@ -1,1 +1,0 @@
-- Shared task history now shows why an assignment returned to open, including a change of leader before delivery, in the window and terminal client (t-6712).

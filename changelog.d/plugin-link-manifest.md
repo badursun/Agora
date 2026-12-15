@@ -1,1 +1,0 @@
-- Plugin packages can declare terminal link patterns for their own panels. The package checks and install screen show the patterns before they are granted.

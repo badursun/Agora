@@ -1,1 +1,0 @@
-- Codex terminals skip the startup update prompt. You can update Codex from the machine’s Agents page.
