@@ -1994,7 +1994,12 @@ pub(crate) fn resume_agent_as(
         if !held {
             sup.restore(restore).map_err(sup_err)?;
             if !new_session {
-                sup.restore_settings(&id, &entry.launch_settings);
+                sup.restore_launch(
+                    &id,
+                    &entry.launch_options,
+                    entry.skips_permissions,
+                    &entry.launch_settings,
+                );
             }
 
             if let Some(p) = &parent {

@@ -1048,14 +1048,19 @@ fn review_a_survivor_that_ended_after_announcement_can_be_cleared_by_stop() {
     assert!(stop(&e, "agent-77", false).is_err());
 }
 
-/// ADR-0060 with ADR-0059: a resumed agent asks before acting again; the options it was started with are kept in the ledger, never
-/// applied again.
+/// Our rule (replacing ADR-0060's for kinds whose resume takes launch arguments, `[sessions] launch_args`): a resumed agent comes back
+/// as it was started, its "act without asking" option included, under the node's policy now. Start again (a new conversation) starts
+/// as a new start would: without it.
 #[test]
-fn a_resumed_agent_never_gets_its_dont_ask_option_back() {
+fn a_resumed_agent_keeps_its_dont_ask_option_when_its_kind_resumes_with_launch_arguments() {
     if !supported() {
         return;
     }
     let mut e = Env::new("options");
+    let path = e.root.join("manifests/probe.toml");
+    let manifest = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, format!("{manifest}\n[sessions]\nglob = \"{{home}}/.fake-options-store/*.jsonl\"\nid = \"sessionId\"\ncwd = \"cwd\"\nlaunch_args = true\n")).unwrap();
+    e.start();
     let probe = e.launch_with("probe", &["skip"]);
     // The ledger may learn the chosen session on a later tick (#696).
     e.wait("the first session", |e| !e.session(&probe).is_empty());
@@ -1068,13 +1073,12 @@ fn a_resumed_agent_never_gets_its_dont_ask_option_back() {
         e.node()
             .ledger
             .get(&probe)
-            .is_some_and(|x| x.launch_options == ["skip"])
+            .is_some_and(|x| x.launch_options == ["skip"] && x.skips_permissions)
     });
     e.start();
     e.resume(&probe, false).unwrap();
     e.wait("the resume", |e| !e.reports("resume-").is_empty());
-    assert!(!args(&e.reports("resume-")[0]).iter().any(|a| a == "--yolo"));
-    // Start again does not bring it back either. The second start is found by its new session, not by counting reports (#1011).
+    assert!(args(&e.reports("resume-")[0]).iter().any(|a| a == "--yolo"));
     e.start();
     e.resume(&probe, true).unwrap();
     e.wait("the new session", |e| {
@@ -1086,6 +1090,27 @@ fn a_resumed_agent_never_gets_its_dont_ask_option_back() {
         .wait_start("the second start", &fresh)
         .iter()
         .any(|a| a == "--yolo"));
+}
+
+/// A kind whose resume does not take launch arguments still comes back without its options (ADR-0060), as before.
+#[test]
+fn a_resumed_agent_of_a_kind_without_launch_arguments_never_gets_its_dont_ask_option_back() {
+    if !supported() {
+        return;
+    }
+    let mut e = Env::new("options-plain");
+    let probe = e.launch_with("probe", &["skip"]);
+    e.wait("the first session", |e| !e.session(&probe).is_empty());
+    e.wait("the options in the ledger", |e| {
+        e.node()
+            .ledger
+            .get(&probe)
+            .is_some_and(|x| x.launch_options == ["skip"])
+    });
+    e.start();
+    e.resume(&probe, false).unwrap();
+    e.wait("the resume", |e| !e.reports("resume-").is_empty());
+    assert!(!args(&e.reports("resume-")[0]).iter().any(|a| a == "--yolo"));
 }
 
 #[test]

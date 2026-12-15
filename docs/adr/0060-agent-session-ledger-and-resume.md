@@ -96,3 +96,12 @@ a policy line, the node's automatic-resume path, tests with `agora-fake-agent` (
 and `off` → none; at most once), and a threat-model row: *a message no person sent carries on a step that was half done* (a
 migration, a push). The row's mitigations are only working agents, the text asks to check the state first, approvals still apply,
 an off switch per node, and once per interruption. No schema change.
+
+## Amendment C (badursun/Agora): a resume keeps the launch options (Accepted 2026-12-15 by this fork's owner)
+
+On this fork a resumed agent of a kind whose resume takes launch arguments (`[sessions] launch_args`, Claude Code and Codex) comes back
+as it was started: its launch options, its "act without asking" option included, and its settings. The person chose and confirmed them
+at the start, and a resume is the same agent going on in the same conversation. They are chosen again on the node against its manifest
+and its `skip_permissions` policy now (`Supervisor::restore_launch`): an option the kind no longer has, or a policy that now refuses it,
+leaves the settings alone, as before, and the node's log says so. Start again (a new conversation) starts without them, as any start.
+This replaces decision 6's "Launch options are not carried by a resume" and ADR-0062 decision 4 for those kinds.
