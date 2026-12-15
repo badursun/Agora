@@ -644,6 +644,19 @@ impl crate::web::SessionApi for HubSessions {
         Box::pin(self.code_sign_in(req))
     }
 
+    fn pair_browser(
+        &self,
+        op: crate::web::BrowserPairOp<'_>,
+        client: &Client,
+    ) -> crate::web::BrowserPairReply {
+        crate::pairing_net::browser_pair(&self.hub, op, client, |user| {
+            let origin = format!("pair {}", client.describe());
+            self.signin()
+                .start_session_from(user, crate::server::now_ms(), &origin)
+                .ok()
+        })
+    }
+
     fn end(&self, bearer: &str) -> u16 {
         let now = crate::server::now_ms();
         let signin = self.signin();
@@ -1414,6 +1427,273 @@ mod tests {
         Users::new(&store).remove(&user.id).unwrap();
         assert_eq!(signin.access(&token, 12), None);
         assert_eq!(signin.access("not-a-token", 12), None);
+    }
+
+    /// ADR-0067 Amendment A, A5.1 (pairing.md section 6): a browser signing in by the owner's approval, through the hub's own session
+    /// API (what the HTTP routes call).
+    mod browser_pair {
+        use super::super::*;
+        use super::si;
+        use crate::password::Client;
+        use crate::web::{BrowserPairOp as Op, SessionApi};
+
+        fn hub() -> (Arc<crate::hub::Hub>, HubSessions) {
+            let hub =
+                Arc::new(crate::hub::Hub::open(SqliteStore::open_in_memory().unwrap()).unwrap());
+            hub.pairing().enable([1; 32]);
+            let api = HubSessions::new(Arc::clone(&hub));
+            (hub, api)
+        }
+
+        fn away(last: u8) -> Client {
+            Client::new(
+                Some([203, 0, 113, last].into()),
+                "Mozilla/5.0 (Macintosh) Chrome/140.0",
+            )
+        }
+
+        fn json(r: &crate::web::BrowserPairReply) -> serde_json::Value {
+            serde_json::from_str(&r.body).unwrap_or(serde_json::Value::Null)
+        }
+
+        fn ask(api: &HubSessions, last: u8) -> (String, String, String) {
+            let r = api.pair_browser(
+                Op::Ask {
+                    name: "Chrome on Mac",
+                },
+                &away(last),
+            );
+            assert_eq!(r.status, 200, "{}", r.body);
+            assert!(r.session.is_none());
+            let v = json(&r);
+            (
+                v["pairId"].as_str().unwrap().to_string(),
+                v["number"].as_str().unwrap().to_string(),
+                v["pollToken"].as_str().unwrap().to_string(),
+            )
+        }
+
+        fn approve(hub: &crate::hub::Hub, id: &str, user: &str) {
+            let bytes: Vec<u8> = (0..16)
+                .map(|i| u8::from_str_radix(&id[2 * i..2 * i + 2], 16).unwrap())
+                .collect();
+            let now = crate::pairing_net::mono();
+            hub.pairing()
+                .with(|p| p.approve_as(now, &bytes, false, user))
+                .unwrap();
+        }
+
+        #[test]
+        fn the_session_is_made_by_the_one_poll_that_proves_the_token_after_the_owner_approved() {
+            let (hub, api) = hub();
+            let (id, number, token) = ask(&api, 1);
+            assert_eq!(number.len(), 6);
+            // Not approved yet: the poll says pending, and no session is made.
+            let r = api.pair_browser(
+                Op::Poll {
+                    id: &id,
+                    token: &token,
+                },
+                &away(1),
+            );
+            assert_eq!(
+                (r.status, json(&r)["pending"].clone()),
+                (200, serde_json::json!(true))
+            );
+            assert!(r.session.is_none());
+            assert_eq!(count_sessions(&hub), 0);
+            approve(&hub, &id, "owner");
+            std::thread::sleep(std::time::Duration::from_millis(2_100));
+            let r = api.pair_browser(
+                Op::Poll {
+                    id: &id,
+                    token: &token,
+                },
+                &away(1),
+            );
+            assert_eq!(r.status, 200);
+            assert_eq!(json(&r)["outcome"], "approved");
+            let session = r.session.clone().expect("the session, once");
+            assert!(
+                !r.body.contains(&session),
+                "the token is in the header, never in the body"
+            );
+            assert!(si(hub.store()).check(&session, crate::server::now_ms()));
+            assert_eq!(count_sessions(&hub), 1);
+            // Collected: the same poll again finds nothing and makes nothing.
+            std::thread::sleep(std::time::Duration::from_millis(2_100));
+            let again = api.pair_browser(
+                Op::Poll {
+                    id: &id,
+                    token: &token,
+                },
+                &away(1),
+            );
+            assert_eq!(again.status, 404);
+            assert!(again.session.is_none());
+            assert_eq!(count_sessions(&hub), 1);
+        }
+
+        fn count_sessions(hub: &crate::hub::Hub) -> i64 {
+            hub.store()
+                .lock()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
+                .unwrap()
+        }
+
+        #[test]
+        fn nothing_is_made_for_a_wrong_token_a_denied_request_or_an_approval_nobody_collects() {
+            let (hub, api) = hub();
+            let (id, _, token) = ask(&api, 1);
+            approve(&hub, &id, "owner");
+            let wrong = "f".repeat(64);
+            let r = api.pair_browser(
+                Op::Poll {
+                    id: &id,
+                    token: &wrong,
+                },
+                &away(2),
+            );
+            assert_eq!((r.status, r.session.is_none()), (404, true));
+            // A cancel with the wrong token does nothing; with the right one it ends the request.
+            let r = api.pair_browser(
+                Op::Cancel {
+                    id: &id,
+                    token: &wrong,
+                },
+                &away(2),
+            );
+            assert_eq!(r.status, 404);
+            let r = api.pair_browser(
+                Op::Cancel {
+                    id: &id,
+                    token: &token,
+                },
+                &away(1),
+            );
+            assert_eq!(r.status, 200);
+            assert_eq!(
+                count_sessions(&hub),
+                0,
+                "an approval nobody collected leaves no session"
+            );
+            let r = api.pair_browser(
+                Op::Poll {
+                    id: &id,
+                    token: &token,
+                },
+                &away(1),
+            );
+            assert_eq!(r.status, 404);
+            // A denied request is told as denied, with no session.
+            let (id2, _, token2) = ask(&api, 3);
+            let bytes: Vec<u8> = (0..16)
+                .map(|i| u8::from_str_radix(&id2[2 * i..2 * i + 2], 16).unwrap())
+                .collect();
+            let now = crate::pairing_net::mono();
+            hub.pairing().with(|p| p.deny(now, &bytes)).unwrap();
+            let r = api.pair_browser(
+                Op::Poll {
+                    id: &id2,
+                    token: &token2,
+                },
+                &away(3),
+            );
+            assert_eq!(json(&r)["outcome"], "denied");
+            assert!(r.session.is_none());
+            assert_eq!(count_sessions(&hub), 0);
+        }
+
+        #[test]
+        fn a_refused_extra_request_says_too_many_and_makes_no_card() {
+            let (hub, api) = hub();
+            ask(&api, 1);
+            // The same address again: one pending request each.
+            let r = api.pair_browser(Op::Ask { name: "Edge" }, &away(1));
+            assert_eq!(r.status, 429);
+            assert_eq!(json(&r)["error"], "pair.limit");
+            assert!(r.retry_after.is_some_and(|s| s >= 1));
+            for last in [2, 3] {
+                ask(&api, last);
+            }
+            let r = api.pair_browser(Op::Ask { name: "Firefox" }, &away(4));
+            assert_eq!(
+                (r.status, json(&r)["error"].clone()),
+                (429, serde_json::json!("pair.limit"))
+            );
+            let now = crate::pairing_net::mono();
+            assert_eq!(hub.pairing().with(|p| p.cards(now).0.len()), 3);
+        }
+
+        #[test]
+        fn bad_ids_and_bad_names_are_refused_the_same_way_as_unknown_requests() {
+            let (_hub, api) = hub();
+            for id in ["", "zz", "00", &"0".repeat(32), &"é".repeat(16)] {
+                let r = api.pair_browser(
+                    Op::Poll {
+                        id,
+                        token: &"0".repeat(64),
+                    },
+                    &away(9),
+                );
+                assert_eq!(r.status, 404, "{id}");
+                assert_eq!(json(&r)["error"], "pair.unknown");
+            }
+            let r = api.pair_browser(
+                Op::Ask {
+                    name: "line\nbreak",
+                },
+                &away(5),
+            );
+            assert_eq!(r.status, 400);
+        }
+
+        #[test]
+        fn a_hub_that_does_not_pair_answers_404_and_the_audit_trail_holds_no_secret() {
+            let hub =
+                Arc::new(crate::hub::Hub::open(SqliteStore::open_in_memory().unwrap()).unwrap());
+            let api = HubSessions::new(Arc::clone(&hub));
+            assert_eq!(
+                api.pair_browser(Op::Ask { name: "Chrome" }, &away(1))
+                    .status,
+                404
+            );
+            let (hub, api) = self::hub();
+            let (id, number, token) = ask(&api, 1);
+            approve(&hub, &id, "owner");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let r = api.pair_browser(
+                Op::Poll {
+                    id: &id,
+                    token: &token,
+                },
+                &away(1),
+            );
+            let session = r.session.unwrap();
+            let rows = crate::audit::Audit::new(hub.store())
+                .list(0, None, 100)
+                .unwrap();
+            let text = rows
+                .iter()
+                .map(|e| {
+                    format!(
+                        "{} {} {} {} {}",
+                        e.who, e.session, e.action, e.node, e.outcome
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                text.contains("pair.request") && text.contains("pair.issued"),
+                "{text}"
+            );
+            assert!(text.contains("pair:203.0.113.1"), "{text}");
+            for secret in [&token, &number, &session] {
+                assert!(!text.contains(secret.as_str()), "{secret} in {text}");
+            }
+            let _ = hub;
+        }
     }
 
     mod screen_password {

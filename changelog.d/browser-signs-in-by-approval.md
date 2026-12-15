@@ -1,0 +1,1 @@
+- **Signing in by approval (hub side)**: a browser at any of the hub's names can ask to sign in, and the owner's window gets a card with a number to compare; the session goes to that browser once, only after the owner approves (ADR-0067 Amendment A, A5.1; the window's own screen follows).

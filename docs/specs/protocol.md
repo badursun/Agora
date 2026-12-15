@@ -1782,7 +1782,7 @@ and means "speaks these messages"; a hub that cannot pair (it does not know its 
   never events in the event store (the number is never logged). `HubAnnouncement` is the UDP discovery reply; the request is 128 raw bytes
   (`AGORA-DISCO1`) or 512 (`AGORA-DISCO2`, M7.5, whose reply also lists `addresses`, field 6, the hub's dialable certificate addresses, as hints), not a
   message; IPv6 queries go to `ff02::7446` on each interface (pairing.md section 15). `BrowserPairRequest`, `BrowserPairCreated` (the poll token is returned once, here), `BrowserPairPoll` and
-  `BrowserPairState` are proto3 JSON over HTTP; the poll token travels in a request header and the session cookie in `Set-Cookie`. A
+  `BrowserPairState` are JSON over HTTP at `/api/pair/browser` (pairing.md section 16); the poll token travels in the request header `x-agora-poll` and the session, once, in the response header `x-agora-session`. A
   browser approves or denies with `PairApprove` and `PairDeny`. Enums `PairKind` (machine, browser) and `PairOutcome` (approved, denied,
   expired, closed). The hub sends the two notices to owner sessions only, on the events stream, as frame kinds `PAIR_REQUESTED` (5) and
   `PAIR_DECIDED` (6) (`agora_protocol::frame::kinds`), memory only; other clients never receive them and clients ignore kinds they do not know.

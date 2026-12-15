@@ -9,7 +9,8 @@
 //! - [`WindowFeed`]: the cards an owner's window renders. In memory only: the number is on the wire to that window and nowhere else
 //!   (never in the event store, never in a log or an audit row).
 //!
-//! The browser path (spec section 6) is not here yet.
+//! [`browser_pair`]: a browser asking to sign in, polling and giving up (spec section 6, ADR-0067 Amendment A5.1), over HTTP; the
+//! hub's session API calls it and makes the session in its closure.
 
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -584,7 +585,7 @@ pub fn owner_command(
                 Err(_) => Err(Error::new(ErrorCode::Internal)),
                 Ok(true) => Err(Refusal::State("name_in_use").to_error()),
                 Ok(false) => pairing
-                    .with(|p| p.approve(now, &a.pair_id, a.replace))
+                    .with(|p| p.approve_as(now, &a.pair_id, a.replace, &who.user))
                     .map(|()| (empty(), node_name))
                     .map_err(|r| r.to_error()),
             }
@@ -698,6 +699,151 @@ impl WindowFeed {
     }
 }
 
+/// A browser's pairing path (spec section 6), over HTTP. `mint` makes a session for the approving owner's user (`None`: the hub's
+/// one owner) and returns its token; it is called once, by the poll that proves the request's token and finds it approved.
+pub fn browser_pair(
+    hub: &Hub,
+    op: crate::web::BrowserPairOp<'_>,
+    client: &crate::password::Client,
+    mint: impl FnOnce(Option<&str>) -> Option<String>,
+) -> crate::web::BrowserPairReply {
+    use crate::pairing::BrowserState;
+    use crate::web::{BrowserPairOp as Op, BrowserPairReply as Reply};
+    let pairing = hub.pairing();
+    if !pairing.enabled() {
+        return Reply::status(404);
+    }
+    report_rates(hub);
+    let now = mono();
+    // The address of the client as the hub works it out (a trusted proxy's header, or the peer); unknown is one shared key, so a
+    // proxy that tells nothing can hold one request at a time, not many.
+    let addr = client
+        .addr
+        .unwrap_or(std::net::IpAddr::from([0u8, 0, 0, 0]));
+    let refused = |r: Refusal| {
+        let e = r.to_error();
+        let retry_after = match r {
+            Refusal::Limit { seconds } => Some(seconds),
+            _ => None,
+        };
+        let status = match r {
+            Refusal::Limit { .. } => 429,
+            Refusal::Unknown | Refusal::Closed | Refusal::Expired => 404,
+            Refusal::Invalid(_) => 400,
+            _ => 409,
+        };
+        Reply {
+            status,
+            body: serde_json::json!({ "error": e.code.as_str() }).to_string(),
+            session: None,
+            retry_after,
+        }
+    };
+    let hex_id = |s: &str| -> Vec<u8> {
+        if s.len() != 32 || !s.is_ascii() {
+            return Vec::new();
+        }
+        (0..16)
+            .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok())
+            .collect::<Option<Vec<u8>>>()
+            .unwrap_or_default()
+    };
+    match op {
+        Op::Ask { name } => match pairing.with(|p| p.browser_request(now, addr, name)) {
+            Ok(c) => {
+                audit(
+                    hub,
+                    &format!("pair:{addr}"),
+                    "pair.request",
+                    "browser",
+                    "ok",
+                );
+                pairing.wake();
+                Reply {
+                    status: 200,
+                    body: serde_json::json!({
+                        "pairId": c.pair_id.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+                        "number": c.number,
+                        "pollToken": c.poll_token,
+                        "expiresMs": to_wall(c.expires_ms),
+                    })
+                    .to_string(),
+                    session: None,
+                    retry_after: None,
+                }
+            }
+            Err(r) => refused(r),
+        },
+        Op::Poll { id, token } => {
+            match pairing.with(|p| p.browser_poll(now, addr, &hex_id(id), token)) {
+                Ok(BrowserState::Pending { expires_ms }) => Reply {
+                    status: 200,
+                    body: serde_json::json!({ "pending": true, "expiresMs": to_wall(expires_ms) })
+                        .to_string(),
+                    session: None,
+                    retry_after: None,
+                },
+                Ok(BrowserState::Approved { approver }) => {
+                    let user =
+                        (!approver.is_empty() && approver != "owner").then_some(approver.as_str());
+                    match mint(user) {
+                        Some(session) => {
+                            audit(hub, &format!("pair:{addr}"), "pair.issued", "browser", "ok");
+                            Reply {
+                                status: 200,
+                                body:
+                                    serde_json::json!({ "pending": false, "outcome": "approved" })
+                                        .to_string(),
+                                session: Some(session),
+                                retry_after: None,
+                            }
+                        }
+                        None => {
+                            audit(
+                                hub,
+                                &format!("pair:{addr}"),
+                                "pair.issued",
+                                "browser",
+                                "internal",
+                            );
+                            Reply::status(500)
+                        }
+                    }
+                }
+                Ok(other) => {
+                    let outcome = match other {
+                        BrowserState::Denied => "denied",
+                        BrowserState::Closed => "closed",
+                        _ => "expired",
+                    };
+                    Reply {
+                        status: 200,
+                        body: serde_json::json!({ "pending": false, "outcome": outcome })
+                            .to_string(),
+                        session: None,
+                        retry_after: None,
+                    }
+                }
+                Err(r) => refused(r),
+            }
+        }
+        Op::Cancel { id, token } => {
+            match pairing.with(|p| p.browser_cancel(now, addr, &hex_id(id), token)) {
+                Ok(()) => {
+                    pairing.wake();
+                    Reply {
+                        status: 200,
+                        body: "{}".to_string(),
+                        session: None,
+                        retry_after: None,
+                    }
+                }
+                Err(r) => refused(r),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -745,6 +891,76 @@ mod tests {
             hub.pairing().enable([1; 32]);
         }
         hub
+    }
+
+    /// Browser sign-in: only the owner's window may approve or deny a browser, and a refusal changes nothing.
+    #[test]
+    fn only_the_owner_decides_a_browser_and_a_member_or_a_viewer_leaves_the_request_waiting() {
+        let hub = hub(true);
+        let c = hub
+            .pairing()
+            .with(|p| p.browser_request(mono(), "203.0.113.5".parse().unwrap(), "Chrome on Mac"))
+            .unwrap();
+        for role in [Role::Member, Role::Viewer] {
+            for cmd in [
+                command_request::Command::PairApprove(v1::PairApprove {
+                    pair_id: c.pair_id.to_vec(),
+                    replace: false,
+                }),
+                command_request::Command::PairDeny(v1::PairDeny {
+                    pair_id: c.pair_id.to_vec(),
+                }),
+            ] {
+                assert_eq!(
+                    code(owner_command(&hub, &who(role), &req(cmd, ""))),
+                    ErrorCode::AuthForbidden
+                );
+            }
+        }
+        assert_eq!(
+            hub.pairing().with(|p| p.cards(mono()).0.len()),
+            1,
+            "still waiting"
+        );
+        // The owner approves it, and the approval names the owner's user for the session.
+        let ok = owner_command(
+            &hub,
+            &who(Role::Owner),
+            &req(
+                command_request::Command::PairApprove(v1::PairApprove {
+                    pair_id: c.pair_id.to_vec(),
+                    replace: false,
+                }),
+                "",
+            ),
+        );
+        assert!(matches!(
+            ok.unwrap().result.unwrap(),
+            command_response::Result::Ok(_)
+        ));
+        let state = hub.pairing().with(|p| {
+            p.browser_poll(
+                mono() + 3_000,
+                "203.0.113.5".parse().unwrap(),
+                &c.pair_id,
+                &c.poll_token,
+            )
+        });
+        assert_eq!(
+            state,
+            Ok(crate::pairing::BrowserState::Approved {
+                approver: "u".into()
+            })
+        );
+        let rows = crate::audit::Audit::new(hub.store())
+            .list(0, None, 50)
+            .unwrap();
+        assert!(rows
+            .iter()
+            .any(|r| r.action == "pair.approve" && r.outcome == "ok" && r.who == "u"));
+        assert!(!rows
+            .iter()
+            .any(|r| format!("{r:?}").contains(&c.poll_token)));
     }
 
     #[test]

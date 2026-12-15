@@ -14,6 +14,10 @@ to compare. The join string and the code stay as the fallback.
   it; `agora pair status` says which. Opening and closing are owner-only and audited.
 - While closed: no discovery answer (the hub is invisible), and every pairing message is refused with `pair.closed`.
 - Closing ends every pending pairing session at once.
+- **The switch is for machines.** A browser asking to sign in (section 6) does not need it open, is not ended when it closes or times
+  out, and its approval closes nothing and ends no machine request; a machine's approval ends no browser request. Browser requests have
+  their own bounds (section 6). (Amendment of 2026-12-15, ADR-0067 Amendment A5.1: a phone that scans the QR code must be able to ask
+  without the owner first opening "Add a machine".)
 - **One machine per opening.** An approval closes the switch too, whoever gives it (an owner window, `agora pair open`): the hub does it when
   it takes the approval, so the approved machine still gets its certificate and every other request still waiting ends as closed (not a
   failure for anyone; its machine gets `pair.closed`). A refused approval (`pair.state`, `name_in_use`) closes nothing. The `pair.approve` audit
@@ -156,12 +160,16 @@ address only, never against the window's 5, so a host cannot close the owner's w
   creates the request, together with the number. The page keeps it in memory only (not in a URL, not in `localStorage`, not in a log, never in
   the card) and sends it in a request header on each poll. The hub stores only its SHA-256 and compares in constant time. It lives as long as the
   request (3 minutes at most) and is void on approve, deny, cancel, expiry, the switch closing and a hub restart. Pairing for a browser is only
-  accepted over TLS or from loopback (`pair.insecure_transport` otherwise), because the session cookie is returned to the poll that proves the token.
+  accepted over TLS or from loopback (`pair.insecure_transport` otherwise), because the session is returned to the poll that proves the token.
+  The hub's front listener is TLS for every non-loopback peer, and a reverse proxy that ends TLS (`tailscale serve`, a tunnel) reaches it from
+  loopback, so this check has nothing to refuse in `agora-hub` and is not coded there; an embedder that serves the routes over plain HTTP on
+  a non-loopback address must refuse them itself.
 - **Only the token's holder continues or ends a request.** A request is polled, cancelled or replaced by presenting its token; the address is never
   a credential. A new request without a token from an address whose quota is full is **refused** (`pair.limit`); it does not touch the pending one. So a
   stranger behind the same address (a shared office or home NAT) cannot invalidate the legitimate request. "Replace" means the holder cancels and
   asks again, and that is an admission like any other (the rates below), and it does not raise a new notice while a cooldown is running.
-- **Bounds (normative for browsers, as for machines; section 7).** At most **4** pending browser requests for the whole hub and **2** per address, each
+- **Bounds (normative for browsers, as for machines; section 7).** At most **3** pending browser requests for the whole hub and **1** per address
+  (amended 2026-12-15, was 4 and 2: the owner reads each card, so fewer slots to fill is the safer default), each
   lives **3 minutes**. Creating requests is limited **per address key** (exact address for IPv4, the /64 for IPv6) to **3 a minute and 20 in 10
   minutes**, and for the whole hub to **10 a minute and 60 in 10 minutes**, counted when a request is **attempted**, before anything is allocated or
   anyone is notified. Polling is limited to one poll per 2 seconds per token, 60 a minute per address key and 300 a minute for the hub; a poll over
@@ -174,14 +182,17 @@ address only, never against the window's 5, so a host cannot close the owner's w
 - Accepted: a flood from many addresses can fill the 4 pending slots (bounded by the rates above) and make a real request get `pair.limit` for up to
   3 minutes; it cannot cancel or replace anyone's request, cannot produce more than one notice a minute, and is visible to the owner, who can close
   the switch. Browser sign-in works only for an owner who is signed in somewhere to approve it; a hub with no signed-in window shows "ask the owner".
-- On approval the hub makes a session for the polling browser: the poll that presents the token receives the session cookie **once**, and the token is
-  void from then. Anything else about sessions is as today (ADR-0049, #450).
+- On approval the hub makes a session for the polling browser: the poll that presents the token receives the session **once**, and the token is
+  void from then. Anything else about sessions is as today (ADR-0049, #450). **The session is a bearer token, not a cookie** (amended 2026-12-15,
+  ADR-0067 Amendment A5.1: the window has kept a bearer since ADR-0049): it is sent in the response header `x-agora-session` of that one poll,
+  never in the body (so `BrowserPairState` is unchanged), with `Cache-Control: no-store`, and it is made at that poll, not at the approval,
+  so an approval nobody collects leaves no session.
 - Signing in a stranger by approving the wrong card is the one risk this cannot remove: the card names the browser and the address, and approving is
   the owner's decision, never the hub's.
 
 ## 7. Limits
 These apply to **every kind** of request (machine and browser) and are checked before the hub allocates a session or sends a notice.
-- Pending sessions: machines at most **4**, browsers at most **4** (2 per address key); from one address key at most **3 requests a minute**
+- Pending sessions: machines at most **4**, browsers at most **3** (1 per address key; section 6); from one address key at most **3 requests a minute**
   and **20 in 10 minutes**, and for the whole hub at most **10 a minute** and **60 in 10 minutes**, each kind counted on its own. A refused
   attempt counts as an attempt.
 - A session lives **5 minutes** from the reveal (a browser request 3 minutes); a reveal must arrive within **30 seconds** of the challenge.
@@ -206,7 +217,7 @@ The rows are in `docs/security/threat-model.md`: **T30** (a machine or browser a
 party in the middle, or a second connection naming a `pair_id`; was T-PAIR-2), **T32** (a pairing secret leaks: the number, nonces, commitment,
 exporter or CSR; new) and **T33** (the hub's certificate does not name the address dialled; was T-PAIR-4, honest about what is not solved yet).
 The discovery row (was T-PAIR-3: a closed hub is silent, a request must be as large as the reply, replies are rate limited and unicast) is **T34**; the
-re-issue of the hub's leaf while it runs is **T35**.
+re-issue of the hub's leaf while it runs is **T35**. A browser signing in by approval (section 16) is **T149**.
 
 ## 10. Order of work (each its own pull request, each security-reviewed)
 1. The messages, error codes and golden fixtures (append-only), and this document updated with the ids. (Done: schema only, capability `pairing.v1`.)
@@ -412,7 +423,34 @@ Web: `apps/web/src/net/pairing.ts` (pure: the notices, the state, the rules), `u
   window alone, T32), the address or the name a request gave (anyone on the network can type one; a push provider is a third party).
   It does not follow quiet hours or "only when I am not looking", on purpose: the owner has just opened the switch, which closes by
   itself within minutes, and a request nobody answers in time is lost.
-- **Not built:** browser sign-in by approval (the HTTP path and its card text) and trusting the owner's device from a card.
+- **Not built:** trusting the owner's device from a card (ADR-0067 Amendment A5.2) and the browser's own card text in the window.
+
+## 16. A browser signing in, as built (ADR-0067 Amendment A5.1, t-6757)
+`Pairing::browser_request`, `browser_poll`, `browser_cancel` and `approve_as` (`pairing.rs`), `pairing_net::browser_pair` and the three routes in
+`web.rs`; the session is made by `HubSessions::pair_browser` (`signin.rs`). Tests: `pairing::browser_tests`, `signin::tests::browser_pair`,
+`web::tests::the_browser_pairing_routes_...`, `pairing_net::tests::only_the_owner_decides_a_browser...`.
+- **Routes** (JSON; every answer `Cache-Control: no-store`): `POST /api/pair/browser` with `{"name": "Chrome on Mac"}` answers
+  `{"pairId": "<32 hex>", "number": "731004", "pollToken": "<64 hex>", "expiresMs": <wall ms>}`; `GET /api/pair/browser/<pairId>` polls and
+  `DELETE` gives the request up, each with the token in the request header `x-agora-poll` (a token in the URL is ignored). A poll answers
+  `{"pending": true, "expiresMs": N}` or `{"pending": false, "outcome": "approved" | "denied" | "expired" | "closed"}`; `approved` carries
+  the session in `x-agora-session`. Differences from literal proto3 JSON, none of them a schema change: `pairId` is hex (as the window
+  keeps ids) and `expiresMs` is a number.
+- **Errors** are `{"error": "<stable code>"}`: `pair.limit` (429, `Retry-After`), `pair.unknown` (404: a wrong token, an unknown or
+  already collected id, a bad id and a locked-out address look the same), `protocol.invalid_message` (400, a name that is not bounded
+  text: 1 to 64 bytes, no control, bidirectional or zero-width character), and 404 with no body for a hub that does not pair.
+- **Not behind the switch** (section 2). Admission is checked first: an address locked out, over 3 a minute or 20 in 10 minutes, the hub's
+  3 pending (a refused request makes no card and no notice and tells when room appears) and the address's 1 pending. A request is kept
+  3 minutes, plus 30 seconds so a late poll still hears how it ended, then forgotten.
+- **Polling:** one poll per token every 2 seconds, 60 a minute per address key, 300 a minute for the hub; one over the rate is `pair.limit` and
+  changes nothing (it adds no time). Five wrong tokens or ids in a minute from an address lock that address out for a minute (browser
+  failures never touch the machines' switch). The token is hashed (SHA-256) and the hashes compared without an early exit; only the hash is kept.
+- **Who is signed in.** `PairApprove` names the approving window's user (`Pairing::approve_as`); the poll that collects it makes the session for that
+  user (the owner of a hub without users: the hub's one owner), audited as `sign_in` with origin `pair <address> <browser>/<system>`, beside
+  `pair.request` and `pair.issued` (who `pair:<address>`, node `browser`). Never in the audit trail or a log: the number, the poll token, the session.
+- **The client address** is the one `web.rs` works out for every request: a trusted proxy's header, else the peer, and never a forwarded header
+  on its own. An address nobody could tell is one shared key (so one pending request at a time) and the card shows no address.
+- **Cards.** A browser's request is a card of kind `browser` like a machine's, with the number, for owner windows only; `pending_node_id` is
+  nothing for it, so a browser's name is never checked against enrolled machines.
 
 ## 15. Names and discovery, as built (choices the design left open)
 Built in `crates/agora-hub/src/names.rs` (which names), `leaf.rs` (issuing and replacing the leaf), `discovery.rs` (both halves of the UDP exchange), `tls.rs`

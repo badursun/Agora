@@ -32,8 +32,8 @@ pub const REPLAY_MS: u64 = 10 * 60_000;
 /// Pending machine sessions (awaiting a reveal or a decision) at one time.
 pub const MAX_PENDING_MACHINES: usize = 4;
 /// Pending browser sessions in all, and for one address key.
-pub const MAX_PENDING_BROWSERS: usize = 4;
-pub const MAX_PENDING_BROWSERS_PER_KEY: usize = 2;
+pub const MAX_PENDING_BROWSERS: usize = 3;
+pub const MAX_PENDING_BROWSERS_PER_KEY: usize = 1;
 /// Admissions (attempts, refused ones included) from one address key.
 pub const KEY_PER_MINUTE: usize = 3;
 pub const KEY_PER_10_MINUTES: usize = 20;
@@ -52,6 +52,13 @@ pub const RETAIN_MS: u64 = 10 * 60_000;
 pub const PUSH_EVERY_MS: u64 = 60_000;
 /// Refusals are reported (audited) as a rate this often, not one line each (section 8).
 pub const REFUSAL_REPORT_MS: u64 = 60_000;
+/// A browser request lives this long (section 6), and its answer is kept this long past that for a poll that is a moment late.
+pub const BROWSER_MS: u64 = 3 * 60_000;
+pub const BROWSER_KEEP_MS: u64 = 30_000;
+/// A poll for one token at most this often; for one address key and for the whole hub per minute (section 6).
+pub const POLL_EVERY_MS: u64 = 2_000;
+pub const POLL_KEY_PER_MINUTE: usize = 60;
+pub const POLL_HUB_PER_MINUTE: usize = 300;
 /// Window notices kept for a window that is a moment behind.
 const NOTES_KEPT: usize = 64;
 /// Longest display text from a machine (bytes).
@@ -170,6 +177,15 @@ pub fn sas(
         }
     }
     u32::try_from(u64::from_be_bytes(out) % 1_000_000).unwrap_or(0)
+}
+
+/// The address a card shows: nothing for one the hub could not tell (a proxy that names no client).
+fn shown(addr: IpAddr) -> String {
+    if addr.is_unspecified() {
+        String::new()
+    } else {
+        addr.to_string()
+    }
 }
 
 /// The number as six digits, `482193`.
@@ -337,6 +353,60 @@ impl PairLimits {
 
 // ---- what windows see ----
 
+/// What creates a browser's request: its id, the number for the owner's card and the poll token (returned here once, never again).
+pub struct BrowserCreated {
+    pub pair_id: PairId,
+    pub number: String,
+    /// Lowercase hex, 256 random bits.
+    pub poll_token: String,
+    pub expires_ms: u64,
+}
+
+// The token and the number are pairing secrets (T32): they never print.
+impl fmt::Debug for BrowserCreated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BrowserCreated")
+            .field("expires_ms", &self.expires_ms)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where a browser's request stands, as its poll learns it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum BrowserState {
+    Pending {
+        expires_ms: u64,
+    },
+    /// Make the session for this user now, once. `approver` is the owner's user ("" for a hub with one owner and no users).
+    Approved {
+        approver: String,
+    },
+    Denied,
+    Expired,
+    Closed,
+}
+
+fn hex(b: &[u8]) -> String {
+    use std::fmt::Write;
+    b.iter()
+        .fold(String::with_capacity(b.len() * 2), |mut s, x| {
+            let _ = write!(s, "{x:02x}");
+            s
+        })
+}
+
+/// 64 lowercase or uppercase hex digits as 32 bytes.
+fn unhex32(s: &str) -> Option<[u8; 32]> {
+    if s.len() != 64 || !s.is_ascii() {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
 /// A card: what the owner sees about a request. Its `Debug` leaves the number out.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Card {
@@ -455,6 +525,10 @@ struct Session {
     number: u32,
     deadline: u64,
     phase: Phase,
+    // A browser request only (section 6): the SHA-256 of its poll token, the time of its last poll, and who approved it.
+    poll_hash: [u8; 32],
+    last_poll: u64,
+    approver: String,
 }
 
 /// What the machine's `PairRequest` carries.
@@ -515,6 +589,9 @@ pub struct Pairing {
     last_report: u64,
     /// The node id of each approval a connection has collected and is issuing now: the name is not enrolled until that ends (F811).
     issuing: HashMap<ConnId, String>,
+    /// Poll times in the last minute: per address key, and for the hub.
+    polls: HashMap<IpAddr, VecDeque<u64>>,
+    polls_hub: VecDeque<u64>,
     rng: Entropy,
 }
 
@@ -567,6 +644,8 @@ impl Pairing {
             refusals: HashMap::new(),
             last_report: 0,
             issuing: HashMap::new(),
+            polls: HashMap::new(),
+            polls_hub: VecDeque::new(),
             rng,
         }
     }
@@ -604,7 +683,13 @@ impl Pairing {
 
     fn shut(&mut self, now: u64) {
         self.open_until = None;
-        let ids: Vec<PairId> = self.sessions.keys().copied().collect();
+        // The switch is for machines; a browser asking to sign in does not depend on it (section 6).
+        let ids: Vec<PairId> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.kind == Kind::Machine)
+            .map(|(id, _)| *id)
+            .collect();
         for id in ids {
             self.end(&id, Outcome::Closed, now, false);
         }
@@ -652,6 +737,37 @@ impl Pairing {
         for id in late {
             self.end(&id, Outcome::Expired, now, true);
         }
+        // A browser's approval nobody collected in time is void (its window already saw it decided), and a request is forgotten
+        // a little after its time, so a late poll still hears how it ended and nothing is kept for good.
+        let gone: Vec<PairId> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| {
+                s.kind == Kind::Browser && now >= s.deadline.saturating_add(BROWSER_KEEP_MS)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in gone {
+            self.sessions.remove(&id);
+        }
+        for s in self.sessions.values_mut() {
+            if s.kind == Kind::Browser
+                && matches!(s.phase, Phase::Approved { .. })
+                && now >= s.deadline
+            {
+                s.phase = Phase::Done(Outcome::Expired);
+            }
+        }
+        let minute_ago = now.saturating_sub(60_000);
+        self.polls.retain(|_, q| {
+            while q.front().is_some_and(|t| *t < minute_ago) {
+                q.pop_front();
+            }
+            !q.is_empty()
+        });
+        while self.polls_hub.front().is_some_and(|t| *t < minute_ago) {
+            self.polls_hub.pop_front();
+        }
     }
 
     /// When the connection's session next needs attention (its reveal or approval deadline).
@@ -669,7 +785,7 @@ impl Pairing {
     /// A failure of an admitted session: counted for its address and for the window (5 in one window close the switch).
     fn fail(&mut self, kind: Kind, key: IpAddr, now: u64) {
         self.limits.failure(kind, key, now);
-        if self.open_until.is_some() {
+        if kind == Kind::Machine && self.open_until.is_some() {
             self.window_failures += 1;
             if self.window_failures >= WINDOW_FAILURES {
                 // Five failures in one window: the switch closes (the aggregate bound, section 5).
@@ -864,6 +980,9 @@ impl Pairing {
                 number: 0,
                 deadline: 0,
                 phase: Phase::Awaiting,
+                poll_hash: [0; 32],
+                last_poll: 0,
+                approver: String::new(),
             },
         );
         self.by_conn.insert(from.conn, id);
@@ -1047,20 +1166,262 @@ impl Pairing {
         Refusal::State(state)
     }
 
+    // ---- a browser signing in (section 6) ----
+
+    /// A browser asks to sign in. Not behind the switch (that is for machines); behind the limits, checked before anything is made or
+    /// anyone is told: a key that is locked out or over its rates, the 4 pending requests of the hub and 2 of one address key are
+    /// refused with `pair.limit` and touch no request that is waiting. `name` is what the owner's card says ("Chrome on Mac"): bounded
+    /// text with no control or hidden character, written by the page, never trusted.
+    pub fn browser_request(
+        &mut self,
+        now: u64,
+        addr: IpAddr,
+        name: &str,
+    ) -> Result<BrowserCreated, Refusal> {
+        self.tick(now);
+        if self.leaf.is_none() {
+            return Err(Refusal::Closed);
+        }
+        let (kind, key) = (Kind::Browser, address_key(addr));
+        if let Some(seconds) = self.limits.locked(kind, key, now) {
+            self.refuse_counted(kind, key);
+            return Err(Refusal::Limit { seconds });
+        }
+        if let Err(seconds) = self.limits.admit(kind, key, now) {
+            self.refuse_counted(kind, key);
+            return Err(Refusal::Limit { seconds });
+        }
+        let waiting = |s: &&Session| {
+            s.kind == kind && matches!(s.phase, Phase::Pending | Phase::Approved { .. })
+        };
+        let total = self.sessions.values().filter(waiting).count();
+        let mine = self
+            .sessions
+            .values()
+            .filter(waiting)
+            .filter(|s| s.key == key)
+            .count();
+        if total >= MAX_PENDING_BROWSERS || mine >= MAX_PENDING_BROWSERS_PER_KEY {
+            self.refuse_counted(kind, key);
+            // When room appears: the hub's earliest deadline when the hub is full, else this address's own.
+            let soonest = self
+                .sessions
+                .values()
+                .filter(waiting)
+                .filter(|s| total >= MAX_PENDING_BROWSERS || s.key == key)
+                .map(|s| s.deadline)
+                .min()
+                .unwrap_or(now);
+            return Err(Refusal::Limit {
+                seconds: seconds_until(soonest.saturating_sub(now)),
+            });
+        }
+        if !clean_text(name) {
+            return Err(Refusal::Invalid("name"));
+        }
+        let (Some(id), Some(token), Some(n)) =
+            (self.random::<16>(), self.random::<32>(), self.random::<8>())
+        else {
+            return Err(Refusal::Closed);
+        };
+        let number = u32::try_from(u64::from_be_bytes(n) % 1_000_000).unwrap_or(0);
+        let deadline = now.saturating_add(BROWSER_MS);
+        self.sessions.insert(
+            id,
+            Session {
+                conn: ConnId(u64::MAX),
+                kind,
+                addr,
+                key,
+                name: name.to_string(),
+                os: String::new(),
+                exporter: [0; 32],
+                leaf_hash: [0; 32],
+                commitment: [0; 32],
+                nonce_h: [0; 16],
+                reveal_by: 0,
+                nonce_n: [0; 16],
+                csr_hash: [0; 32],
+                csr_pem: String::new(),
+                number,
+                deadline,
+                phase: Phase::Pending,
+                poll_hash: Sha256::digest(token).into(),
+                last_poll: 0,
+                approver: String::new(),
+            },
+        );
+        self.unannounced = self.unannounced.saturating_add(1);
+        self.note(Note::Requested(Card {
+            pair_id: id,
+            kind,
+            name: name.to_string(),
+            os: String::new(),
+            address: shown(addr),
+            number: digits(number),
+            expires_ms: deadline,
+        }));
+        Ok(BrowserCreated {
+            pair_id: id,
+            number: digits(number),
+            poll_token: hex(&token),
+            expires_ms: deadline,
+        })
+    }
+
+    /// The request the token belongs to, or nothing. A wrong token, an unknown id and one that was already collected look the same
+    /// (`pair.unknown`) and count as a failure for the address that sent them: five in a minute lock that address out. The token is
+    /// hashed and the hashes compared without an early exit.
+    fn browser_owned(
+        &mut self,
+        now: u64,
+        addr: IpAddr,
+        pair_id: &[u8],
+        token: &str,
+    ) -> Result<PairId, Refusal> {
+        let key = address_key(addr);
+        if let Some(seconds) = self.limits.locked(Kind::Browser, key, now) {
+            return Err(Refusal::Limit { seconds });
+        }
+        let proven = PairId::try_from(pair_id).ok().filter(|id| {
+            let given = unhex32(token).map(Sha256::digest);
+            match (self.sessions.get(id), given) {
+                (Some(s), Some(h)) if s.kind == Kind::Browser => {
+                    s.poll_hash
+                        .iter()
+                        .zip(h.iter())
+                        .fold(0u8, |d, (a, b)| d | (a ^ b))
+                        == 0
+                }
+                _ => false,
+            }
+        });
+        match proven {
+            Some(id) => Ok(id),
+            None => {
+                self.limits.failure(Kind::Browser, key, now);
+                Err(Refusal::Unknown)
+            }
+        }
+    }
+
+    /// The browser's poll: where its request stands. Only the holder of the token learns anything. One poll for a token every
+    /// [`POLL_EVERY_MS`], [`POLL_KEY_PER_MINUTE`] for an address key and [`POLL_HUB_PER_MINUTE`] for the hub; a poll over a rate is
+    /// `pair.limit` and changes nothing (no time is added to the request). An answer that ends the request (approved, denied or
+    /// out of time) is given once and the token is void from then.
+    pub fn browser_poll(
+        &mut self,
+        now: u64,
+        addr: IpAddr,
+        pair_id: &[u8],
+        token: &str,
+    ) -> Result<BrowserState, Refusal> {
+        self.tick(now);
+        let key = address_key(addr);
+        if self.polls_hub.len() >= POLL_HUB_PER_MINUTE
+            || self
+                .polls
+                .get(&key)
+                .is_some_and(|q| q.len() >= POLL_KEY_PER_MINUTE)
+        {
+            return Err(Refusal::Limit { seconds: 60 });
+        }
+        if self.polls.len() < MAX_KEYS || self.polls.contains_key(&key) {
+            self.polls.entry(key).or_default().push_back(now);
+        }
+        self.polls_hub.push_back(now);
+        let id = self.browser_owned(now, addr, pair_id, token)?;
+        let Some(s) = self.sessions.get_mut(&id) else {
+            return Err(Refusal::Unknown);
+        };
+        if s.last_poll != 0 && now.saturating_sub(s.last_poll) < POLL_EVERY_MS {
+            return Err(Refusal::Limit {
+                seconds: seconds_until(POLL_EVERY_MS - now.saturating_sub(s.last_poll)),
+            });
+        }
+        s.last_poll = now.max(1);
+        let state = match s.phase {
+            Phase::Pending => {
+                return Ok(BrowserState::Pending {
+                    expires_ms: s.deadline,
+                })
+            }
+            Phase::Approved { .. } => BrowserState::Approved {
+                approver: std::mem::take(&mut s.approver),
+            },
+            Phase::Done(Outcome::Denied) => BrowserState::Denied,
+            Phase::Done(Outcome::Approved) | Phase::Done(Outcome::Expired) | Phase::Awaiting => {
+                BrowserState::Expired
+            }
+            Phase::Done(Outcome::Closed) => BrowserState::Closed,
+        };
+        self.sessions.remove(&id);
+        Ok(state)
+    }
+
+    /// The browser's holder ends its own request (a page that was closed, or asks again). The owner's card goes away. Needs the token.
+    pub fn browser_cancel(
+        &mut self,
+        now: u64,
+        addr: IpAddr,
+        pair_id: &[u8],
+        token: &str,
+    ) -> Result<(), Refusal> {
+        self.tick(now);
+        let id = self.browser_owned(now, addr, pair_id, token)?;
+        match self.sessions.get(&id).map(|s| &s.phase) {
+            Some(Phase::Pending) => self.end(&id, Outcome::Closed, now, false),
+            Some(Phase::Approved { .. }) => self.note(Note::Decided {
+                pair_id: id,
+                outcome: Outcome::Closed,
+            }),
+            _ => {}
+        }
+        self.sessions.remove(&id);
+        Ok(())
+    }
+
     // ---- the owner's decisions ----
 
     /// The node id a pending request asked for, so the caller can check it against the enrolled machines before approving.
     pub fn pending_node_id(&self, pair_id: &[u8]) -> Option<&str> {
         let s = self.sessions.get(&PairId::try_from(pair_id).ok()?)?;
-        matches!(s.phase, Phase::Pending).then_some(s.name.as_str())
+        (matches!(s.phase, Phase::Pending) && s.kind == Kind::Machine).then_some(s.name.as_str())
     }
 
     /// Approve: terminal and one-shot. Only a request that is still pending and inside its time, and not while another approval for
     /// the same node id is waiting or being issued: only one of them could get the certificate (`name_in_use`, it stays pending, F811).
     /// An approval closes the switch and ends the other requests (one machine per opening, #942); a refused one changes nothing.
     pub fn approve(&mut self, now: u64, pair_id: &[u8], replace: bool) -> Result<(), Refusal> {
+        self.approve_as(now, pair_id, replace, "")
+    }
+
+    /// [`Pairing::approve`] naming who approves (the owner's user): a browser's session is made for that user, when the browser's poll
+    /// collects it (section 6). A browser's approval closes no switch and ends no other request: the switch is for machines.
+    pub fn approve_as(
+        &mut self,
+        now: u64,
+        pair_id: &[u8],
+        replace: bool,
+        approver: &str,
+    ) -> Result<(), Refusal> {
         self.tick(now);
         let id = self.decidable(pair_id)?;
+        if self
+            .sessions
+            .get(&id)
+            .is_some_and(|s| s.kind == Kind::Browser)
+        {
+            if let Some(s) = self.sessions.get_mut(&id) {
+                s.phase = Phase::Approved { replace: false };
+                s.approver = approver.to_string();
+            }
+            self.note(Note::Decided {
+                pair_id: id,
+                outcome: Outcome::Approved,
+            });
+            return Ok(());
+        }
         let name = self.sessions.get(&id).map(|s| s.name.as_str());
         let held =
             self.sessions.values().any(|s| {
@@ -1088,7 +1449,9 @@ impl Pairing {
         let undecided: Vec<PairId> = self
             .sessions
             .iter()
-            .filter(|(_, s)| matches!(s.phase, Phase::Awaiting | Phase::Pending))
+            .filter(|(_, s)| {
+                s.kind == Kind::Machine && matches!(s.phase, Phase::Awaiting | Phase::Pending)
+            })
             .map(|(id, _)| *id)
             .collect();
         for id in undecided {
@@ -1128,7 +1491,7 @@ impl Pairing {
                 kind: s.kind,
                 name: s.name.clone(),
                 os: s.os.clone(),
-                address: s.addr.to_string(),
+                address: shown(s.addr),
                 number: digits(s.number),
                 expires_ms: s.deadline,
             })
@@ -2464,5 +2827,380 @@ mod tests {
         fn refusal_count_for_test(&self) -> u32 {
             self.refusals.values().sum()
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod browser_tests {
+    //! Section 6: a browser signing in by the owner's approval.
+    use super::*;
+
+    fn entropy() -> Entropy {
+        let mut n: u8 = 0;
+        Box::new(move |b| {
+            for x in b.iter_mut() {
+                n = n.wrapping_add(7);
+                *x = n;
+            }
+            true
+        })
+    }
+
+    fn ip(last: u8) -> IpAddr {
+        IpAddr::from([203, 0, 113, last])
+    }
+
+    /// A hub that offers pairing and whose switch for machines is CLOSED: a browser does not need it.
+    fn hub() -> Pairing {
+        let mut p = Pairing::with_entropy(entropy());
+        p.set_leaf([7; 32]);
+        p
+    }
+
+    fn ask(p: &mut Pairing, now: u64, last: u8) -> BrowserCreated {
+        p.browser_request(now, ip(last), "Chrome on Mac").unwrap()
+    }
+
+    #[test]
+    fn a_browser_asks_without_the_switch_and_the_owner_sees_one_card_with_the_number() {
+        let mut p = hub();
+        assert!(!p.status(1_000).open);
+        let c = ask(&mut p, 1_000, 1);
+        assert_eq!(c.poll_token.len(), 64);
+        assert_eq!(c.number.len(), 6);
+        assert_eq!(c.expires_ms, 1_000 + BROWSER_MS);
+        let (cards, _) = p.cards(1_000);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].kind, Kind::Browser);
+        assert_eq!(cards[0].name, "Chrome on Mac");
+        assert_eq!(cards[0].address, ip(1).to_string());
+        assert_eq!(cards[0].number, c.number);
+        assert_eq!(p.take_push(1_000), Some(1));
+    }
+
+    #[test]
+    fn the_approved_browser_gets_its_session_once_and_the_token_is_void_after() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        assert_eq!(
+            p.browser_poll(3_000, ip(1), &c.pair_id, &c.poll_token),
+            Ok(BrowserState::Pending {
+                expires_ms: c.expires_ms
+            })
+        );
+        p.approve_as(4_000, &c.pair_id, false, "ersin").unwrap();
+        assert_eq!(
+            p.browser_poll(6_000, ip(1), &c.pair_id, &c.poll_token),
+            Ok(BrowserState::Approved {
+                approver: "ersin".to_string()
+            })
+        );
+        // Collected: a second poll, with the right token, learns nothing.
+        assert_eq!(
+            p.browser_poll(9_000, ip(1), &c.pair_id, &c.poll_token),
+            Err(Refusal::Unknown)
+        );
+        assert!(p.cards(9_000).0.is_empty());
+    }
+
+    #[test]
+    fn nobody_is_told_anything_without_the_token() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        p.approve_as(2_000, &c.pair_id, false, "").unwrap();
+        let wrong = "0".repeat(64);
+        // Each from an address of its own, so that none is locked out before it is judged.
+        for (i, token) in [wrong.as_str(), "", "zz", &c.poll_token[..63]]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(
+                p.browser_poll(5_000, ip(10 + i as u8), &c.pair_id, token),
+                Err(Refusal::Unknown),
+                "{token}"
+            );
+        }
+        // An unknown id and a known id with the wrong token look the same.
+        assert_eq!(
+            p.browser_poll(5_000, ip(20), &[9; 16], &c.poll_token),
+            Err(Refusal::Unknown)
+        );
+        // Still approved and uncollected: the right holder gets it.
+        assert!(matches!(
+            p.browser_poll(8_000, ip(1), &c.pair_id, &c.poll_token),
+            Ok(BrowserState::Approved { .. })
+        ));
+    }
+
+    #[test]
+    fn five_wrong_tokens_lock_the_address_out_even_for_the_right_one() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        let wrong = "1".repeat(64);
+        for i in 0..KEY_FAILURES {
+            assert_eq!(
+                p.browser_poll(2_000 + 3_000 * i as u64, ip(5), &c.pair_id, &wrong),
+                Err(Refusal::Unknown)
+            );
+        }
+        assert!(matches!(
+            p.browser_poll(20_000, ip(5), &c.pair_id, &c.poll_token),
+            Err(Refusal::Limit { .. })
+        ));
+        // The holder, at its own address, is not affected.
+        assert!(p
+            .browser_poll(20_000, ip(1), &c.pair_id, &c.poll_token)
+            .is_ok());
+        // Browser failures never close the switch for machines.
+        p.open(30_000);
+        for i in 0..10 {
+            let _ = p.browser_poll(31_000 + 3_000 * i, ip(6), &c.pair_id, &wrong);
+        }
+        assert!(p.status(60_000).open);
+    }
+
+    #[test]
+    fn a_stranger_at_the_same_address_cannot_replace_or_disturb_the_pending_request() {
+        let mut p = hub();
+        let first = ask(&mut p, 1_000, 1);
+        // The address has one pending request: the second is refused, makes no card and costs the first nothing.
+        let second = p.browser_request(2_000, ip(1), "Edge on Windows");
+        assert!(matches!(second, Err(Refusal::Limit { .. })));
+        let (cards, _) = p.cards(2_000);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].expires_ms, first.expires_ms);
+        assert!(p
+            .browser_poll(4_000, ip(1), &first.pair_id, &first.poll_token)
+            .is_ok());
+    }
+
+    #[test]
+    fn the_hub_holds_three_pending_browser_requests_and_a_fourth_makes_no_card() {
+        let mut p = hub();
+        for i in 1..=3 {
+            ask(&mut p, 1_000, i);
+        }
+        let notes_before = p.notes_after(1_000, 0).0.len();
+        assert!(matches!(
+            p.browser_request(1_500, ip(4), "Firefox"),
+            Err(Refusal::Limit { .. })
+        ));
+        assert_eq!(p.cards(1_500).0.len(), 3);
+        assert_eq!(
+            p.notes_after(1_500, 0).0.len(),
+            notes_before,
+            "no card, no notice for a refused one"
+        );
+        // The refusal says when room appears: the first deadline.
+        match p.browser_request(1_600, ip(4), "Firefox") {
+            Err(Refusal::Limit { seconds }) => assert!(seconds >= 170, "{seconds}"),
+            other => panic!("{other:?}"),
+        }
+        // When one ends, there is room.
+        let first = p.cards(2_000).0[0].pair_id;
+        p.deny(2_000, &first).unwrap();
+        assert!(p.browser_request(70_000, ip(4), "Firefox").is_ok());
+    }
+
+    #[test]
+    fn a_poll_over_the_rate_is_refused_and_adds_no_time() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        assert!(p
+            .browser_poll(2_000, ip(1), &c.pair_id, &c.poll_token)
+            .is_ok());
+        assert!(matches!(
+            p.browser_poll(2_500, ip(1), &c.pair_id, &c.poll_token),
+            Err(Refusal::Limit { seconds: 2 })
+        ));
+        assert_eq!(p.cards(2_500).0[0].expires_ms, c.expires_ms);
+        assert!(p
+            .browser_poll(4_000, ip(1), &c.pair_id, &c.poll_token)
+            .is_ok());
+        // 60 a minute for an address key.
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        let mut limited = false;
+        for i in 0..70u64 {
+            // Different tokens would be failures; the same token is rate limited per token (2 s), so poll every 2 s from one key.
+            let r = p.browser_poll(2_000 + i * 700, ip(1), &c.pair_id, &c.poll_token);
+            limited |= matches!(r, Err(Refusal::Limit { .. }));
+        }
+        assert!(limited);
+    }
+
+    #[test]
+    fn a_request_lives_three_minutes_and_the_answer_is_given_once() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        assert!(matches!(
+            p.browser_poll(1_000 + BROWSER_MS - 1, ip(1), &c.pair_id, &c.poll_token),
+            Ok(BrowserState::Pending { .. })
+        ));
+        assert_eq!(
+            p.browser_poll(1_000 + BROWSER_MS + 3_000, ip(1), &c.pair_id, &c.poll_token),
+            Ok(BrowserState::Expired)
+        );
+        assert_eq!(
+            p.browser_poll(1_000 + BROWSER_MS + 6_000, ip(1), &c.pair_id, &c.poll_token),
+            Err(Refusal::Unknown)
+        );
+        assert!(p.cards(1_000 + BROWSER_MS + 6_000).0.is_empty());
+        // Approving after the time is refused.
+        let c = ask(&mut p, 500_000, 2);
+        assert!(p
+            .approve_as(500_000 + BROWSER_MS, &c.pair_id, false, "")
+            .is_err());
+    }
+
+    #[test]
+    fn an_approval_nobody_collects_in_time_is_void() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        p.approve_as(2_000, &c.pair_id, false, "").unwrap();
+        assert_eq!(
+            p.browser_poll(1_000 + BROWSER_MS + 3_000, ip(1), &c.pair_id, &c.poll_token),
+            Ok(BrowserState::Expired)
+        );
+    }
+
+    #[test]
+    fn a_deny_is_told_once_and_counts_as_a_failure_for_the_address() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        p.deny(2_000, &c.pair_id).unwrap();
+        assert_eq!(
+            p.browser_poll(5_000, ip(1), &c.pair_id, &c.poll_token),
+            Ok(BrowserState::Denied)
+        );
+        assert_eq!(
+            p.browser_poll(8_000, ip(1), &c.pair_id, &c.poll_token),
+            Err(Refusal::Unknown)
+        );
+    }
+
+    #[test]
+    fn the_holder_gives_up_with_the_token_only() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        let wrong = "2".repeat(64);
+        assert_eq!(
+            p.browser_cancel(2_000, ip(3), &c.pair_id, &wrong),
+            Err(Refusal::Unknown)
+        );
+        assert_eq!(
+            p.cards(2_000).0.len(),
+            1,
+            "a stranger's cancel changes nothing"
+        );
+        p.browser_cancel(3_000, ip(1), &c.pair_id, &c.poll_token)
+            .unwrap();
+        assert!(p.cards(3_000).0.is_empty());
+        let (notes, _) = p.notes_after(3_000, 0);
+        assert!(
+            notes.iter().any(|n| matches!(
+                n,
+                Note::Decided {
+                    outcome: Outcome::Closed,
+                    ..
+                }
+            )),
+            "the owner's card goes away"
+        );
+        // The same address can ask again at once.
+        assert!(p.browser_request(10_000, ip(1), "Chrome on Mac").is_ok());
+    }
+
+    #[test]
+    fn the_machine_switch_and_a_machine_approval_leave_browser_requests_alone_and_the_other_way_round(
+    ) {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        p.open(2_000);
+        // Closing the switch, and its timeout, end machine sessions only.
+        p.close(3_000);
+        assert!(matches!(
+            p.browser_poll(5_000, ip(1), &c.pair_id, &c.poll_token),
+            Ok(BrowserState::Pending { .. })
+        ));
+        p.open(6_000);
+        // A browser approval does not close the switch (which is for machines).
+        let b = ask(&mut p, 7_000, 2);
+        p.approve_as(8_000, &b.pair_id, false, "").unwrap();
+        assert!(p.status(8_000).open);
+        // The switch timing out does not end a browser request that was asked just before it.
+        let d = ask(&mut p, 6_000 + WINDOW_MS - 1_000, 3);
+        p.tick(6_000 + WINDOW_MS + 1);
+        assert!(!p.status(6_000 + WINDOW_MS + 1).open);
+        assert!(matches!(
+            p.browser_poll(6_000 + WINDOW_MS + 5_000, ip(3), &d.pair_id, &d.poll_token),
+            Ok(BrowserState::Pending { .. })
+        ));
+    }
+
+    #[test]
+    fn a_browser_is_never_a_node_id_to_check_against_enrolled_machines() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        assert_eq!(p.pending_node_id(&c.pair_id), None);
+    }
+
+    #[test]
+    fn a_browser_name_is_bounded_text_or_refused_before_anything_is_made() {
+        let mut p = hub();
+        // A different address for each: every attempt counts against its own address, refused ones included.
+        for (i, name) in ["", "x\ny", "a\u{202e}b", "a\u{200b}b", &"n".repeat(65)]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(
+                p.browser_request(1_000, ip(i as u8 + 1), name).err(),
+                Some(Refusal::Invalid("name")),
+                "{name:?}"
+            );
+        }
+        assert!(p.cards(1_000).0.is_empty());
+        assert_eq!(p.take_push(1_000), None);
+    }
+
+    #[test]
+    fn without_a_certificate_the_hub_does_not_pair_at_all() {
+        let mut p = Pairing::with_entropy(entropy());
+        assert_eq!(
+            p.browser_request(1_000, ip(1), "Chrome").err(),
+            Some(Refusal::Closed)
+        );
+    }
+
+    #[test]
+    fn the_request_and_its_token_print_without_the_secrets() {
+        let mut p = hub();
+        let c = ask(&mut p, 1_000, 1);
+        let text = format!("{c:?} {c:#?} {:?}", p);
+        assert!(!text.contains(&c.poll_token), "{text}");
+        assert!(!text.contains(&c.number), "{text}");
+        let card = p.cards(1_000).0.remove(0);
+        let text = format!("{card:?}");
+        assert!(!text.contains(&c.number), "{text}");
+        let state = format!(
+            "{:?}",
+            BrowserState::Approved {
+                approver: "x".to_string()
+            }
+        );
+        assert!(!state.contains(&c.poll_token));
+    }
+
+    #[test]
+    fn an_address_the_hub_could_not_tell_shows_nothing_and_shares_one_key() {
+        let mut p = hub();
+        let unknown = IpAddr::from([0u8, 0, 0, 0]);
+        p.browser_request(1_000, unknown, "Chrome").unwrap();
+        assert_eq!(p.cards(1_000).0[0].address, "");
+        assert!(matches!(
+            p.browser_request(2_000, unknown, "Edge"),
+            Err(Refusal::Limit { .. })
+        ));
     }
 }

@@ -24,6 +24,47 @@ pub type SessionReply<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// What the sign-in routes need from the hub: `POST /api/session` trades a one-time code (and, from another machine, the screen
 /// password) for a session token; `GET /api/session` says whether the password is needed; `DELETE /api/session` signs out.
+/// What a browser asks of the pairing path (pairing.md section 6). The poll token is the capability: it is in a header, never in the
+/// URL, and is sent only to poll or give up the request it was made for.
+#[derive(Debug, Clone, Copy)]
+pub enum BrowserPairOp<'a> {
+    /// `POST /api/pair/browser`: `name` is what the owner's card says.
+    Ask { name: &'a str },
+    /// `GET /api/pair/browser/<id>`
+    Poll { id: &'a str, token: &'a str },
+    /// `DELETE /api/pair/browser/<id>`
+    Cancel { id: &'a str, token: &'a str },
+}
+
+/// The answer to a [`BrowserPairOp`]. `session` is a freshly made session token, sent once in the `x-agora-session` header of the
+/// one poll that proves the request's token, and never anywhere else.
+pub struct BrowserPairReply {
+    pub status: u16,
+    pub body: String,
+    pub session: Option<String>,
+    pub retry_after: Option<u64>,
+}
+
+impl BrowserPairReply {
+    pub fn status(status: u16) -> Self {
+        Self {
+            status,
+            body: String::new(),
+            session: None,
+            retry_after: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for BrowserPairReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The body holds the poll token and the session its token: neither prints.
+        f.debug_struct("BrowserPairReply")
+            .field("status", &self.status)
+            .finish_non_exhaustive()
+    }
+}
+
 pub trait SessionApi: Send + Sync {
     fn sign_in<'a>(&'a self, req: &'a SignInRequest<'a>) -> SessionReply<'a, SignInReply>;
 
@@ -58,6 +99,12 @@ pub trait SessionApi: Send + Sync {
     /// empty 401 or 403, decided before anything is computed. Hubs without sessions answer 404.
     fn reach<'a>(&'a self, _bearer: Option<&'a str>) -> SessionReply<'a, (u16, String)> {
         Box::pin(async { (404, String::new()) })
+    }
+
+    /// ADR-0067 Amendment A, A5.1 (pairing.md section 6): a browser asking to sign in by the owner's approval, polling for the answer or
+    /// giving the request up. Hubs without pairing answer 404.
+    fn pair_browser(&self, _op: BrowserPairOp<'_>, _client: &Client) -> BrowserPairReply {
+        BrowserPairReply::status(404)
     }
 
     /// `DELETE /api/sessions/<id>` (ADR-0067 rung 5): ends one of the holder's own sessions. 404 for an id that names none of
@@ -609,6 +656,30 @@ fn single_header(head: &str, wanted: &str) -> Result<Option<String>, ()> {
     Ok(value)
 }
 
+/// Sends a browser pairing answer: JSON, never stored, a session token only in its own header and only when there is one.
+async fn respond_browser_pair<S>(stream: &mut S, reply: BrowserPairReply) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut extra = String::new();
+    if let Some(s) = reply.retry_after {
+        extra.push_str(&format!("Retry-After: {s}\r\n"));
+    }
+    if let Some(token) = &reply.session {
+        extra.push_str(&format!("x-agora-session: {token}\r\n"));
+    }
+    respond_extra(
+        stream,
+        reply.status,
+        "application/json",
+        reply.body.as_bytes(),
+        false,
+        Page::Private,
+        &extra,
+    )
+    .await
+}
+
 /// Reads the request head. A WebSocket upgrade is handed back untouched; other requests are answered here.
 pub async fn route<S>(
     stream: S,
@@ -819,6 +890,25 @@ where
         .await?;
         return Ok(First::Answered);
     }
+    // ADR-0067 Amendment A, A5.1: a browser signing in by the owner's approval (pairing.md section 6). The poll token is a header.
+    if let Some(id) = path.strip_prefix("/api/pair/browser/") {
+        if method == "GET" || method == "DELETE" {
+            let token = header("x-agora-poll").unwrap_or_default();
+            let reply = match sessions {
+                None => BrowserPairReply::status(404),
+                Some(api) => {
+                    let op = if method == "GET" {
+                        BrowserPairOp::Poll { id, token: &token }
+                    } else {
+                        BrowserPairOp::Cancel { id, token: &token }
+                    };
+                    api.pair_browser(op, &client)
+                }
+            };
+            respond_browser_pair(&mut stream, reply).await?;
+            return Ok(First::Answered);
+        }
+    }
     if path == "/api/session" && (method == "GET" || method == "DELETE") {
         let (status, out) = match (sessions, method) {
             (None, _) => (404, String::new()),
@@ -851,6 +941,7 @@ where
     };
     if method == "POST"
         && (path == "/api/session"
+            || path == "/api/pair/browser"
             || path == "/api/preview/enter"
             || passkey_op.is_some()
             || account_op.is_some())
@@ -886,6 +977,19 @@ where
         let json = serde_json::from_slice::<serde_json::Value>(&body).ok();
         // t-6158: how long a locked-out code sign-in waits, said as `Retry-After` (whole seconds, rounded up).
         let mut retry_after: Option<u64> = None;
+        if path == "/api/pair/browser" {
+            let name = json
+                .as_ref()
+                .and_then(|v| v.get("name"))
+                .and_then(|n| n.as_str());
+            let reply = match (sessions, name) {
+                (None, _) => BrowserPairReply::status(404),
+                (Some(api), Some(name)) => api.pair_browser(BrowserPairOp::Ask { name }, &client),
+                _ => BrowserPairReply::status(400),
+            };
+            respond_browser_pair(&mut stream, reply).await?;
+            return Ok(First::Answered);
+        }
         let (status, out) = if path == "/api/preview/enter" {
             match (sessions, json) {
                 (Some(api), Some(j)) => {
@@ -1440,6 +1544,131 @@ mod tests {
         fn sign_in<'a>(&'a self, _req: &'a SignInRequest<'a>) -> SessionReply<'a, SignInReply> {
             Box::pin(async { SignInReply::Token("token".to_string()) })
         }
+    }
+
+    /// ADR-0067 Amendment A, A5.1: the browser pairing routes. The poll token is read from `x-agora-poll` (never the URL), the session
+    /// token goes out in `x-agora-session` on the one answer that carries it, and no answer is stored.
+    #[tokio::test]
+    async fn the_browser_pairing_routes_read_the_token_from_a_header_and_send_the_session_in_its_own_one(
+    ) {
+        use std::sync::Mutex;
+        struct Pairs(Mutex<Vec<String>>);
+        impl SessionApi for Pairs {
+            fn sign_in<'a>(&'a self, _req: &'a SignInRequest<'a>) -> SessionReply<'a, SignInReply> {
+                Box::pin(async { SignInReply::Failed })
+            }
+            fn pair_browser(&self, op: BrowserPairOp<'_>, client: &Client) -> BrowserPairReply {
+                let line = match op {
+                    BrowserPairOp::Ask { name } => format!("ask {name} {:?}", client.addr),
+                    BrowserPairOp::Poll { id, token } => format!("poll {id} {token}"),
+                    BrowserPairOp::Cancel { id, token } => format!("cancel {id} {token}"),
+                };
+                self.0.lock().unwrap().push(line);
+                match op {
+                    BrowserPairOp::Poll {
+                        token: "approved", ..
+                    } => BrowserPairReply {
+                        status: 200,
+                        body: r#"{"pending":false,"outcome":"approved"}"#.into(),
+                        session: Some("SESSIONTOKEN".into()),
+                        retry_after: None,
+                    },
+                    BrowserPairOp::Poll { token: "slow", .. } => BrowserPairReply {
+                        status: 429,
+                        body: r#"{"error":"pair.limit"}"#.into(),
+                        session: None,
+                        retry_after: Some(2),
+                    },
+                    _ => BrowserPairReply {
+                        status: 200,
+                        body: r#"{"pending":true}"#.into(),
+                        session: None,
+                        retry_after: None,
+                    },
+                }
+            }
+        }
+        async fn run(api: &Pairs, request: &str) -> String {
+            let (mut c, s) = tokio::io::duplex(1 << 16);
+            c.write_all(request.as_bytes()).await.unwrap();
+            route(s, Some("203.0.113.9".parse().unwrap()), None, Some(api))
+                .await
+                .unwrap();
+            let mut out = Vec::new();
+            c.shutdown().await.unwrap();
+            c.read_to_end(&mut out).await.unwrap();
+            String::from_utf8_lossy(&out).to_string()
+        }
+        let api = Pairs(Mutex::new(Vec::new()));
+        let body = r#"{"name":"Chrome on Mac"}"#;
+        let ask = format!(
+            "POST /api/pair/browser HTTP/1.1\r\nHost: h\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let out = run(&api, &ask).await;
+        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+        assert!(out.contains("no-store"), "never stored: {out}");
+        assert!(
+            !out.to_ascii_lowercase().contains("x-agora-session"),
+            "{out}"
+        );
+        // A name that is not text: refused before the API sees it.
+        let bad = "POST /api/pair/browser HTTP/1.1\r\nHost: h\r\nContent-Length: 2\r\n\r\n{}";
+        assert!(run(&api, bad).await.starts_with("HTTP/1.1 400"));
+        let id = "0123456789abcdef0123456789abcdef";
+        let poll = |token: &str| {
+            format!(
+                "GET /api/pair/browser/{id} HTTP/1.1\r\nHost: h\r\nx-agora-poll: {token}\r\n\r\n"
+            )
+        };
+        let out = run(&api, &poll("approved")).await;
+        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+        assert!(out.contains("x-agora-session: SESSIONTOKEN\r\n"), "{out}");
+        assert!(out.contains("no-store"), "{out}");
+        assert!(
+            !out.split("\r\n\r\n")
+                .nth(1)
+                .unwrap_or("")
+                .contains("SESSIONTOKEN"),
+            "not in the body: {out}"
+        );
+        let out = run(&api, &poll("pending")).await;
+        assert!(
+            !out.to_ascii_lowercase().contains("x-agora-session"),
+            "{out}"
+        );
+        let out = run(&api, &poll("slow")).await;
+        assert!(
+            out.starts_with("HTTP/1.1 429") && out.contains("Retry-After: 2"),
+            "{out}"
+        );
+        // A token in the URL is not a token: the API is asked with an empty one.
+        let in_url =
+            format!("GET /api/pair/browser/{id}?token=approved HTTP/1.1\r\nHost: h\r\n\r\n");
+        let out = run(&api, &in_url).await;
+        assert!(
+            !out.to_ascii_lowercase().contains("x-agora-session"),
+            "{out}"
+        );
+        let cancel =
+            format!("DELETE /api/pair/browser/{id} HTTP/1.1\r\nHost: h\r\nx-agora-poll: t\r\n\r\n");
+        assert!(run(&api, &cancel).await.starts_with("HTTP/1.1 200"));
+        let seen = api.0.lock().unwrap().clone();
+        assert_eq!(seen[0], "ask Chrome on Mac Some(203.0.113.9)");
+        assert!(seen.contains(&format!("poll {id} approved")), "{seen:?}");
+        assert!(
+            seen.contains(&format!("poll {id} ")),
+            "empty token when only in the URL: {seen:?}"
+        );
+        assert!(seen.contains(&format!("cancel {id} t")), "{seen:?}");
+        // Without sessions the routes are 404.
+        let (mut c, s) = tokio::io::duplex(1 << 16);
+        c.write_all(poll("x").as_bytes()).await.unwrap();
+        route(s, None, None, None).await.unwrap();
+        c.shutdown().await.unwrap();
+        let mut out = Vec::new();
+        c.read_to_end(&mut out).await.unwrap();
+        assert!(String::from_utf8_lossy(&out).starts_with("HTTP/1.1 404"));
     }
 
     #[test]
