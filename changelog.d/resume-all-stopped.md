@@ -1,0 +1,1 @@
+- The agents list offers **Resume all** beside a project's or machine's Stopped agents: each one that can go on resumes in its own conversation, started as it was before.

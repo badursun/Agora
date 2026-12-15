@@ -12,7 +12,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { t } from '../i18n';
 import { askKind } from './ApprovalRequest';
 import { agentDoing } from '../office/model';
-import { type AgentTileModel, machineKey, needsAttention, sortFleet, type ResumeAction } from '../model';
+import { type AgentTileModel, machineKey, needsAttention, resumableNow, sortFleet, type ResumeAction } from '../model';
 import type { UsageSummary } from '../net/usage';
 import type { ApprovalModel, BoardModel, MachineModel, MessageModel, ProjectCost, ProjectLocation } from '../net/view';
 import { projectBoard } from '../net/view';
@@ -454,6 +454,28 @@ export function Console({ agents, machines, usage, projects = [], approvals, mes
       () => { if (resumeGen.current === gen) { resumingRef.current = undefined; setResuming(undefined); } },
     );
   } : undefined;
+  // One click for a project's stopped agents (fork, 2026-12-15): each one that can go on in its own conversation is resumed, one after the
+  // other (each is signed for itself, as a single Resume is); the first refusal is said on its row and the rest still go on.
+  const resumeAll = onResume ? (list: AgentTileModel[]) => {
+    const todo = list.filter(resumableNow);
+    if (todo.length === 0 || resumingRef.current) return;
+    const gen = ++resumeGen.current;
+    setResumeError(undefined);
+    void (async () => {
+      let failed: { id: string; code: string } | undefined;
+      for (const a of todo) {
+        if (resumeGen.current !== gen) return;
+        resumingRef.current = a.id;
+        setResuming(a.id);
+        const code = await onResume(a, 'resume').catch(() => 'internal');
+        if (code && !failed) failed = { id: a.id, code };
+      }
+      if (resumeGen.current !== gen) return;
+      resumingRef.current = undefined;
+      setResuming(undefined);
+      if (failed) setResumeError(failed);
+    })();
+  } : undefined;
 
   const showPanel = (panel: string) => dispatch({ type: 'show', panel });
   const toolItems = (includePreview: boolean): MenuItem[] => [
@@ -621,7 +643,7 @@ export function Console({ agents, machines, usage, projects = [], approvals, mes
         project: { id: projectFilter, choose: chooseProject },
         ...(offlineSince !== undefined ? { offlineSince } : {}),
         ...(heldMessages ? { heldMessages } : {}),
-        agentList: (by) => <Explorer embedded stale={link !== 'live'} doingOf={doingOf} watching={watching} by={by} onBy={saveGroupBy} spread={spread} fleet={projectFilter ? fleet.filter((a) => a.projectId === projectFilter) : fleet} machines={machines} projects={projectOptions} project={projectFilter} onProject={chooseProject} open={shownAgents} current={current?.id} onToggle={select} onStart={onStart} onCollapse={() => {}} onDismiss={removeClosed} everyone={!!onForget} forgetError={forgetError} onResume={resume} resuming={resuming} resumeError={resumeError} />,
+        agentList: (by) => <Explorer embedded stale={link !== 'live'} doingOf={doingOf} watching={watching} by={by} onBy={saveGroupBy} spread={spread} fleet={projectFilter ? fleet.filter((a) => a.projectId === projectFilter) : fleet} machines={machines} projects={projectOptions} project={projectFilter} onProject={chooseProject} open={shownAgents} current={current?.id} onToggle={select} onStart={onStart} onCollapse={() => {}} onDismiss={removeClosed} everyone={!!onForget} forgetError={forgetError} onResume={resume} onResumeAll={resumeAll} resuming={resuming} resumeError={resumeError} />,
       },
     };
     return (
@@ -713,7 +735,7 @@ export function Console({ agents, machines, usage, projects = [], approvals, mes
         {showAgents && <div className="absolute inset-y-0 z-10 hidden lg:block" style={{ insetInlineStart: leftWidth }}><Resizer side="start" value={leftWidth} min={200} max={480} onChange={setLeftWidth} /></div>}
         {showDetails && <div className="absolute inset-y-0 z-10 hidden lg:block" style={{ insetInlineEnd: `calc(${rightWidth}px + ${RAIL_WIDTH})` }}><Resizer side="end" value={rightWidth} min={260} max={560} onChange={setRightWidth} /></div>}
         <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto lg:contents">
-        {showAgents && <Explorer stale={link !== 'live'} doingOf={doingOf} watching={watching} by={groupBy} onBy={saveGroupBy} spread={spread} fleet={projectFilter ? fleet.filter((a) => a.projectId === projectFilter) : fleet} machines={machines} projects={projectOptions} project={projectFilter} onProject={chooseProject} open={shownAgents} current={current?.id} onToggle={select} onStart={onStart} onCollapse={() => setShowAgents(false)} onDismiss={removeClosed} everyone={!!onForget} forgetError={forgetError} onResume={resume} resuming={resuming} resumeError={resumeError} />}
+        {showAgents && <Explorer stale={link !== 'live'} doingOf={doingOf} watching={watching} by={groupBy} onBy={saveGroupBy} spread={spread} fleet={projectFilter ? fleet.filter((a) => a.projectId === projectFilter) : fleet} machines={machines} projects={projectOptions} project={projectFilter} onProject={chooseProject} open={shownAgents} current={current?.id} onToggle={select} onStart={onStart} onCollapse={() => setShowAgents(false)} onDismiss={removeClosed} everyone={!!onForget} forgetError={forgetError} onResume={resume} onResumeAll={resumeAll} resuming={resuming} resumeError={resumeError} />}
 
         <main className="flex min-h-[55dvh] min-w-0 flex-1 flex-col lg:min-h-0" aria-label={t('focus-terminal')}>
           <Workspace ws={ws} dispatch={dispatch} fleet={fleet} bindings={bindings} narrow={narrow} panels={panels}
