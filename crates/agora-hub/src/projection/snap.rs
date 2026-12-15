@@ -420,11 +420,12 @@ use agora_protocol::v1::{
     AgentQuotaObserved, AgentSignInRequired, Event, FlowChanged, FlowUse, GitHubDeliveryObserved,
     GitHubStateReported, HubRecord, LocalTaskBoardRow, LocalTaskBoardState, QuotaRouteObserved,
     StandbyGrant, TaskAnchor, TaskCheckpoint, TaskFields, TaskFlowRun, TaskHandoffDeliveryChanged,
-    TaskPickedUp, TaskReview, TaskTransferRecord, TeamGrant, TeamRefusal, WorkspaceHeldChanged,
-    WorkspaceRegistered,
+    TaskHistoryEntry, TaskPickedUp, TaskReview, TaskTransferRecord, TeamGrant, TeamRefusal,
+    WorkspaceHeldChanged, WorkspaceRegistered,
 };
 
 snap_pb!(
+    TaskHistoryEntry,
     AgentQuotaObserved,
     AgentSignInRequired,
     Event,

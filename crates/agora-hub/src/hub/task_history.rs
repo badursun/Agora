@@ -1,6 +1,7 @@
 //! Shared task detail, claim control and the board's bounded history view (ADR-0148).
 
 use super::*;
+use crate::projection::snap::Snap;
 use agora_mesh::broker::TaskStatus;
 use agora_protocol::v1::{
     TaskHistoryEntry, TaskHistoryKind as Kind, TaskHistoryRecorded, TaskRead, TaskReadResult,
@@ -15,6 +16,15 @@ const PER_BOARD: usize = 1024;
 
 #[derive(Default, Debug, PartialEq)]
 pub(super) struct History(BTreeMap<String, VecDeque<(String, TaskHistoryEntry)>>);
+
+impl crate::projection::snap::Snap for History {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.0.put(out);
+    }
+    fn get(r: &mut crate::projection::snap::Reader) -> Option<Self> {
+        Snap::get(r).map(Self)
+    }
+}
 
 impl History {
     pub(super) fn apply(&mut self, event: &Event) {
