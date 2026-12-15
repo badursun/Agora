@@ -1,1 +1,0 @@
-- Updates, the install scripts and the desktop app's release page now come from badursun/Agora, and releases are checked against its own release key.
