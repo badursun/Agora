@@ -1642,4 +1642,25 @@ next = { to = "say", max = 2 }
             assert_eq!(used.checks_this_hour(now), count, "at {at}");
         }
     }
+
+    #[test]
+    fn a_lower_step_budget_does_not_interrupt_a_check_already_sent() {
+        let flow = template();
+        let mut used = FlowUse::default();
+        let mut run = at_the_check(&runner(&flow), &mut used);
+        let reduced = Runner {
+            budget: Budget::resolve(1, 1, 1).unwrap(),
+            ..runner(&flow)
+        };
+        assert!(run.steps_used > reduced.budget.steps_per_task);
+        assert_eq!(
+            reduced.advance(&mut run, task(TaskFact::Reported), &mut used, NOW),
+            Action::Wait { until_ms: None }
+        );
+        assert!(reduced.check_result(&mut run, ID, true, None, &mut used));
+        assert_eq!(
+            reduced.advance(&mut run, task(TaskFact::Reported), &mut used, NOW),
+            Action::Paused(Pause::StepsSpent)
+        );
+    }
 }

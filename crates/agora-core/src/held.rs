@@ -668,4 +668,12 @@ mod tests {
         c.look(102, [], none, 0);
         assert_eq!((c.over, c.over_since), (0, 0));
     }
+
+    #[test]
+    fn a_zero_threshold_reports_immediately_without_periodic_age_updates() {
+        let mut clocks = FolderClocks::new();
+        clocks.look(42, ["a"], none, 0);
+        assert_eq!(clocks.due(42, 0).expect("immediate report").held_paths, 1);
+        assert_eq!(clocks.due(42 + EVENT_EVERY_MS, 0), None);
+    }
 }

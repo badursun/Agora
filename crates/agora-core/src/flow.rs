@@ -1529,4 +1529,20 @@ returned = "take"
             ))
         });
     }
+
+    #[test]
+    fn a_check_loop_can_exit_to_a_non_branch_step() {
+        let flow = around(
+            "kind='check'\nargv=['x']\nnext='b'\n\
+             [[steps]]\nid='b'\nkind='branch'\nif_true='c'\nif_false='end'\n\
+             [[steps]]\nid='c'\nkind='check'\nargv=['x']\nnext={to='b',max=1,exhausted='end'}",
+        );
+        assert!(parse(flow.as_bytes()).is_ok());
+        let bad = flow.replace("exhausted='end'", "exhausted='another'")
+            + "\n[[steps]]\nid='another'\nkind='branch'\nif_true='end'\nif_false='end'";
+        assert_eq!(
+            err(&bad),
+            (Code::Branch, "c".into(), "next.exhausted".into())
+        );
+    }
 }

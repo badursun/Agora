@@ -524,4 +524,16 @@ mod tests {
             assert!(ProjectId::portable(bad).is_err());
         }
     }
+
+    #[test]
+    fn a_drive_path_is_local_but_a_longer_host_can_have_an_absolute_path() {
+        for path in ["C:/repo", r"d:\repo"] {
+            assert_eq!(normalize_remote(path), Err(ProjectError::InvalidRemote));
+        }
+        assert_eq!(
+            normalize_remote("build:/repo.git").as_deref(),
+            Ok("build/repo")
+        );
+        assert_eq!(normalize_remote("x:repo.git").as_deref(), Ok("x/repo"));
+    }
 }
