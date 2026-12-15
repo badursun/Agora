@@ -397,6 +397,10 @@ mod tests {
         let old_upper_suffix = format!("github.com/ersinkoc/Agora.GIT#{ROOT}");
         assert_eq!(fold_project_id(&old_upper_suffix), new);
         assert!(same_project(&old_upper_suffix, &new));
+        // A lowercase path needs no case folding, but its old suffix still has to go.
+        let suffix_only = format!("github.com/ersinkoc/agora.git#{ROOT}");
+        assert_eq!(fold_project_id(&suffix_only), new);
+        assert!(same_project(&suffix_only, &new));
         assert!(matches!(
             fold_project_id(&new),
             std::borrow::Cow::Borrowed(_)
