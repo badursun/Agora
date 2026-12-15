@@ -381,9 +381,9 @@ Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-
 - Claude Code's `[hooks]` section ships in `manifests/agents/claude-code.toml`, so the lines that say it ships after a check on a real version are out of date. What is still open is the restore of the report token on a verified take-up (card t-6784).
 - `mesh_server.rs` and `daemon.rs` are now the folders `crates/agora-node/src/mesh_server/` and `daemon/`.
 
-## Amendment B (Proposed): follow a primary terminal session after a conversation switch
+## Amendment B (Accepted): follow a primary terminal session after a conversation switch
 
-Status: Proposed, 2026-12-15 (t-7224, #1285). Decision 6 remains in force pending acceptance.
+Status: Accepted by the maintainer 2026-12-15 (t-7224, #1285).
 
 On 2026-12-15, Claude Code 2.1.346 in an interactive macOS scratch terminal reported
 `hook_event_name=SessionStart` with `source=startup` at launch. After `/clear` it reported
@@ -392,7 +392,7 @@ On 2026-12-15, Claude Code 2.1.346 in an interactive macOS scratch terminal repo
 All three events had a session id. The capture kept event names, sources, and the change
 indicator only.
 
-Proposed exception to decision 6:
+Amendment to decision 6
 
 - A node may adopt a different id from its primary, interactive Claude Code terminal session
   when a node-installed `SessionStart` hook reports `resume` or `clear`. The report must use

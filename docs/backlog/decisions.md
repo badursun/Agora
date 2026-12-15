@@ -70,6 +70,7 @@ GitHub first; t-6658 (name, logo, domain) is the maintainer's own choice and has
 
 ## Decided, waiting on the build
 
+- **2026-12-15, Claude Code conversation switches (t-7224, #1285).** The maintainer accepted [ADR-0118 Amendment B](../adr/0118-a-terminal-agent-can-report-its-own-state-through-its-mesh-socket.md#amendment-b-accepted-follow-a-primary-terminal-session-after-a-conversation-switch). The node may adopt a new session after /resume or /clear once it verifies the report came from the primary terminal session.
 - **2026-12-13, ADR-0177 (the board's limits)**, the maintainer ("hepsi önerdiğin gibi"): (a) a new card archives the oldest Done cards at the active limit for any creator, an agent's included; (c) `board.full` carries `limit`, `count` and `max` (additive error parameters) and the window and agent words say the right remedy. (b), a windowed board, is not now, and more than one board per project (boards with their own audience) is a later separate question; both are in [ADR-0177](../adr/0177-the-boards-limits-say-which-limit-was-hit-and-finished-cards-do-not-crowd-out-new-ones.md) as not decided. (a) built and under review; (c) next.
 - **2026-12-13 (afternoon), flows on our own work**, the maintainer ("hepsi önerdiğin gibi, devam et", after the flow note `docs/reviews/2026-12-13-flow-dogfood.md`):
   item 39 (c): no `FlowList` and no `agora flow show|stop` now; (a) only if a real run shows a person stuck with an unreachable window. The team has
