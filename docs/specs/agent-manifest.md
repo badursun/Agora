@@ -894,7 +894,12 @@ none. Unix ignores the key. A hooks file (`claude_settings_json`) is given on Wi
 (`min_engine = 26`, t-5183, [the check](../reviews/2026-12-09-claude-code-hooks-windows.md)): the tool runs a command hook in Git
 Bash, so each command keeps the POSIX quoting, with the program's path written with `/` and without the long-path prefix. The node
 writes the file only when it finds Git Bash the way it does for the status line, so the manifest also needs `[status_line]
-windows_bash_env`; without Git Bash there are no hooks (the screen rules alone), and a confined Windows agent gets none. Then:
+windows_bash_env`; without Git Bash there are no hooks (the screen rules alone), and a confined Windows agent gets none.
+
+Following Claude Code's session after `/resume` or `/clear` (ADR-0118 Amendment B) works on Linux and macOS only until
+Windows is measured further. The node keeps the current session ID when the reporter is below a shell wrapper.
+
+For each hooks format,
 each event's `name` is at most 64 of `A-Za-z0-9_`, `session` at most 64 of `A-Za-z0-9_.` (both go into a shell command), and a
 `matcher` at most 64 printable characters (JSON only); `trust_ms` is 1000..=60000 (default 5000); at
 most 16 `[[hooks.event]]`, each with `state` one of `working`, `blocked`, `idle`, `done` (never `unknown`); unknown keys refuse the
