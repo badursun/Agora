@@ -458,7 +458,13 @@ session by. `origin` is how and from where the session signed in (`<code|passkey
 `""` for a session made before hub store schema 25; the migration takes the write lock before it looks, so two processes opening the database at once add the column once). `publicNames` is there only while a public proxy name is on (rung 4,
 `agora remote proxy`) and only in this answer to a session, never before sign-in. `DELETE /api/sessions/<id>` ends one of the bearer's
 own sessions (200 `{}`); an id that names none of theirs, another person's included, is 404, a malformed one too; the ended session's
-WebSocket closes at its next check (10 s) and its previews at once; audit action `session_end` with the ended session's short id. Both answers, `GET /api/audit`'s,
+WebSocket closes at its next check (10 s) and its previews at once; audit action `session_end` with the ended session's short id.
+How this hub can be reached (ADR-0067 Amendment A, A2; additive JSON, no protocol message): `GET /api/reach` with an owner session's bearer →
+`{"passwordSet","listen":{"addr","beyondLoopback","lan","tailnet","public"}|null,"tailscale":{"state":"ok|not_installed|logged_out|no_name|error","name"},
+"serve":{"name","port"}|null,"foreignServe","funnel","proxy":{"state":"off|on|damaged","hosts","header"},"names","publicUrlHost"}`, fixed words and
+host names the machine checked; 401 without a live session and 403 for a member or viewer, both with an empty body, decided before anything
+is computed; 404 on a hub started without the binary's probes. The answer is computed off the async threads, one at a time, and reused for
+10 s. Read only; `Cache-Control: private, no-store`. Both answers, `GET /api/audit`'s,
 and every answer to a `POST` of these routes (`/api/session`'s token, `/api/password`, `/api/passkey/*`, `/api/preview/enter`'s ticket)
 carry `Cache-Control: private, no-store`; a file of the web app under `/assets/` (named by its content's hash)
 `public, max-age=31536000, immutable`; every other answer `no-cache`. A web app file the binary stores deflated goes out

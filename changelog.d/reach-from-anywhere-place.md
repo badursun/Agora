@@ -1,0 +1,1 @@
+- **Reach from anywhere**: the owner's Settings shows, read only, how Agora can be reached from outside the machine: the screen password, the address it listens on, Tailscale and the address Agora set up, Funnel and foreign rules as warnings, and public names (ADR-0067).

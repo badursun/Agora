@@ -310,11 +310,22 @@ fn one_certificate_serial(bytes: &[u8]) -> Option<String> {
 /// checked; `None` while the listener is not up.
 pub type RecordFactsSource = Box<dyn Fn() -> Option<crate::hub_record::Facts> + Send + Sync>;
 
+/// ADR-0067 Amendment A, A2 (t-6759): how this hub can be reached, as the machine's `agora remote status` knows it (the binary gives
+/// it): one JSON object of fixed words, and short names the machine already checked. It may run bounded child programs, so it is
+/// called off the async threads and at most once per [`REACH_TTL`].
+pub type ReachSource = std::sync::Arc<dyn Fn() -> serde_json::Value + Send + Sync>;
+
+/// How long a computed `GET /api/reach` answer is reused: one page open or a burst of them runs the probes once.
+pub const REACH_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub struct Hub {
     /// ADR-0019 Amendment A decision 9: reads the node id and certificate the node of the hub's own home enrolled with (set once at start).
     local_node: std::sync::OnceLock<LocalNodeSource>,
     /// ADR-0086 step 2: set once by the program that runs the hub.
     record_facts: std::sync::OnceLock<RecordFactsSource>,
+    /// ADR-0067 Amendment A, A2: where `GET /api/reach` reads, and its last answer (never keyed by who asked).
+    reach_source: std::sync::OnceLock<ReachSource>,
+    reach_cache: tokio::sync::Mutex<Option<(std::time::Instant, String)>>,
     /// ADR-0086 step 3: the record this hub stepped down for (read from its settings once: the outer `None` until then), and when this
     /// process saw it.
     superseded: Mutex<Option<Option<(agora_protocol::v1::HubRecord, std::time::Instant)>>>,
@@ -716,6 +727,8 @@ impl Hub {
             restart_wanted: Arc::default(),
             local_node: std::sync::OnceLock::new(),
             record_facts: std::sync::OnceLock::new(),
+            reach_source: std::sync::OnceLock::new(),
+            reach_cache: tokio::sync::Mutex::new(None),
             superseded: Mutex::new(None),
             hub_dir: std::sync::OnceLock::new(),
             lease: crate::lease_watch::LeaseGate::default(),
@@ -1202,6 +1215,29 @@ impl Hub {
     /// ADR-0086 step 2: where the hub reads its own facts for a record. Set once; a later call changes nothing.
     pub fn set_record_facts(&self, source: RecordFactsSource) {
         let _ = self.record_facts.set(source);
+    }
+
+    /// ADR-0067 Amendment A, A2: where the hub reads how it can be reached. Set once; a later call changes nothing.
+    pub fn set_reach_source(&self, source: ReachSource) {
+        let _ = self.reach_source.set(source);
+    }
+
+    /// ADR-0067 Amendment A, A2: the reach answer (JSON text), computed off the async threads at most once per [`REACH_TTL`], one
+    /// computation at a time; a caller that waits gets the answer the first one made. `None` when no source was given or it failed.
+    /// Call it only for a caller already known to be the owner: the answer is the same for everyone and holds nothing of the caller.
+    pub async fn reach_json(&self) -> Option<String> {
+        let source = std::sync::Arc::clone(self.reach_source.get()?);
+        let mut cache = self.reach_cache.lock().await;
+        if let Some((at, text)) = cache.as_ref() {
+            if at.elapsed() < REACH_TTL {
+                return Some(text.clone());
+            }
+        }
+        let text = tokio::task::spawn_blocking(move || source().to_string())
+            .await
+            .ok()?;
+        *cache = Some((std::time::Instant::now(), text.clone()));
+        Some(text)
     }
 
     /// ADR-0086 step 2: this hub's name, addresses and CA now; `None` before they are known.

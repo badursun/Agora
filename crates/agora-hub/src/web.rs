@@ -54,6 +54,12 @@ pub trait SessionApi: Send + Sync {
         (404, String::new())
     }
 
+    /// `GET /api/reach` (ADR-0067 Amendment A, A2): how this hub can be reached, to a signed-in owner only; every other caller gets an
+    /// empty 401 or 403, decided before anything is computed. Hubs without sessions answer 404.
+    fn reach<'a>(&'a self, _bearer: Option<&'a str>) -> SessionReply<'a, (u16, String)> {
+        Box::pin(async { (404, String::new()) })
+    }
+
     /// `DELETE /api/sessions/<id>` (ADR-0067 rung 5): ends one of the holder's own sessions. 404 for an id that names none of
     /// theirs.
     fn end_session(&self, _bearer: Option<&str>, _id: &str) -> (u16, String) {
@@ -991,6 +997,23 @@ where
             .await?;
             return Ok(First::Answered);
         }
+    }
+    if method == "GET" && path == "/api/reach" {
+        let bearer = bearer();
+        let (status, out) = match sessions {
+            Some(api) => api.reach(bearer.as_deref()).await,
+            None => (404, String::new()),
+        };
+        respond_as(
+            &mut stream,
+            status,
+            "application/json",
+            out.as_bytes(),
+            false,
+            Page::Private,
+        )
+        .await?;
+        return Ok(First::Answered);
     }
     if method == "GET" && path == "/api/audit" {
         let bearer = bearer();

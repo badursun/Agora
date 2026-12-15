@@ -625,6 +625,60 @@ impl Reach {
     }
 }
 
+/// ADR-0067 Amendment A, A2 (t-6759): `GET /api/reach`'s body, to the owner's window: the facts of `agora remote status` and of the
+/// Tailscale probes, as fixed words, numbers and the names this machine already checked (never a program's own text). The hub calls it
+/// off its async threads, at most once per few seconds. "HTTPS certificates on" is not asked: only `tailscale serve` finds that out,
+/// and it can wait for a person in a browser.
+pub(crate) fn reach_json(dir: &Path) -> serde_json::Value {
+    let r = Reach::read(dir);
+    let net = tailscale::status();
+    let (state, name) = match &net {
+        Ok(t) => ("ok", t.dns_name.clone()),
+        Err(p) => (
+            match p {
+                Problem::NotInstalled => "not_installed",
+                Problem::LoggedOut => "logged_out",
+                Problem::NoName | Problem::BadName => "no_name",
+                _ => "error",
+            },
+            String::new(),
+        ),
+    };
+    // A rule on the port the hub's serve uses (the recorded one, else the default) that is not the one Agora recorded.
+    let foreign = net.is_ok() && {
+        let port = r.serve.as_ref().map_or(DEFAULT_SERVE_PORT, |s| s.port);
+        tailscale::serve_port(port).is_ok_and(|p| {
+            p.used
+                && match &r.serve {
+                    Some(s) => p.only_proxy.as_deref() != Some(s.target.as_str()),
+                    None => true,
+                }
+        })
+    };
+    let (proxy_state, hosts, header) = match &r.proxy {
+        Stored::On(t) => ("on", t.hosts().to_vec(), t.header().to_string()),
+        Stored::Damaged => ("damaged", Vec::new(), String::new()),
+        Stored::Off => ("off", Vec::new(), String::new()),
+    };
+    serde_json::json!({
+        "passwordSet": r.password,
+        "listen": r.listen.map(|l| serde_json::json!({
+            "addr": l.to_string(),
+            "beyondLoopback": r.listens_beyond_loopback(),
+            "lan": r.exposure.lan,
+            "tailnet": r.exposure.tailnet,
+            "public": r.exposure.public,
+        })),
+        "tailscale": { "state": state, "name": name },
+        "serve": r.serve.as_ref().map(|s| serde_json::json!({ "name": s.name, "port": s.port })),
+        "foreignServe": foreign,
+        "funnel": r.funnel,
+        "proxy": { "state": proxy_state, "hosts": hosts, "header": header },
+        "names": r.names,
+        "publicUrlHost": public_url_host(dir).unwrap_or_default(),
+    })
+}
+
 fn status(say: &Say, dir: &Path) -> ExitCode {
     let r = Reach::read(dir);
     match r.listen {
@@ -1215,5 +1269,64 @@ mod tests {
         assert_eq!(read_serve(&d), None);
         std::fs::write(d.join(SERVE_FILE), "port=1\ntarget=x\nname=*.ts.net\n").unwrap();
         assert_eq!(read_serve(&d), None);
+    }
+
+    /// ADR-0067 Amendment A, A2 (t-6759): the owner's window reads these keys and nothing else, as fixed words, flags and checked names.
+    /// A folder with nothing set up: no listener, no rule, no proxy, no password; whatever this machine's Tailscale says is one word.
+    #[test]
+    fn the_reach_answer_has_fixed_keys_and_says_nothing_for_a_folder_with_nothing_set_up() {
+        let d = Tmp::new(format!("agora-remote-reach-{}", std::process::id()));
+        let v = reach_json(&d);
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "foreignServe",
+                "funnel",
+                "listen",
+                "names",
+                "passwordSet",
+                "proxy",
+                "publicUrlHost",
+                "serve",
+                "tailscale"
+            ]
+        );
+        assert_eq!(v["passwordSet"], false);
+        assert!(v["listen"].is_null() && v["serve"].is_null());
+        assert_eq!(v["funnel"], false);
+        assert_eq!(v["names"], serde_json::json!([]));
+        assert_eq!(v["publicUrlHost"], "");
+        assert_eq!(
+            v["proxy"],
+            serde_json::json!({ "state": "off", "hosts": [], "header": "" })
+        );
+        let state = v["tailscale"]["state"].as_str().unwrap();
+        assert!(
+            ["ok", "not_installed", "logged_out", "no_name", "error"].contains(&state),
+            "{state}"
+        );
+        assert_eq!(
+            v["tailscale"]["name"].as_str().unwrap().is_empty(),
+            state != "ok"
+        );
+        // A recorded rule and a saved name show as themselves, and the proxy file's damage is one word.
+        write_serve(
+            &d,
+            &ServeRecord {
+                port: 8443,
+                target: "https+insecure://127.0.0.1:7443".into(),
+                name: "box.tail1.ts.net".into(),
+            },
+        )
+        .unwrap();
+        std::fs::write(d.join(proxy::FILE), "not a proxy file").unwrap();
+        let v = reach_json(&d);
+        assert_eq!(
+            v["serve"],
+            serde_json::json!({ "name": "box.tail1.ts.net", "port": 8443 })
+        );
+        assert_eq!(v["proxy"]["state"], "damaged");
     }
 }

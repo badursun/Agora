@@ -542,6 +542,24 @@ impl crate::web::SessionApi for HubSessions {
         Box::pin(self.passkey_op(op, bearer, host, client, body))
     }
 
+    fn reach<'a>(&'a self, bearer: Option<&'a str>) -> crate::web::SessionReply<'a, (u16, String)> {
+        Box::pin(async move {
+            // The owner first: nothing is computed, and no cache is touched, for anyone else.
+            let Some(token) = bearer else {
+                return (401, String::new());
+            };
+            match self.signin().access(token, crate::server::now_ms()) {
+                None => return (401, String::new()),
+                Some(a) if a.role != crate::users::Role::Owner => return (403, String::new()),
+                Some(_) => {}
+            }
+            match self.hub.reach_json().await {
+                Some(text) => (200, text),
+                None => (404, String::new()),
+            }
+        })
+    }
+
     fn audit(&self, bearer: Option<&str>, query: &str) -> (u16, String) {
         let Some(token) = bearer else {
             return (401, String::new());
@@ -1945,6 +1963,55 @@ mod tests {
                 assert_eq!(status, 401);
                 assert!(!body.contains("loopbackOnly"));
             }
+        }
+
+        /// ADR-0067 Amendment A, A2 (t-6759): how the hub can be reached goes to the signed-in owner only; every other caller gets an
+        /// empty 401 or 403 before anything is computed, and the answer is reused for a while.
+        #[tokio::test]
+        async fn the_reach_answer_is_the_owners_alone_and_computed_once_for_a_while() {
+            use crate::users::{Role, Users};
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            use std::sync::Arc;
+            let (hub, api) = hub();
+            let now = crate::server::now_ms();
+            let owner = token(sign_in(&api, &code(&hub), None, &home()).await).unwrap();
+            // No source (a hub run without the binary's probes): nothing to say, whoever asks.
+            assert_eq!(api.reach(Some(&owner)).await, (404, String::new()));
+            let runs = Arc::new(AtomicUsize::new(0));
+            let counted = Arc::clone(&runs);
+            hub.set_reach_source(Arc::new(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                serde_json::json!({ "passwordSet": true, "tailscale": { "state": "ok", "name": "box.tail1234.ts.net" } })
+            }));
+            for role in [Role::Member, Role::Viewer] {
+                let user = Users::new(hub.store())
+                    .add(role.as_str(), role, now)
+                    .unwrap();
+                let code = si(hub.store())
+                    .create_code_for(Some(&user.id), now)
+                    .unwrap();
+                let token = token(sign_in(&api, &code, None, &away(8)).await).unwrap();
+                assert_eq!(api.reach(Some(&token)).await, (403, String::new()));
+            }
+            for bad in [None, Some("not-a-token")] {
+                assert_eq!(api.reach(bad).await, (401, String::new()));
+            }
+            assert_eq!(
+                runs.load(Ordering::SeqCst),
+                0,
+                "nobody but the owner makes the hub probe"
+            );
+            let (status, body) = api.reach(Some(&owner)).await;
+            assert_eq!(status, 200, "{body}");
+            let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(
+                (v["passwordSet"].clone(), v["tailscale"]["name"].clone()),
+                (true.into(), "box.tail1234.ts.net".into())
+            );
+            // A second and a third ask inside the window run nothing more, and give the same text.
+            assert_eq!(api.reach(Some(&owner)).await, (200, body.clone()));
+            assert_eq!(api.reach(Some(&owner)).await, (200, body));
+            assert_eq!(runs.load(Ordering::SeqCst), 1);
         }
 
         #[tokio::test]

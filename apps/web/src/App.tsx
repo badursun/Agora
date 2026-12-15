@@ -70,6 +70,8 @@ import { useSignInFlow } from './net/useSignInFlow';
 import { idleMinutes, setIdleMinutes, watchIdle, type IdleMinutes } from './net/idle';
 import { ScreenPasswordSettings } from './components/Locks';
 import { PublicNames, SignedInSettings } from './components/SignedIn';
+import { ReachSettings } from './components/ReachSettings';
+import { loadReach } from './net/hubReach';
 import { Console, type ConsoleProject } from './components/Console';
 import type { SettingsHost } from './shell/place';
 import { settingsTarget } from './shell/places/settings/sections';
@@ -1792,7 +1794,10 @@ export function App() {
     onRemove: hub && api && changes ? removeDevice : undefined,
     security: hub ? <ScreenPasswordSettings passwordSet={info.passwordSet} idle={idle} onIdle={(m) => { setIdleMinutes(m); setIdle(m); }}
       onSet={async (password, current) => { const r = await setPassword(hub.token, password, current); void refreshInfo(); return r; }} /> : undefined,
-    sessions: hub ? <SignedInSettings load={loadSessions} end={endOwn} /> : undefined,
+    sessions: hub ? <>
+      <SignedInSettings load={loadSessions} end={endOwn} />
+      {role === 'owner' && <ReachSettings load={() => loadReach(hub.token)} />}
+    </> : undefined,
   };
   // t-5518 step 2: a machine's page (#/machines/<id>) runs its agents' own updaters, with what Settings → Agents had for them.
   const agentUpdates: AgentUpdates | undefined = deviceProps.loadKinds && deviceProps.selfUpdates

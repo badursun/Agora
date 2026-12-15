@@ -753,6 +753,13 @@ pub fn hub_run(say: &Say, o: &Opts) -> ExitCode {
                 }));
             }
             let _ = state.hub.group_id();
+            // ADR-0067 Amendment A, A2: the owner's window reads how this hub can be reached (`GET /api/reach`), from this folder.
+            {
+                let reach_dir = dir.clone();
+                state.hub.set_reach_source(std::sync::Arc::new(move || {
+                    crate::remotecmd::reach_json(&reach_dir)
+                }));
+            }
             // ADR-0086 Amendment E (t-3558 S4b): the owner's record that turns automatic takeover off, written to the hub folder by
             // `agora hub record --takeover-off` on this machine, is taken from there, also while the hub is paused.
             tokio::spawn(agora_hub::record_offer::watch(
