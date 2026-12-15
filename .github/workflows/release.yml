@@ -1,8 +1,7 @@
 name: release
 
+# Our releases are made on our own machines (scripts/local-release.sh); this runs only when started by hand.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 env:
