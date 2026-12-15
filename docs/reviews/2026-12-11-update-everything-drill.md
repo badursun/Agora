@@ -102,20 +102,26 @@ supervisors run from it (the earlier file stays beside it as `agora.exe.old*`), 
 program back the same way, and (c) ends with the hub's machine, your Agora and the other machine on 0.3.77 and both fake agents
 answering.
 
-What the run needed. The script is Unix only, so it ran from a scratch port of it (not committed):
+What the run needed. The script was Unix only, so the three runs above used a scratch port of it. That port is now in
+`scripts/e2e-update-everything.mjs` and `scripts/e2e-node-update-build.sh` (t-7232), and two more runs of the committed
+scripts, from a clean export of `main` at 5de60cf38 (web app built first, 0.3.75 and 0.3.77, about 6 minutes of building), passed
+19 of 19 each (60 and 62 s). What it needed:
 - the release target `x86_64-pc-windows-msvc` and `.exe` names (a release's asset is `agora-<target>.exe`, which the manifest check
-  already accepts), the `ssh-keygen` and `curl` that Windows ships, and Chrome by its path;
-- for (a), a program that ends at once: `fn main() {}`, built with `rustc`;
+  already accepts), the `ssh-keygen` and `curl` that Windows ships, and Chrome by its path (`CHROME`, or the one under
+  `C:\Program Files`);
+- for (a), a program that ends at once: `fn main() {}`, built by the script with `rustc` (Windows has no `true`);
 - for (b), a program whose hub never starts. Its first form was a small wrapper that starts the real 0.3.77 for everything but
   `hub run` (Windows has no `exec`). That failed in (b): the hub went back to 0.3.75 as it should, but the hub's machine's node stayed
   on 0.3.77, with no node supervisor left for that home and "Agora could not start: The system cannot find the file specified. (os
   error 2)" in its log. With the program itself refusing `hub run` while a flag file exists (a scratch patch of `main`, no wrapper)
   all 19 checks pass, and the update path was the same in both: the failure came with the wrapper, a process that is not the program
-  on disk. It was not investigated further;
-- the web app built before the program. The script builds the program first and the web app after it, and `crates/agora/build.rs`
-  embeds `apps/web/dist` when the program is built, so a program built first had no window and its hub answered "not found" at
-  `/` (the newer one is built after the web app, so it has one). Where an earlier build had left a `dist` in place, as on the Linux and
-  macOS runs, this did not show.
+  on disk. It was not investigated further. The build script now makes that program on Windows, `agora-<newer>-hubless.exe`: the
+  newer tree with a drill-only patch in the clone (not in the repository) at the top of `main`, and the drill writes
+  `<home>\hubless.flag` just for (b);
+- the web app built before the program. `crates/agora/build.rs` embeds `apps/web/dist` when the program is built, and the build
+  script used to build the program first, so on a clean checkout the first program had no window and its hub answered "not found"
+  at `/` (the newer one was built after the web app, so it had one). Where an earlier build had left a `dist` in place, as on the
+  Linux and macOS runs, this did not show. The script now builds the web app first.
 
 Not covered: release builds and signed releases (a debug build and a test key were used), and a hub or node run by the Windows login
 service.

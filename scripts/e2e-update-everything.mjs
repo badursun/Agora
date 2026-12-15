@@ -7,14 +7,21 @@
 //   (b) a release whose hub never starts: the hub's machine takes it, your Agora restarts into it, its supervisor puts the old program
 //       back, the hub's machine goes back with it, and the window says so;
 //   (c) the good release: the hub's machine, then your Agora restarts into it and the window reconnects, then the other machine.
-// Never touches this machine's own hub, node or home: everything lives in a temporary folder (`os.tmpdir()`: set TMPDIR to keep the
-// run off the default one).
+// Never touches this machine's own hub, node or home: everything lives in a temporary folder (`os.tmpdir()`: set TMPDIR, on Windows
+// TEMP, to keep the run off the default one).
 //
-//   scripts/e2e-node-update-build.sh   (this code, and the same code stamped two patch versions higher, both with the web build)
+//   scripts/e2e-node-update-build.sh   (this code, and the same code stamped two patch versions higher, both with the web build; on
+//                                       Windows also `agora-<newer>-hubless.exe`, see below)
 //   AGORA_NEW_BINARY=<that newer program> PW_DIR=<dir with node_modules/playwright-core> [CHROME=<chromium>] \
 //     node scripts/e2e-update-everything.mjs [screenshots directory]
-// Needs ssh-keygen and curl. Unix only (a release whose hub never starts is a shell script). AGORA_TEST_BINARY overrides
-// target/debug/agora (the version every machine starts on).
+// Needs ssh-keygen and curl (Windows ships both) and, on Windows, `rustc` (case (a)'s program that ends at once is built from one line).
+// Build with Git Bash's `scripts/e2e-node-update-build.sh` first. AGORA_TEST_BINARY overrides target/debug/agora (the version every machine starts on).
+//
+// Case (b)'s program, whose hub never starts: on Unix a shell script that ends `hub run` and runs the newer program for the rest. Windows
+// has no `exec`, and a wrapper that starts the real program is not the program on disk (the supervisors then run a process other
+// than the file they replaced; measured on WHITE, 2026-12-15: the hub's machine did not come back), so there it is the newer
+// program built with a drill-only patch (`agora-<newer>-hubless.exe`, made by the build script, found beside AGORA_NEW_BINARY or
+// named by AGORA_HUBLESS_BINARY) that ends `hub run` while `<home>\hubless.flag` exists. This script makes that file just for (b).
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
@@ -22,7 +29,7 @@ import { connect, createServer } from 'node:net';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { settleHubRecord } from './browser-harness.mjs';
@@ -30,8 +37,9 @@ import { launch } from './e2e-engine.mjs';
 import { chooseFrame, goPlace, shellShown } from './e2e-frame.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const BASE = process.env.AGORA_TEST_BINARY ?? join(root, 'target/debug/agora');
-const FAKE = join(dirname(BASE), 'agora-fake-agent');
+const EXE = process.platform === 'win32' ? '.exe' : '';
+const BASE = process.env.AGORA_TEST_BINARY ?? join(root, `target/debug/agora${EXE}`);
+const FAKE = join(dirname(BASE), `agora-fake-agent${EXE}`);
 const NEW = process.env.AGORA_NEW_BINARY;
 const shots = process.argv[2] ? resolve(process.argv[2]) : undefined;
 if (shots) mkdirSync(shots, { recursive: true });
@@ -50,12 +58,12 @@ const until = async (what, test, ms = 60000, every = 500) => {
 };
 const version = (bin) => execFileSync(bin, ['--version']).toString().match(/(\d+)\.(\d+)\.(\d+)/);
 const target = { 'linux-x64': 'x86_64-unknown-linux-gnu', 'linux-arm64': 'aarch64-unknown-linux-gnu', 'darwin-x64': 'x86_64-apple-darwin',
-  'darwin-arm64': 'aarch64-apple-darwin' }[`${process.platform}-${process.arch}`];
+  'darwin-arm64': 'aarch64-apple-darwin', 'win32-x64': 'x86_64-pc-windows-msvc' }[`${process.platform}-${process.arch}`];
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once('error', no); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const listening = (port) => new Promise((ok) => { const s = connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); ok(true); }); s.once('error', () => { s.destroy(); ok(false); }); });
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
-if (!target) throw new Error(`no release target for ${process.platform}-${process.arch} (the drill is Unix only)`);
+if (!target) throw new Error(`no release target for ${process.platform}-${process.arch} (the drill runs on Linux, macOS and Windows x64)`);
 if (!NEW || !existsSync(NEW)) throw new Error('AGORA_NEW_BINARY: this code built with the workspace version raised (two patch versions above)');
 for (const f of [BASE, FAKE]) if (!existsSync(f)) throw new Error(`missing ${f}: build first`);
 const [, ma, mi, pa] = version(BASE).map(Number);
@@ -64,6 +72,9 @@ const badV = `${ma}.${mi}.${pa + 1}`;
 const newV = version(NEW)[0];
 if (newV !== `${ma}.${mi}.${pa + 2}`) throw new Error(`AGORA_NEW_BINARY is ${newV}; it must be ${ma}.${mi}.${pa + 2} (the machines run ${baseV})`);
 if (statSync(NEW).size > 200 * 1024 * 1024) throw new Error(`AGORA_NEW_BINARY is over a release's 200 MiB: strip it (strip -S ${NEW})`);
+// Windows: the program for (b) (see the top). Unix builds its own shell script.
+const HUBLESS = process.env.AGORA_HUBLESS_BINARY ?? join(dirname(NEW), `${basename(NEW, EXE)}-hubless${EXE}`);
+if (process.platform === 'win32' && !existsSync(HUBLESS)) throw new Error(`missing ${HUBLESS}: scripts/e2e-node-update-build.sh makes it on Windows (or name it in AGORA_HUBLESS_BINARY)`);
 
 const work = mkdtempSync(join(tmpdir(), 'age-')); // short: Unix socket paths are limited to about 100 bytes
 const children = [];
@@ -74,7 +85,7 @@ const cleanUp = async () => {
   await browser?.close().catch(() => {});
   releaseHost?.close();
   // Each machine's supervisors, hub, node and agent keeper, and the agents: as `agora down --agents` stops them on a real machine.
-  for (const h of homes) { try { execFileSync(join(h, 'bin', 'agora'), ['down', '--agents'], { env: { ...process.env, AGORA_HOME: h }, stdio: 'ignore', timeout: 60000 }); } catch { /* reported below */ } }
+  for (const h of homes) { try { execFileSync(join(h, 'bin', `agora${EXE}`), ['down', '--agents'], { env: { ...process.env, AGORA_HOME: h }, stdio: 'ignore', timeout: 60000 }); } catch { /* reported below */ } }
   for (const c of children.reverse()) if (c.exitCode === null && c.signalCode === null) c.kill();
   await sleep(1000);
   try { rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); } catch (e) { console.log(`left ${work}: ${e.code}`); }
@@ -92,7 +103,7 @@ try {
     const dir = join(rel, `v${v}`);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    const file = `agora-${target}`;
+    const file = `agora-${target}${EXE}`;
     copyFileSync(program, join(dir, file));
     chmodSync(join(dir, file), 0o755);
     const manifest = `${JSON.stringify({ format: 1, version: v, channel: 'stable', published_ms: Date.now() - 2 * 3600 * 1000,
@@ -101,12 +112,22 @@ try {
     execFileSync('ssh-keygen', ['-Y', 'sign', '-q', '-f', join(keyDir, 'release'), '-n', 'agora-release-manifest', join(dir, 'agora-manifest.json')]);
     return sha256(join(dir, file));
   };
-  // (a) a program that ends at once, so the node of that release never says it started.
-  publish(badV, ['/usr/bin/true', '/bin/true'].find((p) => existsSync(p)));
+  // (a) a program that ends at once, so the node of that release never says it started (Windows has no `true`: one is built).
+  let trueProgram = ['/usr/bin/true', '/bin/true'].find((p) => existsSync(p));
+  if (process.platform === 'win32') {
+    const rs = join(work, 'true.rs');
+    trueProgram = join(work, 'true.exe');
+    writeFileSync(rs, 'fn main() {}\n');
+    execFileSync('rustc', ['--edition', '2021', '-O', '-o', trueProgram, rs]);
+  }
+  publish(badV, trueProgram);
   // (b) the newer program for everything but the hub, which never starts (it ends before it writes `run/hub.version`).
-  const hubless = join(work, 'hubless.sh');
-  writeFileSync(hubless, `#!/bin/sh\nif [ "$1" = hub ] && [ "$2" = run ]; then exit 1; fi\nexec ${JSON.stringify(NEW)} "$@"\n`);
-  chmodSync(hubless, 0o755);
+  let hubless = HUBLESS;
+  if (process.platform !== 'win32') {
+    hubless = join(work, 'hubless.sh');
+    writeFileSync(hubless, `#!/bin/sh\nif [ "$1" = hub ] && [ "$2" = run ]; then exit 1; fi\nexec ${JSON.stringify(NEW)} "$@"\n`);
+    chmodSync(hubless, 0o755);
+  }
   const hublessSha = publish(newV, hubless);
 
   // The release host, as the real one answers (a missing file is a clean 404).
@@ -127,7 +148,7 @@ try {
   mkdirSync(join(home, 'bin'), { recursive: true });
   mkdirSync(join(home, 'manifests'));
   mkdirSync(hubDir, { recursive: true });
-  const program = join(home, 'bin', 'agora');
+  const program = join(home, 'bin', `agora${EXE}`);
   copyFileSync(BASE, program);
   chmodSync(program, 0o755);
   copyFileSync(pub, join(home, 'release-key'));
@@ -160,7 +181,7 @@ try {
   homes.push(other);
   mkdirSync(join(other, 'bin'), { recursive: true });
   mkdirSync(join(other, 'manifests'));
-  const otherProgram = join(other, 'bin', 'agora');
+  const otherProgram = join(other, 'bin', `agora${EXE}`);
   copyFileSync(BASE, otherProgram);
   chmodSync(otherProgram, 0o755);
   copyFileSync(pub, join(other, 'release-key'));
@@ -176,7 +197,7 @@ try {
 
   // The window: the owner signed in, this browser's device trusted by both machines.
   const pw = createRequire(join(process.env.PW_DIR ?? '.', 'x.js'))('playwright-core');
-  browser = await launch(pw, { executablePath: process.env.CHROME ?? `${process.env.HOME}/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`, args: ['--no-sandbox'] });
+  browser = await launch(pw, { executablePath: process.env.CHROME ?? (process.platform === 'win32' ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : `${process.env.HOME}/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`), args: ['--no-sandbox'] });
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } });
   await chooseFrame(context);
   const page = await context.newPage();
@@ -268,6 +289,7 @@ try {
   await bothAnswer(`after (a)`);
 
   step(`(b) ${newV} whose hub never starts: your Agora and its machine go back to ${baseV}`);
+  if (process.platform === 'win32') writeFileSync(join(home, 'hubless.flag'), 'x'); // read by the hubless program, beside its `bin`
   await addRelease(newV);
   const b = await everything(newV, 'Stopped here. Nothing after this step was changed.', 'b');
   check(b.includes(`${newV} did not start, so your Agora went back to ${baseV}, and so did its machine.`), 'the window says your Agora and its machine went back');
