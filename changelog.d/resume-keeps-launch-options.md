@@ -1,0 +1,1 @@
+- An agent brought back after its machine or Agora stopped (Resume, or Agora's own resume at start) now keeps the way it was started: skipping permissions, its model and its effort, for Claude Code and Codex. Start again (a new conversation) still starts without them (ADR-0060 Amendment C).

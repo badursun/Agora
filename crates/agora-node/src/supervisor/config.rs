@@ -1568,17 +1568,63 @@ impl Supervisor {
                 .is_some_and(|s| s.id_filename)
     }
 
-    /// ADR-0179: after restore and before spawning, only for a terminal kind that accepts settings on resume.
-    pub(crate) fn restore_settings(&mut self, id: &AgentId, saved: &[(String, String)]) {
+    /// After restore and before spawning, for a terminal kind whose resume takes launch arguments (`[sessions] launch_args`): the run
+    /// comes back as it was started, with its launch options (skipping permissions too) and its settings, re-chosen against this
+    /// node's manifest and its `skip_permissions` policy now. Our own rule, replacing ADR-0060's "no launch option comes back with a
+    /// resume" and ADR-0179's model/effort only: the person chose and signed them at the start, and a resume is that same agent going on.
+    /// A choice the node would refuse today (an option the kind no longer has, a policy that forbids it) falls back to the settings
+    /// alone, as before, and is said in the node's log.
+    pub(crate) fn restore_launch(
+        &mut self,
+        id: &AgentId,
+        options: &[String],
+        skips_permissions: bool,
+        saved: &[(String, String)],
+    ) {
         let Some(entry) = self.agents.get(id) else {
             return;
         };
-        let kind = &entry.agent.kind;
-        if saved.is_empty() || !self.picked_session_keeps_options(kind) {
+        let kind = entry.agent.kind.clone();
+        let project = entry.agent.project.to_string();
+        if (options.is_empty() && saved.is_empty()) || !self.picked_session_keeps_options(&kind) {
             return;
         }
-        if let (Some(k), Some(entry)) = (self.kinds.get(kind), self.agents.get_mut(id)) {
-            let choice = crate::launch_options::resume_settings(&k.manifest, saved);
+        let Some(k) = self.kinds.get(&kind) else {
+            return;
+        };
+        let req = crate::launch_options::Requested {
+            ids: options.to_vec(),
+            // The confirmation was given at the start; a run that skipped permissions comes back confirmed for exactly those ids.
+            confirmed: if skips_permissions {
+                options
+                    .iter()
+                    .filter(|o| {
+                        k.manifest
+                            .launch_option(o)
+                            .is_some_and(|d| d.skips_permissions)
+                    })
+                    .cloned()
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            settings: saved.to_vec(),
+        };
+        let sb = self.sandbox.for_agent(&project, &kind);
+        let confined = sb.level != crate::sandbox::Level::Off && sb.enforceable();
+        let choice =
+            match crate::launch_options::choose(&k.manifest, &req, self.skip_permissions, confined)
+            {
+                Ok(choice) => choice,
+                Err(refused) => {
+                    crate::log_line!(
+                        "resume: {} launch options not restored ({refused:?}); settings only",
+                        id.as_str()
+                    );
+                    crate::launch_options::resume_settings(&k.manifest, saved)
+                }
+            };
+        if let Some(entry) = self.agents.get_mut(id) {
             entry.extras.options.clone_from(&choice.args);
             entry.launch = choice;
         }

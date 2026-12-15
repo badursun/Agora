@@ -91,7 +91,7 @@ pub struct Entry {
     pub parent_run: Option<[u8; 16]>,
     /// The agent's own session id (`claude --resume`, `codex resume`, an ACP session), empty until one is reported.
     pub session_id: String,
-    /// ADR-0059's launch options, when that lands; kept for the record and never applied by a resume (a resumed agent asks again).
+    /// ADR-0059's launch options. Applied again by a resume of a kind whose resume takes launch arguments (ADR-0060 Amendment C).
     pub launch_options: Vec<String>,
     /// ADR-0059: one of `launch_options` made the agent act without asking (the node's word at the launch, from `AgentStarted`). An
     /// agent the holder kept is still that process, so the next node shows it the same way (#907).
