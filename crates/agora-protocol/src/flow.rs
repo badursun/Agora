@@ -222,15 +222,50 @@ pub fn specialist_message(
     Ok(out)
 }
 
+const SPECIALIST_RECORD_PREFIX: &[u8] = &[0, 1];
+
 /// Local storage only (ADR-0185). Tag zero is invalid protobuf, so a reader
 /// expecting a legacy FlowStatement cannot execute a stripped specialist flow.
 /// Store the complete verified enable including the signature and pins.
 pub fn specialist_record(enable: &crate::v1::SpecialistFlowEnable) -> Vec<u8> {
     use prost::Message;
-    let mut record = Vec::with_capacity(2 + enable.encoded_len());
-    record.extend_from_slice(&[0, 1]);
+    let mut record = Vec::with_capacity(SPECIALIST_RECORD_PREFIX.len() + enable.encoded_len());
+    record.extend_from_slice(SPECIALIST_RECORD_PREFIX);
     enable.encode_raw(&mut record);
     record
+}
+
+/// The two local formats for a flow. Preserve the signed envelope for a pinned flow.
+#[derive(Debug, PartialEq)]
+pub enum StoredFlow {
+    Ordinary(FlowStatement),
+    Specialist(crate::v1::SpecialistFlowEnable),
+}
+
+/// Decode a local record without treating a specialist signature as an ordinary one.
+/// Check its shape at issue time so a restart can still load an expired flow for
+/// display. The writer must still verify the hash, signature and current validity.
+/// On `None`, refuse the record and keep the previous flow. Never retry it
+/// as an ordinary statement.
+pub fn decode_record(record: &[u8]) -> Option<StoredFlow> {
+    use prost::Message;
+    // Same persisted statement bound as the board writers, including any prefix.
+    if record.len() > MAX_FLOW_BYTES + 16 * 1024 {
+        return None;
+    }
+    if let Some(payload) = record.strip_prefix(SPECIALIST_RECORD_PREFIX) {
+        let enable = crate::v1::SpecialistFlowEnable::decode(payload).ok()?;
+        specialist_message(&enable, enable.statement.as_ref()?.issued_at_ms).ok()?;
+        // Never silently discard unknown fields or coalesce conflicting pins.
+        if specialist_record(&enable) != record {
+            return None;
+        }
+        Some(StoredFlow::Specialist(enable))
+    } else {
+        let statement = FlowStatement::decode(record).ok()?;
+        shape(&statement, statement.issued_at_ms).ok()?;
+        Some(StoredFlow::Ordinary(statement))
+    }
 }
 
 #[cfg(test)]

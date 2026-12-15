@@ -73,7 +73,12 @@ revision and raw 16-byte run id. The signature is in the enclosed statement.
 The local record for a verified specialist enable starts with bytes 0 and 1
 followed by the encoded SpecialistFlowEnable. Zero is an invalid protobuf tag,
 so a legacy FlowStatement reader refuses the record. The prefix is not sent
-on the wire. Match the complete stored record, including signature and pins,
+on the wire. Decode a stored record within the existing 80 KiB limit. Check
+its shape at issue time so a restart can display an expired flow. Reject
+unknown record prefixes and noncanonical specialist records. Successful
+decoding alone does not establish trust or current validity.
+
+Match the complete stored record, including signature and pins,
 before using a binding. At runtime compare the statement's team version, flow digest and
 expiry with the installed flow. The statement version must follow the
 expected team version. A later unrelated team edit leaves this check valid.

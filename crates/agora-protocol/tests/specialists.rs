@@ -1,9 +1,13 @@
 //! ADR-0185. A specialist statement cannot be replayed as a broader v1 enable.
 #![allow(clippy::unwrap_used)] // Test fixtures.
 use agora_protocol::{
-    flow::{message_of, specialist_message, FlowShape},
+    flow::{
+        decode_record, message_of, specialist_message, specialist_record, FlowShape, StoredFlow,
+    },
     v1::*,
 };
+
+use prost::Message;
 
 fn pinned() -> SpecialistFlowEnable {
     SpecialistFlowEnable {
@@ -77,7 +81,6 @@ fn refuses_missing_stale_future_or_unknown_pins_before_verification() {
 
 #[test]
 fn signed_enable_and_its_owner_event_keep_the_same_pin() {
-    use prost::Message;
     use prost_reflect::{DescriptorPool, DynamicMessage};
     let pool = DescriptorPool::decode(agora_protocol::FILE_DESCRIPTOR_SET).unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/fixtures");
@@ -119,4 +122,41 @@ fn signed_enable_and_its_owner_event_keep_the_same_pin() {
         };
         assert_eq!(pins, pinned().pins);
     }
+}
+
+#[test]
+fn stored_flow_keeps_the_entire_signed_enable_and_legacy_statements() {
+    let enable = pinned();
+    let statement = enable.statement.clone().unwrap();
+    let legacy = statement.encode_to_vec();
+    assert_eq!(
+        decode_record(&legacy),
+        Some(StoredFlow::Ordinary(statement))
+    );
+    let stored = specialist_record(&enable);
+    assert_eq!(decode_record(&stored), Some(StoredFlow::Specialist(enable)));
+}
+
+#[test]
+fn stored_flow_refuses_partial_or_unknown_records() {
+    let mut enable = pinned();
+    let mut record = specialist_record(&enable);
+    for end in 0..record.len() {
+        assert!(decode_record(&record[..end]).is_none(), "prefix {end}");
+    }
+    record[1] = 2;
+    assert!(decode_record(&record).is_none());
+    let mut duplicate = specialist_record(&enable);
+    duplicate.extend_from_slice(&[0x18, 6]); // second expected_team_version
+    assert!(decode_record(&duplicate).is_none());
+    enable.pins.clear();
+    assert!(decode_record(&specialist_record(&enable)).is_none());
+    let mut legacy = enable.statement.unwrap();
+    legacy.signature.clear();
+    assert!(decode_record(&legacy.encode_to_vec()).is_none());
+    assert!(decode_record(&vec![
+        1;
+        agora_protocol::flow::MAX_FLOW_BYTES + 16 * 1024 + 1
+    ])
+    .is_none());
 }
