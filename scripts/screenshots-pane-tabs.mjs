@@ -1,6 +1,6 @@
 // t-3977 (the pane strip, slice A): the pane tabs on the web app's own development page (Vite, demo agents, no hub). Opens enough agents
 // as tabs of one group that they do not fit, then checks in Chromium that the "more" button reads "+N" (N the tabs cut off), that a tab's
-// close button shows on the tab in front and on a hovered tab only, and that no pane tab's name is wider than 160 px (10rem; t-5159 moved the cap from the tab to its name); then writes
+// close button shows on the tab in front and on a hovered tab only, and that no pane tab's name is wider than 240 px (15rem since the fork's "Project - Agent" tabs; t-5159 moved the cap from the tab to its name); then writes
 // docs/ux/screens/pane-tabs-*, dark and light. Exit 1 on a failed check.
 //   cd apps/web && npm ci
 //   PW_DIR=<dir with node_modules/playwright-core> node scripts/screenshots-pane-tabs.mjs [--check-only]
@@ -39,7 +39,7 @@ try {
     const n = await tabs.count();
     check(n >= 2, `${theme}: the pane strip holds ${n} tabs`);
     const widest = Math.max(...(await tabs.evaluateAll((els) => els.map((e) => e.querySelector('[data-pane-name]')?.getBoundingClientRect().width ?? 0))));
-    check(widest <= 160.5, `${theme}: no pane tab's name is wider than 160 px (widest ${widest.toFixed(1)})`);
+    check(widest <= 240.5, `${theme}: no pane tab's name is wider than 240 px (widest ${widest.toFixed(1)})`);
     const opacity = (sel) => tabs.evaluateAll((els, sel) => els.map((e) => getComputedStyle(e.querySelector(sel)).opacity), '.pane-tab__close');
     const shown = await opacity();
     const front = await tabs.evaluateAll((els) => els.map((e) => e.getAttribute('aria-selected') === 'true'));
@@ -52,7 +52,7 @@ try {
     } else check(true, `${theme}: every tab fits, no "more" button`);
     const strip = page.locator('.pane-bar').first();
     if (!checkOnly) await strip.screenshot({ path: join(out, `pane-tabs-strip-${theme}.png`) });
-    const back = page.locator('.tab-strip .pane-tab[aria-selected="false"]').first();
+    const back = page.locator('.tab-strip .pane-tab[aria-selected="false"]:not([data-cut])').first();
     if (await back.count()) {
       await back.hover();
       await page.waitForTimeout(200);

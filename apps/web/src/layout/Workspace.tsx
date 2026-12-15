@@ -29,6 +29,7 @@ import { canPlaySounds } from '../components/chime';
 import { TypingGrantChip, typingGrantChipFor } from '../terminal/TypingGrantChip';
 import { LINE_HEIGHTS, MAX_SIZE, MIN_SIZE, SCROLLBACKS, setTerminalPrefs, setTerminalSize, terminalPrefs, terminalSize } from '../terminal/prefs';
 import { TabStrip } from './TabStrip';
+import { AgentGlyph } from '../components/AgentGlyph';
 import { type Bindings, agentOf } from './streams';
 import { type Pane, MIN_RATIO, bindOf, followOf, panesOf } from './tree';
 import { Note } from './Note';
@@ -141,6 +142,17 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
   // A pane's name: the agent it shows; for a tool (Terminal, Changes, Files, File manager) the tool first, so two panes of one agent differ.
   const panelLabel = (panel: string) => panelName(panels, panel);
   const label = (p: Pane) => { const a = agentFor(p); return visibleText(a ? (panels.get(p.panel)?.kind === 'tool' ? t('layout-tool-of', { what: panelLabel(p.panel), name: a.name }) : a.name) : followOf(p) ? t(`layout-follow-${followOf(p)}`) : panelLabel(p.panel)); };
+  // t-1797364488373052 (fork): a pane's React key holds what it shows, not its id alone. A closed pane's id is given again to the next
+// one opened (`freshId`: one past the highest left), so a tab and its body keyed by the id kept the closed agent's terminal and state
+// for another agent: tabs "mixed".
+const paneKey = (p: Pane) => `${p.id}:${p.panel}:${bindOf(p) ?? followOf(p) ?? ''}`;
+
+// t-1797364488373052 (fork): an agent's tab says "Project - Agent", so two agents of the same name in two projects are told apart.
+  const tabLabel = (p: Pane) => {
+    const a = agentFor(p);
+    if (!a || panels.get(p.panel)?.kind === 'tool' || !a.project) return label(p);
+    return visibleText(t('layout-tab-agent', { project: a.project, name: a.name }));
+  };
   const [dragging, setDragging] = useState(false);
   const [drop, setDrop] = useState<{ frame: string; target: string; place: Place } | undefined>();
   // t-3078: the press that may become a pane drag (paneDrag.ts): the pane, where it was pressed, the pointer and the element holding it.
@@ -472,22 +484,18 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
           <span className="pane-bar__machine" data-machine-colour={frameColours.get(a.machineId)} title={t('pane-machine-colour', { machine: a.machine })}
             style={{ background: machineColourVar(frameColours.get(a.machineId) as MachineColour) }} />}
         {f.tabs ? (
-          <TabStrip tabs={f.panes.map((p, i) => { const pa = agentFor(p); const n = pa ? numbers.get(pa.id) : undefined; return { id: p.id, label: n ? `${label(p)} ${n.text}` : label(p), active: i === f.active, state: pa ? shownState(pa).state : undefined, word: pa ? shownState(pa).word : undefined, failed: pa ? endedWithError(pa) : undefined }; })} onPick={(id) => dispatch({ type: 'activate', pane: id })}
+          <TabStrip tabs={f.panes.map((p, i) => { const pa = agentFor(p); const n = pa ? numbers.get(pa.id) : undefined; return { id: p.id, label: n ? `${tabLabel(p)} ${n.text}` : tabLabel(p), active: i === f.active, state: pa ? shownState(pa).state : undefined, word: pa ? shownState(pa).word : undefined, failed: pa ? endedWithError(pa) : undefined }; })} onPick={(id) => dispatch({ type: 'activate', pane: id })}
             trailing={plusItems && focused ? <Menu label={t('ide-new-tab')} items={plusItems} className="ide-iconbtn m-1 flex-none self-center"><Icon name="plus" /></Menu> : undefined}>
             {f.panes.map((p, i) => {
               const pa = agentFor(p);
               return (
-                <div key={p.id} id={`tab-${p.id}`} role="tab" aria-selected={i === f.active} aria-controls={`pane-${p.id}`} aria-keyshortcuts="Delete" tabIndex={i === f.active ? 0 : -1}
-                  className={`ide-tab pane-tab group cursor-pointer select-none ${drop?.place === 'center' && drop.target === p.id ? 'ring-2 ring-inset ring-accent' : ''}`} title={label(p)}
+                <div key={paneKey(p)} id={`tab-${p.id}`} role="tab" aria-selected={i === f.active} aria-controls={`pane-${p.id}`} aria-keyshortcuts="Delete" tabIndex={i === f.active ? 0 : -1}
+                  className={`ide-tab pane-tab group cursor-pointer select-none ${drop?.place === 'center' && drop.target === p.id ? 'ring-2 ring-inset ring-accent' : ''}`} title={tabLabel(p)}
                   onClick={() => dispatch({ type: 'activate', pane: p.id })} {...mergeHandlers(tabMenu(p, f), { onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => tabKey(e, f, i) }, dragProps(p))}>
-                  {pa ? <AgentAvatar accent={pa.accent} kind={agentKind(pa)} size="s" /> : <Icon name="layout" className="size-3.5 text-muted" />}
-                  <PaneName text={label(p)} keep />
-                  {pa && <AgentNumber label={numbers.get(pa.id)} fit />}
-                  {pa && <RoleBadge {...roles.get(pa.id)} compact />}
+                  {/* t-1797364488373052 (fork): one mark (state ring, number on its corner), then "Project - Agent", then Close. */}
+                  {pa ? <AgentGlyph agent={pa} number={numbers.get(pa.id)} /> : <Icon name="layout" className="size-3.5 text-muted" />}
+                  <PaneName text={tabLabel(p)} keep />
                   {panels.get(p.panel)?.plugin && <PluginMark dev={!!panels.get(p.panel)?.plugin?.dev} />}
-                  {pa && <NoAskBadge agent={pa} nested bare />}
-                  {pa && <FinishedMark agentId={pa.id} compact />}
-                  {pa && <StatusMark state={shownState(pa).state} label={shownState(pa).word} failed={endedWithError(pa)} />}
                   <button type="button" tabIndex={-1} aria-hidden className="pane-tab__close ide-iconbtn size-6" onClick={(e) => { e.stopPropagation(); dispatch({ type: 'close', pane: p.id }); }} title={t('ide-close-tab', { name: label(p) })}><Icon name="close" className="size-3" /></button>
                 </div>
               );
@@ -649,7 +657,7 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
     const a = agentFor(p);
     const name = label(p);
     return (
-      <div key={p.id} id={`pane-${p.id}`} tabIndex={-1} style={folds(f) ? box(f.rect) : bodyBox(f.rect)} className="pane-body flex min-h-0 min-w-0 flex-col bg-surface-0 outline-none"
+      <div key={paneKey(p)} id={`pane-${p.id}`} tabIndex={-1} style={folds(f) ? box(f.rect) : bodyBox(f.rect)} className="pane-body flex min-h-0 min-w-0 flex-col bg-surface-0 outline-none"
         {...(f.tabs ? { role: 'tabpanel', 'aria-labelledby': `tab-${p.id}` } : { role: 'region', 'aria-label': t('layout-pane', { name }) })}
         data-pane={p.id} data-agent={a?.id} onPointerDownCapture={() => dispatch({ type: 'focus', pane: p.id })} onFocusCapture={() => dispatch({ type: 'focus', pane: p.id })}>
         {paneHead(p, f)}

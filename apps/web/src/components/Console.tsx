@@ -232,7 +232,8 @@ export function Console({ agents, machines, usage, projects = [], approvals, mes
     } else setLocalProject(id);
     // The first view of a project opens its agents, so there is something of it to watch.
     if (id && !shownAgents.some((key) => fleet.some((a) => a.id === key && a.projectId === id))) {
-      for (const a of fleet.filter((x) => x.projectId === id).slice(0, MAX_AUTO_PINNED)) dispatch({ type: 'open', agent: a.id, background: true });
+      // t-1797364488373052 (fork): never an agent that was closed: choosing its project brought a tab the person had closed back.
+      for (const a of fleet.filter((x) => x.projectId === id && !x.closed).slice(0, MAX_AUTO_PINNED)) dispatch({ type: 'open', agent: a.id, background: true });
     }
   };
   // A project asked for from outside (the command palette): its agents are shown, as when it is chosen in the list.
