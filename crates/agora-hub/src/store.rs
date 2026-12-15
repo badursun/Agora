@@ -1239,6 +1239,15 @@ impl SqliteStore {
         Ok(Ok(last))
     }
 
+    /// The position of the newest event (0 for an empty log): one read of the index, no payload.
+    pub fn last_pos(&self) -> Result<u64, StoreError> {
+        let conn = self.lock()?;
+        let last = conn.query_row("SELECT COALESCE(MAX(pos), 0) FROM events", [], |r| {
+            r.get::<_, i64>(0)
+        })?;
+        Ok(to_u64(last))
+    }
+
     /// ADR-0086 step 4: the file this store is, or `None` for one in memory.
     pub fn path(&self) -> Option<std::path::PathBuf> {
         let conn = self.lock().ok()?;

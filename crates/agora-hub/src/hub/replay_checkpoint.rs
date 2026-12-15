@@ -11,12 +11,10 @@
 //! - the magic and format, and the build's version string (a checkpoint written by an older or newer build is ignored, so no layout
 //!   change can be read by the wrong code; the first start after an update replays the whole log, as it does today);
 //! - a sha-256 over its body;
-//! - the position still holds the event the checkpoint was taken at (its payload hash), and no later position is claimed than the
-//!   log has. A log that was swapped or cut back under it is refused.
+//! - the log still holds, at eight positions up to the checkpoint's, the very events (their payload hashes) the checkpoint was taken
+//!   over, and no later position is claimed than the log has. A log that was swapped, restored or cut back under it is refused.
 //!
 //! Anything else is not an error: [`read`] says `None` and the caller replays (the older slot first).
-// `write` has no caller yet: the schedule that makes checkpoints is a later step of t-6820.
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 
@@ -28,13 +26,16 @@ use crate::projection::View;
 use crate::store::{EventStore, SqliteStore, StoreError};
 
 const MAGIC: &[u8] = b"agora-checkpoint\0";
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
+/// How many events of the log a checkpoint is tied to: the ones at an eighth, two eighths ... of its position (the last is at it). A log
+/// that was replaced (an import, a restore) and happens to hold the same event at the position is still refused by the others.
+const ANCHORS: u64 = 8;
 const SLOTS: [&str; 2] = ["replay.0", "replay.1"];
 /// The build that wrote it: a checkpoint of another build is not read.
 const BUILD: &str = env!("CARGO_PKG_VERSION");
 
 /// How a slot is written: the caller's private, atomic write.
-pub(super) type Put<'a> = &'a dyn Fn(&Path, &[u8]) -> std::io::Result<()>;
+pub(crate) type Put<'a> = &'a dyn Fn(&Path, &[u8]) -> std::io::Result<()>;
 
 /// A checkpoint as [`read`] gives it back.
 pub(super) struct Restored {
@@ -61,7 +62,21 @@ fn event_hash(store: &impl EventStore, pos: u64) -> Result<Option<[u8; 32]>, Sto
         .map(|e| digest(&e.payload)))
 }
 
-fn encode(view: &View, history: &History, pos: u64, at_event: [u8; 32]) -> Vec<u8> {
+/// The hashes of the events a checkpoint at `pos` is tied to ([`ANCHORS`] of them, one after another), or `None` if the log lacks one.
+fn anchors(store: &impl EventStore, pos: u64) -> Result<Option<Vec<u8>>, StoreError> {
+    let mut out = Vec::with_capacity(32 * ANCHORS as usize);
+    for k in 1..=ANCHORS {
+        let at = (pos / ANCHORS * k).max(1).min(pos);
+        let at = if k == ANCHORS { pos } else { at };
+        match event_hash(store, at)? {
+            Some(hash) => out.extend_from_slice(&hash),
+            None => return Ok(None),
+        }
+    }
+    Ok(Some(out))
+}
+
+fn encode(view: &View, history: &History, pos: u64, anchors: &[u8]) -> Vec<u8> {
     let mut body = Vec::new();
     view.put(&mut body);
     history.put(&mut body);
@@ -71,7 +86,7 @@ fn encode(view: &View, history: &History, pos: u64, at_event: [u8; 32]) -> Vec<u
     out.extend_from_slice(&(BUILD.len() as u32).to_le_bytes());
     out.extend_from_slice(BUILD.as_bytes());
     out.extend_from_slice(&pos.to_le_bytes());
-    out.extend_from_slice(&at_event);
+    out.extend_from_slice(anchors);
     out.extend_from_slice(&(body.len() as u64).to_le_bytes());
     out.extend_from_slice(&digest(&body));
     out.extend_from_slice(&body);
@@ -79,7 +94,7 @@ fn encode(view: &View, history: &History, pos: u64, at_event: [u8; 32]) -> Vec<u
 }
 
 /// A checkpoint's bytes cut into what they say, checked against themselves only (not against the log).
-fn decode(bytes: &[u8]) -> Option<(Restored, [u8; 32])> {
+fn decode(bytes: &[u8]) -> Option<(Restored, Vec<u8>)> {
     let rest = bytes.strip_prefix(MAGIC)?;
     let (format, rest) = rest.split_first_chunk::<4>()?;
     if u32::from_le_bytes(*format) != FORMAT {
@@ -92,7 +107,7 @@ fn decode(bytes: &[u8]) -> Option<(Restored, [u8; 32])> {
         return None;
     }
     let (pos, rest) = rest.split_first_chunk::<8>()?;
-    let (at_event, rest) = rest.split_first_chunk::<32>()?;
+    let (anchors, rest) = rest.split_at_checked(32 * ANCHORS as usize)?;
     let (body_len, rest) = rest.split_first_chunk::<8>()?;
     let (body_sum, body) = rest.split_first_chunk::<32>()?;
     if u64::from_le_bytes(*body_len) != body.len() as u64 || digest(body) != *body_sum {
@@ -108,7 +123,7 @@ fn decode(bytes: &[u8]) -> Option<(Restored, [u8; 32])> {
             history,
             pos: u64::from_le_bytes(*pos),
         },
-        *at_event,
+        anchors.to_vec(),
     ))
 }
 
@@ -131,10 +146,10 @@ fn read_slot(
         // Missing, unreadable, a directory: nothing to restore from here.
         Err(_) => return Ok(None),
     };
-    let Some((restored, at_event)) = decode(&bytes) else {
+    let Some((restored, held)) = decode(&bytes) else {
         return Ok(None);
     };
-    Ok((event_hash(store, restored.pos)? == Some(at_event)).then_some(restored))
+    Ok((anchors(store, restored.pos)?.as_deref() == Some(held.as_slice())).then_some(restored))
 }
 
 /// Keeps `view` and `history`, as of `pos`, beside the database at `db`, in the slot that holds the older checkpoint. `pos` must be the
@@ -149,7 +164,7 @@ pub(super) fn write(
     pos: u64,
     put: Put,
 ) -> Result<bool, StoreError> {
-    let Some(at_event) = event_hash(store, pos)? else {
+    let Some(anchors) = anchors(store, pos)? else {
         return Ok(false);
     };
     // The slot to overwrite: an empty or unreadable one, else the one with the smaller position (the older checkpoint).
@@ -165,7 +180,7 @@ pub(super) fn write(
     };
     put(
         &slot_path(db, target),
-        &encode(view, history, pos, at_event),
+        &encode(view, history, pos, &anchors),
     )
     .map_err(|e| StoreError(format!("replay checkpoint: {e}")))?;
     Ok(true)
@@ -184,6 +199,41 @@ pub(super) fn read(store: &impl EventStore, db: &Path) -> Result<Option<Restored
     Ok(best)
 }
 
+/// Makes a checkpoint of the log as it is now and keeps it beside the database at `db`: the newest usable checkpoint carried over the
+/// events after it (the very path a start takes, so what is kept is what a replay gives, by construction, and no live state of the hub
+/// can get into it), written through `put`. Returns the position it holds. Reads the log in batches like a start does, on the store's
+/// one connection, so the hub's writes wait at most one batch.
+pub(crate) fn make(store: &SqliteStore, db: &Path, put: Put) -> Result<Option<u64>, StoreError> {
+    let opened = open_with(store, false)?;
+    Ok(write(store, db, &opened.view, &opened.history, opened.pos, put)?.then_some(opened.pos))
+}
+
+/// The position the newest checkpoint beside `db` says it holds, read from the head of its files alone (no check against the log, no
+/// body read): for deciding when a new one is due, never for restoring from.
+pub(crate) fn held_position(db: &Path) -> Option<u64> {
+    use std::io::Read as _;
+    SLOTS
+        .iter()
+        .filter_map(|slot| {
+            let mut head = vec![0u8; MAGIC.len() + 4 + 4 + BUILD.len() + 8];
+            std::fs::File::open(slot_path(db, slot))
+                .ok()?
+                .read_exact(&mut head)
+                .ok()?;
+            let rest = head.strip_prefix(MAGIC)?;
+            let (format, rest) = rest.split_first_chunk::<4>()?;
+            let (len, rest) = rest.split_first_chunk::<4>()?;
+            let (build, rest) = rest.split_at_checked(BUILD.len())?;
+            // Only a head of this format and build counts: another's says nothing of what this build would restore.
+            (u32::from_le_bytes(*format) == FORMAT
+                && usize::try_from(u32::from_le_bytes(*len)) == Ok(BUILD.len())
+                && build == BUILD.as_bytes())
+            .then_some(())?;
+            Some(u64::from_le_bytes(*rest.first_chunk::<8>()?))
+        })
+        .max()
+}
+
 /// What a start has: the view, the task history and the position they reflect, and where they came from.
 pub(super) struct Opened {
     pub(super) view: View,
@@ -195,6 +245,11 @@ pub(super) struct Opened {
 /// log when there is none (a store in memory, no file, a file that is not whole, from another build or of another log). A checkpoint
 /// that cannot be read is a line in the log and a full replay, never a refusal to start. One line says which it was.
 pub(super) fn open(store: &SqliteStore) -> Result<Opened, StoreError> {
+    open_with(store, true)
+}
+
+/// [`open`], saying (or not) which path ran: the scheduled checkpoint opens as well, every hour, and does not need the line.
+fn open_with(store: &SqliteStore, say: bool) -> Result<Opened, StoreError> {
     let restored = match store.path() {
         Some(db) => match read(store, &db) {
             Ok(restored) => restored,
@@ -212,11 +267,12 @@ pub(super) fn open(store: &SqliteStore) -> Result<Opened, StoreError> {
         (r.view, r.pos)
     });
     let (view, pos, read) = View::rebuild_from(store, start, |event| history.apply(event))?;
-    match from {
-        Some(at) => crate::log_line!(
+    match (say, from) {
+        (false, _) => {}
+        (true, Some(at)) => crate::log_line!(
             "hub: started from the replay checkpoint at position {at} and {read} events after it (to {pos})"
         ),
-        None => crate::log_line!("hub: replayed the whole log, {read} events (to {pos})"),
+        (true, None) => crate::log_line!("hub: replayed the whole log, {read} events (to {pos})"),
     }
     Ok(Opened { view, history, pos })
 }
@@ -366,8 +422,16 @@ mod tests {
             let e = ev("n1", seq, state("b", AgentState::Idle, true));
             swapped.append("n1", seq, 0, &e.encode_to_vec()).unwrap();
         }
+        // A log that differs only before the last event (a restore that rewrote the start): the last events are the same bytes.
+        let early = SqliteStore::open_in_memory().unwrap();
+        let first = ev("n1", 1, started("other"));
+        early.append("n1", 1, 0, &first.encode_to_vec()).unwrap();
+        for seq in 2..=6 {
+            let e = ev("n1", seq, state("a", AgentState::Working, true));
+            early.append("n1", seq, 0, &e.encode_to_vec()).unwrap();
+        }
         let (short, _) = log(4);
-        for other in [&swapped, &short] {
+        for other in [&swapped, &early, &short] {
             assert!(read(other, &dir.db()).unwrap().is_none());
         }
         assert!(
@@ -627,7 +691,7 @@ mod tests {
         assert_eq!(
             (FORMAT, sum.as_str()),
             (
-                1,
+                2,
                 "1ee05776d66ea57c4075a3cff04973b46d3c8246209f19cf28614821eddd468b"
             ),
             "the view's layout changed: bump FORMAT and set the new sum"

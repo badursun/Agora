@@ -608,6 +608,11 @@ pub fn hub_run(say: &Say, o: &Opts) -> ExitCode {
         agora_hub::lease_watch::spawn(dir.clone(), Arc::clone(&hub), |path, bytes| {
             agora_platform::write_private(path, bytes)
         });
+        // ADR-0135 (t-6820): the replay checkpoint a start reads, made on a thread of its own from the log, in private files beside the
+        // database; none while this hub is fenced.
+        agora_hub::replay_watch::spawn(Arc::clone(&hub), dir.join("hub.db"), |path, bytes| {
+            agora_platform::write_private(path, bytes)
+        });
         // ADR-0067 rung 4: a reverse proxy is trusted only while `<hub dir>/remote-proxy` says so (read again every few seconds).
         let sessions = Arc::new(
             HubSessions::new(Arc::clone(&hub)).with_proxy(Arc::new(
@@ -827,6 +832,8 @@ pub fn hub_run(say: &Say, o: &Opts) -> ExitCode {
             // ADR-0019 Amendment C, C3 step 3 (t-5509): the owner's `HubRestart`, once answered, ends the hub the same clean way, with the
             // update code for its supervisor.
             let flush_hub = Arc::clone(&state.hub);
+            let checkpoint_hub = Arc::clone(&state.hub);
+            let checkpoint_db = dir.join("hub.db");
             let restart_hub = Arc::clone(&state.hub);
             let ended = tokio::select! {
                 () = server::run_slot(listener, state, acceptor_slot) => None,
@@ -837,6 +844,19 @@ pub fn hub_run(say: &Say, o: &Opts) -> ExitCode {
                 let _ = server::flush_audit_rollups_at_stop(
                     flush_hub,
                     std::time::Duration::from_secs(2),
+                )
+                .await;
+                // ADR-0135: a last replay checkpoint, so the next start is short; at most 1 s of a stop, and a write cut short by the
+                // process ending leaves the older checkpoint (the file is replaced whole or not at all).
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(1),
+                    tokio::task::spawn_blocking(move || {
+                        agora_hub::replay_watch::at_stop(
+                            &checkpoint_hub,
+                            &checkpoint_db,
+                            agora_platform::write_private,
+                        )
+                    }),
                 )
                 .await;
                 drop(_tunnels);

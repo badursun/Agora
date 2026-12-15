@@ -35,7 +35,7 @@ mod github_drafts;
 pub mod held_notices;
 mod ingest;
 pub(crate) mod leader_transfer;
-mod replay_checkpoint;
+pub(crate) mod replay_checkpoint;
 pub(crate) use flows::{checked_of, refusal_text, GiveAnswer, FLOW_TICK};
 pub(crate) use leader_transfer::moved_answer as leader_transfer_answer;
 mod project_quota;

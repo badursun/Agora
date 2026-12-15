@@ -68,3 +68,12 @@ On a mixed log (several nodes and producers; agents that start, flip state, end 
 ## What stays impossible
 
 A checkpoint cannot bring back history that was never stored, and it cannot make a log of 10 million events start in 500 ms if the tail after the last checkpoint is itself large: the schedule bounds the tail at 50 000 events (about 60 ms at today's rate).
+
+## What was built (t-6820, 2026-12-15) and where it differs from the plan above
+
+- **A, not B.** Every view type is written field by field by `snap_struct!` (`projection/snap.rs`), which destructures the struct without `..`: a field added to the view fails to compile until it is listed. The whole `View` writes in 2 ms and reads in 6 ms (1.2 MB). `hub/replay_checkpoint.rs` holds a layout test (a golden sum) that asks for a FORMAT bump when the bytes of a filled view change.
+- **Two files, not a table.** `hub.db.replay.0` and `.1` beside the database, written with the program's private atomic write (0600). A `settings` row would be fed to the standby whole on every settings change; a table would raise the schema version (an older hub could not open the file). The files are never fed, exported or backed up: a copy simply replays.
+- **What makes a checkpoint usable:** the magic, FORMAT, the writing build's version string, a sha-256 over the body, and eight anchor hashes of events of the log up to its position (a restored or swapped log is refused); the task history (`Hub::open` builds it through the observe callback) is part of it. No forged flag is stored: live ingestion never applies a forged event, and `rebuild_from` re-distrusts the view up to the new end when the checkpoint was distrusted.
+- **Made from the log, not from the live view** (`replay_checkpoint::make`: the newest checkpoint carried over the tail), so no live-only state can get into one and the hub's requests never wait on it.
+- **Schedule** (`replay_watch.rs`): every 30 s look; due at 50 000 events behind, or an hour old with anything new; no two tries within 5 minutes; none while the hub is fenced (superseded or lease lapsed); a last one at a clean stop if the newest is at most 100 000 events behind, capped at 1 s.
+- **Not done:** pruning (ADR-0135 decision 3) and the retention follow-up stay open.

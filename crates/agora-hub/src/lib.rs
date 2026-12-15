@@ -64,6 +64,7 @@ mod quota_words;
 pub(crate) mod ratchet;
 pub mod record_offer;
 pub mod releases;
+pub mod replay_watch;
 pub mod replica;
 mod route_advice;
 pub mod router;
