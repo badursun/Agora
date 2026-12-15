@@ -1916,8 +1916,12 @@ impl NodeApprovals {
         }
         let mut st = self.sk();
         // A request that ran out of time without being swept is not one that waits.
-        let alive: std::collections::HashSet<String> =
-            self.q().pending().map(|p| p.id.clone()).collect();
+        let alive: std::collections::HashSet<String> = self
+            .q()
+            .pending()
+            .filter(|p| p.expires_ms > now_ms)
+            .map(|p| p.id.clone())
+            .collect();
         st.asks.retain(|id, _| alive.contains(id));
         let same: Vec<(String, bool)> = st
             .asks
@@ -3508,6 +3512,31 @@ mod tests {
         )
         .unwrap();
         assert_eq!(n.pending_count(), 3);
+    }
+
+    /// A request that ran out of time without being swept is not one that waits (the comment in `request_skip`): the same request again
+    /// raises a card of its own, which can be decided, instead of finding the one that no longer can (F2774).
+    #[test]
+    fn a_skip_request_that_ran_out_of_time_unswept_is_raised_again() {
+        let n = node_approvals();
+        let ask = || skip_ask("agent-1", SkipKind::Mode, "mode", "bypass");
+        let first = n.request_skip("node-1", ask(), 1_000).unwrap();
+        assert!(first.fresh);
+        // Control: before its time is up the same request finds the same card.
+        let early = n
+            .request_skip("node-1", ask(), first.pending.expires_ms - 1)
+            .unwrap();
+        assert!(!early.fresh && early.pending.id == first.pending.id);
+        // Its time is up and nothing swept it yet.
+        let late = n
+            .request_skip("node-1", ask(), first.pending.expires_ms)
+            .unwrap();
+        assert!(
+            late.fresh && late.pending.id != first.pending.id,
+            "the request was answered with the card that ran out of time: fresh={} id={}",
+            late.fresh,
+            late.pending.id
+        );
     }
 
     /// Withdrawing: by agent, and by option; the turn's cancel leaves a card alone.
