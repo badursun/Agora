@@ -91,6 +91,7 @@ pub(super) fn history(
         project_id: project.to_owned(),
         task_id: task.to_owned(),
         entry: Some(TaskHistoryEntry {
+            reason: 0,
             kind: kind as i32,
             at_ms,
             actor_user_id: user.to_owned(),
@@ -300,7 +301,7 @@ impl Hub {
             {
                 return Err(missing(task));
             }
-            let entry = history(
+            let mut entry = history(
                 project,
                 task,
                 Kind::DispatchFailed,
@@ -310,6 +311,12 @@ impl Hub {
                 "",
                 "",
             );
+            // Only the node's typed field is evidence. The guarded release below commits the line with the claim.
+            if let Body::TaskHistoryRecorded(record) = &mut entry {
+                if let Some(line) = &mut record.entry {
+                    line.reason = call.dispatch_failure_reason() as i32;
+                }
+            }
             // ADR-0156 slice 3 (t-3205 S8b): a transfer whose prompt could not be sent gives the task back, and its receipt goes in the
             // same commit, so a retry is refused at the claim revision and never replays a move the board no longer holds.
             // t-3205 S11b: in either book, the owner's or the leader's (whose row keeps each receipt's grant version).
@@ -736,25 +743,31 @@ mod tests {
         assert!(projected.release_reason.is_empty() && projected.released_by.is_empty());
         assert_eq!(projected, &persisted);
 
-        let stale = call(
-            &hub,
-            "alpha",
-            "task_dispatch_release",
-            json!({"task_id":task,"claim_revision":old.to_string()}),
-            vec![],
-        );
+        let release = |node: &str, revision: u64| {
+            hub.board_call(
+                node,
+                &BoardCall {
+                    project_id: "p".into(),
+                    from_agent: "a".into(),
+                    tool: "task_dispatch_release".into(),
+                    arguments_json: json!({"task_id":task,"claim_revision":revision.to_string()})
+                        .to_string(),
+                    dispatch_failure_reason:
+                        agora_protocol::v1::DispatchFailureReason::LeaderChanged as i32,
+                    ..Default::default()
+                },
+                25,
+            )
+        };
+        let before_stale = read().history;
+        let stale = release("alpha", old);
         assert!(matches!(
             stale.verdict,
             Verdict::Done { is_error: true, .. }
         ));
         assert_eq!(read().claim_revision, current);
-        ok(call(
-            &hub,
-            "beta",
-            "task_dispatch_release",
-            json!({"task_id":task,"claim_revision":current.to_string()}),
-            vec![],
-        ));
+        assert_eq!(read().history, before_stale);
+        ok(release("beta", current));
         let open = read();
         assert_eq!(open.claim_revision, 0);
         assert_eq!(open.history[before_replace].kind(), Kind::TakenBack);
@@ -763,6 +776,10 @@ mod tests {
         assert_eq!(
             open.history[before_replace + 2].kind(),
             Kind::DispatchFailed
+        );
+        assert_eq!(
+            open.history[before_replace + 2].reason(),
+            agora_protocol::v1::DispatchFailureReason::LeaderChanged
         );
         ok(call(
             &hub,
@@ -906,6 +923,7 @@ mod tests {
         let open = read(&asked);
         assert_eq!(open.claim_revision, 0);
         assert_eq!(open.history.last().unwrap().kind(), Kind::DispatchFailed);
+        assert_eq!(open.history.last().unwrap().reason, 0);
         assert_ne!(read(&plain).claim_revision, 0, "the other claim stays");
     }
 

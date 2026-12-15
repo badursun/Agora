@@ -1154,6 +1154,15 @@ enum TaskHistoryKind {
   TASK_HISTORY_KIND_FLOW_STEP = 20;
 }
 
+// ADR-0155 Amendment A. Advisory only. Older nodes omit the reason.
+enum DispatchFailureReason {
+  DISPATCH_FAILURE_REASON_UNSPECIFIED = 0;
+  DISPATCH_FAILURE_REASON_LEADER_CHANGED = 1;
+  DISPATCH_FAILURE_REASON_FLOW_STOPPED = 2;
+  DISPATCH_FAILURE_REASON_EXPIRED = 3;
+  DISPATCH_FAILURE_REASON_REFUSED = 4;
+}
+
 message TaskHistoryEntry {
   TaskHistoryKind kind = 1;
   uint64 at_ms = 2;
@@ -1161,6 +1170,7 @@ message TaskHistoryEntry {
   string actor_agent_id = 4; // hub-wide.
   string assignee_agent_id = 5; // hub-wide.
   string text = 6; // bounded untrusted report, summary or reason.
+  DispatchFailureReason reason = 7; // DispatchFailed or TakenBack. Unspecified retains the generic line.
 }
 
 message TaskHistoryRecorded {

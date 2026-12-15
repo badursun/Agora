@@ -2731,6 +2731,7 @@ mod local_board_snapshot_tests {
                 project_id: "p".into(),
                 task_id: "t-1".into(),
                 entry: Some(v1::TaskHistoryEntry {
+                    reason: 0,
                     kind: v1::TaskHistoryKind::Transferred as i32,
                     at_ms: 6,
                     actor_user_id: "owner".into(),

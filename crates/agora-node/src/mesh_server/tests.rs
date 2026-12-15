@@ -3452,6 +3452,7 @@ mod server_tests {
 
     #[test]
     fn failed_shared_dispatch_retries_the_same_claim_after_reconnect() {
+        use agora_protocol::v1::DispatchFailureReason;
         struct ReleaseLink(Mutex<Vec<Value>>);
         impl RemoteLink for ReleaseLink {
             fn post(
@@ -3465,15 +3466,16 @@ mod server_tests {
                 done(Err("node.offline".into()));
             }
 
-            fn board(
+            fn release_dispatch(
                 &self,
                 agent: &str,
                 project: &str,
-                tool: &str,
                 arguments: &str,
+                reason: DispatchFailureReason,
                 done: Box<dyn FnOnce(Result<BoardReply, BoardError>) + Send>,
             ) {
-                assert_eq!((agent, project, tool), ("a", "p", "task_dispatch_release"));
+                assert_eq!((agent, project), ("a", "p"));
+                assert_eq!(reason, DispatchFailureReason::LeaderChanged);
                 self.0
                     .lock()
                     .unwrap()
@@ -3497,7 +3499,7 @@ mod server_tests {
                 previous: None,
             }),
         };
-        server.give_back(&given);
+        server.give_back_with_reason(&given, DispatchFailureReason::LeaderChanged);
         server.give_back(&given);
         let link = Arc::new(ReleaseLink(Mutex::new(Vec::new())));
         server.set_remote(link.clone());

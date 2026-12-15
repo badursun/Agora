@@ -2973,6 +2973,7 @@ mod tests {
                 project_id: "p".into(),
                 task_id: "t-1".into(),
                 entry: Some(TaskHistoryEntry {
+                    reason: 0,
                     kind: kind as i32,
                     at_ms,
                     actor_user_id: "owner".into(),

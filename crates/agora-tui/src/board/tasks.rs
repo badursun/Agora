@@ -3,9 +3,9 @@
 
 use agora_i18n::{key, Arg};
 use agora_protocol::v1::{
-    board_edit::Edit, command_request::Command, BoardEdit, BoardTaskCreate, PersonRole,
-    ProjectTeam, TaskFields, TaskFlowRun, TaskFlowRunState, TaskHistoryKind, TaskPriority,
-    TaskRead, TaskReadResult, TaskTakeBack, TeamRole,
+    board_edit::Edit, command_request::Command, BoardEdit, BoardTaskCreate, DispatchFailureReason,
+    PersonRole, ProjectTeam, TaskFields, TaskFlowRun, TaskFlowRunState, TaskHistoryKind,
+    TaskPriority, TaskRead, TaskReadResult, TaskTakeBack, TeamRole,
 };
 
 use super::{one_line, Card, NAME_MAX, TITLE_MAX};
@@ -170,7 +170,19 @@ pub(super) fn provenance(fields: Option<&TaskFields>, t: Text<'_>) -> Vec<String
     lines
 }
 
-fn history_key(kind: TaskHistoryKind) -> &'static str {
+fn history_key(kind: TaskHistoryKind, reason: DispatchFailureReason) -> &'static str {
+    if matches!(
+        kind,
+        TaskHistoryKind::DispatchFailed | TaskHistoryKind::TakenBack
+    ) {
+        match reason {
+            DispatchFailureReason::LeaderChanged => return key!("tui-task-history-leader-changed"),
+            DispatchFailureReason::FlowStopped => return key!("tui-task-history-flow-stopped"),
+            DispatchFailureReason::Expired => return key!("tui-task-history-expired"),
+            DispatchFailureReason::Refused => return key!("tui-task-history-refused"),
+            DispatchFailureReason::Unspecified => {}
+        }
+    }
     match kind {
         TaskHistoryKind::Unspecified => key!("tui-task-history-unknown"),
         TaskHistoryKind::Created => key!("tui-task-history-created"),
@@ -360,7 +372,7 @@ pub fn detail_lines(
         out.push(t(key!("tui-task-history-empty"), &[]));
     }
     for entry in result.history.iter().take(100) {
-        let mut line = t(history_key(entry.kind()), &[]);
+        let mut line = t(history_key(entry.kind(), entry.reason()), &[]);
         let actor = if entry.actor_agent_id.is_empty() {
             one_line(&entry.actor_user_id, NAME_MAX)
         } else {
@@ -739,4 +751,26 @@ mod tests {
             || ('\u{202a}'..='\u{202e}').contains(&c)
             || ('\u{2066}'..='\u{2069}').contains(&c))));
     }
+}
+
+#[test]
+fn the_legacy_assignment_line_stays_when_the_reason_is_absent() {
+    use DispatchFailureReason::{LeaderChanged, Unspecified};
+    use TaskHistoryKind::{Created, DispatchFailed, TakenBack};
+    assert_eq!(
+        history_key(DispatchFailed, Unspecified),
+        key!("tui-task-history-dispatch-failed")
+    );
+    assert_eq!(
+        history_key(DispatchFailed, LeaderChanged),
+        key!("tui-task-history-leader-changed")
+    );
+    assert_eq!(
+        history_key(TakenBack, LeaderChanged),
+        history_key(DispatchFailed, LeaderChanged)
+    );
+    assert_eq!(
+        history_key(Created, LeaderChanged),
+        history_key(Created, Unspecified)
+    );
 }

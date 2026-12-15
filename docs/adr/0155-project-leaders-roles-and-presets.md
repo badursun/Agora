@@ -304,3 +304,13 @@ Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-
 
 - The scope files `.temp_files/t2125/...` named in the slice supplements are not in the repository (`.temp_files/` is ignored by git); the fields themselves are in `schema/` and `docs/specs/protocol.md`.
 - "All in `docs/specs/protocol.md` and `docs/specs/mesh-tools.md` when built": built, with the exceptions the sweep lists (the stored "leader changed" reason, cards t-6710 and t-6712).
+
+## Amendment A (Accepted 2026-12-15) — Why a shared dispatch returned to open
+
+The maintainer approved t-6712 option (b) and the tags in [the decision record](../backlog/decisions.md).
+The target node sets `BoardCall.dispatch_failure_reason = 11` only on its own `task_dispatch_release`.
+The hub records `TaskHistoryEntry.reason = 7` on the failed dispatch after the existing owner and claim revision checks.
+Both use `DispatchFailureReason` with 0 unspecified, 1 leader changed, 2 flow stopped, 3 expired and 4 refused.
+The reason is advisory. It never authorizes a release. Retrying a failed delivery preserves the original reason.
+Old peers may omit or ignore the field. Missing or unknown values retain the generic history line.
+The window and terminal client translate the code without interpreting the free text.

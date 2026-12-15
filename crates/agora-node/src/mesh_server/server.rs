@@ -673,8 +673,8 @@ impl MeshServer {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner()),
             );
-            for given in &pending {
-                self.give_back(given);
+            for failed in &pending {
+                self.give_back_with_reason(&failed.given, failed.reason);
             }
         }
     }
@@ -1985,6 +1985,17 @@ impl MeshServer {
 
     /// Give back the exact claim of a failed dispatch. Shared failures are retried on reconnection.
     pub fn give_back(&self, given: &crate::task_dispatch::Given) {
+        self.give_back_with_reason(
+            given,
+            agora_protocol::v1::DispatchFailureReason::Unspecified,
+        );
+    }
+
+    pub(crate) fn give_back_with_reason(
+        &self,
+        given: &crate::task_dispatch::Given,
+        reason: agora_protocol::v1::DispatchFailureReason,
+    ) {
         self.dispatches()
             .progress
             .forget(&given.agent, &given.task_id);
@@ -1995,11 +2006,14 @@ impl MeshServer {
         }
         let Some(claim) = &given.anchor else { return };
         let queue = Arc::clone(&self.failed_dispatches);
-        let pending = given.clone();
+        let pending = FailedDispatch {
+            given: given.clone(),
+            reason,
+        };
         let defer = move || {
             const MAX_FAILED_DISPATCHES: usize = 128;
             let mut rows = queue.lock().unwrap_or_else(|e| e.into_inner());
-            if !rows.contains(&pending) {
+            if !rows.iter().any(|row| row.given == pending.given) {
                 if rows.len() == MAX_FAILED_DISPATCHES {
                     rows.remove(0);
                 }
@@ -2014,11 +2028,11 @@ impl MeshServer {
         if let Some(link) = link {
             let args =
                 json!({"task_id": given.task_id, "claim_revision": claim.revision.to_string()});
-            link.board(
+            link.release_dispatch(
                 given.agent.as_str(),
                 &claim.project,
-                "task_dispatch_release",
                 &args.to_string(),
+                reason,
                 Box::new(move |result| {
                     if result.is_err() {
                         defer();

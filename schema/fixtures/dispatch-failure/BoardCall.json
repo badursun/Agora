@@ -1,0 +1,7 @@
+{
+  "projectId": "p",
+  "tool": "task_dispatch_release",
+  "argumentsJson": "{\"task_id\":\"t-1\",\"claim_revision\":\"17\"}",
+  "fromAgent": "a",
+  "dispatchFailureReason": "DISPATCH_FAILURE_REASON_LEADER_CHANGED"
+}

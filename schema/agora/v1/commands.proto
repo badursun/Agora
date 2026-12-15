@@ -936,6 +936,8 @@ message BoardCall {
   bytes reporting_run_id = 9;
   // ADR-0095: supplied by the node for the assigning run, never from arguments_json.
   TaskOwnerContext owner_context = 10;
+  // ADR-0155 Amendment A. Node-stamped for task_dispatch_release only. Never from arguments_json.
+  DispatchFailureReason dispatch_failure_reason = 11;
 }
 
 // The hub's answer. `shared` is false when the project is not on two or more online nodes: nothing was done and the node

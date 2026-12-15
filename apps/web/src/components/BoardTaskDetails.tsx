@@ -176,6 +176,20 @@ const HISTORY_KINDS = [
 /** The lines whose text may name a leader: a leader's hand-on (t-3205 S11b) and a leader's give (t-6239). */
 const LEADER_LINES: ReadonlySet<string> = new Set(['transferred', 'dispatched']);
 
+function historyLabel(kind: number, reason: number): string {
+  const name = HISTORY_KINDS[kind] ?? 'unknown';
+  if (name === 'dispatch-failed' || name === 'taken-back') {
+    const R = agora.v1.DispatchFailureReason;
+    switch (reason) {
+      case R.DISPATCH_FAILURE_REASON_LEADER_CHANGED: return t('board-task-history-leader-changed');
+      case R.DISPATCH_FAILURE_REASON_FLOW_STOPPED: return t('board-task-history-flow-stopped');
+      case R.DISPATCH_FAILURE_REASON_EXPIRED: return t('board-task-history-expired');
+      case R.DISPATCH_FAILURE_REASON_REFUSED: return t('board-task-history-refused');
+    }
+  }
+  return t(`board-task-history-${name}`);
+}
+
 function History({ entries, nameOf, former }: {
   entries: NonNullable<Detail['history']>;
   nameOf: (id: string) => string;
@@ -195,7 +209,7 @@ function History({ entries, nameOf, former }: {
         const at = Number(entry.atMs ?? 0);
         return <li key={i} className="grid min-w-0 gap-0.5 text-sm wrap-anywhere">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <strong>{t(`board-task-history-${HISTORY_KINDS[entry.kind ?? 0] ?? 'unknown'}`)}</strong>
+            <strong>{historyLabel(entry.kind ?? 0, entry.reason ?? 0)}</strong>
             {actor && <bdi className="text-muted">{visible(actor)}</bdi>}
             {assignee && assignee !== actor && <bdi className="text-muted">{t('board-task-history-assignee', { agent: visible(assignee) })}</bdi>}
             {at > 0 && at < 8.64e15 && <time className="text-caption text-muted" dateTime={new Date(at).toISOString()}>{when(at, now)}</time>}

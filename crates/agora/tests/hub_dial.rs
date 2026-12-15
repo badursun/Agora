@@ -10253,8 +10253,7 @@ fn a_leader_hands_a_task_held_on_one_machine_on_to_an_agent_of_a_third_through_t
 /// A gives T to B across machines (the desk takes leaders' gives from other machines); a give to an agent of another project is
 /// refused. B completes T; A gives the review R to B, which is refused as its author, and then to C; the owner accepts T. A gives U to
 /// B while B is in a turn, so U waits; the owner chooses D, and the desk drops U, which is open again; A's next give answers
-/// `team.not_leader`. Not asserted, because not built (roadmap M8.10): the "given by A for <owner>" and "(former leader)" history
-/// lines, and a stored "leader changed" release reason.
+/// `team.not_leader`. The hub records the leader change as the reason U returned to open (ADR-0155 Amendment A).
 #[test]
 fn adr_0155_acceptance_flow_runs_across_two_machines() {
     if !agora_platform::LOCAL_SOCKETS_SUPPORTED || !agora_platform::PTY_SUPPORTED {
@@ -10888,7 +10887,8 @@ fn adr_0155_acceptance_flow_runs_across_two_machines() {
     assert!(
         u_history
             .iter()
-            .any(|h| h.kind() == v1::TaskHistoryKind::DispatchFailed),
+            .any(|h| h.kind() == v1::TaskHistoryKind::DispatchFailed
+                && h.reason() == v1::DispatchFailureReason::LeaderChanged),
         "{u_history:?}"
     );
     // A is no longer offered task_give; its next give is refused as the former leader's (the node's own check, for a target of its

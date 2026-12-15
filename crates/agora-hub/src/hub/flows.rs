@@ -213,6 +213,7 @@ pub(crate) fn flow_step_bodies(
                 project_id: project.to_string(),
                 task_id: t.task.clone(),
                 entry: Some(v1::TaskHistoryEntry {
+                    reason: 0,
                     kind: if t.why == "reopened" {
                         v1::TaskHistoryKind::Reopened as i32
                     } else {

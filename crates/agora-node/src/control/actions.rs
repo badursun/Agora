@@ -304,6 +304,11 @@ pub(super) fn task_dispatch_claiming(
             // as dispatched, so the record matches the board; the error says only that no answer came in time.
             if delivered {
                 record(false);
+            } else if matches!(
+                e.code,
+                ErrorCode::AgentQueueFull | ErrorCode::ProtocolCapabilityMissing
+            ) {
+                mesh.give_back_with_reason(&given, v1::DispatchFailureReason::Refused);
             } else {
                 mesh.give_back(&given);
             }

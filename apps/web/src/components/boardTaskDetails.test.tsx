@@ -438,3 +438,26 @@ it('uses the owner lifecycle, claim time and locked files to mark assignments th
   expect(taskIsStale({ ...idle, ownerState: 'needs-you', ownerReportedState: 'needs-you', held: ['locked.rs'] }, now)).toBe(true);
   expect(taskIsStale({ ...idle, ownerState: 'needs-you', ownerReportedState: 'working' }, now)).toBe(false);
 });
+
+it('shows only a known return reason on a failed assignment or take-back', async () => {
+  const K = agora.v1.TaskHistoryKind;
+  const failed = K.TASK_HISTORY_KIND_DISPATCH_FAILED;
+  const changed = agora.v1.DispatchFailureReason.DISPATCH_FAILURE_REASON_LEADER_CHANGED;
+  const read = vi.fn(async () => ({
+    detail: '',
+    history: [
+      { kind: failed, reason: changed },
+      { kind: K.TASK_HISTORY_KIND_TAKEN_BACK, reason: changed },
+      { kind: failed },
+      { kind: failed, reason: 99 as agora.v1.DispatchFailureReason },
+      { kind: K.TASK_HISTORY_KIND_CREATED, reason: changed },
+    ],
+  }));
+  render(board([task('t-1')], { shared: undefined }), { read });
+  await click('Details for Task t-1');
+  const labels = Array.from(document.querySelectorAll('[data-board-task-dialog] ol li strong'), el => el.textContent);
+  expect(labels).toEqual([
+    'Open again · leader changed', 'Open again · leader changed',
+    'Assignment failed', 'Assignment failed', 'Created',
+  ]);
+});

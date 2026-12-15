@@ -3865,6 +3865,13 @@ delivered) is given back the same way (t-4725); an older hub ignores the word. T
 while the daemon stays up. A stale release leaves a later assignment alone. The hub binds new dispatch provenance to a digest
 of its own reference. Older provenance remains as stored when a later dispatch reply arrives without a matching digest.
 
+ADR-0155 Amendment A (t-6712). On `task_dispatch_release` only, the target node may set
+`BoardCall.dispatch_failure_reason` (11) outside the tool arguments. The hub stores it in
+`TaskHistoryEntry.reason` (7) for a successful guarded release. The shared enum `DispatchFailureReason`
+uses 0 for unspecified, 1 for a leader change, 2 for a stopped flow, 3 for expiry and 4 for refusal.
+The node keeps the cause through reconnect. The reason is advisory and changes no claim or permission checks.
+An older node omits it. Missing and unknown reasons keep the generic line in both clients.
+
 ### Recovering one damaged shared board (ADR-0039 Amendment E)
 
 A saved shared board the hub cannot read is refused when restored: the board answers `board.unavailable` and the hub keeps its

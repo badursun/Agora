@@ -225,7 +225,12 @@ fn flow_stop(
             let taken =
                 mesh.dispatches()
                     .take_flow_task_gives(&stop.project_id, &stop.flow_sha256, task);
-            super::team::give_back_untyped(ctx, mesh, taken, "flow: a task's run stopped");
+            super::team::give_back_untyped(
+                ctx,
+                mesh,
+                taken,
+                v1::DispatchFailureReason::FlowStopped,
+            );
             if let Some(checks) = mesh.flow_checks() {
                 checks.end(&stop.project_id, &stop.flow_sha256, Some(task.as_str()));
             }

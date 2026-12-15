@@ -201,6 +201,7 @@ impl LocalBoards {
                 lines
                     .iter()
                     .map(|l| v1::TaskHistoryEntry {
+                        reason: 0,
                         kind: if l.reopened {
                             v1::TaskHistoryKind::Reopened as i32
                         } else {

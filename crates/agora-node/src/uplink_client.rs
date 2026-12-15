@@ -741,6 +741,30 @@ impl crate::mesh_server::RemoteLink for MeshOut {
         self.board_request(call, done);
     }
 
+    fn release_dispatch(
+        &self,
+        from_agent: &str,
+        project: &str,
+        arguments_json: &str,
+        reason: agora_protocol::v1::DispatchFailureReason,
+        done: Box<
+            dyn FnOnce(Result<crate::mesh_server::BoardReply, crate::mesh_server::BoardError>)
+                + Send,
+        >,
+    ) {
+        self.board_request(
+            agora_protocol::v1::BoardCall {
+                project_id: project.to_owned(),
+                from_agent: from_agent.to_owned(),
+                tool: "task_dispatch_release".into(),
+                arguments_json: arguments_json.to_owned(),
+                dispatch_failure_reason: reason as i32,
+                ..Default::default()
+            },
+            done,
+        );
+    }
+
     fn take_next(
         &self,
         from_agent: &str,
@@ -763,6 +787,7 @@ impl crate::mesh_server::RemoteLink for MeshOut {
             dispatch_ref: Vec::new(),
             reporting_run_id: Vec::new(),
             owner_context: None,
+            dispatch_failure_reason: 0,
         };
         self.board_request(call, done);
     }
@@ -917,6 +942,7 @@ impl crate::mesh_server::RemoteLink for MeshOut {
             dispatch_ref: dispatch_ref.to_vec(),
             reporting_run_id: Vec::new(),
             owner_context: None,
+            dispatch_failure_reason: 0,
         };
         self.board_request(call, done);
     }

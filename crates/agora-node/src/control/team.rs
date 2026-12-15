@@ -299,11 +299,11 @@ pub(crate) fn withdraw_leader_gives(
         return 0;
     };
     let taken = mesh.dispatches().take_leader_gives(ended);
-    give_back_untyped(ctx, mesh, taken, "team: leader changed")
+    give_back_untyped(ctx, mesh, taken, v1::DispatchFailureReason::LeaderChanged)
 }
 
 /// The gives `taken` (held, and queued with their tags) given back: out of each agent's queue first, then their cards released. Returns
-/// how many. `why` heads the log line.
+/// how many. A grant that expired before withdrawal takes the expiry reason.
 pub(crate) fn give_back_untyped(
     ctx: &ControlContext,
     mesh: &crate::mesh_server::MeshServer,
@@ -311,7 +311,7 @@ pub(crate) fn give_back_untyped(
         Vec<crate::task_dispatch::Given>,
         Vec<(u64, crate::task_dispatch::Given)>,
     ),
-    why: &str,
+    cause: v1::DispatchFailureReason,
 ) -> usize {
     let now = crate::grants::now_ms();
     let mut back: Vec<crate::task_dispatch::Given> = held;
@@ -323,12 +323,17 @@ pub(crate) fn give_back_untyped(
         }
     }
     for given in &back {
+        let reason = match &given.leader {
+            Some(tag) if tag.expires_at_ms <= now => v1::DispatchFailureReason::Expired,
+            Some(tag) if tag.flow.is_some() => v1::DispatchFailureReason::FlowStopped,
+            _ => cause,
+        };
         crate::log_line!(
-            "{why}: task {} given back from {}",
+            "{reason:?}: task {} given back from {}",
             given.task_id,
             given.agent.as_str()
         );
-        mesh.give_back(given);
+        mesh.give_back_with_reason(given, reason);
     }
     back.len()
 }

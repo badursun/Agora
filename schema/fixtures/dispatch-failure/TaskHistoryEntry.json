@@ -1,0 +1,6 @@
+{
+  "kind": "TASK_HISTORY_KIND_DISPATCH_FAILED",
+  "atMs": "42",
+  "actorAgentId": "n/a",
+  "reason": "DISPATCH_FAILURE_REASON_LEADER_CHANGED"
+}

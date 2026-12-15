@@ -216,6 +216,24 @@ pub trait RemoteLink: Send + Sync {
         done(Err(BoardError::Link("node.offline")));
     }
 
+    /// ADR-0155 Amendment A. Only the node can stamp a dispatch failure. Legacy links omit the reason.
+    fn release_dispatch(
+        &self,
+        from_agent: &str,
+        project: &str,
+        arguments_json: &str,
+        _reason: agora_protocol::v1::DispatchFailureReason,
+        done: Box<dyn FnOnce(Result<BoardReply, BoardError>) + Send>,
+    ) {
+        self.board(
+            from_agent,
+            project,
+            "task_dispatch_release",
+            arguments_json,
+            done,
+        );
+    }
+
     /// ADR-0130 Amendment B: the `task_claim` of a person's dispatch, carrying the hub's reference and the claiming run. The default
     /// drops both and makes the plain claim, as a link that does not know references would. `done` is called once. Must not block.
     fn claim_dispatched(
@@ -1924,7 +1942,7 @@ pub struct MeshServer {
     ids_file: Arc<Mutex<Option<PathBuf>>>,
     /// ADR-0095: the dispatches that have not reached their agent yet.
     dispatches: Arc<crate::task_dispatch::Dispatches>,
-    failed_dispatches: Arc<Mutex<Vec<crate::task_dispatch::Given>>>,
+    failed_dispatches: Arc<Mutex<Vec<FailedDispatch>>>,
     /// ADR-0147: when an idle agent is told that messages wait for it.
     notices: Arc<crate::mesh_notice::Notices>,
     /// ADR-0169 decision 4 (t-6004 S4b-2): this machine's flow checks, set once by the node; the broker's runner and the hub's
@@ -2004,3 +2022,10 @@ mod team_tools_tests;
 mod tests;
 #[cfg(test)]
 mod transfer_tests;
+
+/// Preserve the original cause across retries, even when the grant expires while offline.
+#[derive(Clone, PartialEq, Eq)]
+struct FailedDispatch {
+    given: crate::task_dispatch::Given,
+    reason: agora_protocol::v1::DispatchFailureReason,
+}
