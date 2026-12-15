@@ -2,7 +2,7 @@ kind = "codex"
 display_name = "Codex"
 # ADR-0123: who serves its models.
 provider = "openai"
-version = "2026.12.14.1"
+version = "2026.12.15.1"
 min_engine = 34
 # ADR-0057: before Enter, the last `› ` row (the input box) must hold the typed prompt (and only it), above the shortcuts footer and
 # with no dialog. A prompt long enough to wrap does not match, so it is left for the user rather than sent half-checked.
@@ -31,7 +31,8 @@ names = ["codex"]
 # tools outside the agent's process group and the node's confinement (a terminal UI joins a running one unless it is given `-c` or this
 # flag). Needs codex-cli >= 0.156.0 (rust-v0.156.0: "bypass it with --no-daemon"); an older Codex refuses to start ("unexpected
 # argument '--no-daemon'"). Checked on codex-cli 0.172.0 and 0.174.0, where `codex resume --help` lists it too.
-launch = ["codex", "--no-daemon"]
+# ADR-0166: the machine's update controls manage updates for launched terminals.
+launch = ["codex", "--no-daemon", "-c", "check_for_update_on_startup=false"]
 
 # ADR-0059: chosen in the start window, never preselected; the node's `skip_permissions` policy decides whether it may be used.
 # `--dangerously-bypass-approvals-and-sandbox` ("Skip all confirmation prompts and execute commands without sandboxing") checked with
@@ -98,9 +99,9 @@ layout = "codex_plugin_cache"
 flag = ["-c", 'plugins={"{plugin_id}"={enabled=true}}']
 
 [resume]
-argv = ["codex", "resume", "--no-daemon", "{session_id}"]
+argv = ["codex", "resume", "--no-daemon", "-c", "check_for_update_on_startup=false", "{session_id}"]
 # ADR-0060 Amendment A: as for Claude Code (checked on codex-cli 0.169.0: `codex resume <id> "<prompt>"`).
-continue_argv = ["codex", "resume", "--no-daemon", "{session_id}", "{continue}"]
+continue_argv = ["codex", "resume", "--no-daemon", "-c", "check_for_update_on_startup=false", "{session_id}", "{continue}"]
 continue = "This session was cut off by a restart of the machine or of Agora. Before anything else, check the state of what you were doing (the files, the running tasks, git status), then carry on where you stopped."
 
 # ADR-0154: the start window offers the earlier sessions in the chosen folder, from the same files: the first `session_meta` line names

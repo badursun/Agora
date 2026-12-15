@@ -989,6 +989,27 @@ fn every_codex_launch_runs_without_the_shared_background_server() {
     }
 }
 
+#[test]
+fn every_codex_terminal_launch_disables_its_startup_update_check() {
+    let manifest =
+        Manifest::parse(&std::fs::read_to_string(root().join("codex.toml")).unwrap()).unwrap();
+    let resume = manifest
+        .resume
+        .as_ref()
+        .expect("codex resumes its sessions");
+    for (what, argv) in [
+        ("launch", &manifest.process.launch),
+        ("resume", &resume.argv),
+        ("continue", &resume.continue_argv),
+    ] {
+        assert!(
+            argv.windows(2)
+                .any(|args| args == ["-c", "check_for_update_on_startup=false"]),
+            "{what}: {argv:?}"
+        );
+    }
+}
+
 /// ADR-0122 Amendment B: Codex takes the owner's shared skills as its own plugin in its plugin cache, enabled by exactly the inline
 /// table checked on codex-cli 0.174.0 (`-c plugins={"<plugin>@agora-shared"={enabled=true}}`), never by a path.
 #[test]

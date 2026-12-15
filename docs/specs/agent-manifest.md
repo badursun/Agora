@@ -692,6 +692,8 @@ Chat view and **Copy last reply** agree on what the person said. Engine 27 reads
 
 For a program the owner installed outside Agora's folder (`yours = true`), the node may run the tool's own updater at the owner's signed
 word (Machines → Agents → Update). Older engines ignore the section, and a kind without it offers no self-update.
+Codex terminals skip Codex's startup update check on launch, resume and carry on. Updates are available through the
+machine's update controls.
 
 ```toml
 [update]

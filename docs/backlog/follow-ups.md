@@ -51,11 +51,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
     page; the list there shows names only, and the version shows only in a plan and its result. No message carries a version for a
     kind. The build uses the separate machine-page query approved in [decision 41](decisions.md#decided-waiting-on-the-build) (t-6651).
 - **macOS may cut a program name too** (evidence audit T70, 2026-12-13). On Linux the system's short name is cut at 15 bytes and `same_program_name` now matches a longer listed name by its cut form. macOS's `proc_name` (`macos.rs`) has its own limit (MAXCOMLEN); a 16 or more byte program name (the registry kind `corust-agent-acp`) may not match there either. Needs a Mac: run a program with a long name and read `agora_platform::process_name`.
-- **A screen capture of a real Codex once updated a machine's global Codex** (t-6193, gmktec, 2026-12-11). The capture
-  script typed its test text and Enter into Codex 0.176's update menu, which came up just after the input box, and chose "Update now"
-  (`npm install -g @openai/codex`, 0.175.0 → 0.177.1, reverted at once). Captures now turn the update check off in their throwaway
-  config and send a key only on a settled screen with no menu. The node waits 1.5 s of an empty box for Codex (`[waits]`). The build is
-  to turn off Codex's own startup update check in the manifest and use ADR-0166's updater (t-6701, accepted 2026-12-13).
 - **The Clipboard tab's Remove takes a shared item off this device's list only** (t-6188 step 4, Q4): the hub keeps it until it
   expires (15 minutes) or the person clears the shared clipboard, because ADR-0164's protocol has no per-item delete. Removing it for
   every device will use the approved per-item command. The device label will come from the sealed preview and survive reload
