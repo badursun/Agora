@@ -3498,6 +3498,8 @@ mod every_cut {
                 ("let (path, place) = cut_kept(", "ADR-0111: the place is reported (cleaned, and redacted, first: the node does not keep it either)"),
                 ("let (diff, place) = cut_kept(replace_diff(path, old, new), DIFF_MAX);", "ADR-0111: the place is reported (the node keeps a diff's first 16 KiB only, so not this place either)"),
                 ("let detail = call.get(\"rawInput\").map(short).unwrap_or_default();", "an approval's detail, not chat text"),
+                ("let action = clip(", "an approval's action, a tool's title: not chat text (the node's card keeps 512 bytes of it)"),
+                ("(clip(name, APPROVAL_TEXT_MAX), id.clone())", "an approval's always label: not chat text"),
                 ("state.model = clip(m, MODEL_MAX);", "ids, names and words, not chat text"),
                 ("state.model = clip(&id, MODEL_MAX);", "ids, names and words, not chat text"),
             ],
