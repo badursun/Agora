@@ -18,12 +18,12 @@ New here? The [step-by-step guides](docs/guides/README.md) go from installing to
 1. Install the newest release. The script checks its checksum and release signature, puts `agora` on your PATH
    (no root or administrator rights) and pins the release key for `agora update`:
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/ersinkoc/Agora/main/install.sh | sh     # Linux, macOS
+   curl -fsSL https://raw.githubusercontent.com/badursun/Agora/main/install.sh | sh     # Linux, macOS
    ```
    ```powershell
-   irm https://raw.githubusercontent.com/ersinkoc/Agora/main/install.ps1 | iex           # Windows PowerShell
+   irm https://raw.githubusercontent.com/badursun/Agora/main/install.ps1 | iex           # Windows PowerShell
    ```
-   Or download the binary from [GitHub Releases](https://github.com/ersinkoc/Agora/releases) and
+   Or download the binary from [GitHub Releases](https://github.com/badursun/Agora/releases) and
    [verify it yourself](#install-a-release).
 2. Run `agora` from a project folder and choose **Start Agora here**. For a new Git repository, make the first
    commit before running setup in that folder. The first run starts a local hub and node in the background

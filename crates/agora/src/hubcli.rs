@@ -2984,7 +2984,7 @@ pub fn hub_ssh(say: &Say, o: &Opts) -> ExitCode {
 }
 
 /// Where release archives are published, unless `--release-url` or `<hub dir>/release-url` says otherwise.
-const RELEASE_BASE: &str = "https://github.com/ersinkoc/Agora/releases/download";
+const RELEASE_BASE: &str = "https://github.com/badursun/Agora/releases/download";
 
 fn ssh_release_asset(
     bytes: &[u8],

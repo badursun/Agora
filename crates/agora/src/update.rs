@@ -15,7 +15,7 @@ use agora_protocol::release::newer_dotted as newer;
 use crate::{home, Opts, Say};
 
 /// Where release files are published, unless `--release-url` says otherwise (the same default `hub ssh install` uses).
-pub(crate) const RELEASE_BASE: &str = "https://github.com/ersinkoc/Agora/releases/download";
+pub(crate) const RELEASE_BASE: &str = "https://github.com/badursun/Agora/releases/download";
 
 /// The release target of this program, `None` for a platform that ships no binary (one definition, shared with the node).
 pub fn target() -> Option<(&'static str, &'static str)> {

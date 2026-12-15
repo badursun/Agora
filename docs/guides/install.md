@@ -19,11 +19,11 @@ for the Agora install.
 
 **Linux and macOS:**
 ```
-curl -fsSL https://raw.githubusercontent.com/ersinkoc/Agora/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/badursun/Agora/main/install.sh | sh
 ```
 **Windows (PowerShell):**
 ```
-irm https://raw.githubusercontent.com/ersinkoc/Agora/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/badursun/Agora/main/install.ps1 | iex
 ```
 
 You see:
@@ -102,7 +102,7 @@ Next: [Start an agent](add-an-agent.md).
 ## The desktop app (optional)
 
 The window also comes as its own app, without a browser tab. Every release since 0.3.61 carries its installers beside the `agora`
-program, on the [releases page](https://github.com/ersinkoc/Agora/releases):
+program, on the [releases page](https://github.com/badursun/Agora/releases):
 
 | System | File | Install |
 | --- | --- | --- |
@@ -115,8 +115,8 @@ program, on the [releases page](https://github.com/ersinkoc/Agora/releases):
 checked the same way before anything changes (its `.sha256`, its release signature, from 0.3.63 the release's signed desktop manifest,
 which names each installer's size and SHA-256 for that version, and on macOS and Windows that it is the release's version):
 ```
-curl -fsSL https://raw.githubusercontent.com/ersinkoc/Agora/main/install.sh | sh -s -- --desktop
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ersinkoc/Agora/main/install.ps1))) -Desktop
+curl -fsSL https://raw.githubusercontent.com/badursun/Agora/main/install.sh | sh -s -- --desktop
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/badursun/Agora/main/install.ps1))) -Desktop
 ```
 On Linux (x86_64) it puts the AppImage in `~/.local/bin`, runnable; the `.deb` needs root and stays your own step. On a Mac with Apple
 silicon it copies `Agora.app` from the disk image to `/Applications` when you may write there, else to `~/Applications`. On Windows it

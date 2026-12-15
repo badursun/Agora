@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs the newest Agora release for this user on Linux or macOS, checked before anything changes:
 #
-#   curl -fsSL https://raw.githubusercontent.com/ersinkoc/Agora/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/ersinkoc/Agora/main/install.sh | sh -s -- --version 0.3.44 --service
+#   curl -fsSL https://raw.githubusercontent.com/badursun/Agora/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/badursun/Agora/main/install.sh | sh -s -- --version 0.3.44 --service
 #
 # - Downloads the program for this system from the release, with its `.sha256` and `.sig`, and checks both: the checksum, and the
 #   signature against the release key below (`ssh-keygen -Y verify`, the same check `agora update` makes); then that it is the version
@@ -25,11 +25,11 @@
 
 # The product's name and where it is published: the one place they appear in this script.
 BIN=agora
-REPO=ersinkoc/Agora
+REPO=badursun/Agora
 # The desktop app's name (its macOS bundle is $APP_NAME.app).
 APP_NAME=Agora
 # docs/security/release-key.pub (scripts/check-docs.sh keeps the two the same).
-RELEASE_KEY='agora-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAuO/WmQDYmsECh5NeOs8iIwdY56M9/CcV94HGYmfiAK'
+RELEASE_KEY='agora-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK2mAfk1C4XQhDnpT/+LLK39SFJpc+1/sb5QIDxzBmQd'
 
 install_main() {
     set -eu

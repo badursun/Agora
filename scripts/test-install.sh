@@ -52,7 +52,7 @@ while [ \$# -gt 0 ]; do
     esac
 done
 echo "\$url" >> "$T/urls"
-if [ "\$effective" = 1 ]; then echo "https://github.com/ersinkoc/Agora/releases/tag/v\$(cat "$T/latest")"; exit 0; fi
+if [ "\$effective" = 1 ]; then echo "https://github.com/badursun/Agora/releases/tag/v\$(cat "$T/latest")"; exit 0; fi
 tag=\$(basename "\$(dirname "\$url")")
 f="$T/host/\$tag/\$(basename "\$url")"
 [ -f "\$f" ] || exit 22

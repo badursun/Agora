@@ -926,7 +926,7 @@ fn app_release<R: Runtime>(
     }
     Ok(AppRelease {
         version: app.package_info().version.to_string(),
-        release_page: "https://github.com/ersinkoc/Agora/releases",
+        release_page: "https://github.com/badursun/Agora/releases",
     })
 }
 

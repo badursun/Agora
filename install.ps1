@@ -1,7 +1,7 @@
 # Installs the newest Agora release for this user on Windows, checked before anything changes:
 #
-#   irm https://raw.githubusercontent.com/ersinkoc/Agora/main/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/ersinkoc/Agora/main/install.ps1))) -Version 0.3.44 -Service
+#   irm https://raw.githubusercontent.com/badursun/Agora/main/install.ps1 | iex
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/badursun/Agora/main/install.ps1))) -Version 0.3.44 -Service
 #
 # - Downloads the program for Windows from the release, with its `.sha256` and `.sig`, and checks both: the checksum, and the
 #   signature against the release key below (`ssh-keygen -Y verify` from Windows' OpenSSH client, the same check `agora update` makes);
@@ -42,11 +42,11 @@ function Install-AgoraRelease {
 
     # The product's name and where it is published: the one place they appear in this script.
     $Bin = 'agora'
-    $Repo = 'ersinkoc/Agora'
+    $Repo = 'badursun/Agora'
     # The desktop app's name: the folder its setup installs into under %LOCALAPPDATA%.
     $AppProduct = 'Agora'
     # docs/security/release-key.pub (scripts/check-docs.sh keeps the two the same).
-    $ReleaseKey = 'agora-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAuO/WmQDYmsECh5NeOs8iIwdY56M9/CcV94HGYmfiAK'
+    $ReleaseKey = 'agora-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK2mAfk1C4XQhDnpT/+LLK39SFJpc+1/sb5QIDxzBmQd'
 
     $base = "https://github.com/$Repo/releases"
     $target = 'x86_64-pc-windows-msvc'
