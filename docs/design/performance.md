@@ -169,6 +169,8 @@ coalescing them at the source (as usage reports are) would shrink the log before
 question, not measured here. The choice is the
 maintainer's; it is card t-6820 ("Decide: ADR-0135 decision 2").
 
+**Update 2026-12-15 (t-6820):** on a copy of blackview's real log (565 370 events), `Hub::open` takes 668, 690 and 740 ms on a quiet machine: over the budget. Skipping repeats takes out 0.5% of the log, merging the chatty kinds at the node cannot reach it, and a replay on three threads was 25–40% slower than one thread. The next step is the checkpoint, planned in [the dated review](../reviews/2026-12-15-hub-replay-checkpoint-plan.md).
+
 ### Hub delivery during local-board churn (t-803, 2026-12-04)
 
 Blackview, Ryzen 5 7430U, release build of `489fcefeb`. The hub used two distinct pinned CPU cores and SQLite on disk.
