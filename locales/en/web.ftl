@@ -1311,6 +1311,7 @@ audit-action-nodeupdate = Updated a machine
 audit-action-releasekeep = Kept a new Agora release
 audit-action-hubrestart = Restarted your Agora into a new version
 audit-action-noderestart = Restarted a machine's Agora
+audit-action-remoteaccess = Requested a change to Tailscale access
 audit-action-hubrestartplain = Restarted your Agora
 audit-action-noderename = Renamed a machine
 audit-action-flowenable = Turned on a flow
