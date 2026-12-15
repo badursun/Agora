@@ -8,6 +8,15 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 
 ## Bugs and design gaps
 
+- **Web bundle: two more cuts, both decided against for now** (t-7222, 2026-12-15, **decision**).
+  The first cut (85b22fce6, `apps/web/pruneEncode.ts`) freed 17.8 kB of the embedded dist. Measured on 157c11783, the rest of the 40 kB
+  goal needs two changes the maintainer rejected for now: (a) take the Gallery and Catalog pages (`#/gallery`, `#/catalog`;
+  `screens.tsx` Gallery, `gallery/CatalogGallery.tsx`) out of release builds, 14.3 kB embedded and window gzip; the Docker visual
+  regression builds from them, so a release-only exclusion needs a second build mode in `scripts/screenshots-*`; (b) replace
+  `Event.encode` in `net/view.ts` `holdEarly` (the early-held byte bound that mirrors the hub's) with the frame's real length, about 9 kB,
+  but it changes that bound. Lazy-loading frees nothing: `check-web-size` counts every file of dist. Also measured and not worth it:
+  dropping `create` (287 B), re-encoding `oak.webp` (13 kB, visible grain), unused CSS (about 3 kB), unused locale keys (about
+  3.5 kB a language; most keys are built from a prefix). The limit can be raised when a feature needs it.
 - **Project specialists in running flows and board handover** (t-7148, ADR-0185, 2026-12-14).
   The owner can assign a specialty to a run and reuse its brief at launch. Carry the separately signed
   SpecialistFlowEnable through both writers, restarts, relay, checks, claims and queued gives. Pause stale pins.
