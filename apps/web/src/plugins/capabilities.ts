@@ -6,7 +6,8 @@
 export const READ_CAPABILITIES = ['agents.read', 'usage.read', 'tasks.read', 'changes.read', 'chat.read', 'theme.read', 'pane.context'] as const;
 export const ACTION_CAPABILITIES = ['pane.open', 'agent.focus', 'prompt.prepare', 'commands.add'] as const;
 export const PRESENTATION_CAPABILITIES = ['status.show', 'notice.show'] as const;
-export const CAPABILITIES = [...READ_CAPABILITIES, ...ACTION_CAPABILITIES, ...PRESENTATION_CAPABILITIES] as const;
+export const LINK_CAPABILITIES = ['links.handle'] as const;
+export const CAPABILITIES = [...READ_CAPABILITIES, ...ACTION_CAPABILITIES, ...PRESENTATION_CAPABILITIES, ...LINK_CAPABILITIES] as const;
 export type ReadCapability = (typeof READ_CAPABILITIES)[number];
 export type ActionCapability = (typeof ACTION_CAPABILITIES)[number];
 export type PresentationCapability = (typeof PRESENTATION_CAPABILITIES)[number];

@@ -22,7 +22,7 @@ declare namespace AgoraPlugin {
   type PresentationIcon = 'check' | 'clock' | 'gauge' | 'branch' | 'terminal' | 'code' | 'upload' | 'download' | 'puzzle';
   type StatusTone = 'neutral' | 'working' | 'done';
   type PresentationError = 'not-granted' | 'busy' | 'unavailable' | 'too-fast' | 'bad-text' | 'bad-icon';
-  type Capability = ReadCapability | ActionCapability | PresentationCapability;
+  type Capability = ReadCapability | ActionCapability | PresentationCapability | 'links.handle';
 
   /** Why a read or a watch was refused: the `message` of the Error `agora.read` rejects with and `agora.watch` hands to `onError`.
    *  - `not-granted`: the person did not allow this capability (or has not looked at a new version's request yet);

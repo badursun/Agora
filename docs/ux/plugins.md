@@ -63,7 +63,8 @@ folders, links or extra fields to get wrong).
 | `version`, `min_agora` | `x.y.z`; a plugin that needs a newer window is refused |
 | `licence` | required, at most 60 |
 | `panels` | one to four `{ id, kind?, name? }`; `kind` is `global` (the default) or `tool` (bound to an agent's folder); nothing else |
-| `capabilities` | rung-1 names only (below); an unknown name refuses the package |
+| `capabilities` | the names described below. An unknown name refuses the package |
+| `links` | one to eight `{ id, pattern, panel, label }` declarations, required with `links.handle` |
 | `entry` | the one script that runs, a `.js` file of the package |
 | `files` | every other file with its SHA-256 |
 
@@ -87,6 +88,18 @@ in agreement by shared packages that both test suites check against one list (`c
 the package (below, [Writing a plugin](#writing-a-plugin)). `node scripts/pack-plugin.mjs <folder> [--out <file>] [--write-hashes]` makes
 the same package byte for byte without the checks; both refuse a file not listed, a wrong hash and a link, and neither packs `README.md`
 or `agora-plugin.d.ts`.
+
+### Link declarations
+
+`links.handle` lets a plugin declare patterns for links to its own panels (ADR-0114 Amendment D).
+The install screen lists the label and pattern of each declaration. The grant is off by default.
+
+A declaration has a unique ID of one to 32 lowercase letters, digits or hyphens, the ID of
+one of the plugin's panels, and a label of up to 40 visible characters. A pattern is at most
+200 characters. It starts with at least two fixed printable ASCII characters and can contain
+bounded repeats and character classes, as in `ENG-[0-9]{1,6}`. The window, hub and
+`agora plugin check` apply the same checks. This step validates declarations and presents the
+grant. Terminal matching and opening panels from a link are separate steps.
 
 ## The frame
 

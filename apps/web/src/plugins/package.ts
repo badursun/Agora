@@ -9,6 +9,7 @@
 // package is kept or run. Reading never throws: every outcome is a result with a stable code (the window words it, `plugin-error-*`).
 import { hasHidden } from '../net/hidden';
 import { type Capability, isCapability } from './capabilities';
+import { validLinkPattern } from './linkPattern';
 
 export const MAX_PACKAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_FILES = 64;
@@ -19,6 +20,12 @@ export const BUNDLE_VERSION = 1;
 export interface PluginPanelDecl { readonly id: string; readonly kind: 'global' | 'tool'; readonly name?: string }
 /** A command a plugin adds to the palette (ADR-0114 Amendment B, B6): the person gives it keys; it reaches the plugin's `panel`. */
 export interface PluginCommandDecl { readonly id: string; readonly name: string; readonly panel: string }
+export interface PluginLinkDecl {
+  readonly id: string;
+  readonly pattern: string;
+  readonly panel: string;
+  readonly label: string;
+}
 export interface PluginManifest {
   readonly id: string;
   readonly name: string;
@@ -30,6 +37,7 @@ export interface PluginManifest {
   readonly capabilities: readonly Capability[];
   /** Its commands (with `commands.add` only; none otherwise). */
   readonly commands: readonly PluginCommandDecl[];
+  readonly links?: readonly PluginLinkDecl[];
   readonly entry: string;
   /** Every file but the manifest, with its SHA-256 in lowercase hex. */
   readonly files: Readonly<Record<string, string>>;
@@ -75,8 +83,11 @@ const plainText = (v: unknown, max: number): v is string =>
   typeof v === 'string' && v.trim() === v && v.length > 0 && v.length <= max
   && !UNSAFE_TEXT.test(v) && !hasHidden(v) && !LONE_SURROGATE.test(v);
 
-const MANIFEST_KEYS = ['id', 'name', 'version', 'author', 'licence', 'min_agora', 'panels', 'capabilities', 'commands', 'entry', 'files'];
+const MANIFEST_KEYS = ['id', 'name', 'version', 'author', 'licence', 'min_agora', 'panels', 'capabilities', 'commands', 'links', 'entry', 'files'];
 const COMMAND_KEYS = ['id', 'name', 'panel'];
+const LINK_KEYS = ['id', 'pattern', 'panel', 'label'];
+const BAD_LINK_ID = /[^a-z0-9-]/;
+const MAX_LINKS = 8;
 /** A command's own id: lower-case letters, digits and `-`, starting with a letter, at most 32; never one of the words that answer a
  *  request (`NEVER_COMMAND`, applied to the plugin's own part: the full id starts with `plugin.`, which that pattern does not see). */
 const COMMAND_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -171,6 +182,19 @@ export function readManifest(v: unknown): { ok: true; manifest: PluginManifest }
     }
   }
   if ((commands.length > 0) !== caps.includes('commands.add')) return bad('commands');
+  const links: PluginLinkDecl[] = [];
+  if (v.links !== undefined) {
+    if (!Array.isArray(v.links) || v.links.length < 1 || v.links.length > MAX_LINKS) return bad('links');
+    for (const link of v.links) {
+      if (!isObject(link) || typeof link.id !== 'string' || link.id.length < 1 || link.id.length > 32 || BAD_LINK_ID.test(link.id)) return bad('links');
+      if (Object.keys(link).some((k) => !LINK_KEYS.includes(k)) || links.some((item) => item.id === link.id)
+        || typeof link.pattern !== 'string' || !validLinkPattern(link.pattern)
+        || typeof link.panel !== 'string' || !panels.some((panel) => panel.id === link.panel)
+        || !plainText(link.label, 40)) return bad(link.id);
+      links.push(Object.freeze({ id: link.id, pattern: link.pattern, panel: link.panel, label: link.label }));
+    }
+  }
+  if ((links.length > 0) !== caps.includes('links.handle')) return bad('links');
   if (!isObject(v.files)) return bad('files');
   const files: Record<string, string> = Object.create(null);
   for (const [name, hash] of Object.entries(v.files)) {
@@ -183,6 +207,7 @@ export function readManifest(v: unknown): { ok: true; manifest: PluginManifest }
     manifest: Object.freeze({
       id: v.id, name: v.name, version: v.version, author: v.author, licence: v.licence, minAgora: v.min_agora,
       panels: Object.freeze(panels), capabilities: Object.freeze(caps), commands: Object.freeze(commands), entry: v.entry, files: Object.freeze(files),
+      ...(links.length > 0 ? { links: Object.freeze(links) } : {}),
     }),
   };
 }

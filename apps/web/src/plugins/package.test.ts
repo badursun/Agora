@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { setLanguage } from '../i18n';
 import { CAPABILITIES } from './capabilities';
+import linkVectors from './linkVectors.json';
 import { MAX_PACKAGE_BYTES, checkPackage, compareVersions, isPlainName, readManifest, typeOf } from './package';
 import { packageErrorText } from './PluginsDialog';
 import { ENTRY, b64, baseManifest, bundle } from './testPackage';
@@ -85,7 +86,7 @@ describe('a plugin package', () => {
     expect(await code(with_({ version: '1.0' }))).toBe('manifest');
     // Every rung-1 capability is accepted.
     // Every capability, `commands.add` with the commands it comes with (B6).
-    expect(await code(with_({ capabilities: [...CAPABILITIES], commands: [{ id: 'refresh', name: 'Refresh' }] }))).toBe('ok');
+    expect(await code(with_({ capabilities: [...CAPABILITIES], commands: [{ id: 'refresh', name: 'Refresh' }], links: [{ id: 'ticket', pattern: 'ENG-[0-9]{1,6}', panel: 'main', label: 'Ticket' }] }))).toBe('ok');
     // B6: commands and `commands.add` come together, a command id never answers a request, its panel is one of the plugin's own, at most 16.
     expect(await code(with_({ capabilities: ['commands.add'] }))).toBe('manifest');
     expect(await code(with_({ commands: [{ id: 'refresh', name: 'Refresh' }] }))).toBe('manifest');
@@ -94,6 +95,32 @@ describe('a plugin package', () => {
     }
     expect(await code(with_({ capabilities: ['commands.add'], commands: Array.from({ length: 17 }, (_, i) => ({ id: `c${i}`, name: 'x' })) }))).toBe('manifest');
     expect(await code(with_({ capabilities: ['commands.add'], commands: [{ id: 'go', name: 'x' }, { id: 'go', name: 'y' }] }))).toBe('manifest');
+  });
+
+  it('accepts a declared terminal link with a safe pattern and an owned panel', () => {
+    const links = [{ id: 'ticket', pattern: 'ENG-[0-9]{1,6}', panel: 'main', label: 'Ticket' }];
+    const manifest = baseManifest({ 'panel.js': ENTRY }, { capabilities: ['links.handle'], links });
+    const checked = readManifest(manifest);
+    expect(checked).toMatchObject({ ok: true, manifest: { links } });
+  });
+
+  it.each(linkVectors)('checks the shared link pattern $pattern', ({ pattern, valid }) => {
+    const links = [{ id: 'ticket', pattern, panel: 'main', label: 'Ticket' }];
+    const manifest = baseManifest({ 'panel.js': ENTRY }, { capabilities: ['links.handle'], links });
+    const checked = readManifest(manifest);
+    if (valid) expect(checked).toMatchObject({ ok: true, manifest: { links } });
+    else expect(checked).toEqual({ ok: false, code: 'manifest', detail: 'ticket' });
+  });
+
+  it('checks the number, identity, panel and capability of terminal links', () => {
+    const link = { id: 'ticket', pattern: 'ENG-[0-9]{1,6}', panel: 'main', label: 'Ticket' };
+    const check = (extra: Record<string, unknown>) => readManifest(baseManifest({ 'panel.js': ENTRY }, { capabilities: ['links.handle'], ...extra }));
+    expect(check({})).toEqual({ ok: false, code: 'manifest', detail: 'links' });
+    expect(check({ capabilities: [], links: [link] })).toEqual({ ok: false, code: 'manifest', detail: 'links' });
+    expect(check({ links: Array.from({ length: 9 }, (_, i) => ({ ...link, id: 'ticket-' + i })) })).toEqual({ ok: false, code: 'manifest', detail: 'links' });
+    for (const links of [[link, link], [{ ...link, panel: 'other' }], [{ ...link, label: 'x'.repeat(41) }]]) {
+      expect(check({ links })).toEqual({ ok: false, code: 'manifest', detail: 'ticket' });
+    }
   });
 
   it('refuses canonical hidden characters in the names the window shows', () => {

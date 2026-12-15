@@ -205,11 +205,12 @@ function Grant({ titleId, screen, onChange, onCancel, onSave, twin }: { titleId:
   const m = screen.plugin.manifest;
   const toggle = (c: Capability, on: boolean) => onChange(m.capabilities.filter((x) => (x === c ? on : screen.allow.includes(x))));
   const sees = m.capabilities.filter(isReadCapability);
-  const does = m.capabilities.filter((c) => isActionCapability(c) || isPresentationCapability(c));
+  const does = m.capabilities.filter((c) => isActionCapability(c) || isPresentationCapability(c) || c === 'links.handle');
   const choice = (c: Capability) => (
     <label key={c} className="touch-row flex items-start gap-2">
       <input type="checkbox" className="mt-0.5 size-4 flex-none" checked={screen.allow.includes(c)} onChange={(e) => toggle(c, e.target.checked)} data-cap={c} />
       <span>{t(capabilityKey(c))}
+        {c === 'links.handle' && m.links?.map((link) => <span key={link.id} className="mt-0.5 block wrap-anywhere text-xs text-muted">{link.label} · <code>{link.pattern}</code></span>)}
         {/* B6: the commands it would add, by name, as the plugin's own text. */}
         {c === 'commands.add' && m.commands.length > 0 && <span className="mt-0.5 block text-xs text-muted" data-plugin-commands="">{m.commands.map((x) => x.name).join(' · ')}</span>}
       </span>

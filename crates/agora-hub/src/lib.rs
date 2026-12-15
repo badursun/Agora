@@ -48,6 +48,7 @@ pub mod pairing_net;
 pub mod passkey;
 pub mod password;
 pub mod plugin_catalog;
+mod plugin_link_pattern;
 pub mod plugin_package;
 pub mod plugins;
 pub mod preview_gate;

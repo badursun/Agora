@@ -3683,6 +3683,7 @@ plugin-cap-agent-focus = Size bir ajanı göstermek
 plugin-cap-commands-add = Komutlarını komut paletine eklemek; onlara siz kısayol atayabilirsiniz
 plugin-cap-status-show = Pencerenin altında kısa bir durum satırı göstermek
 plugin-cap-notice-show = Size kısa bir bildirim göstermek
+plugin-cap-links-handle = Terminalde eşleşen metni eklentinin paneline açılan bağlantılara dönüştürmek
 plugin-notice-open = Aç
 plugin-notice-dismiss = Kapat
 plugin-notice-mute = Bu eklentinin bildirimlerini sustur

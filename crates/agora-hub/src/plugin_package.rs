@@ -41,6 +41,7 @@ pub const CAPABILITIES: &[&str] = &[
     "commands.add",
     "status.show",
     "notice.show",
+    "links.handle",
 ];
 
 /// Why a package was refused: the window's codes (`PackageError` in `package.ts`), worded by `plugin-error-*` (window) and
@@ -109,6 +110,14 @@ pub struct PanelDecl {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkDecl {
+    pub id: String,
+    pub pattern: String,
+    pub panel: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
     pub id: String,
     pub name: String,
@@ -121,6 +130,7 @@ pub struct Manifest {
     pub capabilities: Vec<String>,
     /// ADR-0114 Amendment B (B6): the commands it adds to the palette, `(id, name, panel)`; only with `commands.add`.
     pub commands: Vec<(String, String, String)>,
+    pub links: Vec<LinkDecl>,
     pub entry: String,
     /// Every file but the manifest, with its SHA-256 in lowercase hex, in the window's order.
     pub files: Vec<(String, String)>,
@@ -222,15 +232,72 @@ const MANIFEST_KEYS: &[&str] = &[
     "panels",
     "capabilities",
     "commands",
+    "links",
     "entry",
     "files",
 ];
 const PANEL_KEYS: &[&str] = &["id", "kind", "name"];
 const COMMAND_KEYS: &[&str] = &["id", "name", "panel"];
+const LINK_KEYS: &[&str] = &["id", "pattern", "panel", "label"];
+const MAX_LINKS: usize = 8;
 /// The most commands a plugin adds (the window's `MAX_COMMANDS`).
 pub const MAX_COMMANDS: usize = 16;
 /// A command's own id that would read as answering a request (the window's `NEVER_COMMAND_ID`).
 const NEVER_COMMAND_IDS: &[&str] = &["request", "approval", "approve", "deny", "allow"];
+
+fn read_links(
+    value: Option<&J>,
+    panels: &[PanelDecl],
+    capabilities: &[String],
+) -> Result<Vec<LinkDecl>, Refused> {
+    let bad = |detail: &str| refuse_at(Refusal::Manifest, detail);
+    let list = match value {
+        None => &[][..],
+        Some(J::Arr(list)) if (1..=MAX_LINKS).contains(&list.len()) => list,
+        Some(_) => return Err(bad("links")),
+    };
+    let mut links: Vec<LinkDecl> = Vec::new();
+    for link in list {
+        let J::Obj(fields) = link else {
+            return Err(bad("links"));
+        };
+        let ascii = |key| match get(fields, key) {
+            Some(J::Str(s)) => s.ascii(),
+            _ => None,
+        };
+        let id = ascii("id")
+            .filter(|s| {
+                (1..=32).contains(&s.len())
+                    && s.bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            })
+            .ok_or_else(|| bad("links"))?;
+        if fields
+            .iter()
+            .any(|(key, _)| !LINK_KEYS.contains(&key.lossy().as_str()))
+            || links.iter().any(|link| link.id == id)
+        {
+            return Err(bad(&id));
+        }
+        let pattern = ascii("pattern")
+            .filter(|pattern| crate::plugin_link_pattern::valid(pattern))
+            .ok_or_else(|| bad(&id))?;
+        let panel = ascii("panel")
+            .filter(|panel| panels.iter().any(|p| &p.id == panel))
+            .ok_or_else(|| bad(&id))?;
+        let label = plain_text(get(fields, "label"), 40).ok_or_else(|| bad(&id))?;
+        links.push(LinkDecl {
+            id,
+            pattern,
+            panel,
+            label,
+        });
+    }
+    if links.is_empty() == capabilities.iter().any(|c| c == "links.handle") {
+        return Err(bad("links"));
+    }
+    Ok(links)
+}
 
 /// The manifest as a plugin wrote it, checked field by field in the window's order. An unknown field is refused: a newer manifest may
 /// ask for something this hub does not know how to keep a plugin out of.
@@ -361,6 +428,7 @@ fn read_manifest(v: &J) -> Result<Manifest, Refused> {
     if commands.is_empty() == capabilities.iter().any(|c| c == "commands.add") {
         return Err(bad("commands"));
     }
+    let links = read_links(get(o, "links"), &panels, &capabilities)?;
     let Some(J::Obj(listed)) = get(o, "files") else {
         return Err(bad("files"));
     };
@@ -390,6 +458,7 @@ fn read_manifest(v: &J) -> Result<Manifest, Refused> {
         panels,
         capabilities,
         commands,
+        links,
         entry,
         files,
     })
@@ -841,7 +910,44 @@ mod tests {
         let mut window = list("READ_CAPABILITIES");
         window.extend(list("ACTION_CAPABILITIES"));
         window.extend(list("PRESENTATION_CAPABILITIES"));
+        window.extend(list("LINK_CAPABILITIES"));
         assert_eq!(window, CAPABILITIES);
+    }
+
+    #[test]
+    fn checks_the_same_terminal_link_patterns_as_the_window() {
+        let vectors: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../apps/web/src/plugins/linkVectors.json"
+        ))
+        .unwrap();
+        let panels = [PanelDecl {
+            id: "main".into(),
+            kind: "global".into(),
+            name: None,
+        }];
+        let capabilities = ["links.handle".into()];
+        for vector in vectors.as_array().unwrap() {
+            let pattern = vector["pattern"].as_str().unwrap();
+            let links = serde_json::json!([{ "id": "ticket", "pattern": pattern, "panel": "main", "label": "Ticket" }]);
+            let checked = read_links(
+                decode_json(links.to_string().as_bytes()).as_ref(),
+                &panels,
+                &capabilities,
+            );
+            if vector["valid"] == true {
+                assert_eq!(checked.unwrap()[0].pattern, pattern);
+            } else {
+                assert_eq!(
+                    checked.unwrap_err(),
+                    refuse_at(Refusal::Manifest, "ticket"),
+                    "{pattern:?}"
+                );
+            }
+        }
+        assert_eq!(
+            read_links(None, &panels, &capabilities).unwrap_err(),
+            refuse_at(Refusal::Manifest, "links")
+        );
     }
 
     fn obj(text: &str) -> Vec<(String, J)> {

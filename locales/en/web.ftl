@@ -3817,6 +3817,7 @@ plugin-cap-agent-focus = Show you an agent
 plugin-cap-commands-add = Add its commands to the command palette, where you can give them keys
 plugin-cap-status-show = Show a short line at the bottom of the window
 plugin-cap-notice-show = Show you a short notice
+plugin-cap-links-handle = Turn matching terminal text into links to the plugin’s panel
 plugin-notice-open = Open
 plugin-notice-dismiss = Dismiss
 plugin-notice-mute = Mute notices from this plugin
