@@ -522,6 +522,56 @@ fn carry(
     let _ = child.wait();
 }
 
+/// What one read of the agent's tool gave.
+#[derive(Debug, PartialEq, Eq)]
+enum Got {
+    /// Its side is closed (or cannot be read): the bridge ends once every request is answered.
+    End,
+    /// A line that is not a message the bridge can carry (longer than the limit, or not UTF-8): skipped, the next line is read.
+    Skip,
+    /// A line, with its newline when it had one.
+    Line(String),
+}
+
+/// Reads the next line, of at most `max` bytes (its newline counted), from the agent's tool. A longer line is read to its end without
+/// being kept, so it never makes the bridge hold more than `max` bytes, and its tail is not taken for a message of its own.
+fn read_line_max(lines: &mut impl BufRead, max: u64) -> Got {
+    let max = usize::try_from(max).unwrap_or(usize::MAX);
+    let mut kept = Vec::new();
+    let mut too_long = false;
+    let mut any = false;
+    loop {
+        let chunk = match lines.fill_buf() {
+            Ok(chunk) => chunk,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Got::End,
+        };
+        if chunk.is_empty() {
+            break;
+        }
+        any = true;
+        let newline = chunk.iter().position(|b| *b == b'\n');
+        let take = newline.map_or(chunk.len(), |i| i + 1);
+        if !too_long {
+            if kept.len() + take > max {
+                too_long = true;
+                kept.clear();
+            } else {
+                kept.extend_from_slice(&chunk[..take]);
+            }
+        }
+        lines.consume(take);
+        if newline.is_some() {
+            break;
+        }
+    }
+    match (any, too_long) {
+        (false, _) => Got::End,
+        (true, true) => Got::Skip,
+        (true, false) => String::from_utf8(kept).map_or(Got::Skip, Got::Line),
+    }
+}
+
 pub(crate) fn mcp_bridge(say: &Say, o: &Opts) -> ExitCode {
     let (Some(socket), [item, launch_id]) = (&o.socket, o.positional.as_slice()) else {
         say.err(key!("cli-bad-arguments"), &[]);
@@ -669,11 +719,11 @@ pub(crate) fn mcp_bridge(say: &Say, o: &Opts) -> ExitCode {
                 let stdin = std::io::stdin();
                 let mut lines = BufReader::new(stdin.lock());
                 loop {
-                    let mut line = String::new();
-                    match (&mut lines).take(MAX_MESSAGE).read_line(&mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
-                    }
+                    let line = match read_line_max(&mut lines, MAX_MESSAGE) {
+                        Got::End => break,
+                        Got::Skip => continue,
+                        Got::Line(line) => line,
+                    };
                     let message = line.trim().to_string();
                     if message.is_empty() {
                         continue;
@@ -767,6 +817,65 @@ mod tests {
             .unwrap();
         assert!(sh.wait().unwrap().success());
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The agent's tool can send a message of any size and any bytes: the bridge reads at most the limit of a line, skips a line it
+    /// cannot carry and goes on with the next, instead of ending the agent's tool (F2722). The limit counts the newline.
+    #[test]
+    fn a_line_the_bridge_cannot_carry_is_skipped_and_the_next_one_is_read() {
+        let line = |s: &str| Got::Line(s.to_string());
+        let mut cut = vec![b'a'; 7];
+        cut.extend_from_slice("é\nnext\n".as_bytes());
+        let cases: Vec<(&str, Vec<u8>, Vec<Got>)> = vec![
+            (
+                "at the limit",
+                b"1234567\nnext\n".to_vec(),
+                vec![line("1234567\n"), line("next\n")],
+            ),
+            (
+                "one byte over",
+                b"12345678\nnext\n".to_vec(),
+                vec![Got::Skip, line("next\n")],
+            ),
+            (
+                "a long line",
+                b"xxxxxxxxxxxxxxxxxxxx\nnext\n".to_vec(),
+                vec![Got::Skip, line("next\n")],
+            ),
+            (
+                "cut in the middle of a character",
+                cut,
+                vec![Got::Skip, line("next\n")],
+            ),
+            (
+                "not UTF-8",
+                b"\xff\xfe\nnext\n".to_vec(),
+                vec![Got::Skip, line("next\n")],
+            ),
+            (
+                "no newline at the end",
+                b"next".to_vec(),
+                vec![line("next")],
+            ),
+            (
+                "a long last line",
+                b"next\nxxxxxxxxxxxxxxxxxxxx".to_vec(),
+                vec![line("next\n"), Got::Skip],
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (what, bytes, expected) in cases {
+            let mut r = BufReader::new(bytes.as_slice());
+            let got = std::iter::from_fn(|| match read_line_max(&mut r, 8) {
+                Got::End => None,
+                other => Some(other),
+            })
+            .collect::<Vec<_>>();
+            if got != expected {
+                wrong.push(format!("{what}: {got:?}, not {expected:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

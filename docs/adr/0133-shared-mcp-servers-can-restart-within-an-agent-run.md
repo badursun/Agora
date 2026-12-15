@@ -100,7 +100,7 @@ only at fixed places (`/usr/bin`, `/bin`, `/usr/local/bin`, `/opt/homebrew/bin`;
 `PATH`, and started with a cleared environment (Windows: only `SystemRoot`, from the system): `-q` (no `.curlrc`),
 `--noproxy *`, `--proto =https`, `--max-redirs 0`, `--connect-timeout 10`, `--max-time 600`, `--resolve host:port:<checked address>` (not needed for an address in the URL),
 and the URL, headers and message on `curl`'s standard input (`--config -`), never its command line. It reads a JSON answer or an event
-stream, up to 8 MiB for the whole answer (a longer event stream is cut there and the request said failed), keeps `Mcp-Session-Id`, carries at most 8 requests at once, says a request it could not carry as a JSON-RPC
+stream, up to 8 MiB for the whole answer (a longer event stream is cut there and the request said failed), keeps `Mcp-Session-Id`, carries at most 8 requests at once, reads at most 4 MiB for a message of the agent's tool (a longer line, or one that is not UTF-8, is skipped to its end and the next line is read: it is never carried in two pieces, and never ends the bridge), says a request it could not carry as a JSON-RPC
 error with `share.bridge_failed` and the HTTP status (never a header), and holds the binding like the launcher (its own pid; it ends
 on the node's close or when its connection ends). Tests: `a_url_server_with_a_secret_header_goes_through_the_bridge_only_to_a_listed_origin`,
 the policy line, and the bridge's own (destinations, what reaches `curl` where, answers, and a whole request through a stand-in
