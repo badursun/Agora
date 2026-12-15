@@ -1342,6 +1342,43 @@ pub fn over_budget(data_dir: &Path, now_ms: u64) -> Vec<String> {
     held.into_iter().collect()
 }
 
+/// Recently observed occupied composers whose latest recorded wake attempt still found the box occupied.
+pub(crate) fn recent_occupied_boxes(data_dir: &Path, now_ms: u64) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(data_dir.join(AUDIT_FILE)) else {
+        return Vec::new();
+    };
+    let since = now_ms.saturating_sub(u64::try_from(REPEAT.as_millis()).unwrap_or(u64::MAX));
+    let mut occupied = std::collections::BTreeSet::new();
+    for line in text.lines() {
+        let mut words = line.split(' ');
+        let (Some(at), Some("mesh_notice"), Some(id), Some(count), Some(outcome)) = (
+            words.next(),
+            words.next(),
+            words.next(),
+            words.next(),
+            words.next(),
+        ) else {
+            continue;
+        };
+        if !count.starts_with("count=")
+            || !at
+                .parse::<u64>()
+                .is_ok_and(|at| (since..=now_ms).contains(&at))
+        {
+            continue;
+        }
+        if line.ends_with(" skipped reason=not_ready state=idle ready=no box=occupied") {
+            occupied.insert(id.to_string());
+        } else if matches!(
+            outcome,
+            "skipped" | "typed" | "confirmed" | "sent" | "hook_context" | "hook_block"
+        ) {
+            occupied.remove(id);
+        }
+    }
+    occupied.into_iter().collect()
+}
+
 /// t-6331, for `agora doctor`: the agents standing by in their `Stop` hook now, read from the audit file in `data_dir`: those whose
 /// last stand line within [`crate::hook_mail::STAND_MAX`] before `now_ms` says `stand parked` (a node that ended with a stand open
 /// leaves its line, which drops out of the window), sorted.

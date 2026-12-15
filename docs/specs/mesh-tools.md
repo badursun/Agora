@@ -162,6 +162,7 @@ A box that shows something other than the kind's empty box is `not_ready`. Claud
 an empty box after a turn, which reads as a person's draft on the screen, so the node starts Claude Code with
 `promptSuggestionEnabled = false` in the run's settings file (its manifest's `[hooks] settings`, t-6321).
 
+`agora doctor` names agents whose latest wake attempt in the last five minutes recorded `box=occupied`.
 Past 1 MiB the file is moved to `mesh-notices.log.1`. The window does not show the unread count yet: the agent's state has no field for it, and adding one is a
 schema change (ADR-0147 point 5).
 

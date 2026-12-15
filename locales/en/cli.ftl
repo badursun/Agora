@@ -332,6 +332,7 @@ doctor-mesh-tell-idle = { $detail ->
    *[other] Only helper agents, and agents working on a given task, of these kinds get a reminder of waiting messages, after their first turn: { $detail } (policy: mesh.tell_idle).
 }
 doctor-notice-left-in-box = An older Agora typed a notice of waiting messages into the input box of these agents and never sent it: { $detail }. Agora does not send it for you, and no new notice reaches such an agent until its box is empty: press Enter in its terminal, or clear the box.
+doctor-notice-box-occupied = A recent wake-up notice was skipped for { $detail } because their input boxes already held text. Check each agent’s terminal.
 doctor-mesh-standby = These agents are in standby for messages from other agents until they stop: { $detail } ("agora agent standby AGENT_ID off" ends it).
 doctor-mesh-standby-none = No agent is in standby. "agora agent standby AGENT_ID on" keeps a running agent reachable for messages from other agents until it stops (policy: mesh.standby).
 doctor-mesh-standby-off = Standby for messages from other agents is turned off on this machine (policy: mesh.standby = off).

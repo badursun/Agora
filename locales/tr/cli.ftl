@@ -337,6 +337,7 @@ doctor-mesh-tell-idle = { $detail ->
    *[other] Bekleyen mesajlar yalnızca şu türlerdeki yardımcı ajanlara ve verilen bir görev üzerinde çalışan ajanlara, ilk turlarından sonra hatırlatılır: { $detail } (politika: mesh.tell_idle).
 }
 doctor-notice-left-in-box = Eski bir Agora sürümü şu ajanların giriş kutusuna bir bekleyen mesaj bildirimi yazdı ve hiç göndermedi: { $detail }. Agora onu sizin yerinize göndermez ve kutusu boşalana kadar böyle bir ajana yeni bildirim ulaşmaz: ajanın terminalinde Enter'a basın ya da kutuyu temizleyin.
+doctor-notice-box-occupied = { $detail } için uyanma bildirimi kısa süre önce giriş kutusunda metin bulunduğu için gönderilmedi. Her ajanın terminalini kontrol edin.
 doctor-mesh-standby = Bu ajanlar durana kadar diğer ajanlardan gelen mesajlar için beklemede: { $detail } ("agora agent standby AJAN_KİMLİĞİ off" bunu bitirir).
 doctor-mesh-standby-none = Beklemede olan ajan yok. "agora agent standby AJAN_KİMLİĞİ on", çalışan bir ajanı durana kadar diğer ajanlardan gelen mesajlara ulaşılabilir tutar (politika: mesh.standby).
 doctor-mesh-standby-off = Diğer ajanlardan gelen mesajlar için bekleme bu makinede kapalı (politika: mesh.standby = off).

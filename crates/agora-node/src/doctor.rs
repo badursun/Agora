@@ -907,6 +907,14 @@ fn authority(data_dir: &Path, policy: &crate::daemon::Policy, now_ms: u64) -> Ve
         let ids: Vec<&str> = left.iter().map(|(id, _)| id.as_str()).collect();
         out.push(check("notice-left-in-box", Status::Warn, ids.join(", ")));
     }
+    let occupied = crate::mesh_notice::recent_occupied_boxes(data_dir, now_ms);
+    if !occupied.is_empty() {
+        out.push(check(
+            "notice-box-occupied",
+            Status::Warn,
+            occupied.join(", "),
+        ));
+    }
     if policy.show_secret {
         out.push(check("show-secret", Status::Warn, "true"));
     }
@@ -2770,6 +2778,31 @@ mod tests {
         assert_eq!(
             (w[0].status, w[0].detail.as_str()),
             (Status::Warn, "agent-24, mac/agent-40")
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn doctor_names_only_recent_occupied_boxes_without_a_later_wake() {
+        let d = tmp("occupied-box");
+        std::fs::write(
+            d.join(crate::mesh_notice::AUDIT_FILE),
+            concat!(
+                "1000 mesh_notice agent-old count=1 skipped reason=not_ready state=idle ready=no box=occupied\n",
+                "390000 mesh_notice agent-blocked count=1 skipped reason=not_ready state=idle ready=no box=occupied\n",
+                "390000 mesh_notice agent-woken count=1 skipped reason=not_ready state=idle ready=no box=occupied\n",
+                "391000 mesh_notice agent-woken count=1 typed\n",
+                "391000 mesh_notice agent-unknown count=1 skipped reason=not_ready state=idle ready=no\n",
+            ),
+        )
+        .unwrap();
+        let p = crate::daemon::read_policy(&d.join(crate::daemon::POLICY_FILE));
+        let c = authority(&d, &p, 400_000);
+        let warning = find(&c, "notice-box-occupied");
+        assert_eq!(warning.len(), 1, "{c:?}");
+        assert_eq!(
+            (warning[0].status, warning[0].detail.as_str()),
+            (Status::Warn, "agent-blocked")
         );
         let _ = std::fs::remove_dir_all(&d);
     }
