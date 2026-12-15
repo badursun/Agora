@@ -91,6 +91,24 @@ describe('plugins installed on the hub', () => {
     expect(pluginPanels(second.state().plugins)).toEqual([]);
   });
 
+  it('keeps the hub plugin usable while terminal links are available only for local packages', async () => {
+    const hub = fakeHub();
+    const files = { 'panel.js': ENTRY };
+    const caps = ['agents.read', 'links.handle'];
+    const manifest = baseManifest(files, {
+      id: 'tickets', capabilities: caps, links: [{ id: 'ticket', panel: 'main', label: 'Ticket', pattern: 'AB-[0-9]' }],
+    });
+    hub.installed.set('tickets', { version: '1.0.0', caps, bytes: bundle(files, { manifest }) });
+    hub.grants.set('tickets', { version: '1.0.0', seen: caps, granted: caps });
+    const s = createPluginStore({ version: V });
+    await s.attachHub(hub.link);
+    expect(ids(s)).toEqual(['tickets@1.0.0:hub:ready']);
+    expect(s.state().plugins[0]?.granted).toEqual(['agents.read']);
+    expect(await s.regrant('tickets', ['agents.read', 'links.handle'])).toBe(true);
+    expect(hub.grants.get('tickets')?.granted).toEqual(['agents.read']);
+    expect(s.state().plugins[0]?.granted).toEqual(['agents.read']);
+  });
+
   it('is gone at the next load once the owner removed it', async () => {
     const hub = fakeHub();
     hub.install('agents', '1.0.0', ['agents.read']);

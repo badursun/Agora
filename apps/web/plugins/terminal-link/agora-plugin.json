@@ -1,0 +1,29 @@
+{
+  "id": "terminal-ticket",
+  "name": "Terminal ticket",
+  "version": "0.1.0",
+  "author": "Project contributors",
+  "licence": "Apache-2.0",
+  "min_agora": "0.3.0",
+  "panels": [
+    {
+      "id": "ticket",
+      "kind": "global"
+    }
+  ],
+  "capabilities": [
+    "links.handle"
+  ],
+  "links": [
+    {
+      "id": "ticket",
+      "pattern": "ENG-[0-9]{1,6}",
+      "panel": "ticket",
+      "label": "Ticket number"
+    }
+  ],
+  "entry": "panel.js",
+  "files": {
+    "panel.js": "65976b78f78b14ca03cecbd3a1ec92cdee68127fd981029ad4eefefb92af1844"
+  }
+}

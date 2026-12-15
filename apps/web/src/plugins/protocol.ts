@@ -73,7 +73,8 @@ export type Outbound =
   | { agora: 1; type: 'result'; id: number; ok: true; data: unknown }
   | { agora: 1; type: 'result'; id: number; ok: false; error: ReadError | ActionError | PresentationError }
   | { agora: 1; type: 'update'; id: number; data: unknown }
-  | { agora: 1; type: 'command'; command: string };
+  | { agora: 1; type: 'command'; command: string }
+  | { agora: 1; type: 'link'; text: string; pattern_id: string };
 
 /** Why a frame's message was ignored: of no known type or shape, too long, or over the rate. (One from no frame of this window is
  *  counted by the router as a stray.) */

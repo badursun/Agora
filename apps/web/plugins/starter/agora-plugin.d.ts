@@ -185,6 +185,8 @@ declare namespace AgoraPlugin {
      *  person runs one from the palette or a key they gave it, and only while this panel is drawn. For 2 seconds after, the frame may take
      *  one action (`open`, `focus`, `prepare`) without a click in it. Setting another replaces it. */
     onCommand(handler: (commandId: string) => void): void;
+    /** Receives the terminal text a person chose to open in this panel (`links.handle`). */
+    onLink(handler: (text: string, patternId: string) => void): void;
     /** A `blob:` address of one of the plugin's own images or fonts (by its file name), or undefined. */
     file(name: string): string | undefined;
   }
@@ -223,7 +225,8 @@ declare namespace AgoraPlugin {
     | { agora: 1; type: 'result'; id: number; ok: true; data: unknown }
     | { agora: 1; type: 'result'; id: number; ok: false; error: ReadError | ActionError | PresentationError }
     | { agora: 1; type: 'update'; id: number; data: unknown }
-    | { agora: 1; type: 'command'; command: string };
+    | { agora: 1; type: 'command'; command: string }
+    | { agora: 1; type: 'link'; text: string; pattern_id: string };
 }
 
 declare const agora: AgoraPlugin.Api;

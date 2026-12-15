@@ -17,6 +17,7 @@ import { clipboardOffer } from './clipboard';
 import { PasteGate, type PasteConfirm } from './paste';
 import { KeyboardProtocols, registerKeyboardProtocols, shortcut, terminalKey } from './keys';
 import { openLink, safeLink } from './links';
+import { type PluginLinkHost, type TerminalPluginLink, pluginLinkProvider } from './pluginLinks';
 import { searchDecorations, toHex } from './searchColours';
 import { followMouseEncoding } from './mouse';
 import { TouchScroll, Wheel, type WheelAction } from './wheel';
@@ -132,8 +133,11 @@ export class XtermRenderer implements TerminalRenderer {
   private hoverCb: ((url: string | undefined) => void) | undefined;
   private hoveredLink: HoveredLink | undefined;
   private untrackedLinkPress = false;
+  private pluginLinks?: ReturnType<typeof pluginLinkProvider>;
+  private pluginScreen?: Element;
+  private pluginUnderline?: HTMLSpanElement;
 
-  constructor() {
+  constructor(plugins?: PluginLinkHost) {
     const prefs = terminalPrefs();
     this.copyOnSelect = prefs.copyOnSelect;
     this.gpu = prefs.gpu;
@@ -165,6 +169,13 @@ export class XtermRenderer implements TerminalRenderer {
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = '11';
     this.term.loadAddon(new WebLinksAddon(this.activateLink, { hover: this.hoverLink, leave: this.leaveLink }));
+    if (plugins) {
+      this.pluginLinks = pluginLinkProvider(() => this.term.buffer.active, {
+        ...plugins,
+        show: (link) => { this.paintPluginLink(link); plugins.show(link); },
+      }, () => !document.hidden && this.term.modes.mouseTrackingMode === 'none');
+      this.term.registerLinkProvider(this.pluginLinks.provider);
+    }
     this.term.attachCustomKeyEventHandler((e) => this.onKey(e));
     this.term.onSelectionChange(() => { if (this.copyOnSelect && this.term.hasSelection()) void this.copy(false); });
     this.term.onScroll(() => this.scrollState());
@@ -179,6 +190,49 @@ export class XtermRenderer implements TerminalRenderer {
     p.registerOscHandler(52, (data) => { const text = clipboardOffer(data); if (text !== undefined) this.clipboardCb?.(text); return true; });
     // A theme change repaints the terminal; the tokens have changed by the time the event fires.
     window.addEventListener('agora-theme', this.repaint);
+  }
+
+  private paintPluginLink(link: TerminalPluginLink | undefined): void {
+    const screen = this.pluginScreen;
+    if (!link || !screen) {
+      screen?.classList.remove('terminal-plugin-link-active');
+      if (this.pluginUnderline) this.pluginUnderline.hidden = true;
+      return;
+    }
+    const { start, end } = link.range;
+    const { cols, rows } = this.term;
+    const line = start.y - this.term.buffer.active.viewportY;
+    if (line < 1 || line > rows) { this.paintPluginLink(undefined); return; }
+    const underline = this.pluginUnderline ?? document.createElement('span');
+    if (!this.pluginUnderline) {
+      underline.className = 'terminal-plugin-underline';
+      underline.setAttribute('aria-hidden', 'true');
+      screen.append(underline);
+      this.pluginUnderline = underline;
+    }
+    underline.style.left = `${(start.x - 1) * 100 / cols}%`;
+    underline.style.width = `${(end.x - start.x + 1) * 100 / cols}%`;
+    underline.style.top = `calc(${line * 100 / rows}% - 2px)`;
+    underline.hidden = false;
+    screen.classList.add('terminal-plugin-link-active');
+  }
+
+  private bindPluginLinks(el: HTMLElement, screen: Element, signal: AbortSignal): void {
+    const links = this.pluginLinks;
+    if (!links) return;
+    this.pluginScreen = screen;
+    el.addEventListener('mousemove', (e) => {
+      if (!links.enabled() || !(e.target instanceof Node) || !screen.contains(e.target)) { links.leave(); return; }
+      const bounds = screen.getBoundingClientRect();
+      const dx = e.clientX - bounds.left, dy = e.clientY - bounds.top;
+      if (dx < 0 || dy < 0 || dx >= bounds.width || dy >= bounds.height) { links.leave(); return; }
+      const column = Math.floor(dx * this.term.cols / bounds.width) + 1;
+      const row = Math.floor(dy * this.term.rows / bounds.height) + this.term.buffer.active.viewportY + 1;
+      links.move(row, column);
+    }, { capture: true, signal });
+    el.addEventListener('mousemove', links.endMove, { signal });
+    el.addEventListener('mouseleave', links.leave, { signal });
+    el.ownerDocument.addEventListener('visibilitychange', links.leave, { signal });
   }
 
   private activateLink = (e: MouseEvent, uri: string) => {
@@ -397,7 +451,10 @@ export class XtermRenderer implements TerminalRenderer {
     this.useGpu(this.gpu);
     const signal = this.listeners.signal;
     const screen = this.term.element?.querySelector('.xterm-screen');
-    if (screen) this.bindLinkPress(el, screen, signal);
+    if (screen) {
+      this.bindLinkPress(el, screen, signal);
+      this.bindPluginLinks(el, screen, signal);
+    }
     // xterm handles paste on both its textarea and its outer element (including the native menu and Linux middle click). Capture
     // them at the host before either handler runs, through the same cleaning and confirmation as the touch key bar.
     el.addEventListener('paste', (e) => {
@@ -550,6 +607,7 @@ export class XtermRenderer implements TerminalRenderer {
     this.pasteGate.dispose();
     window.removeEventListener('agora-theme', this.repaint);
     this.listeners.abort();
+    this.pluginLinks?.leave();
     this.term.dispose();
   }
 }

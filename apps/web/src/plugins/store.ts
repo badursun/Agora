@@ -76,8 +76,15 @@ export function createPluginStore(env: PluginStoreEnv) {
   };
   const set = (plugins: readonly LoadedPlugin[]) => { devs = Object.freeze([...plugins]); show(); };
   const grants = () => readGrants(read(env.kv, GRANTS_KEY));
-  const entry = (plugin: CheckedPlugin, text: string, g: GrantRecord | undefined, dev = true): LoadedPlugin =>
-    Object.freeze({ plugin, text, dev, grant: g, state: grantState(plugin.manifest, g), granted: granted(plugin.manifest, g) });
+  // ADR-0114 D: hub grants do not yet bind an approved link declaration. Keep the hub's other capabilities usable.
+  const grantManifest = (plugin: CheckedPlugin, dev: boolean) => {
+    const m = plugin.manifest;
+    return dev || !m.links ? m : { ...m, links: undefined, capabilities: m.capabilities.filter((c) => c !== 'links.handle') };
+  };
+  const entry = (plugin: CheckedPlugin, text: string, g: GrantRecord | undefined, dev = true): LoadedPlugin => {
+    const manifest = grantManifest(plugin, dev);
+    return Object.freeze({ plugin, text, dev, grant: g, state: grantState(manifest, g), granted: granted(manifest, g) });
+  };
   const persist = (plugins: readonly LoadedPlugin[]) => write(env.kv, DEV_KEY, plugins.length ? plugins.map((p) => ({ text: p.text })) : undefined);
   const devOf = (id: string) => devs.find((x) => x.plugin.manifest.id === id);
   const hubOf = (id: string) => (devOf(id) ? undefined : hubs.find((x) => x.plugin.manifest.id === id));
@@ -147,7 +154,7 @@ export function createPluginStore(env: PluginStoreEnv) {
       const turn = hubTurn;
       if (!h || !hub) return false;
       const m = h.plugin.manifest;
-      const g = grant(m, allow);
+      const g = grant(grantManifest(h.plugin, false), allow);
       try { await hub.command({ pluginGrantSet: { pluginId: m.id, version: m.version, granted: [...g.granted], sha256: hubSha.get(m.id) ?? '' } }); } catch { return false; }
       if (turn !== hubTurn) return false;
       hubs = hubs.map((x) => (x.plugin === h.plugin ? entry(h.plugin, '', g, false) : x));

@@ -17,6 +17,8 @@ import { PasteConfirm } from './PasteConfirm';
 import { TypingBar } from './TypingBar';
 import type { TypingPlaces } from './typingChoice';
 import { t } from '../i18n';
+import { TerminalPluginLinkContext, type TerminalPluginLink } from './pluginLinks';
+import { pluginStore } from '../plugins/store';
 import { registerClipboardTarget } from '../net/clipboardTarget';
 import { openContextMenu } from '../layout/ContextMenu';
 import { DROP_NOTE_MS, dropNoteKey, registerDropPane, type DropNote } from '../net/desktopDrop';
@@ -44,6 +46,10 @@ export function TerminalView({ source, label, dropMachine, agent, places }: {
   const named = useRef({ label: agent ?? label, machine: places?.machine });
   named.current = { label: agent ?? label, machine: places?.machine };
   const touch = useTouch();
+  const openPluginLink = useContext(TerminalPluginLinkContext);
+  const pluginLinks = !touch && openPluginLink !== undefined;
+  const openLinkNow = useRef(openPluginLink);
+  openLinkNow.current = openPluginLink;
   const renderer = useRef<TerminalRenderer | undefined>(undefined);
   const session = useRef<TerminalSession | undefined>(undefined);
   const sourceNow = useRef(source);
@@ -80,6 +86,13 @@ export function TerminalView({ source, label, dropMachine, agent, places }: {
   const gate = useRef(new OfferGate());
   const pendingOffer = useRef(false);
   const [link, setLink] = useState<string | undefined>(undefined);
+  const [pluginHint, setPluginHint] = useState<string | undefined>();
+  const [pluginNote, setPluginNote] = useState<string | undefined>();
+  useEffect(() => {
+    if (!pluginNote) return;
+    const timer = window.setTimeout(() => setPluginNote(undefined), 3_000);
+    return () => window.clearTimeout(timer);
+  }, [pluginNote]);
   const offerRef = (v: string | undefined) => {
     offerVersion.current++;
     pendingOffer.current = v !== undefined;
@@ -104,7 +117,18 @@ export function TerminalView({ source, label, dropMachine, agent, places }: {
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const r: TerminalRenderer = new XtermRenderer();
+    const pluginMount = pluginLinks ? {
+      state: pluginStore.state,
+      show: (target: TerminalPluginLink | undefined) => {
+        if (renderer.current === r) setPluginHint(target ? t('plugin-link-open', { name: target.pluginName, label: target.label }) : undefined);
+      },
+      open: (target: TerminalPluginLink) => {
+        if (renderer.current !== r || sourceNow.current !== source || touchNow.current) return;
+        const failure = openLinkNow.current?.(target);
+        setPluginNote(failure ? t(`plugin-link-${failure}`) : undefined);
+      },
+    } : undefined;
+    const r: TerminalRenderer = new XtermRenderer(pluginMount);
     renderer.current = r;
     r.onPasteConfirm((text, decide) => {
       if (renderer.current !== r || sourceNow.current !== source || touchNow.current !== touch || pendingPaste.current) { decide(false); return; }
@@ -218,11 +242,11 @@ export function TerminalView({ source, label, dropMachine, agent, places }: {
       session.current = undefined;
       setTyping(undefined);
       ctrlRef.current = false; setCtrl(false);
-      setAtBottom(true); offerRef(undefined); setFinding(false); setLink(undefined);
+      setAtBottom(true); offerRef(undefined); setFinding(false); setLink(undefined); setPluginHint(undefined); setPluginNote(undefined);
     };
   // The translated ARIA label can change without disposing the renderer or reconnecting the terminal. A change of touch screen (a
   // tablet's keyboard attached) moves the terminal into or out of the key bar's frame, so it is mounted again.
-  }, [source, touch]);
+  }, [source, touch, pluginLinks]);
 
   const closeFind = () => { setFinding(false); renderer.current?.clearFind(); renderer.current?.focus(); };
   const copyOffer = () => {
@@ -238,7 +262,7 @@ export function TerminalView({ source, label, dropMachine, agent, places }: {
   };
   const view = (
     <div className="terminal-frame">
-      <div ref={host} className="terminal-host" role="region" aria-label={label} dir="ltr" />
+      <div ref={host} className="terminal-host" role="region" aria-label={label} title={!link ? pluginHint : undefined} dir="ltr" />
       <TypingBar gate={typing} agent={agent} places={places} onAnswered={() => renderer.current?.focus()} />
       {finding && <FindBar find={(q, back) => renderer.current?.find(q, back) ?? false} onClose={closeFind} />}
       {pasteQuestion && pasteQuestion.source === source && pasteQuestion.touch === touch && <PasteConfirm key={pasteQuestion.id}
@@ -247,12 +271,12 @@ export function TerminalView({ source, label, dropMachine, agent, places }: {
           // A dismissed question returns typing to its terminal, unless a newer question or a different terminal owns focus now.
           if (!pendingPaste.current && renderer.current === pasteQuestion.renderer && sourceNow.current === pasteQuestion.source && touchNow.current === pasteQuestion.touch) pasteQuestion.renderer.focus();
         }} />}
-      <TerminalFloat atBottom={atBottom} onJump={() => renderer.current?.scrollToBottom()} link={link} offer={offer?.text}
+      <TerminalFloat atBottom={atBottom} onJump={() => renderer.current?.scrollToBottom()} link={link ?? pluginHint} offer={offer?.text}
         onShare={canShare && offer ? () => {
           if (sourceNow.current === offer.source) share?.({ text: offer.text, source: offer.agent ? { agent: offer.agent } : undefined });
         } : undefined}
         onCopy={copyOffer} offerCopyFailed={offerCopyFailed}
-        onIgnore={() => { offerRef(undefined); renderer.current?.focus(); }} note={dropNote && t(dropNoteKey(dropNote))} />
+        onIgnore={() => { offerRef(undefined); renderer.current?.focus(); }} note={pluginNote ?? (dropNote && t(dropNoteKey(dropNote)))} />
     </div>
   );
   if (!touch) return view;

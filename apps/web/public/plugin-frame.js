@@ -11,6 +11,7 @@
 //   agora.focus(agentId)            (`agent.focus`) a Promise: the window brought an agent to the front
 //   agora.prepare(agentId, text)    (`prompt.prepare`) a Promise: the text waits in a chat agent's box for the person to read and send
 //   agora.onCommand(fn)             (`commands.add`) the one handler for the plugin's own commands the person runs: fn(commandId)
+//   agora.onLink(fn)                (`links.handle`) the terminal link the person clicked: fn(text, patternId)
 //   agora.granted, agora.plugin, agora.panel, agora.scheme
 (function () {
   'use strict';
@@ -43,6 +44,14 @@
   var watches = new Map();
   var files = new Map();
   var onCommand = null;
+  var onLink = null;
+  var starting = false;
+  var earlyLink = null;
+  var linkExpires = 0;
+  function link(m) {
+    if (onLink) onLink(m.text, m.pattern_id);
+    else if (starting) { earlyLink = m; linkExpires = performance.now() + 5000; }
+  }
   function send(m) { m.agora = 1; host.postMessage(m, '*'); }
   function text(bytes) { return new TextDecoder().decode(bytes); }
   // An action's ids over their bounds (the window's MAX_PANEL and MAX_AGENT) are refused here with "too-long", so the window, which stops
@@ -130,6 +139,11 @@
         return presentation({ type: 'notice', text: text }, options, 120);
       },
       onCommand: function (fn) { onCommand = typeof fn === 'function' ? fn : null; },
+      onLink: function (fn) {
+        onLink = typeof fn === 'function' ? fn : null;
+        var queued = earlyLink;
+        if (queued && onLink) { earlyLink = null; if (performance.now() < linkExpires) link(queued); }
+      },
       file: function (name) {
         var f = files.get(name);
         return f && /^(image|font)\//.test(f.type) ? blobUrl(f) : undefined;
@@ -140,6 +154,10 @@
     if (!entry) return;
     var s = document.createElement('script');
     s.src = URL.createObjectURL(new Blob([entry.bytes], { type: 'text/javascript' }));
+    starting = true;
+    var ready = function () { starting = false; earlyLink = null; };
+    s.addEventListener('load', ready, { once: true });
+    s.addEventListener('error', ready, { once: true });
     document.head.appendChild(s);
   }
   addEventListener('message', function (e) {
@@ -155,7 +173,8 @@
       return;
     }
     if (m.type === 'update') { var u = watches.get(m.id); if (u) u.data(m.data); return; }
-    if (m.type === 'command') { if (onCommand && typeof m.command === 'string') onCommand(m.command); }
+    if (m.type === 'command') { if (onCommand && typeof m.command === 'string') onCommand(m.command); return; }
+    if (m.type === 'link' && typeof m.text === 'string' && typeof m.pattern_id === 'string') link(m);
   });
   send({ type: 'boot' });
 })();

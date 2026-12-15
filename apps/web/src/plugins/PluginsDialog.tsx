@@ -27,6 +27,7 @@ import { type CatalogPlugin, compareVersions } from './hub';
 import type { CheckedPlugin, PackageError } from './package';
 import { unsafeAddress } from './safe';
 import { pluginStore } from './store';
+import { granted } from './grants';
 import { usePlugins } from './usePlugins';
 import { usePluginPresentation } from './PluginPresentation';
 import { pluginPresentation, presentationOrder } from './presentation';
@@ -49,7 +50,9 @@ export function PluginsDialog({ onClose }: { onClose: () => void }) {
   const { plugins, safe, replaced, catalog } = usePlugins();
   const { muted, order } = usePluginPresentation();
   const ordered = presentationOrder(plugins, order, (p) => p.plugin.manifest.id);
-  const statusIds = ordered.filter((p) => p.state === 'ready' && p.granted.includes('status.show')).map((p) => p.plugin.manifest.id);
+  const orderedPlugins = ordered.filter((p) => p.state === 'ready' && (p.granted.includes('status.show') || p.granted.includes('links.handle')));
+  const orderedIds = orderedPlugins.map((p) => p.plugin.manifest.id);
+  const linksInOrder = orderedPlugins.some((p) => p.granted.includes('links.handle'));
   const reload = useDevReload();
   // The hub plugin a development plugin of this id stands in for (or would), by its name.
   const hubTwin = (id: string) => [...replaced, ...plugins].find((p) => !p.dev && p.plugin.manifest.id === id)?.plugin.manifest.name;
@@ -78,8 +81,11 @@ export function PluginsDialog({ onClose }: { onClose: () => void }) {
     if (!r.ok) { goScreen({ at: 'list', error: packageErrorText(r.code, r.detail) }); return; }
     // A plugin loaded again keeps what the person allowed it, for the capabilities it still asks for.
     // A development plugin never takes a hub plugin's grant, even with the same id.
-    const before = plugins.find((p) => p.dev && p.plugin.manifest.id === r.plugin.manifest.id)?.grant?.granted ?? [];
-    goScreen({ at: 'grant', plugin: r.plugin, text: r.text, allow: r.plugin.manifest.capabilities.filter((c) => before.includes(c)), dev: true, ...(handle ? { watch: { handle, file: f } } : {}) });
+    const before = plugins.find((p) => p.dev && p.plugin.manifest.id === r.plugin.manifest.id)?.grant;
+    const m = r.plugin.manifest;
+    const linkKept = granted({ capabilities: ['links.handle'], links: m.links }, before).includes('links.handle');
+    const allow = m.capabilities.filter((c) => before?.granted.includes(c) && (c !== 'links.handle' || linkKept));
+    goScreen({ at: 'grant', plugin: r.plugin, text: r.text, allow, dev: true, ...(handle ? { watch: { handle, file: f } } : {}) });
   };
   // The picker that lets this page read the file again where there is one (reload on save), else the file input.
   const load = async () => {
@@ -137,7 +143,7 @@ export function PluginsDialog({ onClose }: { onClose: () => void }) {
             {plugins.length > 0 && <ul className="m-0 grid list-none gap-2 p-0">
               {ordered.map((p) => {
                 const m = p.plugin.manifest;
-                const position = statusIds.indexOf(m.id);
+                const position = orderedIds.indexOf(m.id);
                 return (
                   <li key={m.id} className="grid gap-1.5 rounded-m border border-line p-3" data-plugin-row={m.id}>
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -154,9 +160,9 @@ export function PluginsDialog({ onClose }: { onClose: () => void }) {
                       {/* A hub plugin is the owner's to remove, on the hub's machine; a person can stop showing it. */}
                       {p.dev ? <Button size="sm" variant="danger-ghost" onClick={() => removePlugin(m.id)}>{t('plugin-remove')}</Button>
                         : p.state !== 'new' && <Button size="sm" variant="danger-ghost" onClick={() => { const gen = screenGen.current; void pluginStore.hide(m.id).then((ok) => { if (screenGen.current === gen && !ok) goScreen({ at: 'list', error: t('plugin-grant-failed') }); }, () => { if (screenGen.current === gen) goScreen({ at: 'list', error: t('plugin-grant-failed') }); }); }}>{t('plugin-hide')}</Button>}
-                      {position >= 0 && statusIds.length > 1 && <>
-                        <Button size="sm" disabled={position === 0} onClick={() => pluginPresentation.move(statusIds, m.id, -1)}>{t('plugin-status-move-up')}</Button>
-                        <Button size="sm" disabled={position === statusIds.length - 1} onClick={() => pluginPresentation.move(statusIds, m.id, 1)}>{t('plugin-status-move-down')}</Button>
+                      {position >= 0 && orderedIds.length > 1 && <>
+                        <Button size="sm" disabled={position === 0} onClick={() => pluginPresentation.move(orderedIds, m.id, -1)}>{t(linksInOrder ? 'plugin-order-up' : 'plugin-status-move-up')}</Button>
+                        <Button size="sm" disabled={position === orderedIds.length - 1} onClick={() => pluginPresentation.move(orderedIds, m.id, 1)}>{t(linksInOrder ? 'plugin-order-down' : 'plugin-status-move-down')}</Button>
                       </>}
                     </div>
                     {p.state === 'ready' && p.granted.includes('notice.show') && <label className="touch-row flex items-center gap-2 text-xs">
@@ -208,8 +214,9 @@ function Grant({ titleId, screen, onChange, onCancel, onSave, twin }: { titleId:
   const does = m.capabilities.filter((c) => isActionCapability(c) || isPresentationCapability(c) || c === 'links.handle');
   const choice = (c: Capability) => (
     <label key={c} className="touch-row flex items-start gap-2">
-      <input type="checkbox" className="mt-0.5 size-4 flex-none" checked={screen.allow.includes(c)} onChange={(e) => toggle(c, e.target.checked)} data-cap={c} />
+      <input type="checkbox" className="mt-0.5 size-4 flex-none" disabled={c === 'links.handle' && !screen.dev} checked={screen.allow.includes(c)} onChange={(e) => toggle(c, e.target.checked)} data-cap={c} />
       <span>{t(capabilityKey(c))}
+        {c === 'links.handle' && !screen.dev && <span className="mt-0.5 block text-xs text-muted">{t('plugin-link-local-only')}</span>}
         {c === 'links.handle' && m.links?.map((link) => <span key={link.id} className="mt-0.5 block wrap-anywhere text-xs text-muted">{link.label} · <code>{link.pattern}</code></span>)}
         {/* B6: the commands it would add, by name, as the plugin's own text. */}
         {c === 'commands.add' && m.commands.length > 0 && <span className="mt-0.5 block text-xs text-muted" data-plugin-commands="">{m.commands.map((x) => x.name).join(' · ')}</span>}

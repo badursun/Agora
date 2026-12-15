@@ -36,6 +36,11 @@ import { SAFE, safeAddress } from '../plugins/safe';
 import { PANEL_INFO, panelAvailable, type PanelActions, type PanelContext, type PanelDef, type PanelInfo, type PanelRegistry, type PanelSources, type PanelState, type PluginHost } from './panels';
 import { type Plan, planFocus, planOpen } from '../plugins/actions';
 import { drafts } from '../plugins/drafts';
+import { pluginLinkDelivery } from '../plugins/linkDelivery';
+import { noticeAvailability } from '../plugins/PluginPresentation';
+import { pluginPanelId } from '../plugins/package';
+import { pluginStore } from '../plugins/store';
+import { type OpenTerminalPluginLink, TerminalPluginLinkContext, linkGranted } from '../terminal/pluginLinks';
 import type { TerminalSource } from '../terminal/source';
 import { visible as visibleText } from '../net/hidden';
 
@@ -562,6 +567,23 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
     },
   });
 
+  const openPluginLink = (from: string, agent: string): OpenTerminalPluginLink => (link) => {
+    const blocked = noticeAvailability(document);
+    if (blocked) return blocked;
+    if (!linkGranted(pluginStore.state(), link)) return 'unavailable';
+    const manifest = link.plugin.manifest;
+    if (!manifest.links?.some(({ id, panel }) => id === link.patternId && panel === link.panel)) return 'unavailable';
+    const decl = manifest.panels.find((panel) => panel.id === link.panel);
+    const id = pluginPanelId(manifest.id, link.panel);
+    if (!decl || !panels.get(id)?.plugin) return 'unavailable';
+    const plan = planOpen(latest.current.ws, latest.current.narrow, from, id, decl.kind === 'tool' ? { agent } : undefined);
+    if (!plan.ok) return plan.error;
+    const refusal = take(plan);
+    if (refusal) return refusal;
+    pluginLinkDelivery.offer({ plugin: link.plugin, pane: plan.pane, panel: decl.id }, { text: link.text, pattern_id: link.patternId });
+    return undefined;
+  };
+
   // What a pane's panel is given: its pane, its binding (for a panel bound to an agent), the window's read-only state and its actions,
   // with `rebind` for this pane, and a terminal only for a panel that streams. Frozen at the top level; `readonly` types keep built-ins from changing what is inside.
   const contextOf = (p: Pane, def: PanelDef, a: AgentTileModel | undefined): PanelContext => {
@@ -592,7 +614,10 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
       if (bindOf(p)) return <Note>{t('layout-gone')}</Note>;
       if (def.kind !== 'tool') return picker(p);
     }
-    return def.render(contextOf(p, def, a)) ?? unknown;
+    const body = def.render(contextOf(p, def, a)) ?? unknown;
+    return def.streams && a && !narrow
+      ? <TerminalPluginLinkContext.Provider value={openPluginLink(p.id, a.id)}>{body}</TerminalPluginLinkContext.Provider>
+      : body;
   };
 
   const picker = (pane: Pane) => {

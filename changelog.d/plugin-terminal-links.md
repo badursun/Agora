@@ -1,0 +1,1 @@
+- Plugins loaded in the window can turn matching text in desktop terminals into links to their own panels (ADR-0114, t-6676).

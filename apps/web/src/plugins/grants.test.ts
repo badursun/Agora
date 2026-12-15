@@ -27,6 +27,22 @@ describe('grants', () => {
     expect(granted({ capabilities: ['theme.read'] }, g2)).toEqual([]);
   });
 
+  it('holds a changed terminal link declaration even at the same version', () => {
+    const original = {
+      version: '1.0.0', capabilities: ['links.handle'] as const,
+      links: [{ id: 'ticket', pattern: 'AB-[0-9]', panel: 'main', label: 'Ticket' }],
+    };
+    const accepted = grant(original, ['links.handle']);
+    const stored = readGrants({ p: JSON.parse(JSON.stringify(accepted)) }).p;
+    const updated = { ...original, links: [{ ...original.links[0]!, pattern: 'AB-[0-9]{2}' }] };
+    expect(grantState(original, stored)).toBe('ready');
+    const nextVersion = { ...original, version: '1.1.0' };
+    expect(granted(nextVersion, stored)).toEqual(['links.handle']);
+    expect(grantState(updated, stored)).toBe('held');
+    expect(granted(updated, stored)).toEqual([]);
+    expect(grantState(original, { version: '1.0.0', seen: ['links.handle'], granted: ['links.handle'] })).toBe('held');
+  });
+
   it('reads stored grants without trusting them: unknown capabilities and grants never shown are dropped', () => {
     expect(readGrants({ a: { version: '1', seen: ['agents.read', 'terminal.read'], granted: ['agents.read', 'chat.read', 'terminal.read'] }, b: 'x', c: null })).toEqual({
       a: { version: '1', seen: ['agents.read'], granted: ['agents.read'] },

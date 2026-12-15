@@ -98,8 +98,7 @@ A declaration has a unique ID of one to 32 lowercase letters, digits or hyphens,
 one of the plugin's panels, and a label of up to 40 visible characters. A pattern is at most
 200 characters. It starts with at least two fixed printable ASCII characters and can contain
 bounded repeats and character classes, as in `ENG-[0-9]{1,6}`. The window, hub and
-`agora plugin check` apply the same checks. This step validates declarations and presents the
-grant. Terminal matching and opening panels from a link are separate steps.
+`agora plugin check` apply the same checks. See [Link handlers](#link-handlers) for how a granted pattern appears in the terminal.
 
 ## The frame
 
@@ -275,6 +274,29 @@ starts, stops or prompts an agent, or changes settings, themes or other plugins.
   and approvals. Nothing about it is signed, and the draft lives in this window only, never on the hub.
 - Screenshots: `docs/screenshots/plugin-draft-{dark,light}.png` and `plugin-draft-risky-{dark,light}.png`
   (`scripts/screenshots-plugin-draft.mjs`, from the gallery).
+
+## Link handlers
+
+A desktop terminal can offer a link when the text under the pointer matches a granted
+declaration from a plugin loaded in this browser. Terminal links are disabled for
+hub-installed plugins while the [hub grant binding](../adr/0114-community-plugins-run-sandboxed-and-ask-for-what-they-see.md#amendment-d-hub-link-grants-proposed)
+is under review. The window marks the match with a dotted underline and names the plugin
+and the declaration on hover. Its own HTTP and HTTPS links take priority. If two
+plugins match the same text, the first granted plugin in the Plugins list takes priority.
+
+Clicking the match opens the plugin's declared panel, or brings it forward when it is
+already open. The panel receives only the chosen text and declaration ID through
+`agora.onLink((text, patternId) => …)`. The frame stays inert until you use it.
+A dialog or decision card can hold the window's attention and postpone the action.
+
+The window reads at most one terminal row at a time, with a 2,000-character row limit,
+a 200-character match limit, and a shared 20,000-step matching budget. The window
+holds one click per plugin while its panel starts, for up to five seconds. Safe mode
+and revoking the grant turn link handling off. A changed declaration requires a new
+grant.
+
+The [Terminal ticket sample](../../apps/web/plugins/terminal-link) displays a clicked
+`ENG-123` as text in its own panel.
 
 ## Grants
 

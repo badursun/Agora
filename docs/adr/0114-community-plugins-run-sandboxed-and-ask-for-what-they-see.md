@@ -890,6 +890,13 @@ This changes the protocol only by appending an optional field. The remaining
 decisions in Amendment D are unaffected. Implementation starts after the maintainer
 accepts the amendment and explicitly approves the schema change.
 
+## Amendment D, status of the build (2026-12-15, t-6676)
+
+Step 3 is built for granted local development plugins. The provider matches only
+the hovered terminal row. A click opens the declared panel and delivers the
+matched text and pattern ID. Hub-installed plugins await the grant binding above.
+The three desktop webview proofs are tracked in step 4 (t-6678).
+
 ## Status of the build (2026-12-13, t-6792)
 
 Corrections to text above, found by the ADR sweep 0100-0176 (`docs/reviews/2026-12-12-adr-sweep-0100-0176.md`); no decision is changed.

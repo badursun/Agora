@@ -20,6 +20,8 @@ import { ReloadNote } from './ReloadNote';
 import { safeKeyFromFrame } from './safe';
 import { type ActionError, type ActionMessage, type Inbound, type MessageRouter, type Outbound, ACTION_BURST, ACTION_RATE, COMMAND_RATE, COMMAND_TURN_MS, MAX_WATCHES, actionCapability, actionGranted, badText, checkedPresentation, frameFilter, gate, messageRouter, presentationCapability, rateLimiter } from './protocol';
 import { pluginPresentation } from './presentation';
+import { linkFrameStopped, pluginLinkDelivery, stopFrameLinks } from './linkDelivery';
+import { pluginStore } from './store';
 
 // One listener for every plugin frame of this window (protocol.ts `messageRouter`): a message is taken only from a frame's own window.
 let shared: MessageRouter | undefined;
@@ -97,9 +99,12 @@ export function PluginFrame({ plugin, panel, granted, view, dev, host }: { plugi
   const steals = useRef<number[]>([]);
   const flushNow = useRef<() => void>(() => {});
   const m = plugin.manifest;
+  const pane = view.pane.id;
   useEffect(() => {
-    if (stopped) pluginPresentation.forgetOutput(m.id);
-  }, [stopped, m.id]);
+    if (!stopped) return;
+    pluginPresentation.forgetOutput(m.id);
+    return stopFrameLinks(plugin, pane);
+  }, [stopped, m.id, pane, plugin]);
   useEffect(() => {
     const win = frame.current?.contentWindow;
     if (!win) return;
@@ -107,6 +112,8 @@ export function PluginFrame({ plugin, panel, granted, view, dev, host }: { plugi
     const watches = new Map<number, Watch>();
     const pendingReads = new Set<() => void>();
     let booted = false;
+    let closeLinks: (() => void) | undefined;
+    const allowLink = rateLimiter();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let alive = true;
     const post = (msg: Outbound) => { if (alive) frame.current?.contentWindow?.postMessage(msg, '*'); };
@@ -245,6 +252,14 @@ export function PluginFrame({ plugin, panel, granted, view, dev, host }: { plugi
         booted = true;
         const files = [...plugin.files].map(([name, bytes]) => ({ name, type: typeOf(name) ?? 'application/octet-stream', bytes }));
         post({ agora: 1, type: 'load', plugin: { id: m.id, name: m.name, version: m.version }, panel: panel.id, granted: [...granted], entry: m.entry, scheme: themeStore.scheme(), lang: getLanguage(), dir: directionOf(getLanguage()), files });
+        if (dev && granted.includes('links.handle')) closeLinks = pluginLinkDelivery.connect({ plugin, panel: panel.id, pane }, (payload) => {
+          const state = pluginStore.state();
+          if (!alive || state.safe || linkFrameStopped(plugin) || !state.plugins.some((p) => p.dev && p.plugin === plugin && p.state === 'ready' && p.granted.includes('links.handle'))) return;
+          if (!allowLink(Date.now())) return;
+          commandTurn.current = 0;
+          setActive(false);
+          post({ agora: 1, type: 'link', text: payload.text, pattern_id: payload.pattern_id });
+        });
         return;
       }
       if (msg.type === 'unwatch') { watches.get(msg.id)?.close?.(); watches.delete(msg.id); return; }
@@ -281,6 +296,7 @@ export function PluginFrame({ plugin, panel, granted, view, dev, host }: { plugi
     return () => {
       alive = false;
       off();
+      closeLinks?.();
       theme();
       clearInterval(counter);
       if (timer) clearTimeout(timer);
@@ -292,7 +308,7 @@ export function PluginFrame({ plugin, panel, granted, view, dev, host }: { plugi
       deliver.current = () => {};
       commandTurn.current = 0;
     };
-  }, [plugin, panel, granted, m, stopped, dev]);
+  }, [plugin, panel, granted, m, stopped, dev, pane, setActive]);
 
   // B6: while this panel is drawn, the plugin's commands that go to it act here (registered again each time the person uses this frame,
   // so the frame used last takes them). A command does not put the frame in use or focus it; the frame only hears it.
