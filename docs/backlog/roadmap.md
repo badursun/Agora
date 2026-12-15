@@ -77,6 +77,25 @@ Where things stand (2026-12-15): v0.3.75 is tagged at `20877b59c` (0.3.71 `847b4
 - decided and written down: OIDC sign-in waits until a team needs it (t-6772, 6f4224354); standing start grants stay a window choice
   (t-6785, a21f788b7).
 
+Plan for 0.3.76 (2026-12-15): five lanes, one owner each, and a release when lanes A to D are on `main` and the by-hand CI is green. A lane
+pushes its own finished steps; the leader reviews every risky one first (auth, approvals, mesh, networking, hot paths, schema).
+- A. Reach from anywhere (ADR-0067 Amendment A, agent-249): t-6759 the owner-only `GET /api/reach` and its read-only place, then t-6762 the
+  QR code, then t-6757 a new browser asks in (auth: reviewed before the push). t-6758 and t-6760 are schema steps and wait for the
+  maintainer's OK per step. The web bundle is at 99.2% of its budget, so each web push reports the bytes left.
+- B. Proof replay of the node pile (agent-248): t-7214, t-7215 (approvals, cert_renew, lease_renewal, holder), each with a red test on `main`
+  or dropped with a mutation proof; later, evidence-audit rounds on the crates with the least coverage.
+- C. Hub (agent-246): t-6961 14a by proof; then t-6820 cold start, coalescing the chatty event kinds first (decided below).
+- D. Specialists and Team (agent-256): what is left of t-7148 (runtime revision pins, the board handover), then t-6712 the reason a
+  dropped give shows after a leader change.
+- E. Platforms (WHITE, the Mac, gmktec): t-6747 the update drill on Windows and any finding it makes, t-6965; t-6789 on the Mac; t-6714
+  and t-6986 on gmktec.
+Decided by the leader on the maintainer's standing "decide what is needed" (none changes the schema or an Accepted ADR): the hub's cold
+start is cut by coalescing the chatty kinds first, replay checkpoints only if that is not enough (t-6820); a taken-up terminal agent keeps
+the screen fallback and no report token is stored at rest (t-6784); Agora starts Codex with its own update check off (t-6701); old project
+ids that once held a remote's token are not rewritten, the append-only log keeps them and owners were told to revoke the token (t-6737).
+What waits for a person: the real-account cards (the L1 manifests, t-6722 first), the decision cards that need an ADR or a schema step, the
+gmktec root step, and the Review cards.
+
 UI rounds 3 and 4: the window shell is brought to the t-3703 frames ([round 3's opening audit](../reviews/2026-12-08-ui-round3-gaps.md),
 [its close](../reviews/2026-12-08-ui-round3-close.md)).
 - Round 3:
