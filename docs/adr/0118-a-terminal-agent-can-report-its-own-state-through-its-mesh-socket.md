@@ -412,3 +412,41 @@ Amendment to decision 6
 Before implementation, demonstrate how the node distinguishes the primary hook from a child
 that inherits the run's environment. Verify both switch sources, stale and wrong-run tokens,
 a competing owner, and child and one-shot reports with fake agents.
+
+## Amendment C (Proposed) — attribute Windows conversation switches to the primary terminal
+
+Status: Proposed, 2026-12-15 (t-7283).
+
+On WHITE with Windows 11 and Claude Code 2.1.347, the reporting process was three
+generations below its Claude process under Git Bash (20 of 20) and two under
+PowerShell (5 of 5). Nested and one-shot sessions added seven to eight generations
+between the reporter and the outer Claude process (30 of 30). A Git Bash tool
+invocation also produced the hook's three-generation depth and process names in
+one case. The nearest shell wrapper carried the installed command in the hook case
+and a generated shell snapshot command in the tool case. The current direct-parent
+check keeps the held id on Windows.
+
+For a Windows `SessionStart` report with source `clear` or `resume`, require both
+pieces of process evidence:
+
+1. Follow OS-reported parent links from the reporting process. Reach the tracked
+   terminal process within four parent hops.
+2. Require the nearest shell wrapper to carry, as its complete command argument,
+   the exact command the node installed for this run's `SessionStart` hook. Decode
+   the argument using the wrapper's calling convention and compare it as text.
+   If ancestry, the wrapper, or its command argument cannot be verified, keep the
+   held id.
+
+Amendment B still requires the current run's token, freshness, the launch folder
+and account, a valid session id, and atomic ownership checks. A successful switch
+records the previous id in the node's private audit. Diagnostics may report which
+check failed and omit wrapper command lines, arguments, and tokens.
+
+The process and command checks distinguish accidental reports. A process running
+under the same account with access to the run token can also present matching
+process metadata. See T150 in the [threat model](../security/threat-model.md).
+
+Before accepting the implementation, verify both switch sources on WHITE for the
+supported launch shells. Cover ordinary tool invocations with the same depth,
+nested and one-shot reports, unreadable process metadata, stale and wrong-run
+tokens, and a session held by another agent.
