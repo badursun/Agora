@@ -1838,4 +1838,52 @@ mod tests {
         drop(holder);
         let _ = std::fs::remove_dir_all(&home);
     }
+
+    /// A node that connects takes over from the one before it, but a node that left while its process still runs stays watched (it may
+    /// still read the terminals), and one whose process has ended is let go: the holder reads none until every watched process has ended
+    /// (F2762). Through the real `admit_connection`, which the other tests of this kind do not reach (their `admit` hook admits no one).
+    #[cfg(unix)]
+    #[test]
+    fn a_node_that_connects_keeps_the_departed_nodes_that_still_run_and_drops_those_that_ended() {
+        let me = std::process::id();
+        let mine = agora_platform::process_start_time(me).unwrap();
+        let home = std::env::temp_dir().join(format!("agora-hold-departed-connect-{me}"));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let mut holder = Holder::open(&home, Box::new(move |_| Some(mine))).unwrap();
+        // One departed node whose process runs (this one), and one whose process has ended.
+        holder.departed.push(ProcessWatch::open(me, mine).unwrap());
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "sleep 5"])
+            .spawn()
+            .unwrap();
+        let child_start = agora_platform::process_start_time(child.id()).unwrap();
+        holder
+            .departed
+            .push(ProcessWatch::open(child.id(), child_start).unwrap());
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(holder.departed.len(), 2);
+
+        let socket = socket_path(&home);
+        let node = std::thread::spawn(move || {
+            agora_node::holder_link::Client::connect_with_version(&socket, LINK_VERSION)
+        });
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while holder.node.is_none() && std::time::Instant::now() < until {
+            holder.accept();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let got = node.join().unwrap();
+        assert!(got.is_ok(), "{:?}", got.err());
+        assert!(holder.node.is_some(), "the node was not taken up");
+        assert_eq!(
+            holder.departed.len(),
+            1,
+            "the ended node is let go and the running one stays watched"
+        );
+        assert!(!holder.departed[0].ended());
+        drop(holder);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }
