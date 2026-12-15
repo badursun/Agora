@@ -1,0 +1,1 @@
+- Agents can ask you a question tied to a board card (`ask_person`) and go on working; the window shows open questions as an inbox in the bottom corner (project, agent, card, when and why), you answer there, and the answer wakes the agent. An agent lists its own questions again with `my_questions`, after a compaction too.

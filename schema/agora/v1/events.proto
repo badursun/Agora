@@ -151,6 +151,9 @@ message Event {
     // ADR-0169 Amendment B (t-6526), capability `flow.person_message.v1`: a node's flow took a `message` step to the person on the node's
     // own board. Read by the hub, which writes the person's notice from the signed statement; never shown as sent.
     FlowPersonMessage flow_person_message = 140;
+    // ADR-0187 (fork badursun/Agora), capability `person.question.v1`: an agent's question to the person was asked, answered or
+    // withdrawn, written by the agent's node.
+    PersonQuestionChanged person_question_changed = 141;
     // ADR-0095, capability `task.dispatch`: a person gave a task to an agent (the audit record of `TaskDispatch`).
     TaskDispatched task_dispatched = 68;
     // ADR-0057: the node refused an agent's `agent_start` before any approval was asked (limits, folder, kind).
@@ -1181,6 +1184,22 @@ message TaskHistoryRecorded {
 
 // t-3741: what a person wrote in a project's Team chat, recorded by the hub so every window entitled to the project shows it, also
 // one opened later. A node never writes it.
+// ADR-0187 (fork badursun/Agora): an agent's question to the person, as its node keeps it. The question and reason are the agent's
+// untrusted text (at most 2000 and 500 bytes, without control or hidden characters): shown as text only. The person answers with a
+// `TeamChatPost` to that agent whose body starts with `question_id`.
+message PersonQuestionChanged {
+  string question_id = 1;   // `q-<n>`, unique on its node
+  string agent_id = 2;      // the node's own agent id
+  string project_id = 3;
+  string task_id = 4;       // the board card it is about; empty when the agent held none
+  string question = 5;
+  string reason = 6;
+  uint64 asked_at_ms = 7;   // the node's clock
+  string state = 8;         // `open`, `answered` or `withdrawn`
+  uint64 closed_at_ms = 9;  // when it was answered or withdrawn; 0 while open
+  string node_id = 10;      // set by the hub in `Snapshot.person_questions` only (the live event's node is its producer)
+}
+
 message PersonMessagePosted {
   string message_id = 1;      // `p-<n>`: the hub's own stored counter, apart from the board notices', never reused after a restore.
   string project_id = 2;

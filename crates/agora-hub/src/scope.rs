@@ -639,6 +639,12 @@ impl Scope {
                 out.workspace_held.insert(k.clone(), held.clone());
             }
         }
+        // ADR-0187 (fork): an open question, by the live event's rule (keyed `<node>/<question_id>`, its agent `<node>/<agent>`).
+        for (k, pq) in &view.person_questions {
+            if self.granted(self.agents.get(&qualified(&pq.node_id, &pq.agent_id))) {
+                out.person_questions.insert(k.clone(), pq.clone());
+            }
+        }
         for (k, w) in &view.workspaces {
             if self.granted(self.workspaces.get(k)) {
                 out.workspaces.insert(k.clone(), w.clone());
@@ -848,6 +854,8 @@ impl Scope {
             // started that agent.
             Body::PreviewChanged(_) => true,
             Body::PreviewSuggested(e) => self.granted(self.agents.get(&q(&e.agent_id))),
+            // ADR-0187 (fork): a question of an agent in this person's projects.
+            Body::PersonQuestionChanged(e) => self.granted(self.agents.get(&q(&e.agent_id))),
             Body::AgentStarted(e) => {
                 let p = pq(node, &e.project_id);
                 self.agents.insert(q(&e.agent_id), p.clone());

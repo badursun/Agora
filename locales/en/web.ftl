@@ -5946,3 +5946,20 @@ specialists-unassign = Remove assignment
 specialists-none = No saved specialists for this role.
 specialists-shorten = This brief exceeds the launch limit. Use the first { $limit } characters and review them before starting?
 audit-action-specialistrequest = Accessed project specialist roles
+
+# ADR-0187 (fork): the agents' questions to the person.
+questions-title = Agents waiting for you
+questions-badge = { $count ->
+    [one] 1 question for you
+   *[other] { $count } questions for you
+}
+questions-why = Why:
+questions-answer-label = Answer { $id }
+questions-answer-placeholder = Your answer (Ctrl+Enter sends)
+questions-send = Answer
+questions-send-failed = It was not sent. Try again.
+questions-close = Close
+questions-on-card = { $count ->
+    [one] 1 question waits for you
+   *[other] { $count } questions wait for you
+}

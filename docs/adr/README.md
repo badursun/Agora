@@ -203,3 +203,4 @@ Date: YYYY-MM-DD
 | 0184 | Reuse a valid server certificate on hub restart | Accepted |
 | 0185 | Project-defined specialist roles in teams and flows | Accepted |
 | 0186 | Conversation coverage for terminal agents | Accepted |
+| 0187 | An agent asks the person, and the answer comes back to it (fork) | Accepted |

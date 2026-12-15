@@ -159,6 +159,8 @@ pub(super) struct Links<'a> {
     pub(super) reports: Option<Arc<dyn StateReports>>,
     /// ADR-0088: the agents' preview suggestions.
     pub(super) preview: Option<Arc<dyn PreviewSuggest>>,
+    /// ADR-0187 (fork): the questions to the person.
+    pub(super) questions: Option<Arc<crate::person_questions::Questions>>,
     /// [`AgentServer::typed`].
     pub(super) typed: &'a AtomicU64,
     /// t-6331: the agent's stands so far ([`StandSignals::stands`]), and when a person last typed ([`StandSignals::typed_at`]).
@@ -958,6 +960,12 @@ fn route_inner(
         .set_take_next(!local_review && links.take_next.offered(allowed));
     if let Some(msg) = take_next_reply(&s.conn, text, mesh, links) {
         return Step::Reply(msg);
+    }
+    s.conn.set_questions(links.questions.is_some());
+    if let Some(q) = &links.questions {
+        if let Some(msg) = questions_reply(&s.conn, text, mesh, q) {
+            return Step::Reply(msg);
+        }
     }
     s.conn.set_preview(links.preview.is_some());
     if let Some(p) = &links.preview {

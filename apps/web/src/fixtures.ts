@@ -176,6 +176,15 @@ export function demoRenamed(): boolean {
   try { return new URLSearchParams(location.search).has('demo-renamed'); } catch { return false; }
 }
 export const demoRenameMachine = async (): Promise<string | undefined> => undefined;
+/** `?demo-questions` (screenshots only): two agents asked the person something (ADR-0187, fork). */
+export function demoQuestions(): import('./net/view').PersonQuestion[] {
+  try { if (!new URLSearchParams(location.search).has('demo-questions')) return []; } catch { return []; }
+  const now = Date.now();
+  return [
+    { key: 'laptop/q-1', nodeId: 'laptop', questionId: 'q-1', agentId: 'a1', projectId: 'demo-web', taskId: 't-1797364488373052', question: 'Should a closed tab come back after a reload, or stay closed?', reason: 'Both behaviours exist today and the card does not say which one you want.', askedAtMs: now - 8 * 3_600_000 },
+    { key: 'build/q-2', nodeId: 'build', questionId: 'q-2', agentId: 'a2', projectId: 'demo-api', taskId: '', question: 'May I raise the API test timeout from 30 s to 60 s?', reason: 'Two tests time out on the build server only.', askedAtMs: now - 40 * 60_000 },
+  ];
+}
 /** `?demo-restart` (screenshots only): the machines take a restart from the window (ADR-0019 Amendment D, t-6297), and a stand-in hub
  *  takes the restart (the dialog then waits for a machine that never goes away). */
 export function demoRestart(): boolean {

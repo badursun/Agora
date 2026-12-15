@@ -1,4 +1,5 @@
 import { copyOrSay } from '../net/copyRefused';
+import { openQuestionsInbox, useQuestionsOfTask } from './QuestionsInbox';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { t } from '../i18n';
@@ -193,6 +194,8 @@ function Card({ task, at, projectId, writer, writerName, flowKey, frozen, give, 
   const title = visible(task.title).trim() || t('board-task-untitled');
   // t-6005: a card the flow set aside on a machine's own board, which has no Blocked column for it: the chip says it, not "Returned".
   const flowBlocked = blockedByFlow(task);
+  // ADR-0187 (fork): the open questions an agent asked the person about this card.
+  const questionsWaiting = useQuestionsOfTask(task.taskId);
   // t-3729: the card's right-click menu: what its buttons do, its agent's view, and its id to copy. Each is also on the card or in the
   // details. t-3918: "Move to" lists the columns this card can go to with an action the person already has (ADR-0148: a move keeps its
   // meaning, only an agent claims and only a person accepts), each behind the same check and question as that action's button:
@@ -236,6 +239,7 @@ function Card({ task, at, projectId, writer, writerName, flowKey, frozen, give, 
       {task.flowRun && <FlowRunLine flowKey={flowKey} run={task.flowRun} />}
       {task.flowRun && !onDetails && <FlowNoteFold run={task.flowRun} />}
       <div className="flex flex-wrap gap-1 empty:hidden">
+        {questionsWaiting > 0 && <button type="button" className="inline-flex items-center gap-1 rounded-xs border border-needs-you/60 px-1.5 text-xs text-needs-you" data-card-questions="" onClick={openQuestionsInbox}><Icon name="chat" className="size-3" />{t('questions-on-card', { count: questionsWaiting })}</button>}
         {flowBlocked && <Tag><span className="inline-flex items-center gap-1" data-flow-blocked=""><Icon name="flow" className="size-3" />{t('flow-blocked-chip', { column: t('board-col-blocked') })}</span></Tag>}
         {!!task.fields?.priority && <Tag>{t(priorityKey(task.fields.priority))}</Tag>}
         {(task.fields?.labels ?? []).map(label => <Tag key={label}><bdi>{visible(label)}</bdi></Tag>)}

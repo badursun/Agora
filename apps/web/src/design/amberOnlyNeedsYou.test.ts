@@ -35,6 +35,8 @@ const ALLOWED: Record<string, { uses: number; why: string }> = {
   'themes/tints.ts': { uses: 1, why: 'the needs tint among the tint roles the theme mixes' },
   'components/ChatEntry.tsx': { uses: 5, why: 'a tool group whose agent waits on the person, and a pending permission in the chat' },
   'components/SessionBar.tsx': { uses: 1, why: "the note to answer the request first (the Needs you pill takes the kit's state tone, redesign PR 12)" },
+  'components/QuestionsInbox.tsx': { uses: 1, why: "the count on the corner notice of agents' questions waiting for the person's answer (ADR-0187, fork)" },
+  'components/BoardView.tsx': { uses: 2, why: "a card's chip of agents' questions waiting for the person's answer: its hairline and its words (ADR-0187, fork)" },
   'components/Console.tsx': { uses: 1, why: 'the status bar count of agents that need you' },
   'components/Inspector.tsx': { uses: 1, why: 'the Needs you list in the side panel' },
   'layout/TabStrip.tsx': { uses: 1, why: 'the dot on a tab whose agent needs you' },

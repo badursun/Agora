@@ -102,6 +102,8 @@ pub struct McpConnection {
     subtasks: bool,
     /// ADR-0088: the node takes `preview_suggest` (it has a hub to tell, and previews).
     preview: bool,
+    /// ADR-0187 (fork): the node takes `ask_person` and `my_questions`.
+    questions: bool,
     /// ADR-0131: the node offers `task_take_next` (its policy allows it and its hub's link agreed on `board.take_next.v1`).
     take_next: bool,
     /// ADR-0155: the node offers `team_status` and `team_role` (the project's board writer has `team.v1`).
@@ -334,6 +336,43 @@ pub fn specialist_role(
     });
     result["specialist"] = active.unwrap_or(Value::Null);
     result
+}
+
+/// ADR-0187 (fork): an agent asks the person; the node keeps the question with its card and answers `q-<n>` at once.
+pub const ASK_PERSON_TOOL: &str = "ask_person";
+/// ADR-0187 (fork): an agent lists its own questions to the person (after a compaction too).
+pub const MY_QUESTIONS_TOOL: &str = "my_questions";
+
+/// The `ask_person` tool as `tools/list` names it.
+pub fn ask_person_tool() -> Value {
+    json!({
+        "name": ASK_PERSON_TOOL,
+        "description": "Ask the person (the owner) a question you cannot decide yourself. It does not wait: you get a question id at once and go on with other work; the person sees it in their window's inbox, and their answer arrives in your inbox (it wakes you) starting with the id. Tie it to the board card it is about (task_id; your claimed task by default) and say why you ask, so you can find it again with my_questions after a compaction.",
+        "inputSchema": schema(
+            &[
+                ("question", string("The question, plainly (at most 2000 bytes)")),
+                ("reason", string("Why you ask and what you will do with the answer (at most 500 bytes)")),
+                ("task_id", string("The board card it is about; your claimed task when left out")),
+                ("refs", strings("Paths, commits or task ids it is about")),
+            ],
+            &["question", "reason"],
+        ),
+    })
+}
+
+/// The `my_questions` tool as `tools/list` names it.
+pub fn my_questions_tool() -> Value {
+    json!({
+        "name": MY_QUESTIONS_TOOL,
+        "description": "Your questions to the person, oldest first: id, card, question, why, when asked, state (open, answered, withdrawn) and the answer. Call it after a compaction or when you wake, before asking again. With withdraw set to a question id, withdraws your own open question (you found the answer).",
+        "inputSchema": schema(
+            &[
+                ("state", string("open, answered or withdrawn; every state when left out")),
+                ("withdraw", string("The id of your own open question to withdraw")),
+            ],
+            &[],
+        ),
+    })
 }
 
 /// ADR-0088: an agent says its app listens on a port; the node raises `PreviewSuggested` (a card with Open, never an open).
@@ -1305,6 +1344,7 @@ fn board_call(
         fleet: false,
         subtasks: false,
         preview: false,
+        questions: false,
         take_next: false,
         team,
         leader_give: false,
@@ -1343,6 +1383,7 @@ impl McpConnection {
             fleet: false,
             subtasks: false,
             preview: false,
+            questions: false,
             take_next: false,
             team: false,
             leader_give: false,
@@ -1412,6 +1453,16 @@ impl McpConnection {
     /// ADR-0088: whether `preview_suggest` is listed. The node sets it before each line.
     pub fn set_preview(&mut self, on: bool) {
         self.preview = on;
+    }
+
+    /// ADR-0187 (fork): whether `ask_person` and `my_questions` are listed. The node sets it before each line.
+    pub fn set_questions(&mut self, on: bool) {
+        self.questions = on;
+    }
+
+    /// ADR-0187 (fork): whether they are listed now.
+    pub fn questions(&self) -> bool {
+        self.questions
     }
 
     /// ADR-0112: whether `machines_list` is listed and `agents_list` takes `scope`. The node sets it before each line.
@@ -1536,6 +1587,10 @@ impl McpConnection {
                 }
                 if self.spawn {
                     list.extend(spawn_tools());
+                }
+                if self.questions {
+                    list.push(ask_person_tool());
+                    list.push(my_questions_tool());
                 }
                 if self.preview {
                     list.push(preview_tool());

@@ -1,0 +1,12 @@
+{
+  "questionId": "x",
+  "agentId": "x",
+  "projectId": "x",
+  "taskId": "x",
+  "question": "x",
+  "reason": "x",
+  "askedAtMs": "1",
+  "state": "x",
+  "closedAtMs": "1",
+  "nodeId": "x"
+}

@@ -70,6 +70,7 @@ pub mod pairing_client;
 pub mod preview;
 pub mod preview_relay;
 pub mod quota_command;
+pub mod person_questions;
 pub mod quota_groups;
 pub mod quota_routes;
 pub mod reach_feed;
