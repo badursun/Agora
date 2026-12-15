@@ -652,8 +652,12 @@ impl Hub {
         // F2414: a guard of the audit trail or its chain that is missing or out of date is put back, with a linked row saying so. Here
         // only: the hub's own database (a takeover's new hub too), never a standby's copy, which opens its store without a hub.
         store.restore_audit_guards(now_ms)?;
-        let mut task_history = task_history::History::default();
-        let (view, pos) = View::rebuild_observing(&store, |event| task_history.apply(event))?;
+        // ADR-0135: from the newest usable replay checkpoint when there is one, else the whole log.
+        let replay_checkpoint::Opened {
+            view,
+            history: task_history,
+            pos,
+        } = replay_checkpoint::open(&store)?;
         let hub_seq = store.acked(RESERVED_HUB_ID)?;
         let handoffs = crate::handoff::load(&store)?;
         let task_notices = crate::task_notice::load(&store)?;

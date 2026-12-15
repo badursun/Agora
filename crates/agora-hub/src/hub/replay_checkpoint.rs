@@ -15,6 +15,7 @@
 //!   log has. A log that was swapped or cut back under it is refused.
 //!
 //! Anything else is not an error: [`read`] says `None` and the caller replays (the older slot first).
+// `write` has no caller yet: the schedule that makes checkpoints is a later step of t-6820.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -24,7 +25,7 @@ use sha2::{Digest, Sha256};
 use super::task_history::History;
 use crate::projection::snap::{Reader, Snap};
 use crate::projection::View;
-use crate::store::{EventStore, StoreError};
+use crate::store::{EventStore, SqliteStore, StoreError};
 
 const MAGIC: &[u8] = b"agora-checkpoint\0";
 const FORMAT: u32 = 1;
@@ -181,6 +182,43 @@ pub(super) fn read(store: &impl EventStore, db: &Path) -> Result<Option<Restored
         }
     }
     Ok(best)
+}
+
+/// What a start has: the view, the task history and the position they reflect, and where they came from.
+pub(super) struct Opened {
+    pub(super) view: View,
+    pub(super) history: History,
+    pub(super) pos: u64,
+}
+
+/// The view a hub starts with: the newest usable checkpoint beside `store`'s database carried over the events after it, or the whole
+/// log when there is none (a store in memory, no file, a file that is not whole, from another build or of another log). A checkpoint
+/// that cannot be read is a line in the log and a full replay, never a refusal to start. One line says which it was.
+pub(super) fn open(store: &SqliteStore) -> Result<Opened, StoreError> {
+    let restored = match store.path() {
+        Some(db) => match read(store, &db) {
+            Ok(restored) => restored,
+            Err(e) => {
+                crate::log_line!("hub: replay checkpoint not read ({e}); replaying the whole log");
+                None
+            }
+        },
+        None => None,
+    };
+    let mut history = History::default();
+    let from = restored.as_ref().map(|r| r.pos);
+    let start = restored.map(|r| {
+        history = r.history;
+        (r.view, r.pos)
+    });
+    let (view, pos, read) = View::rebuild_from(store, start, |event| history.apply(event))?;
+    match from {
+        Some(at) => crate::log_line!(
+            "hub: started from the replay checkpoint at position {at} and {read} events after it (to {pos})"
+        ),
+        None => crate::log_line!("hub: replayed the whole log, {read} events (to {pos})"),
+    }
+    Ok(Opened { view, history, pos })
 }
 
 #[cfg(test)]
@@ -372,6 +410,207 @@ mod tests {
         assert!(history != History::default());
         write(&store, &dir.db(), &view, &history, 3, &plain).unwrap();
         assert!(read(&store, &dir.db()).unwrap().unwrap().history == history);
+    }
+
+    /// A log with a task-history record by the hub, a forged event and agent events, as events to append one by one.
+    fn mixed_log() -> Vec<(String, u64, Event)> {
+        use agora_protocol::v1::event::Body;
+        use agora_protocol::v1::{LegacyTaskRetired, TaskHistoryEntry, TaskHistoryRecorded};
+        let hub = crate::ca::RESERVED_HUB_ID;
+        let record = |seq: u64, task: &str| Event {
+            producer_id: hub.into(),
+            seq,
+            body: Some(Body::TaskHistoryRecorded(TaskHistoryRecorded {
+                project_id: "p".into(),
+                task_id: task.into(),
+                entry: Some(TaskHistoryEntry::default()),
+            })),
+            ..Default::default()
+        };
+        let forged = Event {
+            producer_id: "n1".into(),
+            seq: 3,
+            body: Some(Body::LegacyTaskRetired(LegacyTaskRetired {
+                project_id: "p".into(),
+                source_node_id: "n1".into(),
+                source_task_id: "t-1".into(),
+                shared_task_id: "t-2".into(),
+            })),
+            ..Default::default()
+        };
+        vec![
+            ("n1".into(), 1, ev("n1", 1, started("a"))),
+            (hub.into(), 1, record(1, "t-1")),
+            (
+                "n1".into(),
+                2,
+                ev("n1", 2, state("a", AgentState::Working, true)),
+            ),
+            (hub.into(), 2, record(2, "t-1")),
+            ("n1".into(), 3, forged),
+            (
+                "n1".into(),
+                4,
+                ev("n1", 4, state("a", AgentState::Idle, true)),
+            ),
+            (hub.into(), 3, record(3, "t-2")),
+            (
+                "n1".into(),
+                5,
+                ev("n1", 5, state("a", AgentState::Working, true)),
+            ),
+        ]
+    }
+
+    fn append_all(store: &SqliteStore, events: &[(String, u64, Event)]) {
+        for (producer, seq, e) in events {
+            let got = store.append(producer, *seq, 0, &e.encode_to_vec()).unwrap();
+            assert!(
+                matches!(got, crate::store::Append::Applied { .. }),
+                "{producer} {seq}: {got:?}"
+            );
+        }
+    }
+
+    /// The whole of ADR-0135's promise at start: a checkpoint taken after any number of events, with the rest appended, starts the hub
+    /// with the same view, task history and position as replaying everything (the log has a forged event in it).
+    #[test]
+    fn a_start_from_a_checkpoint_equals_a_start_from_the_whole_log() {
+        let events = mixed_log();
+        let whole_dir = Dir::new("open-whole");
+        let whole_store = SqliteStore::open(&whole_dir.db()).unwrap();
+        append_all(&whole_store, &events);
+        let whole = open(&whole_store).unwrap();
+        assert_eq!(whole.pos, events.len() as u64);
+        assert!(
+            whole.view.distrusted_until > 0,
+            "the forged event distrusts the view"
+        );
+        for cut in 1..=events.len() {
+            let dir = Dir::new(&format!("open-cut-{cut}"));
+            let store = SqliteStore::open(&dir.db()).unwrap();
+            append_all(&store, &events[..cut]);
+            let head = open(&store).unwrap();
+            assert!(write(
+                &store,
+                &dir.db(),
+                &head.view,
+                &head.history,
+                head.pos,
+                &plain
+            )
+            .unwrap());
+            append_all(&store, &events[cut..]);
+            let carried = open(&store).unwrap();
+            assert_eq!(carried.pos, whole.pos, "cut {cut}");
+            assert!(carried.view == whole.view, "view differs at cut {cut}");
+            assert!(
+                carried.history == whole.history,
+                "history differs at cut {cut}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_start_with_a_bad_checkpoint_replays_the_whole_log_or_uses_the_older_one() {
+        let events = mixed_log();
+        let dir = Dir::new("open-bad");
+        let db = dir.db();
+        let store = SqliteStore::open(&db).unwrap();
+        append_all(&store, &events[..3]);
+        let a = open(&store).unwrap();
+        write(&store, &db, &a.view, &a.history, a.pos, &plain).unwrap();
+        append_all(&store, &events[3..6]);
+        let b = open(&store).unwrap();
+        write(&store, &db, &b.view, &b.history, b.pos, &plain).unwrap();
+        append_all(&store, &events[6..]);
+        std::fs::remove_file(slot_path(&db, SLOTS[0])).unwrap();
+        std::fs::remove_file(slot_path(&db, SLOTS[1])).unwrap();
+        let whole = open(&store).unwrap();
+        // Both slots back, the newest damaged: the start uses the older and still ends equal.
+        write(&store, &db, &a.view, &a.history, a.pos, &plain).unwrap();
+        write(&store, &db, &b.view, &b.history, b.pos, &plain).unwrap();
+        let newest = SLOTS
+            .iter()
+            .find(|s| slot_pos(&store, &db, s) == Some(b.pos))
+            .unwrap();
+        std::fs::write(slot_path(&db, newest), b"damaged").unwrap();
+        assert_eq!(read(&store, &db).unwrap().unwrap().pos, a.pos);
+        let started = open(&store).unwrap();
+        assert!(started.view == whole.view && started.history == whole.history);
+        assert_eq!(started.pos, whole.pos);
+        // Both damaged: the whole log.
+        for slot in SLOTS {
+            std::fs::write(slot_path(&db, slot), b"damaged").unwrap();
+        }
+        let replayed = open(&store).unwrap();
+        assert!(replayed.view == whole.view && replayed.history == whole.history);
+        // A store in memory has no file and no checkpoint.
+        let memory = SqliteStore::open_in_memory().unwrap();
+        append_all(&memory, &events);
+        assert!(open(&memory).unwrap().view == whole.view);
+    }
+
+    /// On a copy of a real log (`AGORA_MEASURE_DB`, never the live file): a start from a checkpoint taken `back` events before the end
+    /// equals a start from the whole log, and how long each takes. Run alone, in a quiet window.
+    #[test]
+    #[ignore]
+    fn zz_real_log_start_from_a_checkpoint_equals_the_whole_log() {
+        let src = std::path::PathBuf::from(std::env::var("AGORA_MEASURE_DB").unwrap());
+        let dir = Dir::new("real");
+        let full = dir.db();
+        let head = dir.0.join("head").join("hub.db");
+        std::fs::create_dir_all(head.parent().unwrap()).unwrap();
+        for target in [&full, &head] {
+            for ext in ["", "-wal", "-shm"] {
+                let from = PathBuf::from(format!("{}{ext}", src.display()));
+                if from.exists() {
+                    std::fs::copy(&from, PathBuf::from(format!("{}{ext}", target.display())))
+                        .unwrap();
+                }
+            }
+        }
+        let full_store = SqliteStore::open(&full).unwrap();
+        let t = std::time::Instant::now();
+        let whole = open(&full_store).unwrap();
+        println!(
+            "MEASURE whole log: {} ms, {} events",
+            t.elapsed().as_millis(),
+            whole.pos
+        );
+        let head_store = SqliteStore::open(&head).unwrap();
+        for back in [1_000u64, 50_000, whole.pos / 2] {
+            let at = whole.pos - back;
+            head_store
+                .lock()
+                .unwrap()
+                .execute(
+                    "DELETE FROM events WHERE pos > ?1",
+                    [i64::try_from(at).unwrap()],
+                )
+                .unwrap();
+            let cut = open(&head_store).unwrap();
+            assert_eq!(cut.pos, at);
+            // The checkpoint of the head, kept beside the full log (the events up to `at` are the same); the earlier cut's is removed,
+            // or the newest would win.
+            for slot in SLOTS {
+                let _ = std::fs::remove_file(slot_path(&full, slot));
+            }
+            assert!(write(&full_store, &full, &cut.view, &cut.history, cut.pos, &plain).unwrap());
+            let t = std::time::Instant::now();
+            let carried = open(&full_store).unwrap();
+            println!(
+                "MEASURE from a checkpoint {back} events back: {} ms",
+                t.elapsed().as_millis()
+            );
+            assert_eq!(carried.pos, whole.pos);
+            assert!(carried.view == whole.view, "view differs, {back} back");
+            assert!(
+                carried.history == whole.history,
+                "history differs, {back} back"
+            );
+        }
+        println!("MEASURE equal at every cut");
     }
 
     /// The layout guard: a checkpoint is read only by the build that wrote it (the build string), but main builds between two releases
