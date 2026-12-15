@@ -106,6 +106,8 @@ export interface AgentTileModel {
 // ADR-0060: what to do with an interrupted agent: continue its conversation, start a new one in its folder, or stop its process that
 // outlived the restart.
 export type ResumeAction = 'resume' | 'again' | 'stop';
+/** A stopped agent that Resume brings back in its own conversation now: interrupted, its session known, its old process gone. */
+export const resumableNow = (a: AgentTileModel): boolean => !!a.closed && !!a.interrupted?.resumable && !a.interrupted.stillRunning;
 
 // ADR-0057: each helper right after the agent that started it, with how deep it sits. A helper whose parent is not in `list` stays in
 // its place at depth 0.

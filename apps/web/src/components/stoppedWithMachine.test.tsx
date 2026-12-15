@@ -55,6 +55,23 @@ describe('an agent stopped with its machine', () => {
     expect((host.querySelector('[data-last-seen]') as HTMLElement).className).toContain('max-w-[45%]');
   });
 
+  // Fork, 2026-12-15: two or more stopped agents that can go on are resumed with one click; one that cannot (its old process still runs)
+  // is left out, and a single one keeps only its own Resume.
+  it('offers Resume all for two or more, and hands over only those that can go on', () => {
+    const second = { ...stopped, id: 'white/agent-4', name: 'shell · sky' };
+    const old = { ...stopped, id: 'white/agent-5', name: 'shell · sand', interrupted: { resumable: true, stillRunning: true } };
+    let got: string[] = [];
+    const render = (fleet: AgentTileModel[]) => act(() => root.render(<Explorer by="machine" onBy={noop} spread={new Map()} fleet={fleet} machines={machines} open={[]} current=""
+      projects={[]} project="" onProject={noop} onToggle={noop} onCollapse={noop} onDismiss={noop} onResume={noop} onResumeAll={(list) => { got = list.map((a) => a.id); }} />));
+    render([stopped, old]);
+    expect(host.querySelector('[data-resume-all]')).toBeNull();
+    render([stopped, second, old]);
+    const all = host.querySelector<HTMLButtonElement>('[data-resume-all]')!;
+    expect(all.textContent).toBe('Resume all (2)');
+    act(() => all.click());
+    expect(got).toEqual(['white/agent-2', 'white/agent-4', 'white/agent-5']);
+  });
+
   it('is not called Finished in its pane, while one that ended is', () => {
     act(() => root.render(<ClosedSummary agent={stopped} now={Date.now()} onDismiss={noop} onResume={noop} />));
     expect(host.querySelector('h2')?.nextElementSibling?.textContent).toBe('Stopped with its machine');

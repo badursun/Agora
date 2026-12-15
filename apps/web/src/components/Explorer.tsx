@@ -7,7 +7,7 @@ import { NoAskBadge } from './NoAskBadge';
 import { LimitChip } from './Quota';
 import { forgetReasonKey } from '../net/forget';
 import { resumeReasonKey } from '../net/directory';
-import { agentKind, endedWithError, helperTree, machineKey, sharesName, type AgentTileModel, type ResumeAction } from '../model';
+import { agentKind, endedWithError, helperTree, machineKey, resumableNow, sharesName, type AgentTileModel, type ResumeAction } from '../model';
 import { kindWords, visible, type MachineModel } from '../net/view';
 import { ago, agoShort } from '../net/time';
 import { Icon } from './Icon';
@@ -98,7 +98,7 @@ const agentId = (agent: AgentTileModel) => agent.id;
 type CardPlace = 'waiting' | 'list';
 
 // The left panel: machine → folder → agent, like a file explorer. Opening an agent puts it in a tab.
-export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, current, projects, project, onProject, onToggle, onStart, onCollapse, onDismiss, everyone, forgetError, onResume, resuming, resumeError, watching, embedded, stale }: {
+export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, current, projects, project, onProject, onToggle, onStart, onCollapse, onDismiss, everyone, forgetError, onResume, onResumeAll, resuming, resumeError, watching, embedded, stale }: {
   /** t-5483: the window's link is not live, so an agent's state is as last known: its row says the state alone, with no age. */
   stale?: boolean;
   // How the list is grouped (one choice with the fleet console) and where each project is open (net/fleet.ts `projectSpread`).
@@ -121,6 +121,8 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
   forgetError?: string;
   // ADR-0060: agents that were running when their machine stopped are listed under it with Resume (or Start again).
   onResume?: (agent: AgentTileModel, action: ResumeAction) => void;
+  /** A project's stopped agents that can go on in their own conversation, all resumed with one click. */
+  onResumeAll?: (agents: AgentTileModel[]) => void;
   resuming?: string;
   resumeError?: { id: string; code: string };
   // ADR-0106: a viewer's window watches: no Start button, and the empty list does not ask them to start one.
@@ -234,6 +236,15 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
   const runningIn = (key: string) => fleet.filter((a) => !a.closed && projectKeyOf(a) === key).length;
   const removal = useProjectRemoval(runningIn);
   const askRemove = removal.ask;
+  // A project's Stopped heading; with two or more that can go on in their own conversation, "Resume all" beside it (fork, 2026-12-15).
+  const stoppedHeading = (stopped: AgentTileModel[]) => {
+    const can = stopped.filter(resumableNow).length;
+    return <div className="flex items-center gap-1 px-2 pt-1.5 pb-0.5 text-xs text-muted">
+      <span className="min-w-0 flex-1 truncate" title={`${t('interrupted-section')}\n${t('interrupted-hint')}`}>{t('interrupted-section-short')}</span>
+      {onResumeAll && can > 1 && <button type="button" className="ide-chip flex-none hover:text-ink" disabled={!!resuming} data-resume-all
+        onClick={() => onResumeAll(stopped)} title={t('action-resume-all-hint')}>{t('action-resume-all', { count: can })}</button>}
+    </div>;
+  };
   const now = Date.now();
   // ADR-0060: an agent its machine's restart interrupted, with Resume or Start again; shown in every grouping.
   const stoppedRow = (a: AgentTileModel) => <li key={a.id}>
@@ -373,7 +384,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
         {live.length === 0 && stopped.length === 0 && !starter?.pending.has(row.key) && <p className="m-0 px-2 py-1 text-xs text-muted" data-project-empty>{t('sidebar-no-agents')}</p>}
         <ExplorerRows {...rowWindow} items={live} idOf={agentId} renderRow={a => agentRow(a, 0)} />
         {stopped.length > 0 && <div role="group" aria-label={t('interrupted-section')}>
-          <div className="px-2 pt-1.5 pb-0.5 text-xs text-muted" title={`${t('interrupted-section')}\n${t('interrupted-hint')}`}>{t('interrupted-section-short')}</div>
+          {stoppedHeading(stopped)}
           <ExplorerRows {...rowWindow} items={stopped} idOf={agentId} renderRow={stoppedRow} />
         </div>}
       </div>}
@@ -481,7 +492,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
               renderRow={({ agent: a, depth }) => agentRow(a, depth)} />
           </div>)}
           {stopped.length > 0 && <div role="group" aria-label={t('interrupted-section')}>
-            <div className="px-2 pt-1.5 pb-0.5 text-xs text-muted" title={`${t('interrupted-section')}\n${t('interrupted-hint')}`}>{t('interrupted-section-short')}</div>
+            {stoppedHeading(stopped)}
             <ExplorerRows {...rowWindow} items={stopped} idOf={agentId} renderRow={stoppedRow} />
           </div>}
           </div>}
