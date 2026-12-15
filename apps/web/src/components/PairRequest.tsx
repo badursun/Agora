@@ -13,7 +13,7 @@ export type PairAnswer = 'ok' | 'taken' | 'failed' | 'trust-failed';
 // ADR-0065 decision 3a: a machine that wants to join, or a browser on another machine that wants to sign in, waits for the owner's
 // answer in a window they are already signed in to. The card names who asks and from where, and shows the number the other screen
 // shows: the number is what ties this card to the machine or browser in front of the person, so they approve only when both match.
-// Approving takes two presses ("Numbers match…", then "Yes, the numbers match"), so a reflex click never lets a machine in. A deny, or a mismatch
+// Approving takes two presses ("Numbers match…", then "Yes, they match"), so a reflex click never lets a machine in. A deny, or a mismatch
 // on the other side, ends that request; asking again starts a new one with a new number. Nothing here is stored: the number lives in this
 // component's props and nowhere else.
 export function PairRequest(props: {
@@ -57,9 +57,9 @@ function PairRequestInner({ request, onAnswer, trust, inline, wide, offline, now
 }) {
   const [state, act] = useReducer(pairCardReducer, initialPairCard);
   const [ticked, setTicked] = useState(() => Date.now());
-  // A5.2: the browser's device code, computed here from its key (never taken from the hub), and the choice to trust it, ticked to start.
+  // A5.2: the browser's device code, computed here from its key (never taken from the hub), and the choice to trust it, unticked to start (the owner ticks it only after comparing the fingerprint).
   const [print, setPrint] = useState<string | undefined>();
-  const [alsoTrust, setAlsoTrust] = useState(true);
+  const [alsoTrust, setAlsoTrust] = useState(false);
   const key = request.device?.publicKey;
   useEffect(() => {
     let stop = false;

@@ -13,11 +13,11 @@ describe('pairing (ADR-0065)', () => {
   beforeEach(() => setLanguage('en'));
 
   it('shows the number in two halves, the way the other screen does', () => {
-    expect(formatPairNumber('482193')).toBe('482-193');
-    expect(formatPairNumber('004017')).toBe('004-017');
+    expect(formatPairNumber('482193')).toBe('482 193');
+    expect(formatPairNumber('004017')).toBe('004 017');
     // Anything that is not six digits is shown as sent, never padded or cut.
     expect(formatPairNumber('48219')).toBe('48219');
-    expect(formatPairNumber('482-193')).toBe('482-193');
+    expect(formatPairNumber('482 193')).toBe('482 193');
   });
 
   it('has one fixed title and gives the name, the system and the address a row each, leaving out a system it does not know', () => {
@@ -103,7 +103,7 @@ describe('allow and trust in one press (ADR-0067 Amendment A, A5.2)', () => {
   beforeEach(() => setLanguage('en'));
   const withKey = { ...browser, device: { deviceId: 'web-3fa9c1', name: 'Chrome · macOS', publicKey: new Uint8Array(65).fill(4) } };
 
-  it('offers "Also trust it", ticked, only to a window that can sign it and only for a card with a device', async () => {
+  it('offers "Also trust it", unticked until the owner ticks it, only to a window that can sign it and only for a card with a device', async () => {
     const { PairCardView } = await import('./PairRequest');
     const { initialPairCard } = await import('./pairChoice');
     const view = (props: object) => renderToStaticMarkup(<PairCardView request={withKey} state={initialPairCard} now={0} onApprove={() => {}} onBack={() => {}} onSend={() => {}} onReplace={() => {}} {...props} />);
@@ -120,7 +120,7 @@ describe('allow and trust in one press (ADR-0067 Amendment A, A5.2)', () => {
 
   it('shows the same fingerprint on the browser that waits, beside its number', () => {
     const html = renderToStaticMarkup(<SignInWaiting approval={{ number: '731004', fingerprint: '0123-4567-89ab-cdef-0123-4567', state: 'waiting' }} onAskAgain={() => {}} onUseCode={() => {}} />);
-    expect(html).toContain('731-004');
+    expect(html).toContain('731 004');
     expect(html).toContain('0123-4567-89ab-cdef-0123-4567');
     expect(renderToStaticMarkup(<SignInWaiting approval={{ number: '731004', state: 'waiting' }} onAskAgain={() => {}} onUseCode={() => {}} />)).not.toContain('signin-wait__print');
   });
@@ -132,7 +132,7 @@ describe('signing in by approval (ADR-0065 decision 6)', () => {
   it('shows the number while it waits, and a code is one click away', () => {
     const html = renderToStaticMarkup(<SignInWaiting approval={{ number: '731004', state: 'waiting' }} onAskAgain={() => {}} onUseCode={() => {}} />);
     expect(html).toContain('Waiting for the owner to approve this browser…');
-    expect(html).toContain('731-004');
+    expect(html).toContain('731 004');
     expect(html).toContain('Use a code instead');
     // Nothing to ask again for while the request is still open.
     expect(html).not.toContain('Ask again');
@@ -144,7 +144,7 @@ describe('signing in by approval (ADR-0065 decision 6)', () => {
     expect(denied).toContain('The owner did not approve this browser.');
     expect(denied).toContain('Ask again');
     // The old number is gone: asking again is a new request with a new number.
-    expect(denied).not.toContain('731-004');
+    expect(denied).not.toContain('731 004');
     const expired = renderToStaticMarkup(<SignInWaiting approval={{ number: '731004', state: 'expired' }} onAskAgain={() => {}} onUseCode={() => {}} />);
     expect(expired).toContain('Nobody approved this browser in time.');
   });
@@ -154,7 +154,7 @@ describe('signing in by approval (ADR-0065 decision 6)', () => {
     expect(byCode).toContain('agora hub login');
     expect(byCode).not.toContain('Waiting for the owner');
     const waiting = renderToStaticMarkup(<SignInPage onSubmit={() => {}} approval={{ number: '731004', state: 'waiting' }} />);
-    expect(waiting).toContain('731-004');
+    expect(waiting).toContain('731 004');
     expect(waiting).not.toContain('<form');
     // A passkey still works while it waits.
     expect(renderToStaticMarkup(<SignInPage onSubmit={() => {}} onPasskey={() => {}} approval={{ number: '731004', state: 'waiting' }} />)).toContain('Use a passkey');

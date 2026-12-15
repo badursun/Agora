@@ -72,8 +72,8 @@ describe('the card an owner answers (ADR-0065)', () => {
     s = pairCardReducer(s, { type: 'approve' });
     expect(s.step).toBe('confirm');
     const asking = view(s);
-    expect(asking).toContain('Do the two numbers match exactly?');
-    expect(asking).toContain('Yes, the numbers match');
+    expect(asking).toContain('Do the numbers and fingerprints match exactly?');
+    expect(asking).toContain('Yes, they match');
     expect(asking).toContain('Go back');
     // A press of Approve does not exist on that screen: the only way on is the explicit yes.
     expect(asking).not.toContain('>Numbers match…<');
@@ -116,7 +116,7 @@ describe('the card an owner answers (ADR-0065)', () => {
   it('speaks Turkish', () => {
     setLanguage('tr');
     const html = view({ step: 'confirm' });
-    expect(html).toContain('İki numara tamamen aynı mı?');
+    expect(html).toContain('Numaralar ve parmak izleri tamamen aynı mı?');
     expect(view()).toContain('Yeni makinedeki numarayla karşılaştırın.');
     expect(view({}, { offline: true })).toContain('Şu anda bağlı değil.');
     setLanguage('en');

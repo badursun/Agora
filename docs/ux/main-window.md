@@ -315,7 +315,7 @@ moves by itself (the old diagram with animated links is gone):
   here only if the two numbers match. Only the owner sees the add control.
 - **A request to join** (ADR-0065), when there is one, comes next as a request card in the "needs you" tint: who asks (name, system and
   address, each on a row of its own, so a chosen name cannot pass for an address), the number in two groups of three in the 28 px display
-  size, then **Deny** and **Numbers match…**. The second press, **Yes, the numbers match**, works only after the question has been up for
+  size, then **Deny** and **Numbers match…**. The second press, **Yes, they match**, works only after the question has been up for
   half a second, as everywhere else. On this page the request is shown in place, so it does not also float over the window.
 - **Your Agora:** a strip with four counts: machines online ("2 of 3"), agents running, how many need you (amber only above zero) and the
   memory Agora uses on all the machines.

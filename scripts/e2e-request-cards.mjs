@@ -203,7 +203,7 @@ try {
         theme + ': duplicate pair attention and address cards stay hidden');
       await screenshot(page, 'queue-join', theme);
       await joinCard.getByRole('button', { name: 'Numbers match…', exact: true }).click();
-      await joinCard.getByRole('button', { name: 'Yes, the numbers match', exact: true }).click();
+      await joinCard.getByRole('button', { name: 'Yes, they match', exact: true }).click();
       const approval = await approvalCard(page, `${theme}/approval`);
       await waiting(approval, 1);
       await screenshot(page, 'queue-approval', theme);

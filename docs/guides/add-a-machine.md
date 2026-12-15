@@ -71,7 +71,7 @@ On your Agora's machine the same number appears:
 
 - **In the window**, choose **Review** on the request notification or **Review and decide** in **My machines**. The full card
   shows the new machine's name, system, address and **Number**. If the numbers on the two screens match, choose **Numbers match…**,
-  then **Yes, the numbers match**. If they differ, choose **Deny**.
+  then **Yes, they match**. If they differ, choose **Deny**.
 - **In the terminal:** `New machine "laptop" (linux, 192.168.2.50) wants to join. Number 417-252.` and
   `Is it the same number on that machine? Approve it? [y/N]`. Type `y` and Enter only if the numbers are the same. An answer typed
   the moment the question appears is not taken (`That key came too soon after the question to be an answer.`): look at both numbers,

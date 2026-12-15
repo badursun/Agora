@@ -25,9 +25,9 @@ export interface SignInApprovalModel {
   state: 'waiting' | 'denied' | 'expired';
 }
 
-/** The 6-digit number as `482-193`, read in two halves the way the other screen shows it; anything else as given. */
+/** The 6-digit number as `482 193`, read in two halves the way the other screen shows it; anything else as given. */
 export function formatPairNumber(n: string): string {
-  return /^\d{6}$/.test(n) ? `${n.slice(0, 3)}-${n.slice(3)}` : n;
+  return /^\d{6}$/.test(n) ? `${n.slice(0, 3)} ${n.slice(3)}` : n;
 }
 
 /** A machine's system as a person reads it (`Windows`); a system this build has no words for is shown as reported. */

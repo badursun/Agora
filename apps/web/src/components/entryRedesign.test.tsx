@@ -314,7 +314,7 @@ describe('sign-in card', () => {
   it('while it waits: the number to compare, no form, a code one click away, the passkey still there', () => {
     const onPasskey = vi.fn();
     render(<SignInCard onSubmit={() => {}} onPasskey={onPasskey} approval={{ number: '731004', state: 'waiting' }} />);
-    expect($('.signin-wait__digits').textContent).toBe('731-004');
+    expect($('.signin-wait__digits').textContent).toBe('731 004');
     expect($('.signin-wait').getAttribute('aria-live')).toBe('polite');
     expect($('form')).toBeNull();
     expect(button(t('signin-ask-again'))).toBeUndefined();
@@ -329,7 +329,7 @@ describe('sign-in card', () => {
     render(<SignInCard onSubmit={() => {}} approval={{ number: '731004', state: 'denied' }} onAskAgain={onAskAgain} />);
     expect($('[role="alert"]').className).toContain('kit-tone-danger');
     expect($('[role="alert"]').textContent).toBe(t('signin-denied'));
-    expect(document.body.textContent).not.toContain('731-004');
+    expect(document.body.textContent).not.toContain('731 004');
     expect(button(t('signin-ask-again')).dataset.variant).toBe('primary');
     act(() => button(t('signin-ask-again')).click());
     expect(onAskAgain).toHaveBeenCalledTimes(1);

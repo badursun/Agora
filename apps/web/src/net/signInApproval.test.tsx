@@ -51,7 +51,7 @@ describe('the sign-in screen asks the owner', () => {
     await act(async () => { root.render(<Screen />); });
     await flush();
     await press('Ask the owner to approve this browser');
-    expect(host.textContent).toContain('731-004');
+    expect(host.textContent).toContain('731 004');
     expect(host.textContent).toContain('Waiting for the owner to approve this browser…');
     expect(host.textContent).not.toContain(created.pollToken);
     answers.push(new Response(JSON.stringify({ pending: true, expiresMs: 1 })), new Response(JSON.stringify({ pending: false, outcome: 'approved' }), { headers: { 'x-agora-session': 'SESSIONTOKEN' } }));
@@ -80,7 +80,7 @@ describe('the sign-in screen asks the owner', () => {
     expect(host.textContent).toContain('The owner did not approve this browser.');
     expect(signedIn).toBe(0);
     await press('Ask again');
-    expect(host.textContent).toContain('731-004');
+    expect(host.textContent).toContain('731 004');
     expect(calls.filter((c) => c.url === '/api/pair/browser' && c.method === 'POST')).toHaveLength(2);
   });
 
@@ -92,7 +92,7 @@ describe('the sign-in screen asks the owner', () => {
     expect(host.textContent).toContain('Too many requests are waiting.');
     expect(host.textContent).not.toContain('Waiting for the owner');
     await press('Ask the owner to approve this browser');
-    expect(host.textContent).toContain('731-004');
+    expect(host.textContent).toContain('731 004');
     act(() => root.unmount());
     const del = calls.find((c) => c.method === 'DELETE');
     expect(del?.poll).toBe(created.pollToken);

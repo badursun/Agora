@@ -42,21 +42,21 @@ describe('the two presses of Approve', () => {
     click(button(APPROVE));
     await wait(0);
     expect(answers).toEqual([]);
-    expect(host.textContent).toContain('Do the two numbers match exactly?');
+    expect(host.textContent).toContain('Do the numbers and fingerprints match exactly?');
   });
 
   it('the yes does nothing before the question has been up for half a second, and sends exactly one approval after', async () => {
     const { answers } = show();
     click(button(APPROVE));
     // A click right away (a double-click on Approve) hits a disabled button and is ignored.
-    expect(button('Yes, the numbers match').disabled).toBe(true);
-    click(button('Yes, the numbers match'));
+    expect(button('Yes, they match').disabled).toBe(true);
+    click(button('Yes, they match'));
     await wait(MIN_THINK_MS - 50);
-    click(button('Yes, the numbers match'));
+    click(button('Yes, they match'));
     expect(answers).toEqual([]);
     await wait(100);
-    expect(button('Yes, the numbers match').disabled).toBe(false);
-    click(button('Yes, the numbers match'));
+    expect(button('Yes, they match').disabled).toBe(false);
+    click(button('Yes, they match'));
     await wait(0);
     expect(answers).toEqual([[true, false]]);
     // A second click on the same answer sends nothing more.
@@ -81,7 +81,7 @@ describe('the two presses of Approve', () => {
     // The link goes down while the question is up.
     show({ offline: true });
     await wait(0);
-    const yes = [...host.querySelectorAll('button')].find((x) => x.textContent === 'Yes, the numbers match') as HTMLButtonElement | undefined;
+    const yes = [...host.querySelectorAll('button')].find((x) => x.textContent === 'Yes, they match') as HTMLButtonElement | undefined;
     if (yes) { expect(yes.disabled).toBe(true); click(yes); }
     expect(answers).toEqual([]);
     expect(host.textContent).toContain('Not connected right now.');
@@ -92,19 +92,19 @@ describe('the two presses of Approve', () => {
     // Not taken: there is no checkbox, and replace is false.
     let r = show();
     expect(host.querySelector('input[type=checkbox]')).toBeNull();
-    click(button(APPROVE)); await wait(MIN_THINK_MS + 10); click(button('Yes, the numbers match')); await wait(0);
+    click(button(APPROVE)); await wait(MIN_THINK_MS + 10); click(button('Yes, they match')); await wait(0);
     expect(r.answers).toEqual([[true, false]]);
     // Taken, not ticked: false. Taken and ticked: true.
     act(() => root.unmount()); root = createRoot(host);
     r = show({ nameTaken: true });
     const box = host.querySelector('input[type=checkbox]') as HTMLInputElement;
     expect(box.checked).toBe(false);
-    click(button(APPROVE)); await wait(MIN_THINK_MS + 10); click(button('Yes, the numbers match')); await wait(0);
+    click(button(APPROVE)); await wait(MIN_THINK_MS + 10); click(button('Yes, they match')); await wait(0);
     expect(r.answers).toEqual([[true, false]]);
     act(() => root.unmount()); root = createRoot(host);
     r = show({ nameTaken: true });
     click(host.querySelector('input[type=checkbox]') as HTMLElement);
-    click(button(APPROVE)); await wait(MIN_THINK_MS + 10); click(button('Yes, the numbers match')); await wait(0);
+    click(button(APPROVE)); await wait(MIN_THINK_MS + 10); click(button('Yes, they match')); await wait(0);
     expect(r.answers).toEqual([[true, true]]);
   });
 
@@ -112,7 +112,7 @@ describe('the two presses of Approve', () => {
     show({ nameTaken: true });
     click(button(APPROVE));
     click(host.querySelector('input[type=checkbox]') as HTMLElement);
-    expect(host.textContent).not.toContain('Do the two numbers match exactly?');
+    expect(host.textContent).not.toContain('Do the numbers and fingerprints match exactly?');
     expect(button(APPROVE)).toBeTruthy();
   });
 });
