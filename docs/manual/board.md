@@ -107,6 +107,10 @@ The terminal client's board also names the project's flow in force under the tit
 checks run this hour against the budget the owner set. It names a limit only where the window was told it (the owner's window), and a
 use only where the board's writer said it.
 
+The owner can stop a flow from the terminal client's board, with the same `FlowStop` the window sends. On a board that has a flow in
+force, `x` stops the flow's run of the selected card and `X` stops the whole flow. Each asks first, and only a fresh `y` stops it; a
+card whose run has ended has nothing to stop. Members and viewers do not get the keys.
+
 Where a shared task has a recorded assignment, the card uses the machine, workspace and branch captured when it
 was assigned. **Conversation** opens the saved conversation read-only, **Files** opens the recorded workspace, and
 **History** opens Git history starting at the recorded commit, where those facts are available and the machine can

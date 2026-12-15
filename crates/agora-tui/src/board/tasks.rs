@@ -16,6 +16,8 @@ pub struct Actions {
     pub create: bool,
     pub read: bool,
     pub take_back: bool,
+    /// ADR-0169 decision 7: the owner stops the flow in force, or one task's run of it.
+    pub stop_flow: bool,
 }
 
 impl Actions {
@@ -25,6 +27,7 @@ impl Actions {
             create: owner && edits,
             read: !local && history && matches!(role, PersonRole::Owner | PersonRole::Member),
             take_back: owner && history,
+            stop_flow: role == PersonRole::Owner,
         }
     }
 
@@ -472,17 +475,24 @@ mod tests {
         let member = Actions::from_hub(PersonRole::Member, false, true, true);
         assert!(member.read && !member.create);
         assert!(member.take_back("p", "t-2", 73).is_none());
+        // A machine's own board has none of the shared board's task actions; stopping a flow is the owner's on either board (a
+        // `FlowStop` goes to the board's writer) and nobody else's.
+        let only_stop = Actions {
+            stop_flow: true,
+            ..Actions::default()
+        };
         assert_eq!(
             Actions::from_hub(PersonRole::Owner, true, true, true),
-            Actions::default()
+            only_stop
         );
         assert_eq!(
             Actions::from_hub(PersonRole::Viewer, false, true, true),
             Actions::default()
         );
+        assert!(!member.stop_flow);
         assert_eq!(
             Actions::from_hub(PersonRole::Owner, false, false, false),
-            Actions::default()
+            only_stop
         );
         let owner = Actions::from_hub(PersonRole::Owner, false, true, true);
         assert!(owner.take_back("p", "t-2", 0).is_none());

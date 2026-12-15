@@ -707,8 +707,94 @@ pub(super) fn board_view(
                 }
                 None => notice = say.text(key!("tui-board-handoff-none"), &[]),
             },
+            // ADR-0169 decision 7: the owner stops the flow's run of this task (x) or the whole flow (X).
+            Wake::Key(action @ (b'x' | b'X')) if b.task_actions.stop_flow => {
+                let card = cards.get(at).map(|(_, card)| *card);
+                notice = stop_flow(say, session, ask, &b, card, action == b'X');
+                let _ = ask.c.window.invalidate();
+            }
             Wake::Gone | Wake::Key(b'q' | 0x1b | 3) => return String::new(),
             Wake::Key(_) | Wake::Redraw => {}
+        }
+    }
+}
+
+/// ADR-0169 decision 7: stops one task's flow run (`whole` false) or the flow in force, after a question only a fresh `y` answers.
+/// Sends `FlowStop` the way the window does, to the board's writer: the machine of a local board, the hub for a shared one. Answers
+/// what happened, or nothing when the owner went back.
+fn stop_flow(
+    say: &Say,
+    session: &mut Session,
+    ask: &mut Over<'_>,
+    b: &agora_tui::board::Board,
+    card: Option<&agora_tui::board::Card>,
+    whole: bool,
+) -> String {
+    use agora_tui::board;
+    let Some(flow) = &b.flow_stop else {
+        return say.text(key!("tui-board-flow-none"), &[]);
+    };
+    let (sha, task, lines) = if whole {
+        (
+            flow.sha256.clone(),
+            "",
+            [
+                say.text(
+                    key!("tui-board-flow-stop-all-title"),
+                    &[("name", Arg::Str(flow.name.clone()))],
+                ),
+                String::new(),
+                say.text(key!("tui-board-flow-stop-all-body"), &[]),
+            ],
+        )
+    } else {
+        let Some(card) = card else {
+            return say.text(key!("tui-board-flow-no-run"), &[]);
+        };
+        let Some(run) = board::stoppable_run(card) else {
+            return say.text(key!("tui-board-flow-no-run"), &[]);
+        };
+        (
+            run.flow_sha256.clone(),
+            card.task_id.as_str(),
+            [
+                say.text(
+                    key!("tui-board-flow-stop-run-title"),
+                    &[("title", Arg::Str(card.title.clone()))],
+                ),
+                String::new(),
+                say.text(
+                    key!("tui-board-flow-stop-run-body"),
+                    &[("name", Arg::Str(flow.name.clone()))],
+                ),
+            ],
+        )
+    };
+    let mut lines = lines.to_vec();
+    lines.push(String::new());
+    lines.push(say.text(key!("tui-board-flow-stop-confirm-keys"), &[]));
+    if ask.answer(&lines, Duration::from_secs(60)) != Some(b'y') {
+        return String::new();
+    }
+    let writer = b.writer.as_deref().unwrap_or_default();
+    match session.command_info(
+        writer,
+        board::flow_stop(&b.project_id, &sha, task),
+        Duration::from_secs(15),
+    ) {
+        Ok(_) => {
+            ask.c.stale = true;
+            say.text(
+                if whole {
+                    key!("tui-board-flow-stopped-all")
+                } else {
+                    key!("tui-board-flow-stopped-run")
+                },
+                &[],
+            )
+        }
+        Err(e) => {
+            board::review_refusal_text(&e, &|id: &str, args: &[(&str, Arg)]| say.text(id, args))
         }
     }
 }

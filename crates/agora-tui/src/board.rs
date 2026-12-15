@@ -275,6 +275,15 @@ pub struct Board {
     held_total: usize,
     /// ADR-0169 decision 7: the flow in force on this board and what is left of its budget, as one plain line; `None` when none is.
     pub flow: Option<String>,
+    /// ADR-0169 decision 7: the flow the owner can stop on this board (enabled or paused on its budget): its name and hash.
+    pub flow_stop: Option<FlowStopTarget>,
+}
+
+/// The flow in force on a board as `FlowStop` names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowStopTarget {
+    pub name: String,
+    pub sha256: Vec<u8>,
 }
 
 impl Board {
@@ -812,7 +821,53 @@ pub fn board_for_writer(
         held,
         held_total,
         flow: flow_line(s, project_id, writer, t),
+        flow_stop: flow_stop_target(s, project_id, writer),
     }
+}
+
+/// The flow in force on the board of `project_id` written by `writer` (`None`: the hub's shared board).
+fn flow_in_force<'a>(
+    s: &'a Snapshot,
+    project_id: &str,
+    writer: Option<&str>,
+) -> Option<&'a agora_protocol::v1::FlowInForce> {
+    s.flows.iter().find(|f| {
+        f.local_board_node_id == writer.unwrap_or_default()
+            && f.change
+                .as_ref()
+                .is_some_and(|c| agora_core::same_project(&c.project_id, project_id))
+    })
+}
+
+/// What the owner's stop key stops: the flow in force while it is running or paused on its budget; nothing once it ended.
+fn flow_stop_target(
+    s: &Snapshot,
+    project_id: &str,
+    writer: Option<&str>,
+) -> Option<FlowStopTarget> {
+    use agora_protocol::v1::FlowState;
+    let change = flow_in_force(s, project_id, writer)?.change.as_ref()?;
+    matches!(change.state(), FlowState::Enabled | FlowState::BudgetSpent).then(|| FlowStopTarget {
+        name: one_line(&change.name, NAME_MAX),
+        sha256: change.flow_sha256.clone(),
+    })
+}
+
+/// The run on `card` the owner's stop key can stop: one still going (running, waiting or paused), not one that ended.
+pub fn stoppable_run(card: &Card) -> Option<&agora_protocol::v1::TaskFlowRun> {
+    use agora_protocol::v1::TaskFlowRunState as S;
+    card.flow_run
+        .as_ref()
+        .filter(|r| matches!(r.state(), S::Running | S::Waiting | S::Paused))
+}
+
+/// ADR-0169 decision 7: `FlowStop` of the flow in force (`task_id` empty), or of one task's run. Not signed: a stop only narrows.
+pub fn flow_stop(project_id: &str, sha256: &[u8], task_id: &str) -> Command {
+    Command::FlowStop(agora_protocol::v1::FlowStop {
+        project_id: project_id.to_string(),
+        flow_sha256: sha256.to_vec(),
+        task_id: task_id.to_string(),
+    })
 }
 
 /// The board's flow line (ADR-0169 decision 7, the web board's `BoardFlowLine`): the flow in force on this board, its state, and the
@@ -821,12 +876,7 @@ pub fn board_for_writer(
 /// replaced, or none, has no line.
 fn flow_line(s: &Snapshot, project_id: &str, writer: Option<&str>, t: Text<'_>) -> Option<String> {
     use agora_protocol::v1::FlowState;
-    let in_force = s.flows.iter().find(|f| {
-        f.local_board_node_id == writer.unwrap_or_default()
-            && f.change
-                .as_ref()
-                .is_some_and(|c| agora_core::same_project(&c.project_id, project_id))
-    })?;
+    let in_force = flow_in_force(s, project_id, writer)?;
     let change = in_force.change.as_ref()?;
     let state = match change.state() {
         FlowState::Enabled => key!("tui-board-flow-running"),
@@ -1320,6 +1370,9 @@ pub fn draw_board(
     }
     if b.task_actions.read {
         keys.push(t(key!("tui-task-detail-key"), &[]));
+    }
+    if b.task_actions.stop_flow && b.flow_stop.is_some() {
+        keys.push(t(key!("tui-board-flow-stop-keys"), &[]));
     }
     keys.push(t(
         if b.writer.is_some() && !b.local_give {
@@ -1904,6 +1957,89 @@ mod tests {
         WorkspaceRegistered,
     };
     use std::fmt::Write as _;
+
+    /// t-6684 step 2: the owner's stop keys name what they stop: the flow in force while it runs or waits on its budget, and a run
+    /// that has not ended; `FlowStop` carries that flow's hash, with the task for one run.
+    #[test]
+    fn the_stop_keys_name_the_flow_in_force_and_a_run_that_has_not_ended() {
+        use agora_protocol::v1::{
+            FlowChanged, FlowInForce, FlowState, TaskFlowRun, TaskFlowRunState,
+        };
+        let sha = vec![7u8; 32];
+        let snapshot = |node: &str, state: FlowState| Snapshot {
+            flows: vec![FlowInForce {
+                local_board_node_id: node.into(),
+                change: Some(FlowChanged {
+                    project_id: "p".into(),
+                    name: "review\nloop".into(),
+                    flow_sha256: sha.clone(),
+                    state: state.into(),
+                    ..Default::default()
+                }),
+                r#use: None,
+            }],
+            ..Default::default()
+        };
+        let target = |s: &Snapshot, writer: Option<&str>| flow_stop_target(s, "p", writer);
+        let on = target(&snapshot("", FlowState::Enabled), None).unwrap();
+        assert_eq!(
+            (on.sha256.as_slice(), on.name.as_str()),
+            (&sha[..], "review loop")
+        );
+        assert!(target(&snapshot("", FlowState::BudgetSpent), None).is_some());
+        for gone in [FlowState::Stopped, FlowState::Expired, FlowState::Replaced] {
+            assert_eq!(target(&snapshot("", gone), None), None, "{gone:?}");
+        }
+        // A machine's own board and the shared board are two boards.
+        assert_eq!(target(&snapshot("m1", FlowState::Enabled), None), None);
+        assert!(target(&snapshot("m1", FlowState::Enabled), Some("m1")).is_some());
+        match flow_stop("p", &sha, "") {
+            Command::FlowStop(f) => assert_eq!(
+                (
+                    f.project_id.as_str(),
+                    f.flow_sha256.as_slice(),
+                    f.task_id.as_str()
+                ),
+                ("p", &sha[..], "")
+            ),
+            other => panic!("{other:?}"),
+        }
+        match flow_stop("p", &sha, "t1") {
+            Command::FlowStop(f) => assert_eq!(f.task_id, "t1"),
+            other => panic!("{other:?}"),
+        }
+        let card_in = |state: Option<TaskFlowRunState>| {
+            let s = Snapshot {
+                tasks: vec![TaskSnapshot {
+                    flow_run: state.map(|st| TaskFlowRun {
+                        name: "f".into(),
+                        flow_sha256: sha.clone(),
+                        state: st.into(),
+                        ..Default::default()
+                    }),
+                    ..task("t1", "A task", "", false)
+                }],
+                ..Default::default()
+            };
+            let catalog = agora_i18n::Catalog::english();
+            let say = |id: &str, args: &[(&str, Arg)]| catalog.render(id, args).unwrap_or_default();
+            board(&s, "p1", &[], &say)
+                .columns
+                .iter()
+                .flat_map(|c| c.cards.clone())
+                .next()
+                .unwrap()
+        };
+        for live in [
+            TaskFlowRunState::Running,
+            TaskFlowRunState::Waiting,
+            TaskFlowRunState::Paused,
+        ] {
+            assert!(stoppable_run(&card_in(Some(live))).is_some(), "{live:?}");
+        }
+        assert!(stoppable_run(&card_in(Some(TaskFlowRunState::Ended))).is_none());
+        assert!(stoppable_run(&card_in(None)).is_none());
+    }
 
     /// t-6684: the board's header names the flow in force and what is left of its budget, as far as the window was told.
     #[test]
