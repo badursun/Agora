@@ -166,6 +166,13 @@ an empty box after a turn, which reads as a person's draft on the screen, so the
 Past 1 MiB the file is moved to `mesh-notices.log.1`. The window does not show the unread count yet: the agent's state has no field for it, and adding one is a
 schema change (ADR-0147 point 5).
 
+> **This fork (badursun/Agora, 2026-12-15): every message wakes.** The owner's rule: a message to one agent or to all of them falls
+> on each at once. So, below: every unread item wakes its agent, a `#channel` post and a person's post too (`Unread::direct` counts
+> them all; a presence notice or a timeout still wakes nothing); `mesh.wake_terminal` and `mesh.wake_resume` default to `any`; the
+> grace is 3 s (`GRACE`), a try at most every 15 s (`RETRY`), the quiet time 20 s (`QUIET`) and the budget 60 wakes an hour
+> (`STANDBY_BUDGET`). The empty-box rule, the first-turn rule and the consent check right before typing are unchanged. Where the text
+> below says otherwise, these values hold.
+
 ### Standby enrollment (ADR-0167)
 
 The machine's owner can enroll one running structured agent, or (Amendment A) a terminal agent of a kind with `[mcp]`, `[[ready]]`,

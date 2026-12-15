@@ -846,13 +846,13 @@ fn an_agent_a_person_started_is_never_told() {
     if !agora_platform::PTY_SUPPORTED || !agora_platform::LOCAL_SOCKETS_SUPPORTED {
         return;
     }
-    let env = Env::new("by-person", "");
+    let env = Env::new("by-person", "mesh.wake_terminal = leader\n");
     let id = env.launch_by_person("tell");
     env.first_prompt(&id);
     env.send(&id, &["hello"]);
     std::thread::sleep(Duration::from_secs(4));
     assert!(!env.screen(&id).contains("[Agora]"), "{}", env.screen(&id));
-    // The default leader-only wake policy records one refusal even for local projects.
+    // The leader-only wake line (this fork's default is `any`) records one refusal even for local projects.
     let audit = env.audit();
     assert_eq!(audit.lines().count(), 1, "{audit}");
     assert!(
@@ -912,12 +912,15 @@ fn the_rule_is_off_unless_the_policy_turns_it_on() {
     if !agora_platform::PTY_SUPPORTED || !agora_platform::LOCAL_SOCKETS_SUPPORTED {
         return;
     }
-    let env = Env::new("default", "# nothing about mesh.tell_idle\n");
+    let env = Env::new(
+        "default",
+        "# nothing about mesh.tell_idle\nmesh.wake_terminal = leader\n",
+    );
     let id = env.ready_terminal("tell");
     env.send(&id, &["hello"]);
     std::thread::sleep(Duration::from_secs(4));
     assert!(!env.screen(&id).contains("[Agora]"), "{}", env.screen(&id));
-    // The default leader-only wake policy records one refusal even for local projects.
+    // The leader-only wake line (this fork's default is `any`) records one refusal even for local projects.
     let audit = env.audit();
     assert_eq!(audit.lines().count(), 1, "{audit}");
     assert!(
@@ -934,12 +937,15 @@ fn the_policy_off_stops_all_notices() {
     if !agora_platform::PTY_SUPPORTED || !agora_platform::LOCAL_SOCKETS_SUPPORTED {
         return;
     }
-    let env = Env::new("off", "mesh.tell_idle = false\n");
+    let env = Env::new(
+        "off",
+        "mesh.tell_idle = false\nmesh.wake_terminal = leader\n",
+    );
     let id = env.ready_terminal("tell");
     env.send(&id, &["hello"]);
     std::thread::sleep(Duration::from_secs(4));
     assert!(!env.screen(&id).contains("[Agora]"));
-    // The default leader-only wake policy records one refusal even for local projects.
+    // The leader-only wake line (this fork's default is `any`) records one refusal even for local projects.
     let audit = env.audit();
     assert_eq!(audit.lines().count(), 1, "{audit}");
     assert!(
@@ -1143,7 +1149,7 @@ fn enroll(env: &Env, id: &str) {
     });
 }
 
-/// ADR-0167: two enrolled structured agents with `mesh.tell_idle` off. A `#project` post wakes neither; direct messages wake each
+/// ADR-0167: two enrolled structured agents with `mesh.tell_idle` off. A `#project` post wakes the one that did not write it (fork); direct messages wake each
 /// run with one notice (shown as the node's notice, sent as mesh input); two agents answering each other stop at the run's budget
 /// (`skipped reason=budget`, once), and a later direct item wakes the run again once the window rolls.
 #[test]
@@ -1191,10 +1197,10 @@ fn two_enrolled_agents_answering_each_other_are_woken_within_the_budget() {
             .count()
     };
 
-    // A channel post only: no wake for b (a wrote it, so it is not unread for a).
+    // Fork (2026-12-15): a channel post wakes b too (a wrote it, so it is not unread for a); it takes one of b's two wakes.
     say(&a, "#project", "for everyone");
-    std::thread::sleep(Duration::from_secs(4));
-    assert_eq!(lines(&b, "sent"), 0, "{}", env.audit());
+    env.wait("the post wakes b", || lines(&b, "sent") == 1);
+    assert_eq!(lines(&a, "sent"), 0, "{}", env.audit());
 
     // They answer each other: a direct message each way every 1.5 s.
     let started = Instant::now();

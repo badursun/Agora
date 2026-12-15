@@ -60,11 +60,11 @@ pub struct Policy {
     /// file, are off and drop every enrollment: a typo never widens.
     pub mesh_standby: bool,
     /// ADR-0167 Amendment A: the owner's consent to wake this machine's terminal agents without a per-run enrollment
-    /// (`mesh.wake_terminal = off | leader | any`, default `leader`: items addressed to the agent by its project's bound leader). Any
+    /// (`mesh.wake_terminal = off | leader | any`, default `any` on this fork: every item addressed to the agent). Any
     /// other value, and an unreadable file, are off: a typo never widens. Off too while `mesh.standby` is off.
     pub wake_terminal: crate::mesh_notice::WakeTerminal,
     /// ADR-0167 Amendment B (t-6322): the owner's consent to resume an agent of this machine whose run ended by itself when a direct
-    /// item comes for it (`mesh.wake_resume = off | leader | any`, default `leader`: an item from its project's bound leader). Any
+    /// item comes for it (`mesh.wake_resume = off | leader | any`, default `any` on this fork: any item addressed to it). Any
     /// other value, and an unreadable file, are off: a typo never widens.
     pub wake_resume: crate::mesh_notice::WakeTerminal,
     /// Routed commands that need a user-signed grant (`signed_commands = a, b*`; ADR-0041). Empty: none do.
@@ -253,8 +253,9 @@ impl Default for Policy {
             tell_idle: crate::mesh_notice::TellIdle::Off,
             mesh_standby: true,
             stop_progress: Default::default(),
-            wake_terminal: crate::mesh_notice::WakeTerminal::Leader,
-            wake_resume: crate::mesh_notice::WakeTerminal::Leader,
+            // Fork (2026-12-15): every item addressed to an agent wakes it, from whoever (the owner's rule), not only its leader's.
+            wake_terminal: crate::mesh_notice::WakeTerminal::Any,
+            wake_resume: crate::mesh_notice::WakeTerminal::Any,
             signed_commands: crate::grants::SignedCommands::default(),
             share: crate::shared_items::SharePolicy::default(),
             sandbox: crate::sandbox::Sandboxes::default(),
