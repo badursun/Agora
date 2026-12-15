@@ -205,6 +205,8 @@ pub const NODE_RENAME_V1: &str = "node.rename.v1";
 /// and `FlowStop` and states `FlowChanged`. A node offers it while its mesh writes teams (t-6003 S3b-3c); the hub agrees on it and
 /// forwards the owner's commands for that node's board, and offers none of its own until its runner (S3d).
 pub const FLOW_V1: &str = "flow.v1";
+/// ADR-0185: signed flow enables with exact specialist revisions and runs.
+pub const FLOW_SPECIALISTS_V1: &str = "flow.specialists.v1";
 /// ADR-0169 decision 6: the node lets an enabled flow's gives reach its agents (its policy `flow = give` or `give_and_check`), offered
 /// as that policy says when it dials (t-6003 S3b-3c).
 pub const FLOW_GIVE_V1: &str = "flow.give.v1";
@@ -366,6 +368,7 @@ pub const NAMED: &[&str] = &[
     HUB_RESTART_PLAIN_V1,
     NODE_RENAME_V1,
     FLOW_V1,
+    FLOW_SPECIALISTS_V1,
     FLOW_GIVE_V1,
     FLOW_CHECK_V1,
     FLOW_SHARED_V1,

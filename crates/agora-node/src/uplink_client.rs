@@ -2526,6 +2526,25 @@ where
                         });
                         continue;
                     }
+                    // A specialist enable must never fall through to ordinary flow handling on an older link.
+                    if matches!(
+                        &req.command,
+                        Some(command_request::Command::SpecialistFlowEnable(_))
+                    ) && !welcome
+                        .capabilities
+                        .iter()
+                        .any(|c| c == agora_protocol::handshake::FLOW_SPECIALISTS_V1)
+                    {
+                        let error = agora_protocol::Error::new(
+                            agora_protocol::ErrorCode::ProtocolCapabilityMissing,
+                        )
+                        .with("capability", agora_protocol::handshake::FLOW_SPECIALISTS_V1);
+                        let _ = answers_tx.send(CommandResponse {
+                            request_id: req.request_id,
+                            result: Some(command_response::Result::Err(error.to_info())),
+                        });
+                        continue;
+                    }
                     // ADR-0169 Amendment A decision 1 (t-6269 S3d-1b): the owner's flow on a shared project, relayed by the hub, is
                     // kept here only, on a link that agreed `flow.shared.v1`; any other link's goes the control path, which refuses a
                     // shared project's (`protocol.invalid_message` `project_id`).
@@ -4686,6 +4705,8 @@ mod tests {
         );
         assert_eq!(flow_shared_capability(false, GiveAndCheck), None);
         assert!(!CAPABILITIES.contains(&FLOW_SHARED_V1));
+        // Transport alone is insufficient until both writers validate pins at every step.
+        assert!(!CAPABILITIES.contains(&agora_protocol::handshake::FLOW_SPECIALISTS_V1));
     }
 
     /// ADR-0175 decision 5 (t-6332): a node with a mesh offers to keep the hub's team statement, team writer or not; one without a mesh

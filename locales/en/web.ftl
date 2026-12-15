@@ -1314,6 +1314,7 @@ audit-action-noderestart = Restarted a machine's Agora
 audit-action-remoteaccess = Requested a change to Tailscale access
 audit-action-hubrestartplain = Restarted your Agora
 audit-action-noderename = Renamed a machine
+audit-action-specialistflowenable = Enabled a flow with specialist roles
 audit-action-flowenable = Turned on a flow
 audit-action-flowstop = Stopped a flow
 audit-action-flowcheckrun = Ran a flow's check

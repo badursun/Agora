@@ -1,0 +1,20 @@
+{
+  "projectId": "p",
+  "teamVersion": "7",
+  "statement": {
+    "projectId": "p",
+    "teamVersion": "7",
+    "name": "test"
+  },
+  "specialistPins": [
+    {
+      "slot": "design",
+      "role": {
+        "id": "2",
+        "revision": "4"
+      },
+      "runId": "AwMDAwMDAwMDAwMDAwMDAw=="
+    }
+  ],
+  "state": "FLOW_STATE_ENABLED"
+}

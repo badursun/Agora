@@ -1052,6 +1052,7 @@ pub(crate) fn named_node(body: &Body) -> Result<Option<&str>, &'static str> {
 /// signature, nonce and signing device) and without who changed it.
 pub(crate) fn cut_flow(change: &mut agora_protocol::v1::FlowChanged) {
     change.statement = None;
+    change.specialist_pins.clear();
     change.actor_person_id.clear();
     change.actor_device_id.clear();
 }
@@ -1185,11 +1186,18 @@ impl View {
                 }
                 let mut paused = change.clone();
                 if paused.statement.is_none() {
-                    paused.statement = self
-                        .flows
-                        .get(&key)
-                        .filter(|kept| same(kept))
-                        .and_then(|kept| kept.statement.clone());
+                    // A replacement may reuse the same TOML. Carry pins only with their exact statement.
+                    paused.specialist_pins.clear();
+                    if let Some(kept) = self.flows.get(&key).filter(|kept| {
+                        same(kept)
+                            && (kept.specialist_pins.is_empty()
+                                || kept.team_version == change.team_version)
+                    }) {
+                        paused.statement = kept.statement.clone();
+                        if paused.statement.is_some() {
+                            paused.specialist_pins.clone_from(&kept.specialist_pins);
+                        }
+                    }
                 }
                 self.flows.insert(key, paused);
             }

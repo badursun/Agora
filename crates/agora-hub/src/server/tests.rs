@@ -4577,6 +4577,10 @@ mod release_list_tests {
                 .any(|c| c == agora_protocol::handshake::FLOW_V1)
         };
         assert!(offered(&who(Role::Owner, None)));
+        assert!(!super::client::client_welcome(&who(Role::Owner, None), 0)
+            .capabilities
+            .iter()
+            .any(|c| c == agora_protocol::handshake::FLOW_SPECIALISTS_V1));
         for w in [
             who(Role::Owner, Some(["n/p".to_string()].into())),
             who(Role::Member, None),

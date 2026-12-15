@@ -182,7 +182,7 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
             // ADR-0169 (t-6001): enabling and stopping a flow are the unscoped owner's (members do not enable flows in this version). A
             // check request is the board's writer's own, to the task holder's machine: no client's is ever forwarded, so the writer's
             // budget counts every check.
-            && (!matches!(c, C::FlowEnable(_) | C::FlowStop(_)) || unscoped_owner)
+            && (!matches!(c, C::FlowEnable(_) | C::SpecialistFlowEnable(_) | C::FlowStop(_)) || unscoped_owner)
             && !matches!(c, C::FlowCheckRun(_))
             && !matches!(c, C::TaskDispatch(d) if d.leader_give.is_some())
             // t-3205 S11: nor a leader's hand-on, which only the hub fills on its own probe and dispatch (S11b).
@@ -332,8 +332,10 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
         // ADR-0169 (t-6001): a flow is enabled and stopped where the project's board is written: a node's own board goes to that node
         // (which names `flow.v1` as missing unless its broker runs flows); the shared board's writer is the hub (Amendment A, S3d-1a).
         // A client's check request never gets here (refused above); kept so no later arm can forward one.
-        Some(C::FlowEnable(_) | C::FlowStop(_)) if names_a_node => Route::Forward,
-        Some(C::FlowEnable(_) | C::FlowStop(_)) => Route::SharedFlow,
+        Some(C::FlowEnable(_) | C::SpecialistFlowEnable(_) | C::FlowStop(_)) if names_a_node => {
+            Route::Forward
+        }
+        Some(C::FlowEnable(_) | C::SpecialistFlowEnable(_) | C::FlowStop(_)) => Route::SharedFlow,
         Some(C::FlowCheckRun(_)) => {
             Route::CapabilityMissing(agora_protocol::handshake::FLOW_CHECK_V1)
         }
@@ -1285,7 +1287,11 @@ mod tests {
         };
         let enable = || C::FlowEnable(v1::FlowEnable::default());
         let stop = || C::FlowStop(v1::FlowStop::default());
-        for c in [enable(), stop()] {
+        for c in [
+            enable(),
+            C::SpecialistFlowEnable(v1::SpecialistFlowEnable::default()),
+            stop(),
+        ] {
             for role in [Role::Member, Role::Viewer] {
                 assert!(matches!(
                     route(&who(role), None, &req("", c.clone())),

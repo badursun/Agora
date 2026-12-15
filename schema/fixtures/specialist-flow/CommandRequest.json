@@ -1,0 +1,20 @@
+{
+  "specialistFlowEnable": {
+    "statement": {
+      "projectId": "p",
+      "teamVersion": "7",
+      "name": "test"
+    },
+    "pins": [
+      {
+        "slot": "design",
+        "role": {
+          "id": "2",
+          "revision": "4"
+        },
+        "runId": "AwMDAwMDAwMDAwMDAwMDAw=="
+      }
+    ],
+    "expectedTeamVersion": "6"
+  }
+}

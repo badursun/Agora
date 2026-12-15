@@ -95,6 +95,19 @@ message FlowInfo {
   uint64 expires_at_ms = 6;
 }
 
+// ADR-0185, team.specialists.v1. Both versions belong to one project's writer.
+message SpecialistRevision {
+  uint64 id = 1; // Version at creation, never recycled.
+  uint64 revision = 2; // Version at the most recent edit, initially id.
+}
+
+// flow.specialists.v1. A pin narrows one named-agent slot in the enclosed statement.
+message SpecialistFlowBinding {
+  string slot = 1;
+  SpecialistRevision role = 2;
+  bytes run_id = 3;
+}
+
 // ADR-0169 decision 7, the writer's audit (`Event.flow_changed`): a flow enabled, stopped, paused at its budget, expired or replaced,
 // with the person and device who did it (empty for the writer's own change: budget, expiry).
 message FlowChanged {
@@ -107,6 +120,8 @@ message FlowChanged {
   string actor_device_id = 7;
   // With ENABLED: the statement in force. Scoped as TeamGrant: its signature, nonce and signer device id go only to the owner's windows.
   FlowStatement statement = 8;
+  // ADR-0185. Only with the owner's statement. Empty for an ordinary flow.
+  repeated SpecialistFlowBinding specialist_pins = 9;
 }
 
 // ADR-0169 (t-6005; the maintainer approved it as "TeamSnapshot.flow", 584ff3969): the flow in force on one board, for a window that opens

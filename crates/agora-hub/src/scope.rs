@@ -101,6 +101,7 @@ pub fn redact_account(ev: &Event, owner_window: bool) -> Option<Event> {
         Some(Body::FlowChanged(c))
             if !owner_window
                 && (c.statement.is_some()
+                    || !c.specialist_pins.is_empty()
                     || !c.actor_person_id.is_empty()
                     || !c.actor_device_id.is_empty()) =>
         {
@@ -1613,6 +1614,15 @@ mod tests {
 
     fn flow(state: v1::FlowState, sha: u8, statement: bool) -> Body {
         Body::FlowChanged(v1::FlowChanged {
+            specialist_pins: if statement {
+                vec![v1::SpecialistFlowBinding {
+                    slot: "dev".into(),
+                    run_id: vec![7; 16],
+                    role: Some(v1::SpecialistRevision { id: 2, revision: 3 }),
+                }]
+            } else {
+                Vec::new()
+            },
             project_id: "p".into(),
             name: "lead-dev-review".into(),
             flow_sha256: vec![sha; 32],
@@ -1638,6 +1648,20 @@ mod tests {
         })
     }
 
+    #[test]
+    fn a_pause_never_attaches_pins_from_another_enable_of_the_same_template() {
+        let mut view = View::default();
+        view.apply(&ev("laptop", flow(v1::FlowState::Enabled, 1, true)));
+        let mut paused = flow(v1::FlowState::BudgetSpent, 1, false);
+        let Body::FlowChanged(change) = &mut paused else {
+            unreachable!()
+        };
+        change.team_version += 1;
+        view.apply(&ev("laptop", paused));
+        let current = &view.flows[&("laptop".to_string(), "p".to_string())];
+        assert!(current.statement.is_none() && current.specialist_pins.is_empty());
+    }
+
     // ADR-0169 (t-6005): the flow in force on a board, as its writer's changes leave it; a rebuild from the same events holds the same.
     #[test]
     fn a_boards_flow_is_kept_while_enabled_or_paused_and_ended_only_by_its_own_version() {
@@ -1650,6 +1674,7 @@ mod tests {
         view.apply(&ev("laptop", flow(BudgetSpent, 1, false)));
         assert_eq!(view.flows[&key].state, BudgetSpent as i32);
         assert!(view.flows[&key].statement.is_some());
+        assert_eq!(view.flows[&key].specialist_pins[0].run_id, vec![7; 16]);
         // A newer version replaces it; the older version's end does not clear the newer one.
         view.apply(&ev("laptop", flow(Enabled, 2, true)));
         view.apply(&ev("laptop", flow(Replaced, 1, false)));
@@ -1700,12 +1725,14 @@ mod tests {
             panic!("expected the flow change");
         };
         assert!(whole.statement.is_some());
+        assert_eq!(whole.specialist_pins.len(), 1);
         assert_eq!(whole.actor_person_id, "owner");
         let Some(Body::FlowChanged(cut)) = redact_account(&enabled, false).and_then(|e| e.body)
         else {
             panic!("expected a cut flow change");
         };
         assert!(cut.statement.is_none());
+        assert!(cut.specialist_pins.is_empty());
         assert!(cut.actor_person_id.is_empty() && cut.actor_device_id.is_empty());
         assert_eq!(
             (cut.name.as_str(), cut.flow_sha256.clone()),
@@ -1716,6 +1743,7 @@ mod tests {
         let held = member.filter_view(&view);
         let kept = &held.flows[&("laptop".to_string(), "p".to_string())];
         assert!(kept.statement.is_none() && kept.actor_person_id.is_empty());
+        assert!(kept.specialist_pins.is_empty());
         let mut other = Scope::from_view(["laptop/q".into()].into(), &view);
         assert!(!other.admit(&enabled));
         assert!(other.filter_view(&view).flows.is_empty());

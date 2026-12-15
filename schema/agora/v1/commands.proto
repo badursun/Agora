@@ -314,6 +314,7 @@ message CommandRequest {
     // ADR-0067 Amendment A3 (t-6760), remote.access.v1: turn Tailscale access on or off on the hub's own machine. Signed by a device
     // the node trusts; unscoped owner only; sent only to the hub machine's node.
     RemoteAccess remote_access = 230;
+    SpecialistFlowEnable specialist_flow_enable = 231; // ADR-0185, flow.specialists.v1. Answered by CommandOk.flow.
   }
 }
 

@@ -2876,6 +2876,11 @@ mod local_board_snapshot_tests {
     fn the_snapshot_carries_each_boards_flow_and_its_statement_only_to_the_owner() {
         let mut view = View::default();
         let enabled = v1::FlowChanged {
+            specialist_pins: vec![v1::SpecialistFlowBinding {
+                slot: "dev".into(),
+                run_id: vec![1; 16],
+                role: Some(v1::SpecialistRevision { id: 1, revision: 2 }),
+            }],
             project_id: "p".into(),
             name: "lead-dev-review".into(),
             flow_sha256: vec![1; 32],
@@ -2930,6 +2935,7 @@ mod local_board_snapshot_tests {
         }
         let member = snapshot_for_client(&view, 9, false);
         let cut = member.flows[0].change.clone().unwrap();
+        assert!(cut.specialist_pins.is_empty());
         assert_eq!(member.flows[0].local_board_node_id, "a");
         assert!(
             cut.statement.is_none()

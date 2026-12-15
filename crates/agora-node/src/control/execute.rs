@@ -761,6 +761,9 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
         Cmd::TeamGrantSet(_) => super::team::team_command(ctx, cmd),
         // ADR-0169 (t-6003 S3b-2): the owner's flow on the board this node writes, from its own control socket or, through the hub,
         // from the owner's window (it offers `flow.v1` while its mesh writes teams, S3b-3c).
+        Cmd::SpecialistFlowEnable(_) => Err(capability_missing(
+            agora_protocol::handshake::FLOW_SPECIALISTS_V1,
+        )),
         Cmd::FlowEnable(_) | Cmd::FlowStop(_) => super::flow::flow_command(ctx, cmd),
         // ADR-0156 slice 3 (t-3205 S5): the owner's transfer of a card on this node's own board. A transfer on the hub's shared board
         // is the hub's (it probes the target's node first, below).

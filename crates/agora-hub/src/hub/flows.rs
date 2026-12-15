@@ -262,6 +262,7 @@ fn flow_changed(project: &str, kept: &KeptFlow, state: FlowState, actor: &str) -
         .unwrap_or_default();
     let enabled = state == FlowState::Enabled;
     v1::FlowChanged {
+        specialist_pins: Vec::new(),
         project_id: project.to_string(),
         name: statement.name.clone(),
         flow_sha256: kept.sha256.to_vec(),
@@ -361,6 +362,9 @@ impl Hub {
     /// project's flow to its machines, so a node never keeps one the hub did not take.
     pub(crate) fn names_a_shared_flow(&self, req: &CommandRequest) -> bool {
         let spelled = match req.command.as_ref() {
+            Some(C::SpecialistFlowEnable(e)) => {
+                e.statement.as_ref().map_or("", |s| s.project_id.as_str())
+            }
             Some(C::FlowEnable(e)) => e.statement.as_ref().map_or("", |s| s.project_id.as_str()),
             Some(C::FlowStop(s)) => s.project_id.as_str(),
             _ => return false,
@@ -385,6 +389,11 @@ impl Hub {
         user: &str,
         now_ms: u64,
     ) -> Option<Result<v1::FlowInfo, Error>> {
+        // ADR-0185 transport only. Never reinterpret the differently signed command as a plain enable.
+        if matches!(req.command, Some(C::SpecialistFlowEnable(_))) {
+            return Some(Err(Error::new(ErrorCode::ProtocolCapabilityMissing)
+                .with("capability", agora_protocol::handshake::FLOW_SPECIALISTS_V1)));
+        }
         let spelled = match req.command.as_ref()? {
             C::FlowEnable(e) => e.statement.as_ref().map_or("", |s| s.project_id.as_str()),
             C::FlowStop(s) => s.project_id.as_str(),

@@ -3,13 +3,7 @@ syntax = "proto3";
 package agora.v1;
 
 import "agora/v1/team.proto";
-import "agora/v1/flow.proto";
-
-// ADR-0185, team.specialists.v1. Both versions belong to one project's writer.
-message SpecialistRevision {
-  uint64 id = 1; // Version at creation, never recycled.
-  uint64 revision = 2; // Version at the most recent edit, initially id.
-}
+import public "agora/v1/flow.proto";
 
 message SpecialistDefinition {
   SpecialistRevision role = 1; // Absent on create, current on edit.
@@ -52,13 +46,6 @@ message SpecialistChanged {
   string project_id = 1;
   uint64 team_version = 2;
   string local_board_node_id = 3;
-}
-
-// flow.specialists.v1. A pin narrows one named-agent slot in the enclosed statement.
-message SpecialistFlowBinding {
-  string slot = 1;
-  SpecialistRevision role = 2;
-  bytes run_id = 3;
 }
 
 message SpecialistFlowEnable {

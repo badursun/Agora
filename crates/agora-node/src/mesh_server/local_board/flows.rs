@@ -169,6 +169,7 @@ fn flow_changed(project: &str, kept: &KeptFlow, state: FlowState) -> Body {
         <agora_protocol::v1::FlowStatement as prost::Message>::decode(kept.statement.as_slice())
             .unwrap_or_default();
     Body::FlowChanged(agora_protocol::v1::FlowChanged {
+        specialist_pins: Vec::new(),
         project_id: project.to_string(),
         name: statement.name.clone(),
         flow_sha256: kept.sha256.to_vec(),

@@ -766,6 +766,7 @@ pub(crate) fn command_name(c: &Cmd) -> &'static str {
         Cmd::NodeRename(_) => "node.rename",
         // ADR-0169 (t-6001): a node's own board answers the first two (t-6003 S3b-2); the check once it runs them (t-6004 S4b).
         Cmd::FlowEnable(_) => "flow.enable",
+        Cmd::SpecialistFlowEnable(_) => "flow.specialists.enable",
         Cmd::FlowStop(_) => "flow.stop",
         Cmd::FlowCheckRun(_) => "flow.check_run",
         // ADR-0134 decision 4 (M3.10): answered once the node keeps its accounts' status for a window (step 2).

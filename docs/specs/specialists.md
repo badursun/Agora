@@ -51,7 +51,18 @@ A role change notice asks the agent to read again and contains no brief.
 
 ## flow.specialists.v1
 
-This capability is not advertised yet. Enable requires the usual valid flow statement at the next team version and
+The wire transport is defined but the writers do not advertise this capability yet.
+An unscoped owner sends `CommandRequest.specialist_flow_enable` (231). The answer uses
+`CommandOk.flow` (102). A node must negotiate both `flow.specialists.v1` and
+the usual `flow.v1` for its board or `flow.shared.v1` for a shared relay.
+A missing capability refuses the request. Never retry as a plain `FlowEnable`.
+
+`FlowChanged.specialist_pins` (9) accompanies the signed statement in the full
+owner event and in `Snapshot.flows[].change`. Other windows receive neither.
+An ordinary enable has no pins. A budget pause retains pins only for the same
+flow digest and team version. Board handover remains unchanged.
+
+Enable requires the usual valid flow statement at the next team version and
 a nonempty list of pins sorted strictly by slot. Each pin names a slot bound
 to a specific agent. The signing input starts with the ASCII bytes
 `agora-flow-specialists-v1` and one zero byte. Append the usual flow message

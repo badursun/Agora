@@ -933,7 +933,11 @@ impl Router {
     ) -> Result<oneshot::Receiver<v1::CommandResponse>, Error> {
         if !matches!(
             request.command,
-            Some(command_request::Command::FlowEnable(_) | command_request::Command::FlowStop(_))
+            Some(
+                command_request::Command::FlowEnable(_)
+                    | command_request::Command::SpecialistFlowEnable(_)
+                    | command_request::Command::FlowStop(_)
+            )
         ) {
             return Err(Error::new(ErrorCode::ProtocolInvalidMessage).with("field", "command"));
         }
@@ -1084,7 +1088,9 @@ impl Router {
             // ADR-0169 (t-6001): a node's own board's flow goes only to a node whose broker runs flows (S3); the hub's relay of a
             // shared project's only to a node that keeps it (Amendment A, `send_shared_flow`).
             Some(
-                command_request::Command::FlowEnable(_) | command_request::Command::FlowStop(_),
+                command_request::Command::FlowEnable(_)
+                | command_request::Command::SpecialistFlowEnable(_)
+                | command_request::Command::FlowStop(_),
             ) => Some(flow),
             // ADR-0163 (t-6186, t-6360): the owner's edit of a card on a machine's own board goes only to a node that takes it there.
             Some(command_request::Command::BoardEdit(edit)) => Some(match &edit.edit {
@@ -1150,6 +1156,18 @@ impl Router {
         };
         if let Some(cap) = switch.filter(|cap| !link.capabilities.iter().any(|c| c == cap)) {
             return Err(Error::new(ErrorCode::ProtocolCapabilityMissing).with("capability", cap));
+        }
+        // A pinned enable needs both the board's normal flow capability and exact revision support on this same link.
+        if matches!(
+            request.command,
+            Some(command_request::Command::SpecialistFlowEnable(_))
+        ) && !link
+            .capabilities
+            .iter()
+            .any(|c| c == agora_protocol::handshake::FLOW_SPECIALISTS_V1)
+        {
+            return Err(Error::new(ErrorCode::ProtocolCapabilityMissing)
+                .with("capability", agora_protocol::handshake::FLOW_SPECIALISTS_V1));
         }
         // ADR-0163 Amendment B (step 4): a finish goes to a node that takes one only signed only with the window's signature, as the
         // window sent it; the hub never sends one unsigned there and never drops a signature (a node offering only `board.finish.v1`
@@ -1901,6 +1919,59 @@ mod tests {
         assert!(matches!(clones_rx.try_recv(), Ok(ToNode::Command { .. })));
         assert!(matches!(clones_rx.try_recv(), Ok(ToNode::Command { .. })));
         assert!(clones_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn pinned_enables_need_both_capabilities_on_the_current_link() {
+        use agora_protocol::handshake::{FLOW_SHARED_V1, FLOW_SPECIALISTS_V1, FLOW_V1};
+        let r = Router::new();
+        for (base, shared) in [(FLOW_V1, false), (FLOW_SHARED_V1, true)] {
+            for caps in [
+                vec![base],
+                vec![FLOW_SPECIALISTS_V1],
+                vec![base, FLOW_SPECIALISTS_V1],
+            ] {
+                let supported = caps.len() == 2;
+                let (_link, mut inbox) = r.register_with_capabilities(
+                    "node",
+                    caps.into_iter().map(String::from).collect(),
+                );
+                let mut request = req("node");
+                let enable = v1::SpecialistFlowEnable {
+                    expected_team_version: 3,
+                    pins: vec![v1::SpecialistFlowBinding {
+                        slot: "design".into(),
+                        run_id: vec![8; 16],
+                        role: Some(v1::SpecialistRevision { id: 1, revision: 2 }),
+                    }],
+                    ..Default::default()
+                };
+                request.command = Some(command_request::Command::SpecialistFlowEnable(
+                    enable.clone(),
+                ));
+                let result = if shared {
+                    r.send_shared_flow("node", request)
+                } else {
+                    r.send("node", request)
+                };
+                if supported {
+                    assert!(result.is_ok());
+                    let Ok(ToNode::Command { request, .. }) = inbox.try_recv() else {
+                        panic!("missing enable")
+                    };
+                    assert_eq!(
+                        request.command,
+                        Some(command_request::Command::SpecialistFlowEnable(enable))
+                    );
+                } else {
+                    assert_eq!(
+                        result.err().unwrap().code,
+                        ErrorCode::ProtocolCapabilityMissing
+                    );
+                    assert!(inbox.try_recv().is_err());
+                }
+            }
+        }
     }
 
     /// ADR-0169 (t-6003 S3b-3c): the owner's flow on a machine's own board goes only to a machine that runs its flows (`flow.v1`);
