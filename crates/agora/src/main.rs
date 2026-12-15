@@ -206,6 +206,7 @@ mod servicecmd;
 mod standbycmd;
 mod standbyrun;
 mod statuslinecmd;
+mod storagecheck;
 mod supervise;
 mod tailscale;
 mod takeovercmd;
@@ -1371,7 +1372,10 @@ fn node_run(say: &Say, o: &Opts) -> ExitCode {
             return ExitCode::from(1);
         }
         Err(e) => {
-            err_line(&e.to_string());
+            // A write that failed because the data folder is full, read-only or closed says which folder and what to do.
+            if !storagecheck::say_if_unwritable(say, &cfg.data_dir) {
+                err_line(&e.to_string());
+            }
             return ExitCode::from(1);
         }
     };

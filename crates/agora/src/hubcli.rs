@@ -876,7 +876,10 @@ pub fn hub_run(say: &Say, o: &Opts) -> ExitCode {
         Ok(true) => ExitCode::from(agora_node::updates::EXIT_UPDATE as u8),
         Ok(false) => ExitCode::SUCCESS,
         Err(e) => {
-            say.err(key!("cli-hub-failed"), &[("reason", e.into())]);
+            // A write that failed because this folder is full, read-only or closed says which folder and what to do.
+            if !crate::storagecheck::say_if_unwritable(say, &dir) {
+                say.err(key!("cli-hub-failed"), &[("reason", e.into())]);
+            }
             ExitCode::from(1)
         }
     }
