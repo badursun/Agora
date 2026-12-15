@@ -1,4 +1,4 @@
-# Roadmap (from 2026-11-21, updated 2026-12-13)
+# Roadmap (from 2026-11-21, updated 2026-12-15)
 
 The order the work is done in. One milestone at a time, top to bottom; inside a milestone, the tasks in their order unless a task waits
 on a gate. From 2026-11-26 work lands straight on `main` after local tests (fmt, clippy, the affected tests, the web checks, docs
@@ -52,6 +52,30 @@ too, the Mac's stays on 0.3.68 until a person installs the DMG. Landed on `main`
   `check-prices-catalog.sh` (t-6748, 1dba00bdb); `THIRD_PARTY.md` lists the web client's runtime packages (t-6749, 15392d20a);
 - WrongStack's earlier sessions at start (`[sessions] id_after`, engine 36, t-6786, b7bab5b4b); the terminal client's model and provider
   line (ADR-0123, t-6779, bdfb9826a); the private clipboard's refusals tested (t-6788, 7c18aa609).
+
+Where things stand (2026-12-15): v0.3.75 is tagged at `20877b59c` (0.3.71 `847b40717`, 0.3.72 `521c7ae4f`, 0.3.73 `83278eb4c`,
+0.3.74 `9f195a2ee`). Landed since 0.3.70:
+- flows, window: the set-up window's polish rounds (t-6971 b96a7830b, t-6972 83002494b), the start confirmation that shows what is signed
+  (t-6976: 31fc10e58, e74a6a910, 782d59fab), only labelled cards and 3 tasks by default (t-6990, 2596772a0), machine permissions inside
+  the set-up window and a local confirmation in the desktop app (830c3320c, 9afb200fd), and picking running specialists (5ea84bcae);
+- flows, behaviour: a back edge gives the flow's own reported card again when the board has no Review (t-6674, 7be42876e), the person's
+  Accept or Return settles the linked review task (t-6675, f8cd2abec), the hub's log says why a machine refused a give or a check
+  (t-6991: ade1b903a, ff1ad58f6), a changed policy offer reaches the hub within about a minute (04d39609c), a take from Blocked no longer
+  retakes the card the flow parked itself (t-7128, b1e5fdb08), and Archive all Done on a shared board's Done lane (t-7127, 8fbf8455d);
+- the terminal client: a card's flow run, the board's flow line and the owner's stop keys (t-6684: f545d6650, 94e18a824, ed12a5146);
+  ADR-0090's slash-command hints, Tab completion and folded tool output (2ec2b92a3, ba6efd8d1, cf650e22f);
+- project specialists and conversation coverage (ADR-0185, ADR-0186, accepted): the protocol and stores (999411467, 84b9d24ef), the team
+  page and flow set-up (6a202c53a), assigned runs read their own brief (b72fa2ed5), searchable terminal history in Conversation for
+  every agent (f6281f65b);
+- agents: verified update availability and version reads (#1294: 7491551d4, 1b8aa79aa), signed system prompts with a retained revision
+  (#1288: 2739ec3ba, cade89cf1, c93bab717), a closed terminal's restart keeps its identity (#1290, 9c61f74b0); ADRs 0179 to 0184 are
+  accepted (fe617fb34);
+- hub and node safety: a fenced hub enrolls, pairs, renews and answers no machine (F2799: 950aa4c96, a16c57f6e, be68806f3, d831a5884),
+  a forged Git folder or a root-climbing program path no longer widens an agent's sandbox (t-6962, d7fd96162), a signed revoke clears the
+  device's owner mark (F2755, F2756, t-6963: 1d05ca54e, 80157ef45), and the holder keeps every departed node whose process still runs
+  (F2762, da9a2bd76);
+- decided and written down: OIDC sign-in waits until a team needs it (t-6772, 6f4224354); standing start grants stay a window choice
+  (t-6785, a21f788b7).
 
 UI rounds 3 and 4: the window shell is brought to the t-3703 frames ([round 3's opening audit](../reviews/2026-12-08-ui-round3-gaps.md),
 [its close](../reviews/2026-12-08-ui-round3-close.md)).
