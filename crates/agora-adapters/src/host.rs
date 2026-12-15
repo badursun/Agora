@@ -2002,6 +2002,14 @@ fn write_loop<W: Write>(mut stdin: W, lines: &Receiver<(u64, String)>, pending: 
         // ended was answered as not delivered (ADR-0104 O2, #1119 item 1): neither is written. Never hold this lock during I/O.
         let before_write = {
             let mut p = pending.lock().unwrap_or_else(|e| e.into_inner());
+            // Once the node let the adapter go (or its input ended) nothing more is written to it, with or without a policy check on the
+            // call: the next owner of the adapter's input must not find this node's line in it, and the call is answered as not delivered
+            // at once, not after its timeout (F2739).
+            if p.closed || p.detached {
+                drop(p);
+                fail(pending, id, HostError::Exited);
+                continue;
+            }
             let Some(waiter) = p.map.get_mut(&id) else {
                 continue;
             };
@@ -2399,6 +2407,71 @@ mod tests {
         // The writer goes on to the queued cancel, and skips it.
         std::thread::sleep(Duration::from_millis(100));
         let text = String::from_utf8_lossy(&written.lock().unwrap()).into_owned();
+        assert!(text.contains("session/prompt"), "{text}");
+        assert!(!text.contains("session/cancel"), "{text}");
+    }
+
+    /// A call still queued when the node lets an adapter go is not written, even while the adapter's output has not ended: its line
+    /// would land in the input the next owner reads. It is answered `Exited` (not delivered) at once, not left to its timeout (F2739).
+    #[test]
+    fn queued_call_is_never_written_after_let_go_even_before_reader_eof_f2739() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (entered, is_writing) = channel();
+        let (end_write, outcome) = channel();
+        let (end_read_tx, end_read_rx) = channel();
+        struct HoldRead(Receiver<()>);
+        impl Read for HoldRead {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                let _ = self.0.recv();
+                Ok(0)
+            }
+        }
+        let input = Gated {
+            written: Arc::default(),
+            entered: Arc::new(Mutex::new(Some(entered))),
+            outcome: Arc::new(Mutex::new(outcome)),
+        };
+        let mut a = Adapter::attach_held(
+            HeldIo {
+                pid: 1,
+                input: Box::new(input.clone()),
+                output: Box::new(HoldRead(end_read_rx)),
+                control: Arc::new(Running),
+                stop,
+                dropped: Arc::default(),
+                ready: Arc::default(),
+                exit: Arc::default(),
+            },
+            Vec::new(),
+        )
+        .unwrap();
+        let c1 = a.caller();
+        let prompt = std::thread::spawn(move || {
+            c1.call("session/prompt", json!({}), Duration::from_secs(5))
+        });
+        is_writing.recv_timeout(Duration::from_secs(5)).unwrap();
+        let c2 = a.caller();
+        let cancel = std::thread::spawn(move || {
+            c2.call("session/cancel", json!({}), Duration::from_secs(5))
+        });
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while a.pending.lock().unwrap().map.len() < 2 {
+            assert!(std::time::Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(a.let_go());
+        // Release write_loop BEFORE read_loop sees EOF (gated completion order).
+        end_write.send(true).unwrap();
+        let cancelled = cancel.join().unwrap();
+        // The reader ends before anything is asserted, so a failed assertion cannot leave the adapter's drop waiting for it.
+        end_read_tx.send(()).unwrap();
+        let prompted = prompt.join().unwrap();
+        let text = String::from_utf8_lossy(&input.written.lock().unwrap()).into_owned();
+        assert!(
+            matches!(cancelled, Err(HostError::Exited)),
+            "{cancelled:?}, written: {text}"
+        );
+        assert!(matches!(prompted, Err(HostError::Detached)), "{prompted:?}");
         assert!(text.contains("session/prompt"), "{text}");
         assert!(!text.contains("session/cancel"), "{text}");
     }
