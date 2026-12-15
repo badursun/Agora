@@ -139,7 +139,7 @@ impl HeldTerminal {
             master,
             child,
             exit: None,
-            end_session: end_session && cfg!(target_os = "linux"),
+            end_session: end_session && cfg!(any(target_os = "linux", target_os = "macos")),
         })
     }
 
@@ -1043,10 +1043,15 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn ended(pid: libc::pid_t) -> bool {
+        // gone (ESRCH) or a zombie
+        crate::procinfo::start_time(pid as u32).is_none()
+    }
+
     /// F2453: `kill_and_reap` (what dropping a held pipe agent does, `agora down --agents` once its SIGTERM went unanswered) ends the
     /// agent's session whole, as `try_wait` does: a member job control moved into a group of its own is ended too, and a process in
     /// another session is left alone. Before, it killed the group and collected the leader without the session walk.
-    #[cfg(target_os = "linux")]
     #[test]
     fn kill_and_reap_ends_the_rest_of_a_pipe_agents_session() {
         use std::time::{Duration, Instant};
@@ -1997,8 +2002,7 @@ pub(crate) fn collected(pid: libc::pid_t) -> bool {
 
 /// Sends `SIGKILL` to every process still in the agent's session. Its leader has exited and remains uncollected,
 /// so its PID still names that session. The walk reaches other process groups within the session, including jobs
-/// that would otherwise keep the agent's output open. It runs on Linux using `/proc`. macOS ends only the original
-/// group. A process that created a different session with `setsid` stays outside the walk.
+/// that would otherwise keep the agent's output open. It runs on Linux using `/proc` and on macOS using `libproc`. A process that created a different session with `setsid` stays outside the walk.
 ///
 ///
 /// Linux: each process is named by a pidfd before its session is read (`pidfd_open`), and the signal goes through that pidfd
@@ -2009,7 +2013,9 @@ pub(crate) fn collected(pid: libc::pid_t) -> bool {
 fn kill_rest_of_session(sid: libc::pid_t) {
     #[cfg(target_os = "linux")]
     kill_rest_of_session_with(sid, true);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    crate::procinfo::kill_session_members(sid);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = sid;
 }
 

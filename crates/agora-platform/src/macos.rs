@@ -3295,3 +3295,40 @@ mod desktop_app_version_tests {
         }
     }
 }
+
+/// F1805: `SIGKILL` to every process in session `sid` (see `unixhold::kill_rest_of_session`), found by listing every pid
+/// (`proc_listallpids`) and reading each one's session (`getsid`). Without pidfds a pid could end and be reused between the read
+/// and the signal, so the start time is read before and after the session read and the signal goes only when both are the same
+/// (a reused pid has a later start time). The leader itself (`pid == sid`) is the caller's to collect.
+pub(crate) fn kill_session_members(sid: libc::pid_t) {
+    let mut pids = vec![0i32; 4096];
+    let count = loop {
+        let bytes = (pids.len() * std::mem::size_of::<i32>()) as i32;
+        // SAFETY: the buffer is valid for `bytes` bytes.
+        let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+        if n <= 0 {
+            return;
+        }
+        // The call returns the number of pids; a result that fills the buffer may have been cut short.
+        if (n as usize) < pids.len() {
+            break n as usize;
+        }
+        pids = vec![0i32; pids.len() * 2];
+    };
+    for &pid in &pids[..count] {
+        if pid <= 1 || pid == sid {
+            continue;
+        }
+        let Some(before) = start_time(pid as u32) else {
+            continue;
+        };
+        // SAFETY: plain system call on an integer.
+        if unsafe { libc::getsid(pid) } != sid {
+            continue;
+        }
+        if start_time(pid as u32) == Some(before) {
+            // SAFETY: plain system call; the process read twice with one start time is the one whose session was read.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+    }
+}
