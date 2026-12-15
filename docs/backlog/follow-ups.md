@@ -166,10 +166,9 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   `agora doctor` asks for the node's restart then (`confined-namespaces-node-replaced`) and such a failed start answers
   `agent.node_restart_needed`, both from `agora_platform::program_replaced`. Still owed: the real case, as root on a machine with the
   profile (replace the program, start a confined agent), to show the start fails and says so; never on a machine's live install.
-- **A macOS held agent's jobs in separate process groups can outlive it** (t-6236, 2026-12-11). Linux applies the same
-  session cleanup to held terminal agents and pipe agents. macOS still ends only the process group. A macOS session walk needs a
-  decision on sending signals by PID between process-identity checks, or an approach that can hold the target's identity through
-  the signal. A job that calls `setsid` leaves the original session on either system and would need separate containment.
+- **The macOS session walk can still signal a reused pid, in microseconds** (t-6236 answered by d484284b3, t-6715, 2026-12-15). `macos::kill_session_members`
+  reads a process's start time before and after `getsid` and signals only when both match, but macOS has no pidfd: a pid that ends and is reused between
+  the second read and `kill()` would be signalled. A job that calls `setsid` leaves the session on either system and would need separate containment.
 - **A process a node killed mid-start may outlive it unrecorded, in one instant** (t-6088, narrowed by t-6465, 2026-12-12). Every
   terminal spawn is now written down before it returns (`spawn_record`), and the next start adopts or ends what it names. Only a kill
   between `SpawnPlan::spawn` getting the process back and that write (the pid is not known before the spawn) leaves one unrecorded.
