@@ -40,6 +40,15 @@ const fillPort = async (value: string) => {
 };
 
 describe('the Preview pane', () => {
+  // ADR-0067 Amendment A, A6: a window open at a way in says why a preview cannot open, and does not ask the hub for one.
+  it('says why a preview cannot open at a tailnet name, without asking', async () => {
+    const a = actions();
+    await render(state({ hostname: 'mac.tail1234.ts.net', forwards: [fwd()] }), a);
+    await act(async () => { button('View')?.click(); });
+    expect(a.enter).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('open at a way in');
+  });
+
   it('says so where previews are not available', async () => {
     await render(undefined, undefined);
     expect(host.textContent).toContain('Previews are not available from this window.');

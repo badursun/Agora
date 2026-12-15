@@ -1,10 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { t } from '../i18n';
 import type { PreviewActions, PreviewState } from '../layout/panels';
 import type { AgentTileModel } from '../model';
 import { openHubInBrowser } from '../net/desktopBrowser';
 import { inDesktopApp } from '../net/desktopNotify';
 import { entryUrl, originUrl, previewErrorKey, type Forward } from '../net/preview';
+import { PublicNames, viaWayIn } from '../net/wayIn';
 import type { MachineModel } from '../net/view';
 import { visible } from '../net/view';
 import { PreviewInspection, type InspectionState, type InspectionTarget } from '../net/previewInspection';
@@ -70,6 +71,8 @@ export function PreviewPane({ state, actions, machines, fleet, preferredNode }: 
   actionsRef.current = actions;
   const currentKey = current ? keyOf(current) : undefined;
   const hostname = state?.hostname;
+  // ADR-0067 Amendment A, A6: a preview lives on its own port of the hub, which a way in (a tailnet or tunnel name) does not carry.
+  const wayIn = viaWayIn(hostname ?? '', useContext(PublicNames));
   const hasActions = !!actions;
   const frame = useRef<HTMLIFrameElement>(null);
   const getTarget = useRef<() => InspectionTarget | undefined>(() => undefined);
@@ -130,6 +133,7 @@ export function PreviewPane({ state, actions, machines, fleet, preferredNode }: 
     const act = actionsRef.current;
     if (!f || !act || hostname === undefined || closing === currentKey) return;
     if (src?.key === currentKey) return;
+    if (wayIn) { setError('preview-error-way-in'); setRefused(keyOf(f)); return; }
     let live = true;
     void act.enter(f).then((r) => {
       if (!live) return;
@@ -137,7 +141,7 @@ export function PreviewPane({ state, actions, machines, fleet, preferredNode }: 
       else { setError(previewErrorKey(r.code, r.reason)); setRefused(keyOf(f)); }
     }, () => { if (live) { setError('preview-unavailable'); setRefused(keyOf(f)); } });
     return () => { live = false; };
-  }, [currentKey, src?.key, hasActions, hostname, closing, entryAttempt]);
+  }, [currentKey, src?.key, hasActions, hostname, closing, entryAttempt, wayIn]);
 
   // ADR-0048 Amendment B (t-2321): the desktop app cannot show a preview in this pane (its tunnel is not the hub's own address), so
   // previews open in the person's browser, signed in there as that browser's device.

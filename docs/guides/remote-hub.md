@@ -189,6 +189,11 @@ this machine (start it on `127.0.0.1` so that the proxy is the only way in). **T
 go through this tunnel, and this guide does not set that up. `agora remote proxy` does not start or stop the connector. (While
 the proxy is on, every signed-in window says "Reachable from the internet at …", as the terminal commands do.)
 
+**What a window opened at a way in says instead of failing** (ADR-0067 Amendment A, A6). A window opened at a tailnet (`.ts.net`) name or
+at a public name the hub lists cannot reach the hub's own ports and must not hand its name to a joining machine. So its "Add a machine"
+steps show `wss://HUB:7443` to fill in with the address the hub listens on (the one `agora hub code` prints) and say why, and a preview
+says in words that previews open only at the hub's own address and port, instead of "Previews are not available from this window".
+
 **What was not tested against a real tunnel.** All of the above was tested with a fake proxy: a real `agora` hub process and
 real sockets on this machine, with the headers a proxy would send written by hand. Nobody has yet run it behind a real
 Cloudflare Tunnel, or behind another real proxy. In particular these are taken from the provider's documentation and not

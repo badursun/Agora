@@ -1,6 +1,6 @@
 // Where you're signed in (ADR-0067 rung 5): this person's own sessions at the hub, each with how and from where it signed in, and
 // Sign out for any but this window's (Lock ends this one). An ended session's windows close at their next check.
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { visible } from '../net/hidden';
 import type { SessionInfo, SignedIn } from '../net/session';
@@ -8,6 +8,7 @@ import { when } from '../net/time';
 import { Icon } from './Icon';
 import { Button, Pill } from './kit';
 import { SettingsCard, SystemTile } from './SettingsCard';
+import { PublicNames } from '../net/wayIn';
 
 // `<way> <address> <browser>`, as the hub keeps it; an older session has none.
 export function originParts(origin: string): { way: string; address: string; browser: string } {
@@ -108,7 +109,7 @@ export function SignedInSettings({ load, end, now: fixedNow }: {
 }
 
 // ADR-0067 rung 4: the public names the hub is reachable at, provided once by App for every screen of a signed-in window.
-export const PublicNames = createContext<readonly string[]>([]);
+export { PublicNames };
 
 // ADR-0067 rung 4: while the hub is reachable at a public name, every window says so on every screen (Home's status line, the
 // header of Settings, Machines, the audit trail, the catalog and a focused agent, the top of every phone screen), and leads to where

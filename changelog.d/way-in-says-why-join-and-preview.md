@@ -1,0 +1,1 @@
+- **Window at a way in**: a window opened at a tailnet or tunnel name no longer puts that name in the "Add a machine" command (it shows the address to fill in and says why), and a preview says in words that it opens only at Agora's own address and port (ADR-0067).

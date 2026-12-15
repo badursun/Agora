@@ -1686,6 +1686,7 @@ preview-others = Başka yerden açılanlar
 preview-other-device = başka bir cihazdan açıldı
 # t-935: changed with the English text; needs a native read.
 preview-error-no-origin = Bu pencere Agora'nıza bir vekil sunucu ya da başka bir port üzerinden ulaştı; bu yüzden önizlemenin kendi portuna ulaşamıyor. Agora'nızı kendi adresi ve portuyla açın.
+preview-error-way-in = Bu pencere bir giriş yolundan (tünel ya da tailnet adı) açık; önizleme Agora'nızın kendi portunda çalışır ve böyle bir ad bu portu taşımaz. Önizlemek için Agora'yı kendi adresinde ve portunda açın.
 # t-2321: needs a native read.
 preview-desktop-browser = Masaüstü uygulamasında önizlemeler tarayıcınızda açılır. Agora'yı orada açın, oturum açın ve önizlemeyi oradaki Önizleme bölmesinden açın.
 preview-desktop-open = Agora'yı tarayıcıda aç
@@ -2913,6 +2914,7 @@ fleet-empty-text = Makine ajanlarınızı çalıştırır ve katılır katılmaz
 fleet-empty-step-code = Agora'nın başladığı makinede
 fleet-empty-step-join = Eklenecek makinede
 fleet-empty-ca = ca.pem, o makinedeki ~/.agora/hub/ca.pem dosyasıdır.
+fleet-empty-way-in = Agora'yı { $name } adresinde, yani bir giriş yolundan açtınız. Makine bu adla değil Agora'nın kendi dinlediği adresle (HOST:PORT) katılır: Agora'nın kendi ca.pem dosyasına güvenir, bir tünelden ya da vekilden geçmez.
 fleet-empty-machines = Makinelerinizi görün
 fleet-guest-title = Henüz size ait bir proje yok
 fleet-guest-text = Yalnızca size erişim verilen projeleri görürsünüz. Sahibinden sizi bir projeye eklemesini isteyin; eklediği anda burada görünür.

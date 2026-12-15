@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { CloseConfirm } from './CloseAgent';
 import { shownKey, useKeymap } from '../keys/view';
 import { t } from '../i18n';
 import type { AgentTileModel } from '../model';
 import { type AttentionItem, type FleetFilter, FLEET_FILTERS, matchesModelPick, modelPicks, projectSpread, sharedAcross, sortByUrgency, type ProjectSpread, type FleetCounts, collapseAttention, decidableInline, emptyKind, fleetView, groupFleet, type AttentionRow } from '../net/fleet';
 import { saveGroupBy, useGroupBy } from '../net/fleetPrefs';
+import { PublicNames, viaWayIn } from '../net/wayIn';
 import { GroupByControl, groupTitle } from './GroupByControl';
 import { ProjectChip, ProjectHint } from './ProjectMark';
 import { ago, agoShort } from '../net/time';
@@ -304,11 +305,16 @@ export function AttentionQueue({ items, machines, now, onOpen, onResolve, onRevi
 // How another machine joins: a join code here, the command there, and (for the owner) the window that lets a machine join without a code.
 // Home's first run and the Machines place's "Add a machine" (t-5295) show the same steps.
 export function JoinSteps({ pairing }: { pairing?: PairingUi }) {
-  const host = typeof window !== 'undefined' && window.location?.host ? window.location.host : 'HUB:7443';
+  const page = typeof window !== 'undefined' && window.location?.host ? window.location.host : '';
+  // ADR-0067 Amendment A, A6: a machine joins at the hub's own address and CA, never through a way in; so a window opened at one does
+  // not hand its name to the machine.
+  const wayIn = viaWayIn(page, useContext(PublicNames));
+  const host = page && !wayIn ? page : 'HUB:7443';
   return (
     <>
       <div className="fleet-empty__step"><span className="fleet-empty__step-label">1 · {t('fleet-empty-step-code')}</span><CopyChip text="agora hub code" /></div>
       <div className="fleet-empty__step"><span className="fleet-empty__step-label">2 · {t('fleet-empty-step-join')}</span><CopyChip text={`agora node enroll --hub wss://${host} --ca ca.pem --code XXXX-XXXX --id NAME`} /><span className="fleet-empty__step-label">{t('fleet-empty-ca')}</span></div>
+      {wayIn && <p className="fleet-empty__step-label m-0" data-way-in>{t('fleet-empty-way-in', { name: visible(page) })}</p>}
       {/* ADR-0065: the owner at this window opens the 10-minute window for a new machine (its own button); `agora join` there does the rest. */}
       {pairing && <div className="fleet-empty__step"><PairWindowControl ui={pairing} intro /></div>}
     </>
