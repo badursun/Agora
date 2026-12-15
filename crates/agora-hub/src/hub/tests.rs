@@ -10572,4 +10572,27 @@ mod local_node_tests {
         );
         assert_eq!(one_certificate_serial(&[0xff, 0xfe]), None);
     }
+
+    /// F2800: a failed read of the step-down record is retried, not remembered as "no record" for the life of the process (a hub that
+    /// had stepped down for the owner's record would otherwise serve again).
+    #[test]
+    fn a_failed_read_of_the_step_down_record_is_read_again() {
+        use prost::Message;
+        let hub = Hub::open(SqliteStore::open_in_memory().unwrap()).unwrap();
+        // Control: nothing stored is no record, and that answer is kept.
+        assert!(hub.superseded().is_none());
+        let hub = Hub::open(SqliteStore::open_in_memory().unwrap()).unwrap();
+        let table = |sql: &str| hub.store().lock().unwrap().execute(sql, []).unwrap();
+        table("ALTER TABLE settings RENAME TO settings_away");
+        assert!(hub.superseded().is_none(), "the read fails: no answer yet");
+        table("ALTER TABLE settings_away RENAME TO settings");
+        let record = agora_protocol::v1::HubRecord {
+            epoch: 5,
+            ..Default::default()
+        };
+        hub.store()
+            .set_setting(crate::hub_record::SUPERSEDED_KEY, &record.encode_to_vec())
+            .unwrap();
+        assert_eq!(hub.superseded().map(|r| r.epoch), Some(5));
+    }
 }
