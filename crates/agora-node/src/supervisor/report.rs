@@ -88,6 +88,93 @@ impl Supervisor {
         report: &HookReport<'_>,
         now: Instant,
     ) -> Result<Vec<SupervisorEvent>, &'static str> {
+        self.report_hook_inner(id, report, now, None)
+    }
+
+    /// The primary Claude reporter must be a direct child of the terminal process and report
+    /// the worktree this run opened. No paths from the hook are followed.
+    pub(crate) fn session_switch_candidate(
+        &self,
+        id: &AgentId,
+        report: &HookReport<'_>,
+        peer: Option<u32>,
+        cwd: &std::path::Path,
+    ) -> Result<(String, std::path::PathBuf, crate::session_list::Owned), &'static str> {
+        let entry = self.agents.get(id).ok_or("token")?;
+        let terminal = entry.terminal.as_ref().ok_or("token")?;
+        let expected = terminal.report_token().ok_or("disabled")?;
+        if self.self_report_off || !same_token(expected, report.token) {
+            return Err("token");
+        }
+        let root = terminal.pid();
+        if !peer.is_some_and(|pid| pid != root && agora_platform::descends_from(pid, root, 1)) {
+            return Err("process");
+        }
+        let kind = &entry.agent.kind;
+        let hook = self
+            .kinds
+            .get(kind)
+            .and_then(|kind| kind.manifest.hooks.as_ref());
+        if !hook.is_some_and(|hook| hook.format == "claude_settings_json")
+            || !self
+                .kinds
+                .get(kind)
+                .and_then(|kind| kind.manifest.session.as_ref())
+                .is_some_and(|spec| !spec.id_args.is_empty())
+            || entry.extras.not_held
+            || !agora_platform::same_path_text(cwd, &entry.worktree)
+            || !report.session.is_some_and(crate::session_files::is_uuid)
+        {
+            return Err("session");
+        }
+        if report.state != "idle" || report.seq <= entry.report_run.last_seq {
+            return Err("stale");
+        }
+        if report
+            .session
+            .is_some_and(|session| self.session_held_elsewhere(id, session))
+        {
+            return Err("session");
+        }
+        let previous = entry.agent.session.clone().ok_or("session")?;
+        let source = self
+            .sessions_source(kind, &self.account_choice(Some(id)))
+            .ok()
+            .flatten()
+            .filter(|source| source.spec.id_filename)
+            .ok_or("session")?;
+        Ok((previous, entry.worktree.clone(), source))
+    }
+
+    fn session_held_elsewhere(&self, id: &AgentId, session: &str) -> bool {
+        let owns =
+            |known: Option<&str>| known.is_some_and(|known| known.eq_ignore_ascii_case(session));
+        self.agents
+            .iter()
+            .any(|(other, entry)| other != id && owns(entry.agent.session.as_deref()))
+            || self
+                .adapters
+                .values()
+                .any(|entry| owns(entry.agent.session.as_deref()))
+    }
+
+    pub(crate) fn report_verified_session_switch(
+        &mut self,
+        id: &AgentId,
+        report: &HookReport<'_>,
+        now: Instant,
+        previous: &str,
+    ) -> Result<Vec<SupervisorEvent>, &'static str> {
+        self.report_hook_inner(id, report, now, Some(previous))
+    }
+
+    fn report_hook_inner(
+        &mut self,
+        id: &AgentId,
+        report: &HookReport<'_>,
+        now: Instant,
+        switch_from: Option<&str>,
+    ) -> Result<Vec<SupervisorEvent>, &'static str> {
         if self.adapters.contains_key(id) {
             return Err("not_terminal");
         }
@@ -104,6 +191,10 @@ impl Supervisor {
                     .collect::<std::collections::HashSet<String>>()
             })
             .unwrap_or_default();
+        let another_holds = switch_from.is_some()
+            && report
+                .session
+                .is_some_and(|session| self.session_held_elsewhere(id, session));
         let entry = self.agents.get_mut(id).ok_or("token")?;
         let kind = self.kinds.get(&entry.agent.kind);
         // The token is also given for a status line reporter (ADR-0091 step 4): only a kind with `[hooks]` says its state with it.
@@ -154,10 +245,17 @@ impl Supervisor {
                     Some(h) => h == sid,
                     None => !node_chooses && !others.contains(sid),
                 };
-            if !own {
+            let switch = switch_from.is_some_and(|old| {
+                held == Some(old)
+                    && old != sid
+                    && node_chooses
+                    && !another_holds
+                    && crate::session_files::is_uuid(sid)
+            });
+            if !own && !switch {
                 return Err("session");
             }
-            if held.is_none() {
+            if held.is_none() || switch {
                 new_session = Some(sid.to_string());
             }
         }

@@ -910,6 +910,8 @@ impl Node {
         // ADR-0118: a terminal agent's hooks report its state over its own socket; the supervisor judges each report.
         mesh.set_state_reports(Arc::new(HookReports {
             chat: Arc::clone(&chat),
+            data_dir: cfg.data_dir.clone(),
+            switch_audit: Mutex::new(()),
             supervisor: Arc::clone(&supervisor),
             events: Arc::clone(&events),
             // ADR-0175 decision 1: the run's mail, asked by its hooks (weak: the server holds this taker).

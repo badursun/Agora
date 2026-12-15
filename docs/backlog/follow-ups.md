@@ -311,6 +311,9 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   confinement, with Claude Code 2.1.337 and Codex 0.175.0 ([the confined run](../reviews/2026-12-09-confined-hooks-macos.md), t-5231).
   A Codex login run on macOS or Windows remains unchecked. Codex ignores an unknown hook event name without an error, so recheck
   the six names when Codex changes its hooks.
+- **Claude Code conversation switches on Windows** (t-7224, ADR-0118 Amendment B). Check on WHITE whether
+  the Git Bash `SessionStart` reporter for `/clear` and `/resume` is a direct child of the primary Claude process.
+  Only the event, source, and parent relationship are needed.
 - **Agent names beyond the person's windows** (kept per person by K21, 2026-12-03). ADR-0140 keeps a name given from the agent list the same on the person's
   devices (the `agent_names` settings value, opaque to the hub). Showing it in the terminal client and to other agents would need the
   hub to keep names as data it reads, which ADR-0140 left out.

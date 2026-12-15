@@ -153,9 +153,34 @@ fn read_input(wait: Duration) -> Vec<u8> {
     rx.recv_timeout(wait).unwrap_or_default()
 }
 
+/// ADR-0118 Amendment B: copy the source and working directory only from a SessionStart
+/// payload for the SessionStart hook. The node still decides whether it owns the report.
+fn session_start(input: &[u8], event: Option<&str>) -> Option<(String, String)> {
+    if event != Some("SessionStart") {
+        return None;
+    }
+    let payload: Value = serde_json::from_slice(input).ok()?;
+    if payload.get("hook_event_name")?.as_str()? != "SessionStart" {
+        return None;
+    }
+    let source = payload.get("source")?.as_str()?;
+    let cwd = payload.get("cwd")?.as_str()?;
+    if !matches!(source, "resume" | "clear") || cwd.is_empty() || cwd.len() > 4096 {
+        return None;
+    }
+    Some((source.to_string(), cwd.to_string()))
+}
+
 /// The report line: the token, the state, the order and (when found) the session id; ADR-0175 decision 1: the hook's event (a plain
 /// word) and, when the hook's input says so, `stop_hook_active`.
-fn line(token: &str, ask: &Ask, session: Option<&str>, seq: u64, active: bool) -> String {
+fn line(
+    token: &str,
+    ask: &Ask,
+    session: Option<&str>,
+    seq: u64,
+    active: bool,
+    start: Option<(String, String)>,
+) -> String {
     let mut params = json!({"token": token, "seq": seq});
     // t-6331: a stand-only line (Claude Code's background entry) reports no state.
     if !ask.state.is_empty() {
@@ -172,6 +197,9 @@ fn line(token: &str, ask: &Ask, session: Option<&str>, seq: u64, active: bool) -
         if active {
             params["stop_hook_active"] = Value::Bool(true);
         }
+    }
+    if let Some((source, cwd)) = start {
+        params["session_start"] = json!({"source": source, "cwd": cwd});
     }
     let mut text =
         json!({"jsonrpc": "2.0", "id": 1, "method": "agora/report_state", "params": params})
@@ -241,6 +269,7 @@ fn run(args: &[String]) -> Option<Ends> {
             session.as_deref(),
             seq,
             stop_hook_active(&input),
+            session_start(&input, ask.event.as_deref()),
         ),
         until,
     )?;
@@ -295,6 +324,24 @@ pub(crate) fn report(args: &[String]) -> ExitCode {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_matching_session_start_hook_passes_through_a_switch_source() {
+        for source in ["resume", "clear"] {
+            let input =
+                json!({"hook_event_name": "SessionStart", "source": source, "cwd": "/work"});
+            let input = input.to_string();
+            assert_eq!(
+                session_start(input.as_bytes(), Some("SessionStart")),
+                Some((source.into(), "/work".into()))
+            );
+            assert_eq!(session_start(input.as_bytes(), Some("Stop")), None);
+        }
+        let startup = br#"{"hook_event_name":"SessionStart","source":"startup","cwd":"/work"}"#;
+        assert_eq!(session_start(startup, Some("SessionStart")), None);
+        let wrong_event = br#"{"hook_event_name":"Stop","source":"resume","cwd":"/work"}"#;
+        assert_eq!(session_start(wrong_event, Some("SessionStart")), None);
+    }
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -388,7 +435,7 @@ mod tests {
             state: "blocked".into(),
             ..Ask::default()
         };
-        let text = line("tok", &ask, Some("s1"), 42, false);
+        let text = line("tok", &ask, Some("s1"), 42, false, None);
         let server = std::thread::spawn(move || {
             let stream = listener.accept().unwrap();
             let mut got = String::new();
@@ -427,7 +474,8 @@ mod tests {
             ..Ask::default()
         };
         let params = |a: &Ask, active: bool| -> Value {
-            serde_json::from_str::<Value>(&line("t", a, None, 3, active)).unwrap()["params"].clone()
+            serde_json::from_str::<Value>(&line("t", a, None, 3, active, None)).unwrap()["params"]
+                .clone()
         };
         assert_eq!(
             params(&ask(Some("Stop")), true),
@@ -559,7 +607,8 @@ mod tests {
             ..Ask::default()
         };
         let params = |a: &Ask| {
-            serde_json::from_str::<Value>(&line("t", a, Some("s"), 3, false)).unwrap()["params"]
+            serde_json::from_str::<Value>(&line("t", a, Some("s"), 3, false, None)).unwrap()
+                ["params"]
                 .clone()
         };
         assert_eq!(
@@ -627,7 +676,7 @@ mod tests {
         };
         let answer = exchange(
             &socket,
-            &line("t", &ask, None, 1, false),
+            &line("t", &ask, None, 1, false, None),
             Instant::now() + Duration::from_secs(5),
         )
         .unwrap();

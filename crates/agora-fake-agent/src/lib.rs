@@ -54,6 +54,9 @@ pub struct Frame {
     /// The hook's output is drawn after the frame as `HOOK[<event>]:<its first line>`.
     #[serde(default)]
     pub hook_input: Option<String>,
+    /// Run the command from a child process that remains in the tree, as a nested session would.
+    #[serde(default)]
+    pub nested_hook: bool,
     /// ADR-0091 step 4: after drawing, run the status line command of the settings file (`--settings`) with this text on its standard
     /// input, as Claude Code does, and draw the first line it prints.
     #[serde(default)]

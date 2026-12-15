@@ -654,6 +654,8 @@ const STARTING_REPORT_WAIT: Duration = Duration::from_secs(2);
 /// ADR-0118: the agents' own state reports, judged by the supervisor and told as its other state changes are.
 struct HookReports {
     chat: Arc<crate::chat::ChatBoard>,
+    data_dir: PathBuf,
+    switch_audit: Mutex<()>,
     supervisor: Arc<Mutex<Supervisor>>,
     events: Arc<EventSink>,
     /// ADR-0175 decision 1 (t-6330): the node's mesh, for the mail step of a hook's report.
@@ -741,6 +743,95 @@ impl HookReports {
             self.events.supervisor_events(&events, &views);
         }
         Ok(())
+    }
+
+    fn accept_session_start(
+        &self,
+        agent: &AgentId,
+        peer: Option<u32>,
+        report: &crate::supervisor::HookReport<'_>,
+        start: crate::mesh_server::SessionStart<'_>,
+        deadline: Instant,
+    ) -> Result<(), &'static str> {
+        let cwd = Path::new(start.cwd);
+        let (previous, folder, source) = self
+            .supervisor
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .session_switch_candidate(agent, report, peer, cwd)?;
+        let session = report.session.ok_or("session")?;
+        if session == previous {
+            return self.accept_report(agent, report, Instant::now());
+        }
+        let belongs = if start.source == "clear" {
+            // Claude has not written a transcript at SessionStart on /clear.
+            crate::session_list::definitely_missing(&source.glob, session)
+        } else {
+            // A resumed transcript must already exist in this run's account and project.
+            let mut index = source.source();
+            index.reply = None;
+            crate::session_list::list(&index, &folder, Some(session))
+                .iter()
+                .any(|listed| listed.id == session)
+        };
+        if !belongs || Instant::now() >= deadline {
+            return Err("session");
+        }
+        self.audit_session_candidate(agent, start.source, &previous)
+            .map_err(|_| "session")?;
+        let mut sup = self.supervisor.lock().unwrap_or_else(|e| e.into_inner());
+        let (held, _, current_source) = sup.session_switch_candidate(agent, report, peer, cwd)?;
+        if held != previous
+            || current_source.account != source.account
+            || current_source.glob != source.glob
+        {
+            return Err("session");
+        }
+        let now = Instant::now();
+        if now >= deadline
+            || self
+                .events
+                .ledger
+                .get()
+                .is_some_and(|ledger| ledger.other_interrupted_session(agent.as_str(), session))
+        {
+            return Err("session");
+        }
+        let events = sup.report_verified_session_switch(agent, report, now, &previous)?;
+        let views = sup.list();
+        drop(sup);
+        self.events.supervisor_events(&events, &views);
+        Ok(())
+    }
+
+    /// Persist the prior id before adoption, outside the supervisor lock. The line
+    /// records a verified candidate, since the final ownership check can still refuse it.
+    fn audit_session_candidate(
+        &self,
+        agent: &AgentId,
+        source: &str,
+        previous: &str,
+    ) -> io::Result<()> {
+        use std::io::Write;
+        const MAX_BYTES: u64 = 1024 * 1024;
+        let _audit = self.switch_audit.lock().unwrap_or_else(|e| e.into_inner());
+        let path = self.data_dir.join("session-switches.log");
+        let line = serde_json::json!({
+            "at_ms": now_ms(),
+            "agent_id": agent.as_str(),
+            "source": source,
+            "previous_session_id": previous,
+        });
+        let bytes = format!("{line}\n");
+        let mut file = agora_platform::open_append_private(&path)?;
+        if file.metadata()?.len().saturating_add(bytes.len() as u64) > MAX_BYTES {
+            drop(file);
+            let previous = self.data_dir.join("session-switches.log.1");
+            agora_platform::rename_replace_durable(&path, &previous)?;
+            file = agora_platform::open_append_private(&path)?;
+        }
+        file.write_all(bytes.as_bytes())?;
+        file.sync_data()
     }
 
     /// ADR-0118 T80: a report is taken only from a process inside the agent's own tree, climbing from the one that connected to the
@@ -835,6 +926,10 @@ impl crate::mesh_server::StateReports for HookReports {
         // t-6331: as long as its client waits: 1 s for a plain report, the stand's limit for one that stands by.
         let in_time = || ask.arrived.elapsed() < ask.within;
         self.check_inside(agent, peer)?;
+        if let Some(start) = ask.session_start {
+            self.accept_session_start(agent, peer, report, start, ask.arrived + ask.within)?;
+            return Ok(None);
+        }
         let facts = self
             .supervisor
             .lock()
@@ -909,6 +1004,7 @@ impl crate::mesh_server::StateReports for HookReports {
         // Only `event` and `stop_hook_active` are read for what the run has seen; a stand's look is in time by its own deadline.
         let mail_ask = crate::mesh_server::MailAsk {
             event: ask.event,
+            session_start: None,
             stop_hook_active: false,
             arrived: now,
             within: crate::hook_mail::ANSWER_WITHIN,

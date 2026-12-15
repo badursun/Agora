@@ -115,6 +115,22 @@ fn the_shipped_claude_code_manifest_reports_these_events() {
 /// name in the manifest's order, a matcher only where one is given, every command the same report command as Claude Code's, quoted
 /// for a POSIX shell and then as a TOML string (a path with a quote and a backslash stays one word and one string).
 #[test]
+fn the_powershell_settings_keep_session_start_a_powershell_command() {
+    let spec = Manifest::parse(MANIFEST).unwrap().hooks.unwrap();
+    let settings = agora_adapters::inject::claude_settings(
+        Some((&spec, HookShell::PowerShell)),
+        None,
+        Path::new("C:\\Program Files\\agora.exe"),
+    );
+    let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
+    let command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
+    assert!(command.starts_with("& '"), "{command}");
+    assert!(command.contains("--event 'SessionStart'"), "{command}");
+}
+
+#[test]
 fn the_codex_arguments_match_their_golden_copy_and_quote_every_word() {
     let text = MANIFEST
         .replace("min_engine = 1", "min_engine = 19")
@@ -129,7 +145,7 @@ fn the_codex_arguments_match_their_golden_copy_and_quote_every_word() {
     assert_eq!(args.join("\n"), golden.trim_end());
     assert_eq!(args.len(), 12);
     assert!(args.iter().step_by(2).all(|a| a == "-c"));
-    // Each value is TOML that gives back the very command Claude Code's file holds.
+    // The two formats quote the same command, with the direct-child exec prefix only for Claude SessionStart.
     let settings: serde_json::Value = serde_json::from_str(&claude_settings_json(
         &Manifest::parse(MANIFEST).unwrap().hooks.unwrap(),
         Path::new("/opt/it's \"here\"\\/agora"),
@@ -149,10 +165,13 @@ fn the_codex_arguments_match_their_golden_copy_and_quote_every_word() {
             );
             let hook = &got["hooks"][0];
             assert_eq!(hook["type"].as_str(), Some("command"));
-            assert_eq!(
-                hook["command"].as_str(),
-                want["hooks"][0]["command"].as_str()
-            );
+            let claude = want["hooks"][0]["command"].as_str().unwrap();
+            let command = if event == "SessionStart" {
+                claude.strip_prefix("exec ").unwrap()
+            } else {
+                claude
+            };
+            assert_eq!(hook["command"].as_str(), Some(command));
             assert_eq!(hook["timeout"].as_integer(), Some(5));
         }
     }

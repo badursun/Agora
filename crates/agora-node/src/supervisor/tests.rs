@@ -2649,6 +2649,118 @@ mod split_start_tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn a_verified_switch_keeps_the_old_id_when_the_report_or_owner_does_not_match() {
+        if !agora_platform::PTY_SUPPORTED {
+            return;
+        }
+        let (root, repo, mut sup) = rig("session-switch-owner");
+        sup.cfg.limits.max_agents = Some(2);
+        sup.set_launch_hook(Box::new(|launch| {
+            Some(agora_adapters::inject::Endpoint {
+                command: launch.worktree.join("agora"),
+                socket: launch.worktree.join("mesh.sock"),
+            })
+        }));
+        let kind = Manifest::parse(
+            r#"
+kind = "switch"
+display_name = "Switch"
+version = "1"
+min_engine = 1
+[process]
+launch = ["sh", "-c", "sleep 60"]
+[session]
+id_args = ["--session-id", "{session_id}"]
+[hooks]
+format = "claude_settings_json"
+flag = ["--settings", "{hooks_file}"]
+[[hooks.event]]
+name = "SessionStart"
+state = "idle"
+"#,
+        )
+        .unwrap();
+        sup.register(kind);
+        let now = Instant::now();
+        let a = sup
+            .start(&req(&repo, &root, "switch", "first"), now)
+            .unwrap();
+        let b = sup
+            .start(&req(&repo, &root, "switch", "second"), now)
+            .unwrap();
+        let held = sup.session_of(&a).unwrap();
+        let other = sup.session_of(&b).unwrap();
+        let token = sup.report_token(&a).unwrap();
+        let second_token = sup.report_token(&b).unwrap();
+        let fresh = "ddb9504f-9777-4af4-8e90-56ce9153e1a8";
+
+        let report = HookReport {
+            token: &token,
+            state: "idle",
+            seq: 4,
+            session: Some(&held),
+        };
+        sup.report_hook(&a, &report, now).unwrap();
+        let report = HookReport {
+            seq: 5,
+            session: Some(fresh),
+            ..report
+        };
+        for (attempt, expected, reason) in [
+            (
+                HookReport {
+                    token: &second_token,
+                    ..report
+                },
+                held.as_str(),
+                "token",
+            ),
+            (HookReport { seq: 4, ..report }, held.as_str(), "stale"),
+            (
+                HookReport {
+                    session: Some("not-a-uuid"),
+                    ..report
+                },
+                held.as_str(),
+                "session",
+            ),
+            (
+                HookReport {
+                    session: Some(&other),
+                    ..report
+                },
+                held.as_str(),
+                "session",
+            ),
+            (
+                HookReport {
+                    session: Some(&other.to_ascii_uppercase()),
+                    ..report
+                },
+                held.as_str(),
+                "session",
+            ),
+            (report, "a-session-no-longer-held", "session"),
+        ] {
+            assert_eq!(
+                sup.report_verified_session_switch(&a, &attempt, now, expected)
+                    .unwrap_err(),
+                reason
+            );
+            assert_eq!(sup.session_of(&a).as_deref(), Some(held.as_str()));
+            assert_eq!(sup.session_of(&b).as_deref(), Some(other.as_str()));
+        }
+        sup.report_verified_session_switch(&a, &report, now, &held)
+            .unwrap();
+        assert_eq!(sup.session_of(&a).as_deref(), Some(fresh));
+        sup.stop(&a).unwrap();
+        sup.stop(&b).unwrap();
+        drop(sup);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn live_stays_true_during_lock_free_stop_and_resume_windows_f2732() {
         if !agora_platform::PTY_SUPPORTED {
             return;

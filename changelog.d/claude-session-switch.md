@@ -1,0 +1,1 @@
+- In an interactive Claude Code terminal, Resume follows the conversation you choose with /resume or start with /clear.

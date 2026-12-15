@@ -918,7 +918,15 @@ its own to that socket, and the node answers it and closes the connection:
   agent are taken. Nothing else is read: no resume command, no text, no approval.
 - The answer is `{"accepted": true}`, also for a report that changes nothing, or a JSON-RPC error (-32001) whose data is
   `agent.report_refused` with its `reason` (`docs/specs/error-codes.md`).
-- ADR-0179. A current, authenticated report or recognized Stop stand that names a different valid session from the one
+- ADR-0118 Amendment B. A Claude Code `SessionStart` for `/resume` or `/clear` may carry `session_start` with
+  `source` (`resume` or `clear`) and `cwd`. The current run's token, the reporter's direct parent, the working directory,
+  and ownership of the session must agree. For `resume` the saved session must belong to this launch folder and account.
+  For `clear` the new id must be unused in the account's session store. The node records the previous id in its private
+  `session-switches.log` as a candidate and keeps one rotated file. The final ownership check may still refuse the switch.
+  A switch is refused when the reporter
+  is behind a shell that remains in the process tree. A command already executing as a direct child with that run's token
+  shares the same bound scope.
+- ADR-0179. Other current, authenticated reports or recognized Stop stands that name a different valid session from the one
   bound to this run is still refused. The node records one `agent.session_mismatch` notice for the run and flags the agent in
   `agora doctor`. It keeps neither the rejected id nor any other conversation content from the report. An agent started on a
   new run loses the flag. Choose the conversation explicitly in the folder picker when switching.

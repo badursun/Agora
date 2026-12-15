@@ -1040,6 +1040,16 @@ impl Ledger {
             .collect()
     }
 
+    /// The ledger also holds sessions whose interrupted agents have not yet been restored
+    /// into the supervisor.
+    pub(crate) fn other_interrupted_session(&self, agent: &str, session: &str) -> bool {
+        self.st().entries.values().any(|entry| {
+            entry.agent_id != agent
+                && entry.session_id.eq_ignore_ascii_case(session)
+                && entry.interrupted()
+        })
+    }
+
     /// The agents found interrupted and still offered, oldest id first.
     pub fn interrupted(&self) -> Vec<Entry> {
         let mut v: Vec<Entry> = self

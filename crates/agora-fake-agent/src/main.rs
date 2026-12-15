@@ -175,7 +175,7 @@ fn main() -> ExitCode {
             "--settings" => settings = args.next(),
             // ADR-0158: read by the relay (above), which is already running.
             "--relay" | "--relay-config" => {}
-            "--mcp-config" | "--relay-bridge" => {
+            "--mcp-config" | "--relay-bridge" | "--session-id" => {
                 args.next();
             }
             _ => {
@@ -300,14 +300,22 @@ fn main() -> ExitCode {
                         });
                     continue;
                 }
-                let child = std::process::Command::new("sh")
-                    .args(["-c", command])
+                let mut runner = std::process::Command::new("sh");
+                if frame.nested_hook {
+                    runner.args(["-c", "sh -c \"$1\"; :", "nested-hook", command]);
+                } else {
+                    runner.args(["-c", command]);
+                }
+                let child = runner
                     .stdin(std::process::Stdio::piped())
                     .stdout(std::process::Stdio::piped())
                     .spawn();
                 if let Ok(mut child) = child {
                     let mut stdin =
                         serde_json::json!({"session_id": "fake-session", "hook_event_name": event});
+                    if event == "SessionStart" {
+                        stdin["cwd"] = serde_json::json!(std::env::current_dir().ok());
+                    }
                     // ADR-0175 (t-6330): the frame's own fields, such as `stop_hook_active`.
                     if let Some(serde_json::Value::Object(more)) = frame
                         .hook_input

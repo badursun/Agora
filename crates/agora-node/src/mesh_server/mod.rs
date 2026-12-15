@@ -752,6 +752,7 @@ pub trait StateReports: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MailAsk<'a> {
     pub event: &'a str,
+    pub session_start: Option<SessionStart<'a>>,
     pub stop_hook_active: bool,
     /// t-6388: when the report's connection began, so a verdict is given only while the hook still waits
     /// ([`crate::hook_mail::ANSWER_WITHIN`]); the node may hold the connection before it reads the line.
@@ -759,6 +760,12 @@ pub struct MailAsk<'a> {
     /// How long after `arrived` the report's client still waits for its answer: [`crate::hook_mail::ANSWER_WITHIN`] for a plain report,
     /// the stand's own limit for one that stands by (t-6331). A verdict counts only within it.
     pub within: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionStart<'a> {
+    pub source: &'a str,
+    pub cwd: &'a str,
 }
 
 /// The [`MailAsk`] of a report's params; `None` without an `event` that is a plain word (a hook event's name, as the manifest allows).
@@ -772,6 +779,15 @@ fn mail_ask(p: Option<&Value>, arrived: Instant, within: Duration) -> Option<Mai
             .all(|b| b.is_ascii_alphanumeric() || b == b'_');
     word.then(|| MailAsk {
         event,
+        session_start: (event == "SessionStart")
+            .then(|| p.get("session_start"))
+            .flatten()
+            .and_then(|start| {
+                let source = start.get("source")?.as_str()?;
+                let cwd = start.get("cwd")?.as_str()?;
+                (matches!(source, "resume" | "clear") && !cwd.is_empty() && cwd.len() <= 4096)
+                    .then_some(SessionStart { source, cwd })
+            }),
         stop_hook_active: p.get("stop_hook_active").and_then(Value::as_bool) == Some(true),
         arrived,
         within,

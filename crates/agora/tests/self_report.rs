@@ -195,7 +195,9 @@ fn rig_in(
     std::fs::write(&script_path, script).unwrap();
     let q = |s: &str| serde_json::to_string(s).unwrap();
     // ADR-0091 step 4: `[status_line]` needs engine 10; ADR-0175 decision 1: `mail` needs engine 33, `stand` 34 (t-6331).
-    let min_engine = if hooks.contains("stand = ") {
+    let min_engine = if hooks.contains("id_filename = true") {
+        37
+    } else if hooks.contains("stand = ") {
         34
     } else if hooks.contains("mail = ") {
         33
@@ -251,6 +253,103 @@ fn rig_in(
     let (code, out, err) = rig.cli(&["agent", "start", "hooky", "--project", "demo"]);
     assert_eq!(code, 0, "{out}{err}");
     Some(rig)
+}
+
+#[test]
+#[cfg(unix)]
+fn primary_session_start_follows_clear_and_resume() {
+    if !sh_on_path() || !agora_platform::LOCAL_SOCKETS_SUPPORTED {
+        return;
+    }
+    const CLEAR: &str = "aec7bbdd-26be-4762-8886-925d3d5683b1";
+    const RESUME: &str = "a6ae181e-9116-41e6-bac5-31d76212322c";
+    let test_dir = format!(".agora-selfrep-switch-{}", std::process::id());
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap()).join(&test_dir);
+    let repo = home.join("demo");
+    let store = home.join("sessions");
+    let proceed = home.join("resume");
+    let audit_attempt = home.join("audit-attempt");
+    let allow_clear = home.join("allow-clear");
+    let hook_log = home.join("hook.log");
+    let q = |v: &str| serde_json::to_string(v).unwrap();
+    let switch = |source, session| {
+        q(&serde_json::json!({"source": source, "session_id": session}).to_string())
+    };
+    let hooks = format!(
+        "AGORA_FAKE_HOOK_LOG = {}\n[session]\nid_args = [\"--session-id\", \"{{session_id}}\"]\n[resume]\nargv = [\"unused\", \"{{session_id}}\"]\n\
+         [sessions]\nglob = {}\nid = \"sessionId\"\ncwd = \"cwd\"\nid_filename = true\n\
+         {CLAUDE_LIKE_HOOKS}[[hooks.event]]\nname = \"SessionStart\"\nstate = \"idle\"\n",
+        q(&hook_log.to_string_lossy()),
+        q(&format!("{{home}}/{test_dir}/sessions/projects/*/*.jsonl"))
+    );
+    let script = format!(
+        "[[frame]]\ntext = \"audit blocked\"\nwait_file = {}\nhook = \"SessionStart\"\nhook_input = {}\n\
+         [[frame]]\ntext = \"child\"\nwait_file = {}\nhook = \"SessionStart\"\nnested_hook = true\nhook_input = {}\n\
+         [[frame]]\ntext = \"other folder\"\nhook = \"SessionStart\"\nhook_input = {}\n\
+         [[frame]]\ntext = \"clear\"\nhook = \"SessionStart\"\nhook_input = {}\n\
+         [[frame]]\ntext = \"resume\"\nwait_file = {}\nhook = \"SessionStart\"\nhook_input = {}\ndelay_ms = 120000\n",
+        q(&audit_attempt.to_string_lossy()),
+        switch("clear", "cb273ff8-7afe-49b0-b595-b394904a331f"),
+        q(&allow_clear.to_string_lossy()),
+        switch("clear", "b1366077-1f93-45dc-84e8-66d608fbc768"),
+        q(&serde_json::json!({"source": "clear", "cwd": "/wrong-folder", "session_id": "d6cd4e62-b855-4096-ba28-3904c20e877b"}).to_string()),
+        switch("clear", CLEAR), q(&proceed.to_string_lossy()), switch("resume", RESUME)
+    );
+    let rig = rig_in(home, repo, None, "", fake_agent(), &hooks, &script, AGORA).unwrap();
+    let audit = rig.home.join("data/session-switches.log");
+    std::fs::create_dir(&audit).unwrap();
+    std::fs::write(&audit_attempt, "").unwrap();
+    let until = Instant::now() + Duration::from_secs(12);
+    while !std::fs::read_to_string(&hook_log).is_ok_and(|log| log.contains("HOOK[SessionStart]")) {
+        assert!(Instant::now() < until, "the blocked audit hook did not run");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::fs::remove_dir(&audit).unwrap();
+    std::fs::write(&allow_clear, "").unwrap();
+    let wait = |source: &str| {
+        let until = Instant::now() + Duration::from_secs(12);
+        loop {
+            let contents = std::fs::read_to_string(&audit).unwrap_or_default();
+            if let Some(record) = contents
+                .lines()
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                .find(|row| row["source"] == source)
+            {
+                break record;
+            }
+            assert!(Instant::now() < until, "no {source} switch: {contents}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let cleared = wait("clear");
+    assert_ne!(cleared["previous_session_id"], CLEAR);
+    assert_ne!(
+        cleared["previous_session_id"],
+        "cb273ff8-7afe-49b0-b595-b394904a331f"
+    );
+    assert!(cleared["previous_session_id"].is_string());
+    let worktrees = Command::new("git")
+        .arg("-C")
+        .arg(&rig.repo)
+        .args(["worktree", "list", "--porcelain"])
+        .output()
+        .unwrap();
+    let entries = String::from_utf8(worktrees.stdout).unwrap();
+    let cwd = entries
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .next_back()
+        .unwrap();
+    let folder = store.join("projects/demo");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(format!("{RESUME}.jsonl")),
+        format!("{}\n", serde_json::json!({"sessionId": RESUME, "cwd": cwd})),
+    )
+    .unwrap();
+    std::fs::write(&proceed, "").unwrap();
+    assert_eq!(wait("resume")["previous_session_id"], CLEAR);
+    assert_eq!(std::fs::read_to_string(audit).unwrap().lines().count(), 2);
 }
 
 const SCRIPT: &str = "[[frame]]\ntext = \"Quiet screen\"\nreport = \"blocked\"\ndelay_ms = 3000\n\

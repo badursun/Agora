@@ -662,10 +662,14 @@ fn hooks_value(
             let list = list
                 .into_iter()
                 .map(|e| {
-                    entry(
-                        e,
-                        json!({"type": "command", "command": hook_command_in(spec, e, agora, shell), "timeout": 5}),
-                    )
+                    let command = hook_command_in(spec, e, agora, shell);
+                    // A Claude SessionStart reporter must be a direct child to switch the session.
+                    let command = if e.name == "SessionStart" && matches!(shell, HookShell::Posix | HookShell::GitBash) {
+                        format!("exec {command}")
+                    } else {
+                        command
+                    };
+                    entry(e, json!({"type": "command", "command": command, "timeout": 5}))
                 })
                 .chain(stand)
                 .collect();

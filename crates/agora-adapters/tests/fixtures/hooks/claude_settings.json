@@ -38,7 +38,7 @@
       {
         "hooks": [
           {
-            "command": "'/opt/it'\\''s here/agora' agent report --state idle --event 'SessionStart' --session-from 'session_id'",
+            "command": "exec '/opt/it'\\''s here/agora' agent report --state idle --event 'SessionStart' --session-from 'session_id'",
             "timeout": 5,
             "type": "command"
           }
