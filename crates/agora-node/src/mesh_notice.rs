@@ -168,6 +168,8 @@ pub enum Skip {
     Busy,
     /// `not_ready`: the screen was not idle with the kind's empty input box; nothing was typed.
     NotReady(Option<ScreenCheck>),
+    /// A known input box still holds text. Audit only; the wake reason stays `not_ready`.
+    OccupiedBox,
     /// `typed`: typed, but the box never showed exactly the notice under the kind's `[[typed]]` rules: no Enter, so the text stays in
     /// the box (and the box is not empty for the next try).
     Typed(Option<ScreenCheck>),
@@ -199,7 +201,7 @@ impl Skip {
     pub fn word(self) -> &'static str {
         match self {
             Self::Busy => "busy",
-            Self::NotReady(_) => "not_ready",
+            Self::NotReady(_) | Self::OccupiedBox => "not_ready",
             Self::Typed(_) => "typed",
             Self::Gone => "gone",
             Self::Narrow => "narrow",
@@ -273,6 +275,10 @@ impl Outcome {
             Self::Skipped(Skip::NotReady(c)) => (
                 "not_ready",
                 c.map(|c| format!(" state={} ready={}", state_word(c.state), yes_no(c.ready))),
+            ),
+            Self::Skipped(Skip::OccupiedBox) => (
+                "not_ready",
+                Some(" state=idle ready=no box=occupied".into()),
             ),
             Self::Skipped(Skip::Typed(c)) => (
                 "typed",
@@ -1541,7 +1547,7 @@ fn terminal(
                     && lock()
                         .terminal_last_input(&attempt.agent)
                         .is_none_or(|at| at.elapsed() >= notices.quiet())
-                    && lock().input_box_is(&attempt.agent, |t| {
+                    && lock().inspect_input_box(&attempt.agent, |t| {
                         crate::notice_box::is_own_notice(t, &attempt.text)
                     }) == Some(true) =>
             {
@@ -1554,13 +1560,20 @@ fn terminal(
             (Err(refusal), seen) => (Err(refusal), seen),
         }
     };
-    // t-2555: not ready with an idle screen whose box is not the notice: one more look, at the box only, for a counted notice an
-    // older node typed and never entered. Never answered with input: the agent is only noted, for status and doctor to name.
+    // One look at the idle box supplies both the audit and the old counted notice's status (t-2555). Nothing in the box is entered.
     if let (Err(StartupRefusal::NotReady), Some(c)) = (&delivered, seen) {
         if c.state == Some(AgentState::Idle) && !c.shows {
-            let old = lock().input_box_is(&attempt.agent, crate::notice_box::is_old_notice);
-            if let Some(old) = old {
+            let box_state = lock().inspect_input_box(&attempt.agent, |text| {
+                (
+                    !text.trim().is_empty(),
+                    crate::notice_box::is_old_notice(text),
+                )
+            });
+            if let Some((occupied, old)) = box_state {
                 notices.old_notice_seen(&attempt.agent, old);
+                if occupied && !c.ready {
+                    return Outcome::Skipped(Skip::OccupiedBox);
+                }
             }
         }
     }

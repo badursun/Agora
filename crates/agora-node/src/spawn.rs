@@ -611,7 +611,7 @@ pub fn confirm_own_box(
             .screen_check(agent, text)
             .is_some_and(|c| c.state == Some(AgentState::Idle));
         let own =
-            s.input_box_is(agent, |t| crate::notice_box::is_own_notice(t, text)) == Some(true);
+            s.inspect_input_box(agent, |t| crate::notice_box::is_own_notice(t, text)) == Some(true);
         if !(idle && own) {
             return Err(StartupRefusal::NotReady);
         }

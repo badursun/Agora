@@ -425,6 +425,39 @@ fn an_idle_terminal_agent_gets_one_notice_and_no_message_text() {
     assert_eq!(env.audit().lines().count(), 1, "{}", env.audit());
 }
 
+/// A visible draft explains the skipped notice without revealing its text or pressing Enter.
+#[test]
+fn an_idle_draft_is_reported_without_entering_it() {
+    if !agora_platform::PTY_SUPPORTED || !agora_platform::LOCAL_SOCKETS_SUPPORTED {
+        return;
+    }
+    let env = Env::new("occupied", "");
+    let id = env.ready_terminal("tell-three");
+    let draft = "unsent draft";
+    let in_box = format!(">{}", squash(draft));
+    env.type_raw(&id, draft);
+    env.wait("the draft in the box", || {
+        env.screen(&id).ends_with(&in_box)
+    });
+    env.send(&id, &["hello"]);
+
+    env.wait("a skipped try", || env.audit().contains("reason=not_ready"));
+    let audit = env.audit();
+    assert!(
+        audit.contains("reason=not_ready state=idle ready=no box=occupied"),
+        "{audit}"
+    );
+    assert!(!audit.contains(draft), "{audit}");
+    let screen = env.screen(&id);
+    assert!(screen.ends_with(&in_box), "{screen}");
+    assert!(!screen.contains("[Agora]"), "{screen}");
+
+    env.type_raw(&id, "\r");
+    env.wait("the notice entered after the draft", || {
+        env.screen(&id).contains(&format!("SUBMITTED:{}", notice()))
+    });
+}
+
 /// A dialog on screen instead of the empty box: nothing is typed, and the try is recorded as skipped because the screen was not ready
 /// (t-2311: the reason is on the line).
 #[test]
