@@ -167,3 +167,86 @@ fn usage_report_rate_and_coalescing() {
         );
     }
 }
+
+/// t-6820: for the kinds the view overwrites with the latest report (`NodeResources`, `AgentUnreadChanged`, `AgentStateChanged`,
+/// `WorkspaceStatusChanged`), how many events repeat the previous one of the same key in everything but time, and how many are followed
+/// by another of the same key within 5 s, 60 s and 10 min: what a source-side merge or a skip of a repeat could take out of the log.
+/// Measurement only, same inputs as the test above.
+#[test]
+#[ignore]
+fn latest_wins_kinds_repeats_and_supersessions() {
+    use agora_protocol::v1::event::Body;
+    let src =
+        std::path::PathBuf::from(std::env::var("AGORA_MEASURE_DB").expect("AGORA_MEASURE_DB"));
+    let events = all(&SqliteStore::open(&src).unwrap());
+    // (kind, key, at_ms, the body without its key and time, in text)
+    let mut rows: Vec<(&'static str, String, u64, String)> = Vec::new();
+    for e in &events {
+        let Ok(ev) = Event::decode(e.payload.as_slice()) else {
+            continue;
+        };
+        let at = ev.at_ms;
+        let producer = ev.producer_id.clone();
+        match ev.body {
+            Some(Body::NodeResources(b)) => {
+                rows.push(("NodeResources", producer, at, format!("{b:?}")))
+            }
+            Some(Body::AgentUnreadChanged(b)) => rows.push((
+                "AgentUnreadChanged",
+                format!("{producer}/{}", b.agent_id),
+                at,
+                format!("{b:?}"),
+            )),
+            Some(Body::AgentStateChanged(b)) => rows.push((
+                "AgentStateChanged",
+                format!("{producer}/{}", b.agent_id),
+                at,
+                format!("{b:?}"),
+            )),
+            Some(Body::WorkspaceStatusChanged(b)) => rows.push((
+                "WorkspaceStatusChanged",
+                format!("{producer}/{}", b.workspace_id),
+                at,
+                format!("{b:?}"),
+            )),
+            _ => {}
+        }
+    }
+    let kinds = [
+        "NodeResources",
+        "AgentUnreadChanged",
+        "AgentStateChanged",
+        "WorkspaceStatusChanged",
+    ];
+    for kind in kinds {
+        let mine: Vec<_> = rows.iter().filter(|r| r.0 == kind).collect();
+        let total = mine.len();
+        let mut last: BTreeMap<&str, (u64, &str)> = BTreeMap::new();
+        let (mut repeat, mut within5, mut within60, mut within600) =
+            (0usize, 0usize, 0usize, 0usize);
+        for r in &mine {
+            if let Some((prev_at, prev_text)) = last.get(r.1.as_str()) {
+                if *prev_text == r.3.as_str() {
+                    repeat += 1;
+                }
+                let gap = r.2.saturating_sub(*prev_at);
+                // The earlier event of the pair is the one a merge would drop.
+                within5 += usize::from(gap <= 5_000);
+                within60 += usize::from(gap <= 60_000);
+                within600 += usize::from(gap <= 600_000);
+            }
+            last.insert(r.1.as_str(), (r.2, r.3.as_str()));
+        }
+        let pct = |n: usize| {
+            if total == 0 {
+                0.0
+            } else {
+                n as f64 * 100.0 / total as f64
+            }
+        };
+        println!(
+            "MEASURE {kind:<24} {total:>7} events; same as the one before: {repeat} ({:.1}%); followed by one of its key within 5 s: {within5} ({:.1}%), 60 s: {within60} ({:.1}%), 10 min: {within600} ({:.1}%)",
+            pct(repeat), pct(within5), pct(within60), pct(within600)
+        );
+    }
+}
