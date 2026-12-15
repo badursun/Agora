@@ -57,6 +57,56 @@ export async function signIn(code: string, password?: string, fetcher: typeof fe
   }
 }
 
+/** ADR-0067 Amendment A, A5.1 (pairing.md section 16): what the owner's card says about this browser ("Chrome on Mac"), from what the
+ *  browser says about itself; bounded text, and the hub refuses anything else. */
+export function browserName(ua: string = typeof navigator === 'undefined' ? '' : navigator.userAgent): string {
+  const app = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux|X11/.test(ua) ? 'Linux' : '';
+  return os ? `${app} on ${os}` : app;
+}
+
+/** A request to be signed in by the owner's approval: the hub's id for it, the number the owner compares, and the poll token. The token is
+ *  the capability: it is kept in memory only, sent in a header and never in an address. */
+export interface Approval { id: string; number: string; token: string; expiresMs: number }
+export type ApprovalAnswer = { state: 'waiting' } | { state: 'approved'; token: string } | { state: 'denied' | 'expired' } | { state: 'retry'; seconds: number } | { state: 'gone' };
+
+export async function askToSignIn(name: string, fetcher: typeof fetch = fetch): Promise<{ ok: true; approval: Approval } | { ok: false; reason: 'too-many' | 'failed' }> {
+  try {
+    const r = await fetcher('/api/pair/browser', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+    if (r.status === 429) return { ok: false, reason: 'too-many' };
+    if (!r.ok) return { ok: false, reason: 'failed' };
+    const b = (await r.json()) as { pairId?: unknown; number?: unknown; pollToken?: unknown; expiresMs?: unknown };
+    if (typeof b.pairId !== 'string' || typeof b.number !== 'string' || !/^\d{6}$/.test(b.number) || typeof b.pollToken !== 'string' || typeof b.expiresMs !== 'number') return { ok: false, reason: 'failed' };
+    return { ok: true, approval: { id: b.pairId, number: b.number, token: b.pollToken, expiresMs: b.expiresMs } };
+  } catch {
+    return { ok: false, reason: 'failed' };
+  }
+}
+
+/** One poll. The session comes in the answer's `x-agora-session` header, once, and is the only thing that is remembered. */
+export async function pollApproval(a: Pick<Approval, 'id' | 'token'>, fetcher: typeof fetch = fetch): Promise<ApprovalAnswer> {
+  try {
+    const r = await fetcher(`/api/pair/browser/${encodeURIComponent(a.id)}`, { headers: { 'x-agora-poll': a.token } });
+    if (r.status === 429) return { state: 'retry', seconds: Math.max(2, Number(r.headers.get('retry-after')) || 2) };
+    if (r.status === 404) return { state: 'gone' };
+    if (!r.ok) return { state: 'retry', seconds: 5 };
+    const b = (await r.json()) as { pending?: unknown; outcome?: unknown };
+    if (b.pending === true) return { state: 'waiting' };
+    if (b.outcome === 'approved') {
+      const token = r.headers.get('x-agora-session');
+      return token ? { state: 'approved', token } : { state: 'gone' };
+    }
+    return { state: b.outcome === 'denied' ? 'denied' : 'expired' };
+  } catch {
+    return { state: 'retry', seconds: 5 };
+  }
+}
+
+/** Gives the request up (the page is closing or asks again); the owner's card goes away. Nothing to tell if it fails. */
+export function cancelApproval(a: Pick<Approval, 'id' | 'token'>, fetcher: typeof fetch = fetch): void {
+  void fetcher(`/api/pair/browser/${encodeURIComponent(a.id)}`, { method: 'DELETE', headers: { 'x-agora-poll': a.token }, keepalive: true }).catch(() => {});
+}
+
 // Keeps a session token in this browser (30 days, extended on use; sign out forgets it).
 export function rememberToken(token: string): void {
   try { window.localStorage.setItem(KEY, token); } catch { /* private mode: lasts until reload */ }

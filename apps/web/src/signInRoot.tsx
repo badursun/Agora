@@ -45,10 +45,10 @@ export function afterPaint(run: () => void, w: Timers = window): () => void {
 export function SignInRoot({ onSignedIn, prefetch }: { onSignedIn: () => void; prefetch: () => void }) {
   // Drawn again in the language chosen on the form.
   useSyncExternalStore(subscribeLanguage, getLanguage);
-  const { info, notice, linkCode, trySignIn, trySignInPasskey } = useSignInFlow(undefined, onSignedIn);
+  const { info, notice, linkCode, trySignIn, trySignInPasskey, approval, askOwner } = useSignInFlow(undefined, onSignedIn);
   useEffect(() => afterPaint(prefetch), [prefetch]);
   return <SignInPage onSubmit={trySignIn} onPasskey={passkeysSupported() ? trySignInPasskey : undefined} notice={notice ? t(notice) : undefined}
-    passwordRequired={info.passwordRequired} key={linkCode ?? ''} initialCode={linkCode} />;
+    passwordRequired={info.passwordRequired} key={linkCode ?? ''} initialCode={linkCode} approval={approval} onAsk={() => { void askOwner(); }} onAskAgain={() => { void askOwner(); }} />;
 }
 
 /** The window's chunk could not be loaded after the sign-in (the hub was updated while the screen was open, so its file name changed,

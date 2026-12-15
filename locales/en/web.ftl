@@ -218,6 +218,7 @@ pair-browser-title = A browser wants to sign in
 pair-name = Name
 pair-system = System
 pair-address = Address
+pair-address-unknown = Address unknown
 pair-number = Number
 pair-failed = Your answer could not be sent. Try again.
 pair-deny = Deny
@@ -263,6 +264,8 @@ signin-denied = The owner did not approve this browser.
 signin-expired = Nobody approved this browser in time.
 signin-ask-again = Ask again
 signin-use-code = Use a code instead
+signin-ask = Ask the owner to approve this browser
+signin-ask-too-many = Too many requests are waiting. Try again in a minute.
 trust-ask = Ask another device to approve
 trust-asked = Asked. Approve this browser on a device that machine trusts, then start again.
 

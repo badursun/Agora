@@ -281,7 +281,7 @@ export function App() {
   // Signing in again after a lock or a refused session, as the window's own entry does before the window loads (t-6575); `info` says
   // whether the hub asks this browser for the screen password (ADR-0067).
   const signedIn = useCallback(() => setHub(hubConnection()), []);
-  const { info, refreshInfo, notice: signInNotice, linkCode, trySignIn, trySignInPasskey } = useSignInFlow(hub, signedIn);
+  const { info, refreshInfo, notice: signInNotice, linkCode, trySignIn, trySignInPasskey, approval: signInApproval, askOwner } = useSignInFlow(hub, signedIn);
   const [idle, setIdle] = useState<IdleMinutes>(() => idleMinutes());
   const [live, setLive] = useState<View | undefined>();
   const [link, setLink] = useState<LinkState>('connecting');
@@ -1767,7 +1767,7 @@ export function App() {
   // Keep the claim across routes with app headers. Sign-in and standalone demos keep the system frame.
   const ownsFrame = useOwnFrame(window, !needsSignIn && hash !== '#/gallery' && !catalogTab && !settingsDemo);
   if (needsSignIn) {
-    return <SignInPage onSubmit={trySignIn} onPasskey={passkeysSupported() ? trySignInPasskey : undefined} notice={signInNotice ? t(signInNotice) : undefined} passwordRequired={info.passwordRequired} key={linkCode ?? ''} initialCode={linkCode} locked={locked} />;
+    return <SignInPage onSubmit={trySignIn} onPasskey={passkeysSupported() ? trySignInPasskey : undefined} notice={signInNotice ? t(signInNotice) : undefined} passwordRequired={info.passwordRequired} key={linkCode ?? ''} initialCode={linkCode} locked={locked} approval={signInApproval} onAsk={() => { void askOwner(); }} onAskAgain={() => { void askOwner(); }} />;
   }
 
   // Settings' data, for its page (#/device) and for the shell's Settings place, which draws one section at a time (t-3703).

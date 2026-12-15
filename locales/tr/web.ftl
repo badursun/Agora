@@ -208,6 +208,7 @@ pair-browser-title = Bir tarayıcı oturum açmak istiyor
 pair-name = Ad
 pair-system = Sistem
 pair-address = Adres
+pair-address-unknown = Adres bilinmiyor
 pair-number = Numara
 pair-failed = Yanıtınız gönderilemedi. Yeniden deneyin.
 pair-deny = Reddet
@@ -251,6 +252,8 @@ signin-denied = Sahibi bu tarayıcıyı onaylamadı.
 signin-expired = Bu tarayıcıyı zamanında onaylayan olmadı.
 signin-ask-again = Yeniden iste
 signin-use-code = Bunun yerine kod kullan
+signin-ask = Sahibinden bu tarayıcıyı onaylamasını isteyin
+signin-ask-too-many = Çok fazla istek bekliyor. Bir dakika sonra yeniden deneyin.
 trust-ask = Başka bir cihazdan onay iste
 trust-asked = İstendi. Bu tarayıcıyı o makinenin güvendiği bir cihazda onaylayın, sonra yeniden başlatın.
 

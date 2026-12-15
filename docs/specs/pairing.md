@@ -423,7 +423,7 @@ Web: `apps/web/src/net/pairing.ts` (pure: the notices, the state, the rules), `u
   window alone, T32), the address or the name a request gave (anyone on the network can type one; a push provider is a third party).
   It does not follow quiet hours or "only when I am not looking", on purpose: the owner has just opened the switch, which closes by
   itself within minutes, and a request nobody answers in time is lost.
-- **Not built:** trusting the owner's device from a card (ADR-0067 Amendment A5.2) and the browser's own card text in the window.
+- **Not built:** trusting the owner's device from a card (ADR-0067 Amendment A5.2).
 
 ## 16. A browser signing in, as built (ADR-0067 Amendment A5.1, t-6757)
 `Pairing::browser_request`, `browser_poll`, `browser_cancel` and `approve_as` (`pairing.rs`), `pairing_net::browser_pair` and the three routes in
@@ -449,6 +449,7 @@ Web: `apps/web/src/net/pairing.ts` (pure: the notices, the state, the rules), `u
   `pair.request` and `pair.issued` (who `pair:<address>`, node `browser`). Never in the audit trail or a log: the number, the poll token, the session.
 - **The client address** is the one `web.rs` works out for every request: a trusted proxy's header, else the peer, and never a forwarded header
   on its own. An address nobody could tell is one shared key (so one pending request at a time) and the card shows no address.
+- **The sign-in screen** asks (`Ask the owner to approve this browser`, `net/session.ts` `askToSignIn`, `pollApproval`, `cancelApproval`; `useSignInFlow`): the page keeps the id and the poll token in memory only, polls every 2.5 s (or the `Retry-After`), signs in with the session of the one poll that finds it approved, and gives the request up when the screen goes away. The code form stays beside it.
 - **Cards.** A browser's request is a card of kind `browser` like a machine's, with the number, for owner windows only; `pending_node_id` is
   nothing for it, so a browser's name is never checked against enrolled machines.
 

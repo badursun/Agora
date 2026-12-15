@@ -160,3 +160,59 @@ describe('where you are signed in (ADR-0067 rung 5)', () => {
     expect(await endOwnSession('tok', '../session', f)).toBe('gone');
   });
 });
+
+// ADR-0067 Amendment A, A5.1: this browser asks the owner to approve it.
+import { askToSignIn, browserName, cancelApproval, pollApproval } from './session';
+
+describe('signing in by approval', () => {
+  const json = (body: unknown, init: ResponseInit = {}) => new Response(JSON.stringify(body), { status: 200, ...init });
+  const created = { pairId: '0123456789abcdef0123456789abcdef', number: '731004', pollToken: 'a'.repeat(64), expiresMs: 5 };
+
+  it('names the browser the way the owner reads it, from what it says about itself', () => {
+    expect(browserName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0 Safari/537.36')).toBe('Chrome on Mac');
+    expect(browserName('Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36 Edg/140.0')).toBe('Edge on Windows');
+    expect(browserName('Mozilla/5.0 (Android 15) Gecko/140.0 Firefox/140.0')).toBe('Firefox on Android');
+    expect(browserName('')).toBe('Browser');
+  });
+
+  it('asks with the name only, and hands back what it gets as a value', async () => {
+    const calls: [string, RequestInit | undefined][] = [];
+    const r = await askToSignIn('Chrome on Mac', (async (u: string, i?: RequestInit) => { calls.push([u, i]); return json(created); }) as unknown as typeof fetch);
+    expect(r).toEqual({ ok: true, approval: { id: created.pairId, number: '731004', token: created.pollToken, expiresMs: 5 } });
+    expect(calls[0]?.[0]).toBe('/api/pair/browser');
+    expect(JSON.parse(String(calls[0]?.[1]?.body))).toEqual({ name: 'Chrome on Mac' });
+  });
+
+  it('says too many for a 429 and failed for anything it cannot read', async () => {
+    const f = (r: Response) => (async () => r) as unknown as typeof fetch;
+    expect(await askToSignIn('x', f(new Response('', { status: 429 })))).toEqual({ ok: false, reason: 'too-many' });
+    expect(await askToSignIn('x', f(new Response('', { status: 404 })))).toEqual({ ok: false, reason: 'failed' });
+    expect(await askToSignIn('x', f(json({ ...created, number: '12' })))).toEqual({ ok: false, reason: 'failed' });
+    expect(await askToSignIn('x', (async () => { throw new Error('offline'); }) as unknown as typeof fetch)).toEqual({ ok: false, reason: 'failed' });
+  });
+
+  it('polls with the token in a header, and takes the session from its header only on approval', async () => {
+    const seen: [string, RequestInit | undefined][] = [];
+    const answer = (r: Response) => (async (u: string, i?: RequestInit) => { seen.push([u, i]); return r; }) as unknown as typeof fetch;
+    const a = { id: created.pairId, token: created.pollToken };
+    expect(await pollApproval(a, answer(json({ pending: true, expiresMs: 1 })))).toEqual({ state: 'waiting' });
+    expect(seen[0]?.[0]).toBe(`/api/pair/browser/${created.pairId}`);
+    expect(seen[0]?.[0]).not.toContain(created.pollToken);
+    expect((seen[0]?.[1]?.headers as Record<string, string>)['x-agora-poll']).toBe(created.pollToken);
+    expect(await pollApproval(a, answer(json({ pending: false, outcome: 'approved' }, { headers: { 'x-agora-session': 'SESSION' } })))).toEqual({ state: 'approved', token: 'SESSION' });
+    // Approved without a session in the header is not a sign-in.
+    expect(await pollApproval(a, answer(json({ pending: false, outcome: 'approved' })))).toEqual({ state: 'gone' });
+    expect(await pollApproval(a, answer(json({ pending: false, outcome: 'denied' })))).toEqual({ state: 'denied' });
+    expect(await pollApproval(a, answer(json({ pending: false, outcome: 'expired' })))).toEqual({ state: 'expired' });
+    expect(await pollApproval(a, answer(new Response('', { status: 404 })))).toEqual({ state: 'gone' });
+    expect(await pollApproval(a, answer(new Response('', { status: 429, headers: { 'retry-after': '7' } })))).toEqual({ state: 'retry', seconds: 7 });
+    expect(await pollApproval(a, (async () => { throw new Error('offline'); }) as unknown as typeof fetch)).toEqual({ state: 'retry', seconds: 5 });
+  });
+
+  it('gives the request up with a DELETE carrying the token in its header', () => {
+    const seen: [string, RequestInit | undefined][] = [];
+    cancelApproval({ id: created.pairId, token: created.pollToken }, (async (u: string, i?: RequestInit) => { seen.push([u, i]); return new Response('{}'); }) as unknown as typeof fetch);
+    expect(seen[0]?.[1]?.method).toBe('DELETE');
+    expect((seen[0]?.[1]?.headers as Record<string, string>)['x-agora-poll']).toBe(created.pollToken);
+  });
+});

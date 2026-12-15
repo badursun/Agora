@@ -86,6 +86,19 @@ describe('pairing (ADR-0065)', () => {
   });
 });
 
+describe('the card of a browser whose address the hub could not tell (ADR-0067 Amendment A, A5.1)', () => {
+  beforeEach(() => setLanguage('en'));
+
+  it('says the address is unknown instead of showing an empty row', () => {
+    const html = renderToStaticMarkup(<PairRequest request={{ ...browser, address: '' }} onAnswer={async () => 'ok'} />);
+    expect(html).toContain('Address unknown');
+    const known = renderToStaticMarkup(<PairRequest request={browser} onAnswer={async () => 'ok'} />);
+    expect(known).not.toContain('Address unknown');
+    setLanguage('tr');
+    expect(renderToStaticMarkup(<PairRequest request={{ ...browser, address: '' }} onAnswer={async () => 'ok'} />)).toContain('Adres bilinmiyor');
+  });
+});
+
 describe('signing in by approval (ADR-0065 decision 6)', () => {
   beforeEach(() => setLanguage('en'));
 

@@ -129,7 +129,7 @@ export function PairCardView({ request, state, inline, wide, offline, now, onApp
             <dd className="m-0 min-w-0 break-words text-ink"><bdi>{peerText(systemName(request.os))}</bdi></dd>
           </>)}
           <dt className="text-muted">{t('pair-address')}</dt>
-          <dd className="m-0 min-w-0 break-words font-mono text-ink"><bdi dir="ltr">{peerText(request.address)}</bdi></dd>
+          <dd className="m-0 min-w-0 break-words font-mono text-ink">{request.address ? <bdi dir="ltr">{peerText(request.address)}</bdi> : <span className="font-sans text-muted">{t('pair-address-unknown')}</span>}</dd>
         </dl>
         {left !== undefined && !expired && <p className="m-0 text-xs text-muted" role="timer">{t('pair-expires-in', { time: span(left * 1000) })}</p>}
       </div>
