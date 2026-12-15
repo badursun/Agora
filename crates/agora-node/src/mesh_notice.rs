@@ -464,6 +464,130 @@ pub struct Notices {
     runs_seen: Mutex<Vec<(AgentId, Option<[u8; 16]>)>>,
     /// t-6413: where the plan windows are kept ([`PLAN_FILE`]; `None`: in memory only).
     plan_file: Mutex<Option<PathBuf>>,
+    /// Fork (2026-12-16): the leader's check-in ([`LeaderNudge`]).
+    nudge: Mutex<LeaderNudge>,
+}
+
+/// Fork (2026-12-16, the owner: "the board drives the work; nobody stays idle; the leader is nudged periodically"): a project's
+/// leader on this node is sent Agora's check-in ([`nudge_text`]) every [`LeaderNudge::every`], sooner ([`NUDGE_SOONER`]) while an
+/// agent of its project sits idle, so the leader looks at the board and the team and gives work out. Node policy `mesh.leader_nudge`
+/// = `off` or minutes (default [`NUDGE_DEFAULT_MINUTES`]). A check-in waits unread at most once ([`agora_mesh::broker::Mesh::deliver_nudge`]).
+#[derive(Debug, Default)]
+pub struct LeaderNudge {
+    /// `None`: off (until the node sets it from its policy).
+    pub every: Option<Duration>,
+    /// When each leader was last sent one.
+    last: std::collections::BTreeMap<AgentId, Instant>,
+    /// The last look, so the leaders are looked for at most every [`NUDGE_LOOK`].
+    looked: Option<Instant>,
+    /// Fork (2026-12-16, t-1797364488373062): since when each agent holding a task sits idle, and when it was last told so.
+    idle_since: std::collections::BTreeMap<AgentId, Instant>,
+    held_told: std::collections::BTreeMap<AgentId, Instant>,
+}
+
+/// Fork (2026-12-16): how long an agent that holds a claimed task may sit idle before Agora tells it to go on.
+pub const HELD_IDLE: Duration = Duration::from_secs(5 * 60);
+/// Fork (2026-12-16): the shortest time between two such reminders to one agent.
+pub const HELD_REPEAT: Duration = Duration::from_secs(15 * 60);
+
+/// Fork (2026-12-16): the default interval of the leader's check-in, in minutes.
+pub const NUDGE_DEFAULT_MINUTES: u64 = 10;
+/// Fork (2026-12-16): how often the node looks whether a check-in is due.
+pub const NUDGE_LOOK: Duration = Duration::from_secs(30);
+
+/// What a project looks like to its leader's check-in: its agents on this node, by what they do now.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TeamNow {
+    pub working: usize,
+    pub idle: usize,
+    pub stopped: usize,
+}
+
+impl LeaderNudge {
+    /// Whether the look is due at `now` (and, if so, marks it looked).
+    pub fn look_due(&mut self, now: Instant) -> bool {
+        if self.every.is_none()
+            || self
+                .looked
+                .is_some_and(|t| now.duration_since(t) < NUDGE_LOOK)
+        {
+            return false;
+        }
+        self.looked = Some(now);
+        true
+    }
+
+    /// Whether `leader` is due a check-in at `now` for a team that looks like `team`: after the interval, or after a third of it
+    /// while an agent besides the leader is idle or stopped (work may be waiting for it). Marks it sent when due.
+    pub fn due(&mut self, leader: &AgentId, team: TeamNow, now: Instant) -> bool {
+        let Some(every) = self.every else {
+            return false;
+        };
+        let wait = if team.idle + team.stopped > 0 {
+            every / 3
+        } else {
+            every
+        };
+        match self.last.get(leader) {
+            Some(t) if now.duration_since(*t) < wait => false,
+            _ => {
+                self.last.insert(leader.clone(), now);
+                true
+            }
+        }
+    }
+
+    /// Forgets leaders no longer running here.
+    pub fn keep_only(&mut self, leaders: &std::collections::BTreeSet<AgentId>) {
+        self.last.retain(|a, _| leaders.contains(a));
+    }
+
+    /// Whether `agent`, which holds a claimed task, is due a reminder at `now`: `idle` now and since [`HELD_IDLE`], and not told within
+    /// [`HELD_REPEAT`]. An agent that works again starts over. Marks it told when due.
+    pub fn held_due(&mut self, agent: &AgentId, idle: bool, now: Instant) -> bool {
+        if self.every.is_none() {
+            return false;
+        }
+        if !idle {
+            self.idle_since.remove(agent);
+            return false;
+        }
+        let since = *self.idle_since.entry(agent.clone()).or_insert(now);
+        if now.duration_since(since) < HELD_IDLE
+            || self
+                .held_told
+                .get(agent)
+                .is_some_and(|t| now.duration_since(*t) < HELD_REPEAT)
+        {
+            return false;
+        }
+        self.held_told.insert(agent.clone(), now);
+        true
+    }
+
+    /// Forgets agents that hold no task or no longer run here.
+    pub fn keep_holders(&mut self, holders: &std::collections::BTreeSet<AgentId>) {
+        self.idle_since.retain(|a, _| holders.contains(a));
+        self.held_told.retain(|a, _| holders.contains(a));
+    }
+}
+
+/// Fork (2026-12-16, t-1797364488373062): the reminder to an agent that holds a task and sits idle. The task's title is not
+/// repeated (it is another agent's text); the agent reads its board.
+pub const HELD_TEXT: &str = "[Agora] You hold a claimed task on the board and have been idle for a while. Call task_list, then go on \
+     with your task now. If you are blocked, tell your project's leader why (send_message); if you will not finish it, give it back \
+     with task_release and a reason.";
+
+/// Fork (2026-12-16): the check-in's words, for the leader (an agent, so English as every notice the node types; no person reads it
+/// as product text).
+pub fn nudge_text(team: TeamNow) -> String {
+    format!(
+        "[Agora] Leader check-in. Your project's agents on this machine: {} working, {} idle, {} stopped. \
+         Call task_list and workspace_status now. Give every open, unclaimed task to an idle agent (send_message or handoff, with \
+         the task id); wake any agent that holds a task but stopped or sits idle, and ask why; check that claimed tasks moved since \
+         the last check-in; tell the owner about blockers and decisions only they can make. Then go on with your own work.",
+        team.working, team.idle, team.stopped
+    )
 }
 
 /// t-6413: a kept plan window's kind as the node writes them: 1 to 64 of `A-Za-z0-9._-`.
@@ -534,6 +658,16 @@ impl Notices {
     }
 
     /// ADR-0167 Amendment A: node policy `mesh.wake_terminal`.
+    /// Fork (2026-12-16): node policy `mesh.leader_nudge` (`None`: off).
+    pub fn set_leader_nudge(&self, every: Option<Duration>) {
+        self.nudge.lock().unwrap_or_else(|e| e.into_inner()).every = every;
+    }
+
+    /// Fork (2026-12-16): the leader's check-in state, under its lock.
+    pub fn leader_nudge(&self) -> std::sync::MutexGuard<'_, LeaderNudge> {
+        self.nudge.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn set_wake_terminal(&self, wake: WakeTerminal) {
         self.s().wake = wake;
     }
@@ -2128,6 +2262,77 @@ mod tests {
         assert_eq!(n.plan_limit("codex", 5_000), None, "that window was reset");
         assert_eq!(n.plan_limit("claude-code", 1_000), Some("exhausted"));
         assert_eq!(n.plan_limit("gemini", 1_000), None);
+    }
+
+    /// Fork (2026-12-16): the leader's check-in comes every interval, after a third of it while an agent is idle or stopped, never
+    /// while off, and the look itself at most every NUDGE_LOOK.
+    #[test]
+    fn a_leader_is_checked_in_on_every_interval_and_sooner_while_an_agent_is_idle() {
+        let mut n = LeaderNudge::default();
+        let t0 = Instant::now();
+        let lead = AgentId::new("agent-1");
+        let busy = TeamNow {
+            working: 2,
+            idle: 0,
+            stopped: 0,
+        };
+        let idle = TeamNow {
+            working: 1,
+            idle: 1,
+            stopped: 0,
+        };
+        assert!(!n.look_due(t0) && !n.due(&lead, busy, t0), "off until set");
+        n.every = Some(Duration::from_secs(600));
+        assert!(n.look_due(t0));
+        assert!(!n.look_due(t0 + 10 * SEC), "looked just now");
+        assert!(n.look_due(t0 + NUDGE_LOOK));
+        assert!(n.due(&lead, busy, t0), "the first one at once");
+        assert!(!n.due(&lead, busy, t0 + 300 * SEC));
+        assert!(!n.due(&lead, idle, t0 + 199 * SEC));
+        assert!(
+            n.due(&lead, idle, t0 + 200 * SEC),
+            "a third of it while one is idle"
+        );
+        assert!(!n.due(&lead, busy, t0 + 799 * SEC));
+        assert!(n.due(&lead, busy, t0 + 800 * SEC));
+        n.keep_only(&std::collections::BTreeSet::new());
+        assert!(
+            n.due(&lead, busy, t0 + 801 * SEC),
+            "a leader seen again starts over"
+        );
+        let text = nudge_text(idle);
+        assert!(
+            text.starts_with("[Agora] Leader check-in.")
+                && text.contains("1 working, 1 idle, 0 stopped")
+        );
+    }
+
+    /// Fork (2026-12-16, t-1797364488373062): an agent that holds a task is reminded once idle for HELD_IDLE, then not again within
+    /// HELD_REPEAT; working again starts over; nothing while the check-ins are off.
+    #[test]
+    fn an_idle_agent_holding_a_task_is_reminded_after_a_while() {
+        let mut n = LeaderNudge::default();
+        let t0 = Instant::now();
+        let a = AgentId::new("agent-2");
+        assert!(!n.held_due(&a, true, t0), "off");
+        n.every = Some(Duration::from_secs(600));
+        assert!(!n.held_due(&a, true, t0));
+        assert!(!n.held_due(&a, true, t0 + HELD_IDLE - SEC));
+        assert!(n.held_due(&a, true, t0 + HELD_IDLE));
+        assert!(
+            !n.held_due(&a, true, t0 + HELD_IDLE + 60 * SEC),
+            "told just now"
+        );
+        assert!(n.held_due(&a, true, t0 + HELD_IDLE + HELD_REPEAT));
+        // It worked, then sat idle again: the idle time counts anew.
+        let later = t0 + HELD_IDLE + HELD_REPEAT + 60 * SEC;
+        assert!(!n.held_due(&a, false, later));
+        assert!(!n.held_due(&a, true, later + 60 * SEC));
+        n.keep_holders(&std::collections::BTreeSet::new());
+        assert!(
+            !n.held_due(&a, true, later + 120 * SEC),
+            "forgotten: its idle time starts over"
+        );
     }
 
     #[test]

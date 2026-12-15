@@ -878,6 +878,115 @@ pub(super) const TEAM_SWEEP_EVERY: Duration = Duration::from_secs(2);
 /// taken; each notice the rule gives is delivered on a thread of its own ([`crate::mesh_notice::deliver`]). ADR-0167: the same look
 /// takes up the owner's standby requests and drops bindings whose run ended; with the notices off and nothing for standby to do it
 /// returns before asking the supervisor anything.
+/// Fork (2026-12-16): Agora's check-in for each project's leader running on this node ([`crate::mesh_notice::LeaderNudge`]): what its
+/// project's agents here do now, and to look at the board and give work out. Filed as an unread message, so the wake that follows any
+/// message delivers it. Looked at most every [`crate::mesh_notice::NUDGE_LOOK`]; the leader lookup is the one the wake uses.
+fn nudge_leaders(
+    mesh: &Arc<crate::mesh_server::MeshServer>,
+    views: &[crate::supervisor::AgentView],
+) {
+    use crate::mesh_notice::{nudge_text, TeamNow};
+    let now = Instant::now();
+    if !mesh.notices().leader_nudge().look_due(now) {
+        return;
+    }
+    // One agent per project asks for its leader.
+    let mut askers: std::collections::BTreeMap<&str, AgentId> = std::collections::BTreeMap::new();
+    for v in views.iter().filter(|v| v.running && !v.project.is_empty()) {
+        askers
+            .entry(v.project.as_str())
+            .or_insert_with(|| v.id.clone());
+    }
+    if askers.is_empty() {
+        return;
+    }
+    let ids: Vec<AgentId> = askers.values().cloned().collect();
+    let leaders = mesh.leaders_of(&ids);
+    let mut running_leaders = std::collections::BTreeSet::new();
+    for ((project, _), leader) in askers.iter().zip(leaders) {
+        let Some((node, agent)) = leader else {
+            continue;
+        };
+        let leader_id = AgentId::new(agent.as_str());
+        // Only a leader running here: its own node sends its check-in.
+        let here = views.iter().any(|v| v.running && v.id == leader_id)
+            && mesh
+                .mesh()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .agent_info(&leader_id)
+                .is_some_and(|i| i.node == node);
+        if !here {
+            continue;
+        }
+        running_leaders.insert(leader_id.clone());
+        let mut team = TeamNow::default();
+        for v in views
+            .iter()
+            .filter(|v| v.project == *project && v.id != leader_id)
+        {
+            if !v.running {
+                team.stopped += 1;
+            } else if matches!(v.state, agora_core::AgentState::Working) {
+                team.working += 1;
+            } else {
+                team.idle += 1;
+            }
+        }
+        if !mesh.notices().leader_nudge().due(&leader_id, team, now) {
+            continue;
+        }
+        let filed = mesh
+            .mesh()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .deliver_nudge(&leader_id, &nudge_text(team), now_ms());
+        if filed {
+            crate::log_line!(
+                "leader check-in: {} ({} working, {} idle, {} stopped)",
+                leader_id.as_str(),
+                team.working,
+                team.idle,
+                team.stopped
+            );
+        }
+    }
+    mesh.notices().leader_nudge().keep_only(&running_leaders);
+    // t-1797364488373062: an agent of this node that holds a claimed task and sits idle is told to go on (or say why, or give it back).
+    let held: Vec<AgentId> = {
+        let m = mesh.mesh();
+        let m = m.lock().unwrap_or_else(|e| e.into_inner());
+        views
+            .iter()
+            .filter(|v| v.running && m.claimed_task(&v.id).is_some())
+            .map(|v| v.id.clone())
+            .collect()
+    };
+    let mut holders = std::collections::BTreeSet::new();
+    for id in held {
+        let Some(v) = views.iter().find(|v| v.id == id) else {
+            continue;
+        };
+        holders.insert(id.clone());
+        let idle = matches!(
+            v.state,
+            agora_core::AgentState::Idle | agora_core::AgentState::Done
+        );
+        if !mesh.notices().leader_nudge().held_due(&id, idle, now) {
+            continue;
+        }
+        let filed = mesh
+            .mesh()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .deliver_nudge(&id, crate::mesh_notice::HELD_TEXT, now_ms());
+        if filed {
+            crate::log_line!("task reminder: {} holds a task and sits idle", id.as_str());
+        }
+    }
+    mesh.notices().leader_nudge().keep_holders(&holders);
+}
+
 pub(super) fn look_for_notices(
     sup: &Arc<Mutex<Supervisor>>,
     mesh: &Arc<crate::mesh_server::MeshServer>,
@@ -893,6 +1002,7 @@ pub(super) fn look_for_notices(
         .map(|v| (v.id.clone(), v.mesh_tools))
         .collect();
     mesh.look_for_no_route(&runs, std::time::Instant::now());
+    nudge_leaders(mesh, views);
     let notices = mesh.notices();
     let tell = notices.policy() != crate::mesh_notice::TellIdle::Off;
     // ADR-0167: when each run was first seen, from the views the loop already has (a standby request older than its run is stale).

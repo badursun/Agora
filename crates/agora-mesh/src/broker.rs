@@ -439,6 +439,9 @@ pub const STATE_ENDED: &str = "ended";
 /// t-6321: why a run's reach is [`REACH_NONE`]: its kind is given no mesh tools and nothing connected to its mesh socket.
 pub const REASON_NO_MESH_TOOL: &str = "no_mesh_tool";
 
+/// Fork (2026-12-16): the sender (and its kind) of Agora's own check-ins for a project's leader ([`Mesh::deliver_nudge`]).
+pub const NUDGE_FROM: &str = "agora";
+
 const UNREAD_KINDS: [&str; 5] = ["message", "ask", "reply", "handoff", "task_accepted"];
 
 /// ADR-0175 decision 6 (t-6332): how long a direct item waits unread before its sender is told, once ([`Mesh::overdue`]).
@@ -2637,6 +2640,55 @@ impl Mesh {
         };
         self.delivery_waiting(&recipient, about, notice, reply_to, now_ms);
         Ok(())
+    }
+
+    /// Fork (2026-12-16): Agora's own check-in for a project's leader (`to`, an agent of this broker), filed as a `message` from
+    /// [`NUDGE_FROM`] so it is unread and wakes the leader as any message does. Nothing when `to` is not here, ids are not open, or a
+    /// check-in already waits unread for it (they never pile up). Returns whether one was filed.
+    pub fn deliver_nudge(&mut self, to: &AgentId, body: &str, now_ms: u64) -> bool {
+        let Some(info) = self.agents.get(to).cloned() else {
+            return false;
+        };
+        if !self.message_ids_open() {
+            return false;
+        }
+        let mark = self.read_marks.get(to);
+        let upto = mark.map_or(0, |m| m.upto);
+        let waiting = self.inboxes.get(to).is_some_and(|inbox| {
+            inbox.iter().any(|m| {
+                m.provenance.kind == NUDGE_FROM
+                    && inbox_message_number(&m.id)
+                        .is_some_and(|n| n > upto && !mark.is_some_and(|k| k.also.contains(&n)))
+            })
+        });
+        if waiting {
+            return false;
+        }
+        let m = Message {
+            id: self.id("m"),
+            provenance: Provenance {
+                from: AgentId::new(NUDGE_FROM),
+                kind: NUDGE_FROM.to_string(),
+                node: info.node.clone(),
+                project: info.project.clone(),
+                name: String::new(),
+            },
+            to: to.as_str().to_string(),
+            body: body.to_string(),
+            refs: Vec::new(),
+            at_ms: now_ms,
+            reply_to: None,
+            kind: "message",
+            task_acceptance: None,
+            remote: None,
+            post_id: None,
+        };
+        let inbox = self.inboxes.entry(to.clone()).or_default();
+        inbox.push_back(m);
+        while inbox.len() > self.limits.inbox_capacity {
+            inbox.pop_front();
+        }
+        true
     }
 
     /// ADR-0175 decision 6 (t-6332): tells `o`'s sender, an agent of this broker, that its items wait unread for `o.recipient`:
@@ -7539,6 +7591,31 @@ mod tests {
         let u = m.unread(&id("a")).unwrap();
         assert_eq!((u.count, u.direct, u.direct_newest), (3, 3, u.newest));
         assert_eq!(m.unread_direct_from(&id("a"), carried).0, 1);
+    }
+
+    /// Fork (2026-12-16): Agora's check-in for a leader is an unread message from `agora` that wakes it; a second one waits while the
+    /// first is unread, and comes again once it was read; nothing for an agent not here.
+    #[test]
+    fn a_leader_check_in_is_unread_once_at_most() {
+        let mut m = Mesh::new(Limits::default());
+        m.join(agent("lead", "p", "n"), 0);
+        assert!(m.deliver_nudge(&id("lead"), "check in", 10));
+        let u = m.unread(&id("lead")).unwrap();
+        assert_eq!((u.count, u.direct), (1, 1));
+        assert!(
+            !m.deliver_nudge(&id("lead"), "check in", 20),
+            "one waits already"
+        );
+        let page = m.inbox(&id("lead"), None, 10).unwrap();
+        let item = page.iter().find(|x| x.body == "check in").unwrap();
+        assert_eq!(item.provenance.from.as_str(), NUDGE_FROM);
+        assert_eq!(item.provenance.project, "p");
+        m.mark_read_upto(&id("lead"), inbox_message_number(&item.id).unwrap());
+        assert!(
+            m.deliver_nudge(&id("lead"), "check in", 30),
+            "read: the next one comes"
+        );
+        assert!(!m.deliver_nudge(&id("nobody"), "check in", 40));
     }
 
     #[test]

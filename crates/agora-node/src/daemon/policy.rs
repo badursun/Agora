@@ -67,6 +67,9 @@ pub struct Policy {
     /// item comes for it (`mesh.wake_resume = off | leader | any`, default `any` on this fork: any item addressed to it). Any
     /// other value, and an unreadable file, are off: a typo never widens.
     pub wake_resume: crate::mesh_notice::WakeTerminal,
+    /// Fork (2026-12-16): how often a project's leader on this node gets Agora's check-in (`mesh.leader_nudge = off | <minutes>`,
+    /// 1 to 240, default 10; `crate::mesh_notice::LeaderNudge`). Any other value is a problem and leaves it off.
+    pub leader_nudge: Option<std::time::Duration>,
     /// Routed commands that need a user-signed grant (`signed_commands = a, b*`; ADR-0041). Empty: none do.
     pub signed_commands: crate::grants::SignedCommands,
     /// ADR-0122: whether this node gives its agents the owner's shared skills and MCP servers (`share.items = off` gives none), and
@@ -256,6 +259,9 @@ impl Default for Policy {
             // Fork (2026-12-15): every item addressed to an agent wakes it, from whoever (the owner's rule), not only its leader's.
             wake_terminal: crate::mesh_notice::WakeTerminal::Any,
             wake_resume: crate::mesh_notice::WakeTerminal::Any,
+            leader_nudge: Some(std::time::Duration::from_secs(
+                crate::mesh_notice::NUDGE_DEFAULT_MINUTES * 60,
+            )),
             signed_commands: crate::grants::SignedCommands::default(),
             share: crate::shared_items::SharePolicy::default(),
             sandbox: crate::sandbox::Sandboxes::default(),
@@ -420,6 +426,7 @@ pub fn read_policy(path: &std::path::Path) -> Policy {
             // ...and may switch off Mesh standby (ADR-0167) and the wake of terminal agents (its Amendment A).
             p.mesh_standby = false;
             p.wake_terminal = crate::mesh_notice::WakeTerminal::Off;
+            p.leader_nudge = None;
             p.wake_resume = crate::mesh_notice::WakeTerminal::Off;
             // ...and may refuse a leader's gives (ADR-0155 slice 2).
             p.leader_give = LeaderGive::Off;
@@ -588,6 +595,18 @@ pub fn policy_of(text: &str) -> Policy {
                         }
                     }
                 }
+                "mesh.leader_nudge" => match unquote(v) {
+                    "off" | "false" => p.leader_nudge = None,
+                    m => match m.parse::<u64>() {
+                        Ok(n) if (1..=240).contains(&n) => {
+                            p.leader_nudge = Some(std::time::Duration::from_secs(n * 60));
+                        }
+                        _ => {
+                            p.leader_nudge = None;
+                            p.problems.push(line.chars().take(80).collect());
+                        }
+                    },
+                },
                 "mesh.wake_terminal" => match crate::mesh_notice::WakeTerminal::parse(unquote(v)) {
                     Some(w) => p.wake_terminal = w,
                     None => {

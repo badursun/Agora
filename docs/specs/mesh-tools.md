@@ -172,6 +172,19 @@ schema change (ADR-0147 point 5).
 > grace is 3 s (`GRACE`), a try at most every 15 s (`RETRY`), the quiet time 20 s (`QUIET`) and the budget 60 wakes an hour
 > (`STANDBY_BUDGET`). The empty-box rule, the first-turn rule and the consent check right before typing are unchanged. Where the text
 > below says otherwise, these values hold.
+>
+> **The leader's check-in (fork, 2026-12-16).** The owner's rule: the board drives the work and nobody stays idle. A project's leader
+> (its team's bound leader) running on a node gets Agora's check-in there: an unread `message` from `agora` (kind `agora`) saying how
+> many of the project's agents on that machine work, sit idle or stopped, and asking the leader to call `task_list` and
+> `workspace_status`, give each open unclaimed task to an idle agent, wake one that holds a task and stopped, and tell the owner about
+> blockers. It wakes the leader as any message does. It comes every `mesh.leader_nudge` minutes (`off` or 1 to 240, default 10), after
+> a third of that while an agent besides the leader is idle or stopped; at most one waits unread. The node logs
+> `leader check-in: <ID> (...)`.
+>
+> **An idle agent that holds a task (fork, 2026-12-16).** An agent of the node that holds a claimed task on the node's board and has
+> sat idle (or done) for 5 minutes gets the same kind of message from `agora`: go on with the task, or tell the leader why it is
+> blocked, or give it back with `task_release`. Again at most every 15 minutes while it stays idle; off with `mesh.leader_nudge = off`.
+> The node logs `task reminder: <ID> ...`. Tasks of a board the hub keeps are not seen here yet; the leader's check-in covers them.
 
 ### Standby enrollment (ADR-0167)
 
