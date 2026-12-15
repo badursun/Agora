@@ -132,6 +132,10 @@ pub struct Policy {
     /// (`node.restart = on | off`, default on). A value other than `on` or `off` switches it off, and so does an unreadable policy file:
     /// a typo never widens.
     pub restart_off: bool,
+    /// ADR-0067 Amendment A3 (t-6760): whether the owner may turn Tailscale access on or off on this machine from the window with a signed
+    /// request (`remote.from_window = on | off`, default on; it matters only on the machine the hub runs on). A value other than `on`
+    /// or `off` switches it off, and so does an unreadable policy file: a typo never widens.
+    pub remote_from_window_off: bool,
     /// ADR-0118: whether a terminal agent with hooks may report its own state (`agents.self_report = on | off`, default on). A value
     /// other than `on` or `off` switches it off, and so does an unreadable policy file.
     pub self_report: bool,
@@ -271,6 +275,7 @@ impl Default for Policy {
             held_after_ms: agora_core::held::DEFAULT_THRESHOLD_MS,
             gh_read_off: false,
             restart_off: false,
+            remote_from_window_off: false,
             self_report: true,
             update_preview: false,
             update_auto: UpdateAuto::Off,
@@ -404,6 +409,8 @@ pub fn read_policy(path: &std::path::Path) -> Policy {
             p.gh_read_off = true;
             // ...and may switch off a restart from the window (ADR-0019 Amendment D).
             p.restart_off = true;
+            // ...and may switch off turning a way in on from the window (ADR-0067 Amendment A3).
+            p.remote_from_window_off = true;
             // ...and may require single decisions to name what was read (ADR-0028 Amendment A).
             p.signed_detail_required = true;
             p.self_report = false;
@@ -840,6 +847,15 @@ pub fn policy_of(text: &str) -> Policy {
                         p.problems.push(line.chars().take(80).collect());
                     }
                 },
+                // ADR-0067 Amendment A3: anything but `on` or `off` keeps turning a way in on from the window off and is a line not understood.
+                "remote.from_window" => match unquote(v) {
+                    "on" => p.remote_from_window_off = false,
+                    "off" => p.remote_from_window_off = true,
+                    _ => {
+                        p.remote_from_window_off = true;
+                        p.problems.push(line.chars().take(80).collect());
+                    }
+                },
                 "github.gh_read" => match unquote(v) {
                     "owner" => p.gh_read_off = false,
                     "off" => p.gh_read_off = true,
@@ -1145,6 +1161,20 @@ mod restart_policy_tests {
         assert!(off.problems.is_empty());
         let typo = policy_of("node.restart = yes\n");
         assert!(typo.restart_off);
+        assert_eq!(typo.problems.len(), 1);
+    }
+
+    /// ADR-0067 Amendment A3 (t-6760): a way in from the window is allowed by default; `off` and anything but `on` or `off` forbid it,
+    /// the latter as a line not understood (a typo never widens).
+    #[test]
+    fn a_way_in_from_the_window_is_on_by_default_and_a_typo_switches_it_off() {
+        assert!(!policy_of("").remote_from_window_off);
+        assert!(!policy_of("remote.from_window = on\n").remote_from_window_off);
+        let off = policy_of("remote.from_window = off\n");
+        assert!(off.remote_from_window_off);
+        assert!(off.problems.is_empty());
+        let typo = policy_of("remote.from_window = true\n");
+        assert!(typo.remote_from_window_off);
         assert_eq!(typo.problems.len(), 1);
     }
 }

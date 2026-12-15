@@ -55,9 +55,6 @@ const NOT_YET_ON_THE_HUB: &[&str] = &[];
 const RESERVED_ON_BOTH_SIDES: &[&str] = &[
     // ADR-0185: transport only until both flow writers enforce revision and live-run checks.
     agora_protocol::handshake::FLOW_SPECIALISTS_V1,
-    // ADR-0067 Amendment A3 (t-6760 step 1): named with its schema; the node step offers it under its policy `remote.from_window` and the
-    // hub step agrees on it (the hub then reads it from its own machine's link only).
-    agora_protocol::handshake::REMOTE_ACCESS_V1,
     // ADR-0086 Amendment E (t-3558 S3): the hub and a standby state it together from S6 (the candidate; S4 the lease and S5a the
     // voter are built inert before it).
     agora_protocol::handshake::HUB_AUTO_TAKEOVER_V1,
@@ -66,12 +63,16 @@ const RESERVED_ON_BOTH_SIDES: &[&str] = &[
 ];
 
 /// Offered by a node only under its own policy (so not in `agora_node::uplink_client::CAPABILITIES`), and not agreed on by this hub
-/// yet. None now: ADR-0163 Amendment B's `board.finish.signed.v1` is agreed on since its hub step (t-6605); ADR-0173's `workspace.held_notice.v1` is agreed on since t-5974 step 2b; ADR-0171's `files.folder_create.v1` and
+/// yet. Now: ADR-0067 Amendment A3's `remote.access.v1` (t-6760 step 2; it leaves with the hub step). Earlier ones left: ADR-0163 Amendment B's `board.finish.signed.v1` is agreed on since its hub step (t-6605); ADR-0173's `workspace.held_notice.v1` is agreed on since t-5974 step 2b; ADR-0171's `files.folder_create.v1` and
 /// `git.clone.v1` since t-5890 step 2b; ADR-0166's `agent.self_update.v1` since t-5518 step 3a; ADR-0156 slice 1's
 /// `usage.quota_routes.v1` since t-2809; ADR-0155 slice 2's `team.leader_give.target.v1` since t-2128 S7c; ADR-0156 slice 3's
 /// `team.move_on_quota.target.v1` since t-3205 S11b.
 #[cfg(test)]
-const OFFERED_UNDER_POLICY_NOT_YET_ON_THE_HUB: &[&str] = &[];
+const OFFERED_UNDER_POLICY_NOT_YET_ON_THE_HUB: &[&str] = &[
+    // ADR-0067 Amendment A3 (t-6760 step 2): the node on the hub's own machine offers it while its policy `remote.from_window` allows it;
+    // the hub agrees on it in its own step (then it reads it from its own machine's link only).
+    agora_protocol::handshake::REMOTE_ACCESS_V1,
+];
 
 /// What this hub agrees on with a node that offers it. Every capability a node offers
 /// (`agora_node::uplink_client::CAPABILITIES`) must be here, or the hub refuses each command that needs it (ADR-0053's

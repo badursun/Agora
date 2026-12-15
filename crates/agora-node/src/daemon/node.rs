@@ -1076,6 +1076,12 @@ impl Node {
         .with_installs(installs)
         .with_self_updates(self_updates)
         .with_agent_versions(agent_versions)
+        // ADR-0067 Amendment A3: answers only while the program installed a runner (`remote_access::install`) and the policy allows it.
+        .with_remote_access(Arc::new(crate::remote_access::Service::new(
+            Arc::clone(&grants),
+            cfg.data_dir.clone(),
+            cfg.node_id.clone(),
+        )))
         .with_clones(clones)
         .with_gh_connect(&cfg.data_dir, cfg.data_dir.join(POLICY_FILE))
         .with_stopping(Arc::clone(&stop))

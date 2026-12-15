@@ -37,6 +37,8 @@ the same entries when you search from elsewhere in the window.
   "What the leader may do" lists those machines, each a link to its card. Screens: `screens/start-grant-*.png`.
   The node policy file also accepts `mesh.stop_progress = agent-1, agent-3` for selected local agent IDs.
   It defaults to `off` and takes effect at node startup. See [task reminders](../manual/mesh.md).
+  The machine that runs the hub also reads `remote.from_window = on | off` (ADR-0067 Amendment A3): it defaults to on; the owner turns it off
+  in the policy file, and then the window's Tailscale on/off button is not offered for that machine.
 - **Agents:** installed kinds, integration level per kind, default mode (terminal or chat), registry sources. In the web window today:
   This device → Agents (`#/device/agents`) shows, for one machine at a time, the agents it can start as a grid of cards (installed first,
   under "On this machine" with their count; the public list's agents it can start but nobody tried in Agora, folded under "Not tried in

@@ -32,6 +32,7 @@ pub mod control_token;
 pub mod credentials;
 pub mod daemon;
 pub mod device_trust;
+pub mod remote_access;
 pub mod doctor;
 pub mod event_buffer;
 pub mod files;

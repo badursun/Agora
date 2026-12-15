@@ -1400,6 +1400,64 @@ impl Grants {
         Ok(())
     }
 
+    /// ADR-0067 Amendment A3 (t-6760): checks a `RemoteAccess` the hub routed here, as [`Self::node_restart_action`] checks a restart:
+    /// one of this node's trusted devices signed exactly it under `agora-remote-access-v1` (this node's own id, the operation, the port,
+    /// the expiry, the nonce as 32 lowercase hex), the expiry in the future and at most 5 minutes ahead, with a nonce never used before
+    /// (kept on disk until it expires). `port` is 0 or a TCP port, and 0 for `off`. A way in concerns the whole machine, so a device
+    /// the owner limited to some projects is refused (`auth.forbidden`, `action: remote_access`), said only after the signature.
+    pub fn remote_access_action(
+        &self,
+        r: &v1::RemoteAccess,
+        now: u64,
+    ) -> Result<crate::remote_access::Ask, Error> {
+        const AHEAD_MS: u64 = 5 * 60 * 1000;
+        let bad = || {
+            Error::new(ErrorCode::DeviceSignatureInvalid)
+                .with("device_id", r.signer_device_id.as_str())
+        };
+        let invalid = |field: &str| {
+            Error::new(ErrorCode::ProtocolInvalidMessage).with("field", field)
+        };
+        let Some(word) = agora_protocol::remote_access::operation_word(r.operation) else {
+            return Err(invalid("operation"));
+        };
+        let operation = v1::RemoteAccessOp::try_from(r.operation).map_err(|_| invalid("operation"))?;
+        let port = u16::try_from(r.port).map_err(|_| invalid("port"))?;
+        if operation == v1::RemoteAccessOp::Off && port != 0 {
+            return Err(invalid("port"));
+        }
+        let nonce: String = r.nonce.iter().map(|b| format!("{b:02x}")).collect();
+        if r.signer_device_id.is_empty()
+            || r.signer_device_id.len() > 4096
+            || r.signer_device_id.contains('\0')
+            || r.nonce.len() != 16
+            || r.expires_at_ms <= now
+            || r.expires_at_ms > now.saturating_add(AHEAD_MS)
+        {
+            return Err(bad());
+        }
+        let msg = agora_protocol::remote_access::signed_message(
+            &self.node_id,
+            word,
+            r.port,
+            r.expires_at_ms,
+            &nonce,
+        );
+        if !self
+            .approvals
+            .check_device(&r.signer_device_id, &msg, &r.signature)
+        {
+            return Err(bad());
+        }
+        if self.limits.is_limited(&r.signer_device_id) {
+            return Err(Error::new(ErrorCode::AuthForbidden).with("action", "remote_access"));
+        }
+        self.spend_nonce(&r.signer_device_id, &nonce, r.expires_at_ms, now)
+            .map_err(|_| bad())?;
+        self.approvals.renew_use(&r.signer_device_id);
+        Ok(crate::remote_access::Ask { operation, port })
+    }
+
     /// ADR-0156 slice 1 (t-2154): checks a quota group the hub routed here (`group` is `Some` for a `QuotaGroupSet`, `None` for a
     /// `QuotaGroupClear`): one of this node's owner devices (`trusted-devices.owners`, as for the default login) signed exactly it under
     /// `agora-quota-share-v1` (this node, the kind, the account, the group or the clear, the time, the nonce), signed at most 15 minutes

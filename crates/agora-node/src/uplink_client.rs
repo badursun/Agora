@@ -1584,6 +1584,8 @@ pub struct PolicyOffers {
     pub gh_read: bool,
     /// ADR-0019 Amendment D: a restart from the window (`node.restart`), under a supervisor that restarts this node.
     pub restart: bool,
+    /// ADR-0067 Amendment A3: turning Tailscale access on or off from the window (`remote.from_window`), where a runner is installed.
+    pub remote_access: bool,
 }
 
 /// What this machine's policy lets a link offer now: read at each dial, and again while a link is up ([`offers_changed`]).
@@ -1596,6 +1598,7 @@ fn offers_for(state_dir: Option<&std::path::Path>) -> PolicyOffers {
         flow: crate::daemon::flow_policy_for(state_dir),
         gh_read: crate::github::connect::gh_read_offered_for(state_dir),
         restart: crate::updates::restart_offered_for(state_dir),
+        remote_access: crate::remote_access::offered_for(state_dir),
     }
 }
 
@@ -1823,6 +1826,10 @@ where
     // on, so a window never offers a restart the node would refuse for those reasons.
     if offers.restart {
         capabilities.push(agora_protocol::handshake::NODE_RESTART_V1);
+    }
+    // ADR-0067 Amendment A3 (t-6760): offered only where the program installed the runner and the policy allows it.
+    if offers.remote_access {
+        capabilities.push(agora_protocol::handshake::REMOTE_ACCESS_V1);
     }
     if mesh.as_ref().is_some_and(|mesh| mesh.remote_allowed()) {
         capabilities.push(agora_protocol::handshake::BOARD_SUBTASKS_V1);

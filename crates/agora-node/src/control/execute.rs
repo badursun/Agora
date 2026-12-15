@@ -242,10 +242,17 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
                 result: Some(Ok_::AgentVersions(versions.list())),
             })
         }
-        // ADR-0067 Amendment A3 (t-6760): the capability is not offered yet, so a request is refused as for any node without it.
-        Cmd::RemoteAccess(_) => Err(capability_missing(
-            agora_protocol::handshake::REMOTE_ACCESS_V1,
-        )),
+        Cmd::RemoteAccess(r) => {
+            let service = ctx
+                .remote_access
+                .as_ref()
+                .ok_or_else(|| capability_missing(agora_protocol::handshake::REMOTE_ACCESS_V1))?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::RemoteAccess(
+                    service.answer(r, crate::grants::now_ms())?,
+                )),
+            })
+        }
         Cmd::AgentSelfUpdatePlan(_) | Cmd::AgentSelfUpdate(_) => {
             let updates = ctx
                 .self_updates

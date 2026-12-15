@@ -24,6 +24,7 @@ pub mod node_restart;
 pub mod node_update;
 pub mod quota_share;
 pub mod release;
+pub mod remote_access;
 pub mod repo_clone;
 pub mod share;
 pub mod sign_in;

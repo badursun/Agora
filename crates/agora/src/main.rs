@@ -1343,6 +1343,15 @@ fn node_run(say: &Say, o: &Opts) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // ADR-0067 Amendment A3 (t-6760): a node on the machine the hub runs on (its folder is here) can turn Tailscale access on or off
+    // for the owner's signed request, with the code `agora remote` runs; a node on any other machine installs nothing and offers nothing.
+    if hubcli::hub_dir(o).join(hubcli::LISTEN_FILE).is_file()
+        || hubcli::hub_dir(o).join("hub.db").is_file()
+    {
+        agora_node::remote_access::install(std::sync::Arc::new(remotecmd::WindowRunner {
+            dir: hubcli::hub_dir(o),
+        }));
+    }
     let cfg = NodeConfig {
         // `agora` passes `--resume auto` unless the owner said no (ADR-0062 item 4).
         resume_all: o.resume.as_deref() == Some("auto"),

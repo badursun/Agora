@@ -275,7 +275,8 @@ fn listening(dir: &Path) -> Option<SocketAddr> {
 }
 
 /// A refusal: a stable code and its sentence, on standard error.
-fn refuse(say: &Say, code: &str, sentence: &'static str, args: &[(&str, Arg)]) -> ExitCode {
+fn refuse(say: &dyn Report, code: &str, sentence: &'static str, args: &[(&str, Arg)]) -> ExitCode {
+    say.refused(code, args);
     let message = say.text(sentence, args);
     say.err(
         key!("cli-error"),
@@ -284,7 +285,7 @@ fn refuse(say: &Say, code: &str, sentence: &'static str, args: &[(&str, Arg)]) -
     ExitCode::from(1)
 }
 
-fn password_required(say: &Say) -> ExitCode {
+fn password_required(say: &dyn Report) -> ExitCode {
     refuse(
         say,
         "remote.password_required",
@@ -310,7 +311,7 @@ fn on(b: bool) -> Arg {
     (if b { "yes" } else { "no" }).into()
 }
 
-fn problem_refusal(say: &Say, p: Problem) -> ExitCode {
+fn problem_refusal(say: &dyn Report, p: Problem) -> ExitCode {
     let reason: Arg = p.word().into();
     match p {
         Problem::NotInstalled => refuse(
@@ -357,7 +358,7 @@ fn url(name: &str, port: u16) -> String {
 pub fn remote(say: &Say, o: &Opts, op: &str) -> ExitCode {
     let dir = hub_dir(o);
     match op {
-        "tailscale" => tailscale_on(say, o, &dir),
+        "tailscale" => tailscale_on(say, &dir, o.port, o.serve),
         "proxy" => proxy_on(say, o, &dir),
         "status" => status(say, &dir),
         _ => off(say, &dir),
@@ -464,8 +465,10 @@ fn proxy_on(say: &Say, o: &Opts, dir: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn tailscale_on(say: &Say, o: &Opts, dir: &Path) -> ExitCode {
-    if o.port == Some(0) {
+/// `agora remote tailscale [--serve] [--port N]`: also what the window's signed request runs (ADR-0067 Amendment A3), through a
+/// [`Report`] that records instead of printing.
+fn tailscale_on(say: &dyn Report, dir: &Path, port: Option<u16>, serve: bool) -> ExitCode {
+    if port == Some(0) {
         say.err(key!("cli-bad-arguments"), &[]);
         return ExitCode::from(2);
     }
@@ -474,7 +477,7 @@ fn tailscale_on(say: &Say, o: &Opts, dir: &Path) -> ExitCode {
         return password_required(say);
     }
     // The rule must point at the port the hub really bound, never at a guess.
-    let local = if o.serve {
+    let local = if serve {
         match own_hub_addr(dir) {
             Some(a) => a,
             None => {
@@ -498,8 +501,8 @@ fn tailscale_on(say: &Say, o: &Opts, dir: &Path) -> ExitCode {
         ExitCode::from(1)
     };
     // The serve rule is checked before anything is written: a port that is someone else's is left alone.
-    let serve = if o.serve {
-        let port = o.port.unwrap_or(DEFAULT_SERVE_PORT);
+    let serve = if serve {
+        let port = port.unwrap_or(DEFAULT_SERVE_PORT);
         let target = format!("https+insecure://{local}");
         let state = match tailscale::serve_port(port) {
             Ok(s) => s,
@@ -560,6 +563,99 @@ fn tailscale_on(say: &Say, o: &Opts, dir: &Path) -> ExitCode {
     }
     say.out(key!("remote-password-reminder"), &[]);
     ExitCode::SUCCESS
+}
+
+/// Where the lines of `agora remote tailscale` and `agora remote off` go: the terminal ([`Say`]) or a recording ([`Capture`], for a
+/// request signed in the window, ADR-0067 Amendment A3).
+pub(crate) trait Report {
+    fn text(&self, id: &str, args: &[(&str, Arg)]) -> String;
+    fn out(&self, id: &str, args: &[(&str, Arg)]);
+    fn err(&self, id: &str, args: &[(&str, Arg)]);
+    /// A refusal with its machine-local code and parameters, before its sentence is said.
+    fn refused(&self, _code: &str, _args: &[(&str, Arg)]) {}
+}
+
+impl Report for Say {
+    fn text(&self, id: &str, args: &[(&str, Arg)]) -> String {
+        Say::text(self, id, args)
+    }
+    fn out(&self, id: &str, args: &[(&str, Arg)]) {
+        Say::out(self, id, args);
+    }
+    fn err(&self, id: &str, args: &[(&str, Arg)]) {
+        Say::err(self, id, args);
+    }
+}
+
+/// What a run of `agora remote tailscale` or `off` did, recorded: the first refusal's code and its one parameter, and the https address
+/// of the serve rule when one was added. No text is made.
+#[derive(Default)]
+pub(crate) struct Capture {
+    refusal: std::cell::RefCell<Option<(String, String)>>,
+    address: std::cell::RefCell<Option<String>>,
+}
+
+impl Report for Capture {
+    fn text(&self, id: &str, _args: &[(&str, Arg)]) -> String {
+        id.to_string()
+    }
+    fn out(&self, id: &str, args: &[(&str, Arg)]) {
+        if id == key!("remote-serve-on") {
+            if let Some((_, Arg::Str(url))) = args.iter().find(|(k, _)| *k == "url") {
+                *self.address.borrow_mut() = Some(url.clone());
+            }
+        }
+    }
+    fn err(&self, _id: &str, _args: &[(&str, Arg)]) {}
+    fn refused(&self, code: &str, args: &[(&str, Arg)]) {
+        let mut slot = self.refusal.borrow_mut();
+        if slot.is_none() {
+            let param = args.first().map_or_else(String::new, |(_, a)| match a {
+                Arg::Str(s) => s.clone(),
+                Arg::Num(n) => n.to_string(),
+            });
+            *slot = Some((code.to_string(), param));
+        }
+    }
+}
+
+/// The word `RemoteAccessResult.refusal` carries when the operation failed for a reason that is no rung 3 refusal (a file the hub's folder
+/// would not take): the details stay in the machine's own log, never on the wire.
+const FAILED: &str = "remote.failed";
+
+/// The window's signed request, run on the hub's own machine (ADR-0067 Amendment A3): the same code as the command line.
+pub(crate) struct WindowRunner {
+    pub(crate) dir: std::path::PathBuf,
+}
+
+impl agora_node::remote_access::Runner for WindowRunner {
+    fn run(&self, ask: agora_node::remote_access::Ask) -> agora_protocol::v1::RemoteAccessResult {
+        use agora_protocol::v1::RemoteAccessOp;
+        let say = Capture::default();
+        let code = match ask.operation {
+            RemoteAccessOp::TailscaleOn => {
+                tailscale_on(&say, &self.dir, (ask.port != 0).then_some(ask.port), true)
+            }
+            _ => off(&say, &self.dir),
+        };
+        let mut result = agora_protocol::v1::RemoteAccessResult::default();
+        if code == ExitCode::SUCCESS {
+            if let Some(a) = say.address.take() {
+                result.address = a;
+                result.port = u32::from(if ask.port == 0 {
+                    DEFAULT_SERVE_PORT
+                } else {
+                    ask.port
+                });
+            }
+        } else if let Some((c, param)) = say.refusal.take() {
+            result.refusal = c;
+            result.refusal_param = param;
+        } else {
+            result.refusal = FAILED.to_string();
+        }
+        result
+    }
 }
 
 /// What Agora knows about how this hub is reached.
@@ -750,7 +846,7 @@ fn status(say: &Say, dir: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn off(say: &Say, dir: &Path) -> ExitCode {
+fn off(say: &dyn Report, dir: &Path) -> ExitCode {
     let mut did = false;
     let mut code = ExitCode::SUCCESS;
     if std::fs::symlink_metadata(dir.join(NAMES_FILE)).is_ok() {
@@ -984,6 +1080,119 @@ pub(crate) fn clear_refused(say: &Say, dir: &Path) -> Option<ExitCode> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// ADR-0067 Amendment A3: the window's request runs the command line's code and answers with a recording, never with text.
+    mod window {
+        use super::*;
+        use agora_node::remote_access::{Ask, Runner};
+        use agora_protocol::v1::RemoteAccessOp;
+
+        fn dir(name: &str) -> std::path::PathBuf {
+            let d = std::env::temp_dir()
+                .join(format!("agora-window-run-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            d
+        }
+
+        fn on(port: u16) -> Ask {
+            Ask {
+                operation: RemoteAccessOp::TailscaleOn,
+                port,
+            }
+        }
+
+        #[test]
+        fn without_a_screen_password_nothing_is_turned_on_and_the_code_comes_back() {
+            let d = dir("nopw");
+            std::fs::write(d.join("listen"), "127.0.0.1:7443").unwrap();
+            let r = WindowRunner { dir: d.clone() }.run(on(0));
+            assert_eq!(r.refusal, "remote.password_required");
+            assert_eq!(r.refusal_param, "");
+            assert!(r.address.is_empty());
+            assert!(!d.join(NAMES_FILE).exists() && !d.join(SERVE_FILE).exists());
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn off_on_a_machine_with_nothing_on_is_not_a_refusal() {
+            let d = dir("off");
+            let r = WindowRunner { dir: d.clone() }.run(Ask {
+                operation: RemoteAccessOp::Off,
+                port: 0,
+            });
+            assert_eq!((r.refusal.as_str(), r.address.as_str()), ("", ""));
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        /// The whole way, with a fake `tailscale` first on the path (the real one is never run). The path is process-wide, so this is
+        /// the one test of this program that changes it, and it puts it back.
+        #[cfg(unix)]
+        #[test]
+        fn a_tailnet_machine_gets_its_serve_rule_and_the_address_comes_back_and_off_takes_it_away()
+        {
+            use std::os::unix::fs::PermissionsExt;
+            static PATH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _guard = PATH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let d = dir("tailnet");
+            let fake = d.join("fake");
+            std::fs::create_dir_all(fake.join("bin")).unwrap();
+            std::fs::create_dir_all(fake.join("rules")).unwrap();
+            std::fs::write(
+                fake.join("status.json"),
+                r#"{"BackendState":"Running","Self":{"DNSName":"Box.tail1234.ts.net.","TailscaleIPs":["100.101.102.103"]},"Peer":{}}"#,
+            )
+            .unwrap();
+            let script = format!(
+                "#!/bin/sh\nD={d}\necho \"$@\" >> \"$D/calls\"\ncase \"$1\" in\n  status) cat \"$D/status.json\"; exit 0 ;;\n  serve) case \"$2\" in\n    status) printf '{{\"TCP\":{{'; first=1; for f in \"$D\"/rules/*; do [ -e \"$f\" ] || continue; [ $first = 1 ] || printf ','; first=0; printf '\"%s\":{{\"HTTPS\":true}}' \"$(basename \"$f\")\"; done; printf '}},\"Web\":{{'; first=1; for f in \"$D\"/rules/*; do [ -e \"$f\" ] || continue; [ $first = 1 ] || printf ','; first=0; printf '\"box.tail1234.ts.net:%s\":{{\"Handlers\":{{\"/\":{{\"Proxy\":\"%s\"}}}}}}' \"$(basename \"$f\")\" \"$(cat \"$f\")\"; done; printf '}}}}\\n'; exit 0 ;;\n    --bg) port=${{3#--https=}}; printf '%s' \"$4\" > \"$D/rules/$port\"; exit 0 ;;\n    --https=*) port=${{2#--https=}}; [ \"$3\" = off ] && rm -f \"$D/rules/$port\"; exit 0 ;;\n  esac ;;\nesac\nexit 1\n",
+                d = fake.display()
+            );
+            let exe = fake.join("bin").join("tailscale");
+            std::fs::write(&exe, script).unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // A hub folder with a running hub on loopback and a screen password.
+            let hub = d.join("hub");
+            std::fs::create_dir_all(&hub).unwrap();
+            std::fs::write(hub.join("listen"), "127.0.0.1:7443").unwrap();
+            let store = SqliteStore::open(&hub.join("hub.db")).unwrap();
+            ScreenPassword::with_iterations(&store, 1_000)
+                .set("long enough pw")
+                .unwrap();
+            drop(store);
+            let old = std::env::var_os("PATH");
+            let path = std::env::join_paths([
+                fake.join("bin"),
+                std::path::PathBuf::from("/usr/bin"),
+                std::path::PathBuf::from("/bin"),
+            ])
+            .unwrap();
+            std::env::set_var("PATH", path);
+            let runner = WindowRunner { dir: hub.clone() };
+            let on_result = runner.run(on(0));
+            let again = runner.run(on(9443));
+            let off_result = runner.run(Ask {
+                operation: RemoteAccessOp::Off,
+                port: 0,
+            });
+            match old {
+                Some(p) => std::env::set_var("PATH", p),
+                None => std::env::remove_var("PATH"),
+            }
+            assert_eq!(on_result.refusal, "", "{on_result:?}");
+            assert_eq!(on_result.address, "https://box.tail1234.ts.net:8443/");
+            assert_eq!(on_result.port, 8443);
+            assert_eq!(again.address, "https://box.tail1234.ts.net:9443/");
+            assert_eq!(again.port, 9443);
+            assert_eq!(off_result.refusal, "", "{off_result:?}");
+            assert!(!hub.join(SERVE_FILE).exists() && !hub.join(NAMES_FILE).exists());
+            let calls = std::fs::read_to_string(fake.join("calls")).unwrap();
+            assert!(
+                calls.contains("serve --bg --https=8443 https+insecure://127.0.0.1:7443"),
+                "{calls}"
+            );
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()

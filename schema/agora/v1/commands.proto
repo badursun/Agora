@@ -1368,10 +1368,12 @@ enum RemoteAccessOp {
 }
 
 // ADR-0067 Amendment A3 (t-6760), capability `remote.access.v1`. The node verifies `signature` (ES256, fixed 64 bytes r || s) by
-// `signer_device_id`, a device this node trusts, over `agora-remote-access-v1 NUL node_id NUL operation NUL port NUL expires_at_ms NUL
-// nonce` (`operation` the ASCII words `tailscale-on` and `off`, `port` and `expires_at_ms` in decimal, `port` 0 for `off`, `nonce` in
-// lowercase hex; docs/specs/protocol.md). `nonce` is 16 bytes, single-use on the node until `expires_at_ms`, which may be at most 5
-// minutes after the node's clock. `port` 0 on `tailscale-on` means the default HTTPS port. A hub cannot make one: it holds no device key.
+// `signer_device_id`, a device this node trusts, over `agora-remote-access-v1`, one NUL, then F(node_id) F(operation) F(port)
+// F(expires_at_ms) F(nonce) (F(x) is the decimal byte length of x, `:`, then x; `operation` the ASCII words `tailscale-on` and `off`;
+// `port` and `expires_at_ms` canonical decimals, `port` 0 for `off`; `nonce` the 16 bytes as 32 lowercase hex characters;
+// docs/specs/protocol.md, vectors in schema/fixtures/signing/remote-access-v1.json). `nonce` is single-use on the node until
+// `expires_at_ms`, which may be at most 5 minutes after the node's clock. `port` 0 on `tailscale-on` means the default HTTPS port.
+// A hub cannot make one: it holds no device key.
 message RemoteAccess {
   RemoteAccessOp operation = 1;
   uint32 port = 2;

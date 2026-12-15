@@ -1,0 +1,50 @@
+{
+ "about": "ADR-0067 Amendment A3 agora-remote-access-v1: what a device signs for a RemoteAccess. The bytes: agora-remote-access-v1, one NUL byte, then F(node_id) F(operation) F(port) F(expires_at_ms) F(nonce) (F(x) = decimal byte length, `:`, x; operation the word `tailscale-on` or `off`; port and expiry canonical decimals, port 0 for `off` and for the default HTTPS port; nonce the 16 bytes as 32 lowercase hex characters). Written from the description by a separate implementation (Python); checked by crates/agora-protocol/tests/remote_access_signing.rs, the node and the window.",
+ "cases": [
+  {
+   "name": "on, default port",
+   "node_id": "laptop",
+   "operation": "tailscale-on",
+   "port": 0,
+   "expires_at_ms": 1700000300000,
+   "nonce": "00112233445566778899aabbccddeeff",
+   "signed_hex": "61676f72612d72656d6f74652d6163636573732d763100363a6c6170746f7031323a7461696c7363616c652d6f6e313a3031333a3137303030303033303030303033323a3030313132323333343435353636373738383939616162626363646465656666"
+  },
+  {
+   "name": "on, an explicit port",
+   "node_id": "blackview",
+   "operation": "tailscale-on",
+   "port": 8443,
+   "expires_at_ms": 1700000300001,
+   "nonce": "ffeeddccbbaa99887766554433221100",
+   "signed_hex": "61676f72612d72656d6f74652d6163636573732d763100393a626c61636b7669657731323a7461696c7363616c652d6f6e343a3834343331333a3137303030303033303030303133323a6666656564646363626261613939383837373636353534343333323231313030"
+  },
+  {
+   "name": "off (port 0)",
+   "node_id": "blackview",
+   "operation": "off",
+   "port": 0,
+   "expires_at_ms": 1700000300002,
+   "nonce": "0123456789abcdef0123456789abcdef",
+   "signed_hex": "61676f72612d72656d6f74652d6163636573732d763100393a626c61636b76696577333a6f6666313a3031333a3137303030303033303030303233323a3031323334353637383961626364656630313233343536373839616263646566"
+  },
+  {
+   "name": "field boundaries: colons and digits inside fields",
+   "node_id": "n:1",
+   "operation": "off",
+   "port": 0,
+   "expires_at_ms": 9,
+   "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "signed_hex": "61676f72612d72656d6f74652d6163636573732d763100333a6e3a31333a6f6666313a30313a3933323a6161616161616161616161616161616161616161616161616161616161616161"
+  },
+  {
+   "name": "a non-ASCII id",
+   "node_id": "mäkine",
+   "operation": "tailscale-on",
+   "port": 443,
+   "expires_at_ms": 1700000000000,
+   "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "signed_hex": "61676f72612d72656d6f74652d6163636573732d763100373a6dc3a46b696e6531323a7461696c7363616c652d6f6e333a34343331333a3137303030303030303030303033323a6262626262626262626262626262626262626262626262626262626262626262"
+  }
+ ]
+}
