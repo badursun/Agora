@@ -1855,6 +1855,47 @@ mod process_record_tests {
         })
     }
 
+    #[test]
+    fn the_spawn_tick_keeps_a_reused_pid_until_the_new_process_is_recorded() {
+        let dir = std::env::temp_dir().join(format!("agora-procrec-reused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ledger = crate::ledger::Ledger::open(&dir, 1).unwrap();
+        let agent = AgentId::new("agent-1");
+        ledger.observe(
+            &Body::AgentStarted(v1::AgentStarted {
+                agent_id: agent.as_str().into(),
+                ..Default::default()
+            }),
+            1,
+        );
+        let pid = 4242;
+        let pids = [(agent.clone(), pid)];
+        let mut recorded = HashMap::new();
+        record_new_processes(&ledger, &mut recorded, &pids, &HashMap::new(), identity, 2);
+
+        let mut replacement = identity(pid).unwrap();
+        replacement.started += 1;
+        let spawn = crate::spawn_record::SpawnRecord::in_memory();
+        spawn.note(&agent, replacement.clone(), 3);
+        spawn.settle(&recorded, &pids, |_| true);
+        let kept = spawn.rows_now();
+
+        recorded.clear();
+        record_new_processes(
+            &ledger,
+            &mut recorded,
+            &pids,
+            &HashMap::new(),
+            |_| Ok(replacement.clone()),
+            4,
+        );
+        spawn.settle(&recorded, &pids, |_| true);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].process, replacement);
+        assert!(spawn.is_empty());
+    }
+
     /// An agent in a scope of its own is, for a moment, still the scope's helper (`systemd-run`, which then runs the agent's program in
     /// place). Its identity is not recorded under the helper's name (the agent would look gone after a node restart): the next tick
     /// records the program's.
@@ -1927,7 +1968,7 @@ mod process_record_tests {
         );
         record_new_processes(&ledger, &mut recorded, &pids, &HashMap::new(), identity, 4);
         assert_eq!(ledger.get("agent-1").unwrap().process().unwrap().pid, 4242);
-        assert_eq!(recorded.get(&agent), Some(&4242));
+        assert_eq!(recorded.get(agent.as_str()).map(|p| p.pid), Some(4242));
 
         // Written once: a later tick with the same pid reads nothing again.
         record_new_processes(

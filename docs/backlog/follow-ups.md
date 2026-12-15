@@ -174,9 +174,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   median (p90 12.8, max 35). Kept: it is once per person-driven first launch in a folder or sign-in terminal, and moving it after the
   lock would weaken "recorded before the spawn returns" (agent-224's pick). Re-measure if either path becomes frequent.
   A sign-in's terminal is also recorded under the waiting agent's id, so after a crash it is ended as "the ledger holds no such agent".
-- **The spawn record's tick looks at a pid only** (t-6472, 2026-12-12). `SpawnRecord::settle` lets a row go when the ledger's map holds
-  its agent with the same pid, without the start time; the ledger takes a process again only when its pid changes
-  (`record_new_processes`). A pid given again to the same agent between two ticks is not reachable in practice (a row lives one tick).
 - **A terminal agent started in a folder still spawns under the node's supervisor lock** (t-5903, t-6088, 2026-12-11). Every
   adapter agent's start, resume, restart and stop, and a terminal agent's AgentStart, resume and restart, run their process's start
   or end without the lock since t-6088 (A, B1–B3b, B1b, B1c). A terminal agent's AgentLaunch and a terminal helper an agent starts

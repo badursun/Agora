@@ -1649,14 +1649,14 @@ pub(super) fn ms_after(t: SystemTime) -> u64 {
 /// none (0).
 pub(super) fn record_new_processes(
     ledger: &crate::ledger::Ledger,
-    recorded: &mut std::collections::HashMap<AgentId, u32>,
+    recorded: &mut std::collections::HashMap<String, agora_platform::ProcessIdentity>,
     pids: &[(AgentId, u32)],
     starts: &std::collections::HashMap<AgentId, u64>,
     identity: impl Fn(u32) -> io::Result<agora_platform::ProcessIdentity>,
     now_ms: u64,
 ) {
     for (agent, pid) in pids {
-        if recorded.get(agent) != Some(pid) {
+        if recorded.get(agent.as_str()).map(|p| p.pid) != Some(*pid) {
             // Still the scope's helper (it becomes the agent's program in place a moment later): read again on the next tick, never
             // recorded under the helper's name, which would make the agent look gone after a node restart.
             if let Ok(identity) = identity(*pid).map_err(|_| ()).and_then(|i| {
@@ -1667,13 +1667,13 @@ pub(super) fn record_new_processes(
                 }
             }) {
                 let since = starts.get(agent).copied().unwrap_or(0);
-                if ledger.set_process(agent.as_str(), Some(identity), since, now_ms) {
-                    recorded.insert(agent.clone(), *pid);
+                if ledger.set_process(agent.as_str(), Some(identity.clone()), since, now_ms) {
+                    recorded.insert(agent.as_str().to_string(), identity);
                 }
             }
         }
     }
-    recorded.retain(|a, _| pids.iter().any(|(p, _)| p == a));
+    recorded.retain(|a, _| pids.iter().any(|(p, _)| p.as_str() == a));
 }
 
 #[cfg(all(test, unix))]

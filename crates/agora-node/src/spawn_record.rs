@@ -3,7 +3,7 @@
 //! The ledger takes an agent's process from the supervision tick after the agent is in its place (ADR-0060,
 //! `daemon::workers::record_new_processes`), so a node killed (`kill -9`) between a terminal agent's spawn and that tick left the
 //! process running with no record. Every terminal spawn ([`crate::supervisor::ProcessHook`]) is written here before it returns, so before
-//! any answer; a row goes once the ledger has its process, or once the process is gone. At the next start, [`reconcile`] looks at what
+//! any answer; a row goes once the ledger has its pid, start time and boot, or once the process is gone. At the next start, [`reconcile`] looks at what
 //! is left: a process that still runs is the interrupted agent's (adopted into the ledger, listed as still running), or one whose
 //! agent was ended, forgotten or runs as another process, which is ended. Only a kill between the spawn's return and this write
 //! leaves one unrecorded.
@@ -96,12 +96,12 @@ impl SpawnRecord {
         self.rows().is_empty()
     }
 
-    /// The supervision tick's look, while anything is recorded: a row goes once the ledger holds its process (`recorded`: each agent's
-    /// pid written to the ledger), or once its process is gone (`alive`); one the supervisor still runs and has not recorded yet (its
+    /// The supervision tick's look, while anything is recorded: a row goes once the ledger holds the same pid, start time and boot
+    /// for the agent, or once its process is gone (`alive`); one the supervisor still runs and has not recorded yet (its
     /// scope's helper not yet the agent's program) stays.
     pub fn settle(
         &self,
-        recorded: &std::collections::HashMap<AgentId, u32>,
+        recorded: &std::collections::HashMap<String, ProcessIdentity>,
         running: &[(AgentId, u32)],
         alive: impl Fn(&ProcessIdentity) -> bool,
     ) {
@@ -111,11 +111,16 @@ impl SpawnRecord {
         }
         let before = rows.len();
         rows.retain(|r| {
-            let mine = |(a, p): (&AgentId, &u32)| a.as_str() == r.agent && *p == r.process.pid;
-            if recorded.iter().any(mine) {
+            if recorded
+                .get(&r.agent)
+                .is_some_and(|process| same_process(&r.process, process))
+            {
                 return false;
             }
-            running.iter().any(|(a, p)| mine((a, p))) || alive(&r.process)
+            running
+                .iter()
+                .any(|(agent, pid)| agent.as_str() == r.agent && *pid == r.process.pid)
+                || alive(&r.process)
         });
         if rows.len() != before {
             self.write(&rows);
@@ -577,7 +582,9 @@ mod tests {
         r.note(&a, proc(11, "fake"), 3);
         assert_eq!(pids(&r), [10, 11], "the same pid is one row");
         // The ledger holds the new process and the old one still runs: it stays (the next start's to end); once gone, the tick drops it.
-        let recorded = [(a.clone(), 11)].into_iter().collect();
+        let recorded = [(a.as_str().to_string(), proc(11, "fake"))]
+            .into_iter()
+            .collect();
         r.settle(&recorded, &[], |p| p.pid == 10);
         assert_eq!(pids(&r), [10]);
         r.settle(&recorded, &[], |_| false);
@@ -595,7 +602,9 @@ mod tests {
         r.note(&a, proc(10, "fake"), 1);
         r.note(&b, proc(20, "systemd-run"), 1);
         r.note(&c, proc(30, "fake"), 1);
-        let recorded = [(a.clone(), 10)].into_iter().collect();
+        let recorded = [(a.as_str().to_string(), proc(10, "agent-after-exec"))]
+            .into_iter()
+            .collect();
         // b runs under the supervisor, not recorded yet; c is no one's any more and still runs (a put-back's), then ends.
         r.settle(&recorded, &[(b.clone(), 20)], |_| true);
         let left: Vec<String> = r.take_all().into_iter().map(|s| s.agent).collect();

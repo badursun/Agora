@@ -1206,7 +1206,7 @@ impl Node {
                         .account_store();
                     let mut sessions = crate::session_files::SessionWatcher::default();
                     // ADR-0060: the process each agent runs as, as last written to the ledger.
-                    let mut processes: std::collections::HashMap<AgentId, u32> = Default::default();
+                    let mut processes = std::collections::HashMap::new();
                     // ADR-0147: when the running agents' unread messages were last looked at.
                     let mut notices_looked = Instant::now();
                     // ADR-0175 decision 6: when senders whose mail waits unread were last looked for.
