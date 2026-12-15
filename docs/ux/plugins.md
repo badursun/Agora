@@ -809,6 +809,14 @@ runs.
   | Open of a panel already shown | taken, brought to the front, none added | as expected |
   | A prepared slash command; a window that cannot type | `bad-text`; `unavailable` | as expected |
   | The plugin's command from the palette | one action, frame not put in use | as expected |
+- Terminal links in the Linux desktop app (2026-12-15, t-6678): three runs passed on blackview (Ubuntu 26.04.1,
+  WebKitGTK 2.52.6). The signed desktop 0.3.76 DEB ran from an extracted package with a fresh profile for each run. Its
+  pinned TLS tunnel and normal navigation policy served the web window from `9018366df` under the hub's page policies.
+  The terminal link case from `scripts/e2e-plugin-actions.mjs` used XTest mouse and keyboard input on an isolated Xvfb
+  display. Two dark runs and one light run showed the plugin hint and dotted underline on `AB-1` and the HTTPS hint on
+  the overlapping match in the URL. The open decision kept the panel closed. One click after closing the decision
+  opened only the declared panel and left its frame inert. The frame drew one `AB-1` / `ticket` delivery and
+  `no-gesture` for its attempted action. The macOS WKWebView and Windows WebView2 proofs are pending, so t-6678 stays open.
 - Reload on save in a real browser (`scripts/screenshots-plugin-reload.mjs`, headless Chromium under the hub's headers per path, the
   file picker stood in for): a plugin loaded through the picker is listed as watched, a changed package that passes starts a new frame
   that draws the new version and is inert, and one that fails keeps the running frame with the reason above it; screenshots
