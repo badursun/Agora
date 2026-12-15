@@ -24,6 +24,12 @@ export function SignInWaiting({ approval, onAskAgain, onUseCode }: {
             <span className="signin-wait__label">{t('pair-number')}</span>
             <span className="signin-wait__digits">{formatPairNumber(approval.number)}</span>
           </div>
+          {approval.fingerprint && (
+            <div className="signin-wait__number">
+              <span className="signin-wait__label">{t('device-fingerprint')}</span>
+              <span dir="ltr" className="signin-wait__print">{approval.fingerprint}</span>
+            </div>
+          )}
           <p className="signin__hint">{t('signin-waiting-hint')}</p>
         </>
       ) : (

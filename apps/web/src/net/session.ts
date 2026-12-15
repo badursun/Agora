@@ -70,9 +70,17 @@ export function browserName(ua: string = typeof navigator === 'undefined' ? '' :
 export interface Approval { id: string; number: string; token: string; expiresMs: number }
 export type ApprovalAnswer = { state: 'waiting' } | { state: 'approved'; token: string } | { state: 'denied' | 'expired' } | { state: 'retry'; seconds: number } | { state: 'gone' };
 
-export async function askToSignIn(name: string, fetcher: typeof fetch = fetch): Promise<{ ok: true; approval: Approval } | { ok: false; reason: 'too-many' | 'failed' }> {
+const base64 = (b: Uint8Array): string => btoa(String.fromCharCode(...b));
+
+/** The device as proto3 JSON (`DeviceRegister`): bytes as base64, the 64-bit time as a decimal string. */
+function deviceJson(d: { deviceId?: string | null; name?: string | null; publicKey?: Uint8Array | null; signedAtMs?: number | { toString(): string } | null; signature?: Uint8Array | null }) {
+  return { deviceId: d.deviceId ?? '', name: d.name ?? '', publicKey: base64(d.publicKey ?? new Uint8Array()), signedAtMs: String(d.signedAtMs ?? 0), signature: base64(d.signature ?? new Uint8Array()) };
+}
+
+/** `device`: this browser's key with its proof of possession (ADR-0067 Amendment A5.2), so the owner can trust it in the same press. */
+export async function askToSignIn(name: string, fetcher: typeof fetch = fetch, device?: Parameters<typeof deviceJson>[0]): Promise<{ ok: true; approval: Approval } | { ok: false; reason: 'too-many' | 'failed' }> {
   try {
-    const r = await fetcher('/api/pair/browser', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+    const r = await fetcher('/api/pair/browser', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(device ? { name, device: deviceJson(device) } : { name }) });
     if (r.status === 429) return { ok: false, reason: 'too-many' };
     if (!r.ok) return { ok: false, reason: 'failed' };
     const b = (await r.json()) as { pairId?: unknown; number?: unknown; pollToken?: unknown; expiresMs?: unknown };

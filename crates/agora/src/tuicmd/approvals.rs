@@ -171,6 +171,7 @@ pub(super) fn answer_pair(say: &Say, session: &mut Session, ask: &mut Over<'_>) 
                     WireCommand::PairApprove(agora_protocol::v1::PairApprove {
                         pair_id: card.pair_id.clone(),
                         replace,
+                        endorsement: None,
                     }),
                     Duration::from_secs(5),
                 ) {

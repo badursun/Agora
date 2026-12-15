@@ -21,6 +21,22 @@ describe('the pairing notices (ADR-0065)', () => {
     expect(n).toMatchObject({ type: 'requested', card: { id: '01'.repeat(16), kind: 'machine', name: 'laptop', os: 'windows', address: '192.168.1.50', number: '482193', expiresMs: 1_000_000 } });
   });
 
+  it('keeps the device key a browser sent with its request (A5.2), only when it has the shape of one', () => {
+    const key = new Uint8Array(65).fill(7); key[0] = 4;
+    const browser = { kind: agora.v1.PairKind.PAIR_KIND_BROWSER, device: { deviceId: 'web-3fa9c1', name: 'Chrome · macOS', publicKey: key } };
+    const kept = (decodePairFrame(EVENT_KIND.PAIR_REQUESTED, requested(browser), 0) as { card: PairCard }).card.device;
+    expect(kept).toMatchObject({ deviceId: 'web-3fa9c1', name: 'Chrome · macOS' });
+    expect([...(kept?.publicKey ?? [])]).toEqual([...key]);
+    const bad = (device: object) => (decodePairFrame(EVENT_KIND.PAIR_REQUESTED, requested({ ...browser, device }), 0) as { card: PairCard }).card.device;
+    expect(bad({ deviceId: 'web-3fa9c1', publicKey: key.slice(0, 64) })).toBeUndefined();
+    expect(bad({ deviceId: 'web-3fa9c1', publicKey: new Uint8Array(65).fill(7) })).toBeUndefined();
+    expect(bad({ deviceId: 'web 3fa9c1', publicKey: key })).toBeUndefined();
+    // A machine's card never carries one, whatever the hub put there.
+    expect((decodePairFrame(EVENT_KIND.PAIR_REQUESTED, requested({ device: browser.device }), 0) as { card: PairCard }).card.device).toBeUndefined();
+    // An older hub's card has none.
+    expect((decodePairFrame(EVENT_KIND.PAIR_REQUESTED, requested({ kind: agora.v1.PairKind.PAIR_KIND_BROWSER }), 0) as { card: PairCard }).card.device).toBeUndefined();
+  });
+
   it('removes every hidden character from peer text before a pairing card exists', () => {
     const n = decodePairFrame(EVENT_KIND.PAIR_REQUESTED, requested({ name: 'lap\u2800top', os: 'lin\u3164ux', address: '192.0.\uffa02.1' }), 0);
     expect(n).toMatchObject({ type: 'requested', card: { name: 'lap top', os: 'lin ux', address: '192.0. 2.1' } });

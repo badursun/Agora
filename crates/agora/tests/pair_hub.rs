@@ -445,6 +445,7 @@ impl Window {
         self.command(command_request::Command::PairApprove(v1::PairApprove {
             pair_id: id.to_vec(),
             replace,
+            endorsement: None,
         }))
         .await
     }
@@ -674,6 +675,7 @@ async fn only_the_owner_may_open_close_approve_or_deny_and_only_the_owner_sees_c
             command_request::Command::PairApprove(v1::PairApprove {
                 pair_id: vec![0; 16],
                 replace: false,
+                endorsement: None,
             }),
             command_request::Command::PairDeny(v1::PairDeny {
                 pair_id: vec![0; 16],

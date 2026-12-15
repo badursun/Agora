@@ -146,6 +146,33 @@ fn to_u64(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
 
+/// A registration's shape and its proof of possession, checked before anything is stored or shown: only the holder of the key can
+/// make one, and no hub can invent one (ADR-0061). Also used for the device a browser sends with its sign-in request (ADR-0067
+/// Amendment A5.2).
+pub fn check_registration(r: &DeviceRegister, now_ms: u64) -> Result<(), Error> {
+    if !valid_device_id(&r.device_id) {
+        return Err(invalid("device_id"));
+    }
+    if !valid_name(&r.name) {
+        return Err(invalid("name"));
+    }
+    if !valid_key(&r.public_key) {
+        return Err(invalid("public_key"));
+    }
+    if r.signed_at_ms.abs_diff(now_ms) > REGISTER_SKEW_MS
+        || !verifies(
+            &r.public_key,
+            &register_message(&r.device_id, &r.name, &r.public_key, r.signed_at_ms),
+            &r.signature,
+        )
+    {
+        return Err(
+            Error::new(ErrorCode::DeviceSignatureInvalid).with("device_id", r.device_id.as_str())
+        );
+    }
+    Ok(())
+}
+
 pub struct Devices<'a> {
     store: &'a SqliteStore,
 }
@@ -157,28 +184,24 @@ impl<'a> Devices<'a> {
 
     /// Registers (or touches) `r` under `user`. A device id is bound to its key and its person for good.
     pub fn register(&self, user: &str, r: &DeviceRegister, now_ms: u64) -> Result<(), Error> {
-        if !valid_device_id(&r.device_id) {
-            return Err(invalid("device_id"));
-        }
-        if !valid_name(&r.name) {
-            return Err(invalid("name"));
-        }
-        if !valid_key(&r.public_key) {
-            return Err(invalid("public_key"));
-        }
-        // Proof of possession, checked before anything is stored: only the holder of the key can register it.
-        if r.signed_at_ms.abs_diff(now_ms) > REGISTER_SKEW_MS
-            || !verifies(
-                &r.public_key,
-                &register_message(&r.device_id, &r.name, &r.public_key, r.signed_at_ms),
-                &r.signature,
-            )
-        {
-            return Err(Error::new(ErrorCode::DeviceSignatureInvalid)
-                .with("device_id", r.device_id.as_str()));
-        }
+        check_registration(r, now_ms)?;
+        self.store_registration(user, r, now_ms)
+    }
+
+    fn store_registration(&self, user: &str, r: &DeviceRegister, now_ms: u64) -> Result<(), Error> {
         let mut conn = self.store.lock().map_err(store_error)?;
         let tx = crate::store::write_tx(&mut conn).map_err(|e| store_error(e.into()))?;
+        Self::register_in(&tx, user, r, now_ms)?;
+        tx.commit().map_err(|e| store_error(e.into()))
+    }
+
+    /// The writes of a registration inside the caller's transaction, which the caller commits (dropping it undoes them).
+    fn register_in(
+        tx: &rusqlite::Transaction<'_>,
+        user: &str,
+        r: &DeviceRegister,
+        now_ms: u64,
+    ) -> Result<(), Error> {
         let existing: Option<(String, Vec<u8>, i64)> = tx
             .query_row(
                 "SELECT user_id, public_key, revoked_ms FROM user_devices WHERE device_id = ?1",
@@ -201,7 +224,6 @@ impl<'a> Devices<'a> {
                     params![r.device_id, r.name, to_i64(now_ms), to_i64(r.signed_at_ms), r.signature],
                 )
                 .map_err(|e| store_error(e.into()))?;
-                tx.commit().map_err(|e| store_error(e.into()))?;
                 Ok(())
             }
             None => {
@@ -236,7 +258,6 @@ impl<'a> Devices<'a> {
                     params![r.device_id, user, r.name, r.public_key, to_i64(now_ms), to_i64(r.signed_at_ms), r.signature],
                 )
                 .map_err(|e| store_error(e.into()))?;
-                tx.commit().map_err(|e| store_error(e.into()))?;
                 Ok(())
             }
         }
@@ -427,14 +448,8 @@ impl<'a> Devices<'a> {
         Ok(())
     }
 
-    /// Checks what the hub can check of an endorsement `user` sends (both devices theirs, the key the one registered, a sane shape)
-    /// and keeps it for the machines. The signature is the machine's to verify: the hub cannot, and need not, vouch for it.
-    pub fn record_endorsement(
-        &self,
-        user: &str,
-        e: &DeviceEndorsement,
-        now_ms: u64,
-    ) -> Result<(), Error> {
+    /// The shape of an endorsement and its dates, before any store is touched.
+    fn check_endorsement(e: &DeviceEndorsement, now_ms: u64) -> Result<(), Error> {
         if !valid_device_id(&e.device_id) {
             return Err(invalid("device_id"));
         }
@@ -458,15 +473,55 @@ impl<'a> Devices<'a> {
             return Err(Error::new(ErrorCode::DeviceEndorsementExpired)
                 .with("device_id", e.device_id.as_str()));
         }
+        Ok(())
+    }
+
+    /// Checks what the hub can check of an endorsement `user` sends (both devices theirs, the key the one registered, a sane shape)
+    /// and keeps it for the machines. The signature is the machine's to verify: the hub cannot, and need not, vouch for it.
+    pub fn record_endorsement(
+        &self,
+        user: &str,
+        e: &DeviceEndorsement,
+        now_ms: u64,
+    ) -> Result<(), Error> {
+        Self::check_endorsement(e, now_ms)?;
         let mut conn = self.store.lock().map_err(store_error)?;
         let tx = crate::store::write_tx(&mut conn).map_err(|e| store_error(e.into()))?;
-        let key = Self::own_in(&tx, user, &e.device_id, true)?;
+        Self::endorse_in(&tx, user, e)?;
+        tx.commit().map_err(|e| store_error(e.into()))
+    }
+
+    /// Registers `r` under `user` and keeps `e`, their endorsement of it, in ONE transaction: both are written or neither is. A device
+    /// whose endorsement is refused is not left registered (a registered device of the person is authority by itself: it may sign
+    /// for the owner), which is what trusting a browser's device in the same press as allowing it (ADR-0067 Amendment A5.2) needs.
+    pub fn register_endorsed(
+        &self,
+        user: &str,
+        r: &DeviceRegister,
+        e: &DeviceEndorsement,
+        now_ms: u64,
+    ) -> Result<(), Error> {
+        check_registration(r, now_ms)?;
+        Self::check_endorsement(e, now_ms)?;
+        let mut conn = self.store.lock().map_err(store_error)?;
+        let tx = crate::store::write_tx(&mut conn).map_err(|e| store_error(e.into()))?;
+        Self::register_in(&tx, user, r, now_ms)?;
+        Self::endorse_in(&tx, user, e)?;
+        tx.commit().map_err(|e| store_error(e.into()))
+    }
+
+    fn endorse_in(
+        tx: &rusqlite::Transaction<'_>,
+        user: &str,
+        e: &DeviceEndorsement,
+    ) -> Result<(), Error> {
+        let key = Self::own_in(tx, user, &e.device_id, true)?;
         if key != e.public_key {
             return Err(
                 Error::new(ErrorCode::DeviceKeyMismatch).with("device_id", e.device_id.as_str())
             );
         }
-        let endorser = Self::own_in(&tx, user, &e.endorser_device_id, true)?;
+        let endorser = Self::own_in(tx, user, &e.endorser_device_id, true)?;
         // Verified before it is stored or carried: the hub keeps only what the endorser's registered key signed.
         if !verifies(&endorser, &endorse_message(e), &e.signature) {
             return Err(Error::new(ErrorCode::DeviceSignatureInvalid)
@@ -490,7 +545,6 @@ impl<'a> Devices<'a> {
             [&e.device_id],
         )
         .map_err(|e| store_error(e.into()))?;
-        tx.commit().map_err(|e| store_error(e.into()))?;
         Ok(())
     }
 

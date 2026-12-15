@@ -1460,6 +1460,7 @@ mod tests {
             let r = api.pair_browser(
                 Op::Ask {
                     name: "Chrome on Mac",
+                    device: None,
                 },
                 &away(last),
             );
@@ -1610,14 +1611,26 @@ mod tests {
             let (hub, api) = hub();
             ask(&api, 1);
             // The same address again: one pending request each.
-            let r = api.pair_browser(Op::Ask { name: "Edge" }, &away(1));
+            let r = api.pair_browser(
+                Op::Ask {
+                    name: "Edge",
+                    device: None,
+                },
+                &away(1),
+            );
             assert_eq!(r.status, 429);
             assert_eq!(json(&r)["error"], "pair.limit");
             assert!(r.retry_after.is_some_and(|s| s >= 1));
             for last in [2, 3] {
                 ask(&api, last);
             }
-            let r = api.pair_browser(Op::Ask { name: "Firefox" }, &away(4));
+            let r = api.pair_browser(
+                Op::Ask {
+                    name: "Firefox",
+                    device: None,
+                },
+                &away(4),
+            );
             assert_eq!(
                 (r.status, json(&r)["error"].clone()),
                 (429, serde_json::json!("pair.limit"))
@@ -1643,6 +1656,7 @@ mod tests {
             let r = api.pair_browser(
                 Op::Ask {
                     name: "line\nbreak",
+                    device: None,
                 },
                 &away(5),
             );
@@ -1655,8 +1669,14 @@ mod tests {
                 Arc::new(crate::hub::Hub::open(SqliteStore::open_in_memory().unwrap()).unwrap());
             let api = HubSessions::new(Arc::clone(&hub));
             assert_eq!(
-                api.pair_browser(Op::Ask { name: "Chrome" }, &away(1))
-                    .status,
+                api.pair_browser(
+                    Op::Ask {
+                        name: "Chrome",
+                        device: None
+                    },
+                    &away(1)
+                )
+                .status,
                 404
             );
             let (hub, api) = self::hub();

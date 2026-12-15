@@ -212,6 +212,7 @@ impl Window {
         self.command(command_request::Command::PairApprove(v1::PairApprove {
             pair_id: id.to_vec(),
             replace: false,
+            endorsement: None,
         }))
         .await
         .unwrap();

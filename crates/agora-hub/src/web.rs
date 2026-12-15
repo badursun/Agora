@@ -28,8 +28,12 @@ pub type SessionReply<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// URL, and is sent only to poll or give up the request it was made for.
 #[derive(Debug, Clone, Copy)]
 pub enum BrowserPairOp<'a> {
-    /// `POST /api/pair/browser`: `name` is what the owner's card says.
-    Ask { name: &'a str },
+    /// `POST /api/pair/browser`: `name` is what the owner's card says; `device` is the request's optional `device` as it came
+    /// (proto3 JSON of `DeviceRegister`, ADR-0067 Amendment A5.2), checked by the pairing path.
+    Ask {
+        name: &'a str,
+        device: Option<&'a serde_json::Value>,
+    },
     /// `GET /api/pair/browser/<id>`
     Poll { id: &'a str, token: &'a str },
     /// `DELETE /api/pair/browser/<id>`
@@ -982,9 +986,12 @@ where
                 .as_ref()
                 .and_then(|v| v.get("name"))
                 .and_then(|n| n.as_str());
+            let device = json.as_ref().and_then(|v| v.get("device"));
             let reply = match (sessions, name) {
                 (None, _) => BrowserPairReply::status(404),
-                (Some(api), Some(name)) => api.pair_browser(BrowserPairOp::Ask { name }, &client),
+                (Some(api), Some(name)) => {
+                    api.pair_browser(BrowserPairOp::Ask { name, device }, &client)
+                }
                 _ => BrowserPairReply::status(400),
             };
             respond_browser_pair(&mut stream, reply).await?;
@@ -1559,7 +1566,10 @@ mod tests {
             }
             fn pair_browser(&self, op: BrowserPairOp<'_>, client: &Client) -> BrowserPairReply {
                 let line = match op {
-                    BrowserPairOp::Ask { name } => format!("ask {name} {:?}", client.addr),
+                    BrowserPairOp::Ask { name, device } => match device {
+                        None => format!("ask {name} {:?}", client.addr),
+                        Some(d) => format!("ask {name} {:?} device {d}", client.addr),
+                    },
                     BrowserPairOp::Poll { id, token } => format!("poll {id} {token}"),
                     BrowserPairOp::Cancel { id, token } => format!("cancel {id} {token}"),
                 };
@@ -1655,6 +1665,20 @@ mod tests {
         assert!(run(&api, &cancel).await.starts_with("HTTP/1.1 200"));
         let seen = api.0.lock().unwrap().clone();
         assert_eq!(seen[0], "ask Chrome on Mac Some(203.0.113.9)");
+        // ADR-0067 Amendment A5.2: the request's `device` goes to the API as it came, for the pairing path to check.
+        let with_device = r#"{"name":"Edge","device":{"deviceId":"web-1"}}"#;
+        let ask = format!(
+            "POST /api/pair/browser HTTP/1.1\r\nHost: h\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{with_device}",
+            with_device.len()
+        );
+        assert!(run(&api, &ask).await.starts_with("HTTP/1.1 200"));
+        let seen_now = api.0.lock().unwrap().clone();
+        assert!(
+            seen_now.contains(
+                &"ask Edge Some(203.0.113.9) device {\"deviceId\":\"web-1\"}".to_string()
+            ),
+            "{seen_now:?}"
+        );
         assert!(seen.contains(&format!("poll {id} approved")), "{seen:?}");
         assert!(
             seen.contains(&format!("poll {id} ")),

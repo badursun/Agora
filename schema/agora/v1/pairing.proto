@@ -146,6 +146,10 @@ message PairStatusResult {
 message PairApprove {
   bytes pair_id = 1;
   bool replace = 2;
+  // ADR-0067 Amendment A5.2 (t-6758): allow and trust in one press. The approving device's signed endorsement (ADR-0061, domain
+  // `agora-device-endorse-v1`) of the device key the browser sent with its request (`PairRequested.device`). Absent: sign-in only. The
+  // hub accepts it only when it names exactly that device id and key and its signature verifies; it never makes or widens one.
+  DeviceEndorsement endorsement = 3;
 }
 
 message PairDeny {
@@ -167,6 +171,9 @@ message PairRequested {
   string number = 6;
   // Milliseconds since the Unix epoch, hub clock.
   uint64 expires_ms = 7;
+  // ADR-0067 Amendment A5.2: the device the browser asked to be trusted as, its proof of possession already verified by the hub.
+  // Absent when the browser sent none (then the card offers sign-in only). The card shows the key's fingerprint.
+  DeviceRegister device = 8;
 }
 
 message PairDecided {
@@ -179,6 +186,9 @@ message PairDecided {
 message BrowserPairRequest {
   // What the owner's card says ("Chrome on Mac"). Untrusted text.
   string name = 1;
+  // ADR-0067 Amendment A5.2: this browser's device key with its proof of possession (`DeviceRegister`, proto3 JSON). The hub verifies
+  // it when the request arrives (`protocol.invalid_message`, field `device`, when it does not). Optional.
+  DeviceRegister device = 2;
 }
 
 // The response that creates the request. `poll_token` (at least 256 random bits) is returned only here; the page keeps it in

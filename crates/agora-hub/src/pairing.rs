@@ -17,6 +17,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::net::IpAddr;
 
+use agora_protocol::v1;
 use agora_protocol::{Error, ErrorCode};
 use ring::hkdf;
 use sha2::{Digest, Sha256};
@@ -98,6 +99,14 @@ pub enum Outcome {
     Denied,
     Expired,
     Closed,
+}
+
+/// Why [`Pairing::approve_browser_trusting`] did not approve: the request is not decidable (or has no device), or the caller's check of
+/// the device refused. Either way the request is unchanged.
+#[derive(Debug)]
+pub enum Trusting<E> {
+    Refused(Refusal),
+    Failed(E),
 }
 
 /// Why a message was refused. The runtime maps it to a stable error code ([`Refusal::to_error`]); no text is made here.
@@ -408,7 +417,7 @@ fn unhex32(s: &str) -> Option<[u8; 32]> {
 }
 
 /// A card: what the owner sees about a request. Its `Debug` leaves the number out.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct Card {
     pub pair_id: PairId,
     pub kind: Kind,
@@ -418,6 +427,8 @@ pub struct Card {
     /// Six digits.
     pub number: String,
     pub expires_ms: u64,
+    /// A browser's device key with its proof of possession, checked by the hub when the request arrived (ADR-0067 Amendment A5.2).
+    pub device: Option<Box<v1::DeviceRegister>>,
 }
 
 impl fmt::Debug for Card {
@@ -430,7 +441,7 @@ impl fmt::Debug for Card {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Note {
     Requested(Card),
     Decided { pair_id: PairId, outcome: Outcome },
@@ -529,6 +540,8 @@ struct Session {
     poll_hash: [u8; 32],
     last_poll: u64,
     approver: String,
+    // A browser request only (ADR-0067 Amendment A5.2): the device it asked to be trusted as, proof already checked.
+    device: Option<Box<v1::DeviceRegister>>,
 }
 
 /// What the machine's `PairRequest` carries.
@@ -983,6 +996,7 @@ impl Pairing {
                 poll_hash: [0; 32],
                 last_poll: 0,
                 approver: String::new(),
+                device: None,
             },
         );
         self.by_conn.insert(from.conn, id);
@@ -1066,6 +1080,7 @@ impl Pairing {
             address: s.addr.to_string(),
             number: digits(s.number),
             expires_ms: s.deadline,
+            device: None,
         };
         self.unannounced = self.unannounced.saturating_add(1);
         self.note(Note::Requested(card));
@@ -1178,6 +1193,20 @@ impl Pairing {
         addr: IpAddr,
         name: &str,
     ) -> Result<BrowserCreated, Refusal> {
+        self.browser_request_with(now, addr, name, None, |_| true)
+    }
+
+    /// [`Pairing::browser_request`] with the device key the browser asks to be trusted as (ADR-0067 Amendment A5.2). `proof` checks
+    /// its proof of possession; it runs after the limits and the name were checked (an unknown caller must not be able to make the
+    /// hub verify signatures past its limits) and a `false` refuses the request with `Invalid("device")`, making nothing.
+    pub fn browser_request_with(
+        &mut self,
+        now: u64,
+        addr: IpAddr,
+        name: &str,
+        device: Option<Box<v1::DeviceRegister>>,
+        proof: impl FnOnce(&v1::DeviceRegister) -> bool,
+    ) -> Result<BrowserCreated, Refusal> {
         self.tick(now);
         if self.leaf.is_none() {
             return Err(Refusal::Closed);
@@ -1219,6 +1248,9 @@ impl Pairing {
         if !clean_text(name) {
             return Err(Refusal::Invalid("name"));
         }
+        if device.as_ref().is_some_and(|d| !proof(d)) {
+            return Err(Refusal::Invalid("device"));
+        }
         let (Some(id), Some(token), Some(n)) =
             (self.random::<16>(), self.random::<32>(), self.random::<8>())
         else {
@@ -1249,6 +1281,7 @@ impl Pairing {
                 poll_hash: Sha256::digest(token).into(),
                 last_poll: 0,
                 approver: String::new(),
+                device: device.clone(),
             },
         );
         self.unannounced = self.unannounced.saturating_add(1);
@@ -1260,6 +1293,7 @@ impl Pairing {
             address: shown(addr),
             number: digits(number),
             expires_ms: deadline,
+            device: device.clone(),
         }));
         Ok(BrowserCreated {
             pair_id: id,
@@ -1389,6 +1423,38 @@ impl Pairing {
         (matches!(s.phase, Phase::Pending) && s.kind == Kind::Machine).then_some(s.name.as_str())
     }
 
+    /// Approve a still-pending browser request after `before` accepted the device it carries (ADR-0067 Amendment A5.2: trust it in the
+    /// same press). Everything happens under the pairing state, so nothing can end the request between the check and the approval:
+    /// the request is checked decidable at `now` first, then `before` runs (it registers the device and records the endorsement; a
+    /// refusal leaves the request waiting and nothing changed here), then the request is approved, which cannot fail any more. A
+    /// request that is not a pending browser's, or carries no device, is `Refusal::Invalid("endorsement")`.
+    pub fn approve_browser_trusting<E>(
+        &mut self,
+        now: u64,
+        pair_id: &[u8],
+        approver: &str,
+        before: impl FnOnce(&v1::DeviceRegister) -> Result<(), E>,
+    ) -> Result<(), Trusting<E>> {
+        self.tick(now);
+        let id = self.decidable(pair_id).map_err(Trusting::Refused)?;
+        let device = self
+            .sessions
+            .get(&id)
+            .filter(|s| s.kind == Kind::Browser)
+            .and_then(|s| s.device.as_deref())
+            .ok_or(Trusting::Refused(Refusal::Invalid("endorsement")))?;
+        before(device).map_err(Trusting::Failed)?;
+        if let Some(s) = self.sessions.get_mut(&id) {
+            s.phase = Phase::Approved { replace: false };
+            s.approver = approver.to_string();
+        }
+        self.note(Note::Decided {
+            pair_id: id,
+            outcome: Outcome::Approved,
+        });
+        Ok(())
+    }
+
     /// Approve: terminal and one-shot. Only a request that is still pending and inside its time, and not while another approval for
     /// the same node id is waiting or being issued: only one of them could get the certificate (`name_in_use`, it stays pending, F811).
     /// An approval closes the switch and ends the other requests (one machine per opening, #942); a refused one changes nothing.
@@ -1494,6 +1560,7 @@ impl Pairing {
                 address: shown(s.addr),
                 number: digits(s.number),
                 expires_ms: s.deadline,
+                device: s.device.clone(),
             })
             .collect();
         cards.sort_by_key(|c| (c.expires_ms, c.pair_id));
@@ -2860,6 +2927,85 @@ mod browser_tests {
 
     fn ask(p: &mut Pairing, now: u64, last: u8) -> BrowserCreated {
         p.browser_request(now, ip(last), "Chrome on Mac").unwrap()
+    }
+
+    fn device() -> Box<v1::DeviceRegister> {
+        Box::new(v1::DeviceRegister {
+            device_id: "web-3fa9c1".into(),
+            name: "Chrome".into(),
+            public_key: vec![4; 65],
+            signed_at_ms: 1,
+            signature: vec![1; 64],
+        })
+    }
+
+    fn ask_with_device(p: &mut Pairing, now: u64, last: u8) -> BrowserCreated {
+        p.browser_request_with(now, ip(last), "Chrome on Mac", Some(device()), |_| true)
+            .unwrap()
+    }
+
+    /// ADR-0067 Amendment A5.2: the trust is recorded only for a request that can still be approved, and the approval follows in the
+    /// same step, so a card that ran out, a refusal of the device or a card without one leaves nothing registered and the card as it was.
+    #[test]
+    fn approving_with_trust_runs_the_check_only_for_a_pending_request_with_a_device_and_leaves_it_waiting_when_refused(
+    ) {
+        let mut p = hub();
+        let c = ask_with_device(&mut p, 1_000, 1);
+        // Ran out: the check is never reached.
+        let mut ran = false;
+        let late = p.approve_browser_trusting(
+            1_000 + BROWSER_MS + 1,
+            &c.pair_id,
+            "u",
+            |_| -> Result<(), ()> {
+                ran = true;
+                Ok(())
+            },
+        );
+        assert!(matches!(late, Err(Trusting::Refused(Refusal::Expired))));
+        assert!(!ran, "an expired request registers nothing");
+        // A refused check changes nothing: still a card, still waiting.
+        let c = ask_with_device(&mut p, 500_000, 2);
+        let refused =
+            p.approve_browser_trusting(500_001, &c.pair_id, "u", |_| Err::<(), &str>("no"));
+        assert!(matches!(refused, Err(Trusting::Failed("no"))));
+        assert_eq!(p.cards(500_002).0.len(), 1);
+        // A card without a device, and an unknown id.
+        let plain = ask(&mut p, 500_010, 3);
+        let mut ran = false;
+        let none =
+            p.approve_browser_trusting(500_011, &plain.pair_id, "u", |_| -> Result<(), ()> {
+                ran = true;
+                Ok(())
+            });
+        assert!(matches!(
+            none,
+            Err(Trusting::Refused(Refusal::Invalid("endorsement")))
+        ));
+        assert!(!ran);
+        assert!(matches!(
+            p.approve_browser_trusting(500_012, &[9; 16], "u", |_| Ok::<(), ()>(())),
+            Err(Trusting::Refused(Refusal::Unknown))
+        ));
+        // Accepted: the check saw the card's device, and the request is approved for the approver at once.
+        let mut seen = None;
+        let ok = p.approve_browser_trusting(500_013, &c.pair_id, "u", |d| {
+            seen = Some(d.device_id.clone());
+            Ok::<(), ()>(())
+        });
+        assert!(ok.is_ok());
+        assert_eq!(seen.as_deref(), Some("web-3fa9c1"));
+        assert_eq!(
+            p.browser_poll(500_020 + 3_000, ip(2), &c.pair_id, &c.poll_token),
+            Ok(BrowserState::Approved {
+                approver: "u".into()
+            })
+        );
+        // Once: a second approval of the same request is refused and runs no check.
+        let again = p.approve_browser_trusting(500_030, &c.pair_id, "u", |_| -> Result<(), ()> {
+            panic!("must not run")
+        });
+        assert!(matches!(again, Err(Trusting::Refused(_))));
     }
 
     #[test]

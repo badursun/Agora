@@ -36,15 +36,30 @@ export function useSignInFlow(hub: HubConnection | undefined, onSignedIn: () => 
   const stop = useCallback(() => { clearTimeout(timer.current); const a = asked.current; asked.current = undefined; if (a) cancelApproval(a); }, []);
   const askOwner = useCallback(async () => {
     stop();
-    const r = await askToSignIn(browserName());
+    // A5.2: this browser's own key goes with the request, so the owner can trust it in the same press. A browser that cannot make one
+    // (no key store, no WebCrypto) still asks, for the sign-in alone.
+    let proof: import('../gen/agora.js').agora.v1.IDeviceRegister | undefined;
+    let print: string | undefined;
+    try {
+      if (typeof indexedDB === 'undefined') throw new Error('no key store');
+      // Loaded only now: the sign-in entry stays small (its own size budget), and the key code is needed only when someone asks.
+      const [{ indexedDbStore, thisDevice }, { fingerprint, signRegistration }] = await Promise.all([import('./approval'), import('./devices')]);
+      const store = indexedDbStore();
+      if (store) {
+        const device = await thisDevice(store);
+        proof = await signRegistration(device, browserName(), Date.now());
+        print = await fingerprint(proof.publicKey ?? new Uint8Array());
+      }
+    } catch { proof = undefined; print = undefined; }
+    const r = await askToSignIn(browserName(), fetch, proof);
     if (!r.ok) { setApproval(undefined); setNotice(r.reason === 'too-many' ? 'signin-ask-too-many' : 'signin-failed'); return; }
     const a = r.approval;
-    asked.current = a; setNotice(undefined); setApproval({ number: a.number, state: 'waiting' });
+    asked.current = a; setNotice(undefined); setApproval({ number: a.number, fingerprint: print, state: 'waiting' });
     const poll = async () => {
       const ans = await pollApproval(a);
       if (asked.current !== a) return;
       if (ans.state === 'approved') { asked.current = undefined; rememberToken(ans.token); clearReloadDrafts(); onSignedIn(); return; }
-      if (ans.state === 'denied' || ans.state === 'expired' || ans.state === 'gone') { asked.current = undefined; setApproval({ number: a.number, state: ans.state === 'denied' ? 'denied' : 'expired' }); return; }
+      if (ans.state === 'denied' || ans.state === 'expired' || ans.state === 'gone') { asked.current = undefined; setApproval({ number: a.number, fingerprint: print, state: ans.state === 'denied' ? 'denied' : 'expired' }); return; }
       timer.current = setTimeout(() => { void poll(); }, (ans.state === 'retry' ? ans.seconds : 2.5) * 1000);
     };
     timer.current = setTimeout(() => { void poll(); }, 2500);

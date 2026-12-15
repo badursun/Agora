@@ -585,7 +585,7 @@ impl Board<'_> {
             match note {
                 PairNote::Requested(c) if c.kind == v1::PairKind::Machine as i32 => {
                     if !self.waiting.iter().any(|w| w.pair_id == c.pair_id) {
-                        self.waiting.push_back(c);
+                        self.waiting.push_back(*c);
                     }
                 }
                 // A browser asks to sign in: that is for a window; it waits there.
@@ -794,6 +794,7 @@ fn approve(say: &Say, board: &mut Board<'_>, card: &v1::PairRequested) -> Approv
             Command::PairApprove(v1::PairApprove {
                 pair_id: card.pair_id.clone(),
                 replace,
+                endorsement: None,
             }),
             WAIT,
         )

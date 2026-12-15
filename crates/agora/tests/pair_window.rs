@@ -214,7 +214,7 @@ fn card_for(window: &mut Session, name: &str, rest: &mut Vec<PairNote>) -> v1::P
         let _ = window.next(Duration::from_millis(250));
         for n in window.take_pair_notes() {
             match n {
-                PairNote::Requested(c) if c.name == name => return c,
+                PairNote::Requested(c) if c.name == name => return *c,
                 other => rest.push(other),
             }
         }
@@ -299,6 +299,7 @@ fn the_window_opens_the_switch_reads_the_card_and_approving_through_the_owner_co
             Cmd::PairApprove(v1::PairApprove {
                 pair_id: card.pair_id.clone(),
                 replace: false,
+                endorsement: None,
             }),
             WAIT,
         )
@@ -363,6 +364,7 @@ fn a_name_that_already_belongs_to_a_machine_is_refused_until_the_owner_says_repl
             Cmd::PairApprove(v1::PairApprove {
                 pair_id: id.to_vec(),
                 replace,
+                endorsement: None,
             }),
             WAIT,
         )
@@ -475,6 +477,7 @@ fn a_session_that_is_not_the_owners_is_refused_and_is_told_no_card() {
         Cmd::PairApprove(v1::PairApprove {
             pair_id: vec![1; 16],
             replace: false,
+            endorsement: None,
         }),
         Cmd::PairDeny(v1::PairDeny {
             pair_id: vec![1; 16],

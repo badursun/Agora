@@ -808,7 +808,7 @@ fn window_card(
         for n in w.take_pair_notes() {
             if let agora_tui::client::PairNote::Requested(c) = n {
                 if c.name == name {
-                    return c;
+                    return *c;
                 }
             }
         }
@@ -878,6 +878,7 @@ fn an_answer_from_a_window_ends_the_question_at_the_terminal() {
         Cmd::PairApprove(v1::PairApprove {
             pair_id: card.pair_id,
             replace: false,
+            endorsement: None,
         }),
         wait,
     )
@@ -984,6 +985,7 @@ fn a_terminal_that_falls_behind_never_closes_a_round_opened_again_in_a_window() 
         Cmd::PairApprove(v1::PairApprove {
             pair_id: card_a.pair_id.clone(),
             replace: false,
+            endorsement: None,
         }),
         wait,
     )

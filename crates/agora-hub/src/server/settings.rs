@@ -810,7 +810,7 @@ pub(crate) fn settings_command(
 /// ADR-0061: hands an endorsement or revocation to every connected node that verifies them (for an endorsement that names machines,
 /// only those). A node that is not connected gets it when it connects ([`give_device_changes`]). The answers are not waited for: what
 /// a node did shows in its next `NodeTrustedDevices`, and the node keeps its own record of every one it refused.
-pub(super) fn carry_device_change(hub: &Hub, command: command_request::Command, nodes: &[String]) {
+pub(crate) fn carry_device_change(hub: &Hub, command: command_request::Command, nodes: &[String]) {
     let devices = crate::devices::Devices::new(hub.store());
     for node in hub.router().nodes_with("device.trust") {
         // An endorsement goes only to machines its device's person may act on (as the device list does); a revocation, which can

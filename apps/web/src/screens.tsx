@@ -11,6 +11,7 @@ import { DeviceRequest } from './components/DeviceRequest';
 import { HubRecordCard } from './components/HubRecordCard';
 import { SignInRequest } from './components/SignInRequest';
 import { PairCardView, PairRequest } from './components/PairRequest';
+import { initialPairCard } from './components/pairChoice';
 import { ApprovalBanner } from './components/ApprovalBanner';
 import { SkipApproval } from './components/SkipApproval';
 import { AgentAddress } from './components/AgentAddress';
@@ -404,7 +405,7 @@ function Themed({ theme, onStart }: { theme: 'dark' | 'light'; onStart?: () => v
       {/* ADR-0065: a machine's request to join as the owner sees it, in each state. The clock is fixed so the gallery does not change by itself. */}
       <div className="gallery__row items-start">
         <PairRequest inline now={0} request={{ id: 'pair-machine', kind: 'machine', name: 'laptop', os: 'windows', address: '192.168.1.50', number: '482193', expiresMs: 272_000 }} onAnswer={async () => 'ok'} />
-        <PairCardView inline now={0} state={{ step: 'confirm', failed: false, replace: false, armed: true }} request={{ id: 'pair-confirm', kind: 'machine', name: 'laptop', os: 'windows', address: '192.168.1.50', number: '482193', expiresMs: 272_000 }}
+        <PairCardView inline now={0} state={{ step: 'confirm', failed: false, trustFailed: false, replace: false, armed: true }} request={{ id: 'pair-confirm', kind: 'machine', name: 'laptop', os: 'windows', address: '192.168.1.50', number: '482193', expiresMs: 272_000 }}
           onApprove={() => {}} onBack={() => {}} onSend={() => {}} onReplace={() => {}} />
         <PairRequest inline now={0} request={{ id: 'pair-taken', kind: 'machine', name: 'laptop', os: 'macos', address: '192.168.1.51', number: '117305', expiresMs: 94_000, nameTaken: true }} onAnswer={async () => 'ok'} />
       </div>
@@ -412,6 +413,16 @@ function Themed({ theme, onStart }: { theme: 'dark' | 'light'; onStart?: () => v
         <PairRequest inline now={0} offline request={{ id: 'pair-offline', kind: 'machine', name: 'desk', os: 'linux', address: '192.168.1.52', number: '640218', expiresMs: 200_000 }} onAnswer={async () => 'ok'} />
         <PairRequest inline now={300_000} request={{ id: 'pair-expired', kind: 'machine', name: 'desk', os: 'linux', address: '192.168.1.52', number: '640218', expiresMs: 272_000 }} onAnswer={async () => 'ok'} />
         <PairRequest inline request={{ id: 'pair-browser', kind: 'browser', name: 'Chrome · macOS', address: '192.168.1.57', number: '731004' }} onAnswer={async () => 'ok'} />
+      </div>
+      {/* ADR-0067 Amendment A5.2: a browser that sent its device key. The card shows its fingerprint beside the number and offers to trust it
+          in the same press, ticked; the second one is the answer after the hub refused to carry the trust. */}
+      <div className="gallery__row items-start">
+        <PairCardView inline now={0} state={initialPairCard} print="3fa9-c1d2-7b40-e815-9a6c-04f2" trust={{ on: true, set: () => {} }}
+          request={{ id: 'pair-browser-key', kind: 'browser', name: 'Chrome · macOS', address: '203.0.113.7', number: '731004', expiresMs: 150_000 }}
+          onApprove={() => {}} onBack={() => {}} onSend={() => {}} onReplace={() => {}} />
+        <PairCardView inline now={0} state={{ ...initialPairCard, failed: true, trustFailed: true }} print="3fa9-c1d2-7b40-e815-9a6c-04f2" trust={{ on: true, set: () => {} }}
+          request={{ id: 'pair-browser-key-failed', kind: 'browser', name: 'Chrome · macOS', address: '203.0.113.7', number: '731004', expiresMs: 150_000 }}
+          onApprove={() => {}} onBack={() => {}} onSend={() => {}} onReplace={() => {}} />
       </div>
       {/* My machines (redesign PR 9): a request to join, the strip, cards online and offline, Add a machine, the old ones. Forget opens
           the danger dialog; nothing is sent from the gallery. */}

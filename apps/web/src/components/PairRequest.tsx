@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { t } from '../i18n';
+import { fingerprint } from '../net/devices';
 import { span } from '../net/fleet';
 import { Icon } from './Icon';
 import { Button } from './kit';
@@ -7,7 +8,7 @@ import { initialPairCard, isolated, MIN_THINK_MS, pairCardReducer, pairTitle, pe
 import { RequestWaiting } from './RequestWaiting';
 
 /** What the hub answered when the owner decided: `taken` is `pair.state name_in_use` (the name already belongs to an enrolled machine). */
-export type PairAnswer = 'ok' | 'taken' | 'failed';
+export type PairAnswer = 'ok' | 'taken' | 'failed' | 'trust-failed';
 
 // ADR-0065 decision 3a: a machine that wants to join, or a browser on another machine that wants to sign in, waits for the owner's
 // answer in a window they are already signed in to. The card names who asks and from where, and shows the number the other screen
@@ -22,7 +23,10 @@ export function PairRequest(props: {
   // As wide as its page (My machines): who asks at the start, the number and its presses at the end; narrow, they stack as usual.
   wide?: boolean;
   // `approve` answers yes; `replace` says an enrolled machine of the same name is replaced. Resolves to what the hub said.
-  onAnswer: (approve: boolean, replace: boolean) => Promise<PairAnswer>;
+  // `alsoTrust`: the owner also trusts the browser's device on their machines (A5.2), only ever true for a card that carries a device.
+  onAnswer: (approve: boolean, replace: boolean, alsoTrust: boolean) => Promise<PairAnswer>;
+  // This window can sign the endorsement (it is a device their machines trust): a card with a device then offers "Also trust it".
+  trust?: boolean;
   // The link to the hub is not live: an answer cannot be sent, and the card says so.
   offline?: boolean;
   // The time to count down from; by default the clock, once a second.
@@ -35,14 +39,15 @@ export function PairRequest(props: {
   return <PairRequestInner key={props.request.id} {...props} />;
 }
 
-function PairRequestInner({ request, onAnswer, inline, wide, offline, now: clock, moreWaiting, onLater }: {
+function PairRequestInner({ request, onAnswer, trust, inline, wide, offline, now: clock, moreWaiting, onLater }: {
   request: PairRequestModel & { expiresMs?: number; nameTaken?: boolean };
   // Shown in place (the gallery, the queue) instead of floating over the window.
   inline?: boolean;
   // As wide as its page (My machines): who asks at the start, the number and its presses at the end; narrow, they stack as usual.
   wide?: boolean;
   // `approve` answers yes; `replace` says an enrolled machine of the same name is replaced. Resolves to what the hub said.
-  onAnswer: (approve: boolean, replace: boolean) => Promise<PairAnswer>;
+  onAnswer: (approve: boolean, replace: boolean, alsoTrust: boolean) => Promise<PairAnswer>;
+  trust?: boolean;
   // The link to the hub is not live: an answer cannot be sent, and the card says so.
   offline?: boolean;
   // The time to count down from; by default the clock, once a second.
@@ -52,6 +57,17 @@ function PairRequestInner({ request, onAnswer, inline, wide, offline, now: clock
 }) {
   const [state, act] = useReducer(pairCardReducer, initialPairCard);
   const [ticked, setTicked] = useState(() => Date.now());
+  // A5.2: the browser's device code, computed here from its key (never taken from the hub), and the choice to trust it, ticked to start.
+  const [print, setPrint] = useState<string | undefined>();
+  const [alsoTrust, setAlsoTrust] = useState(true);
+  const key = request.device?.publicKey;
+  useEffect(() => {
+    let stop = false;
+    setPrint(undefined);
+    if (key) void fingerprint(key).then((p) => { if (!stop) setPrint(p); }, () => undefined);
+    return () => { stop = true; };
+  }, [key]);
+  const offer = !!trust && !!request.device && print !== undefined;
   const counting = clock === undefined && request.expiresMs !== undefined;
   useEffect(() => {
     if (!counting) return;
@@ -73,16 +89,17 @@ function PairRequestInner({ request, onAnswer, inline, wide, offline, now: clock
     if (busyRef.current || pairCardReducer(state, { type: 'send', approve }) === state) return;
     busyRef.current = true;
     act({ type: 'send', approve });
-    const r = await onAnswer(approve, approve && !!request.nameTaken && state.replace).catch((): PairAnswer => 'failed');
+    const r = await onAnswer(approve, approve && !!request.nameTaken && state.replace, approve && offer && alsoTrust).catch((): PairAnswer => 'failed');
     busyRef.current = false;
     if (mounted.current) act({ type: 'answered', answer: r });
   };
   return <PairCardView request={request} state={state} inline={inline} wide={wide} offline={offline} now={clock ?? ticked} moreWaiting={moreWaiting} onLater={onLater}
+    print={print} trust={offer ? { on: alsoTrust, set: setAlsoTrust } : undefined}
     onApprove={() => act({ type: 'approve' })} onBack={() => act({ type: 'back' })} onSend={(a) => void send(a)} onReplace={(on) => act({ type: 'replace', on })} />;
 }
 
 // The card as a pure function of its state (render is pure): what it shows for the request, the clock, the link and the owner's steps.
-export function PairCardView({ request, state, inline, wide, offline, now, onApprove, onBack, onSend, onReplace, moreWaiting, onLater }: {
+export function PairCardView({ request, state, inline, wide, offline, now, onApprove, onBack, onSend, onReplace, moreWaiting, onLater, print, trust }: {
   request: PairRequestModel & { expiresMs?: number; nameTaken?: boolean };
   state: PairCardState;
   inline?: boolean;
@@ -95,8 +112,11 @@ export function PairCardView({ request, state, inline, wide, offline, now, onApp
   onReplace: (on: boolean) => void;
   moreWaiting?: number;
   onLater?: () => void;
+  // A5.2: the device code of the browser's key, and the choice to trust that device too (only when this window can sign it).
+  print?: string;
+  trust?: { on: boolean; set: (on: boolean) => void };
 }) {
-  const { step, failed, replace } = state;
+  const { step, failed, replace, trustFailed } = state;
   const name = peerText(request.name);
   const left = request.expiresMs === undefined ? undefined : Math.max(0, Math.ceil((request.expiresMs - now) / 1000));
   const expired = left === 0;
@@ -139,15 +159,25 @@ export function PairCardView({ request, state, inline, wide, offline, now, onApp
           <span dir="ltr" className="pair-number">
             {digits.map((d, i) => <span key={i}>{d}</span>)}
           </span>
-          <span id={`${id}-compare`} className="text-xs text-muted">{t(request.kind === 'machine' ? 'pair-machine-compare' : 'pair-browser-compare')}</span>
+          {print && (<>
+            <span className="text-xs text-muted">{t('device-fingerprint')}</span>
+            <span dir="ltr" className="pair-print">{print}</span>
+          </>)}
+          <span id={`${id}-compare`} className="text-xs text-muted">{t(request.kind === 'machine' ? 'pair-machine-compare' : print ? 'pair-browser-compare-print' : 'pair-browser-compare')}</span>
         </div>
+        {trust && !expired && (
+          <label className="flex items-start gap-2 text-xs text-ink">
+            <input type="checkbox" className="mt-0.5" checked={trust.on} disabled={busy || blocked} onChange={(e) => trust.set(e.target.checked)} />
+            <span><strong className="font-semibold">{t('pair-trust')}</strong><br /><span className="text-muted">{t('pair-trust-why')}</span></span>
+          </label>
+        )}
         {taken && !expired && (
           <label className="flex items-start gap-2 text-xs text-ink">
             <input type="checkbox" className="mt-0.5" checked={replace} disabled={busy || blocked} onChange={(e) => onReplace(e.target.checked)} />
             <span><strong className="font-semibold">{t('pair-replace')}</strong><br /><span className="text-muted">{t('pair-replace-why', { name: isolated(request.name) })}</span></span>
           </label>
         )}
-        {failed && <p role="alert" className="m-0 text-danger">{t('pair-failed')}</p>}
+        {failed && <p role="alert" className="m-0 text-danger">{t(trustFailed ? 'pair-trust-failed' : 'pair-failed')}</p>}
         {why && <p id={`${id}-why`} className="m-0 text-xs text-muted">{t(why)}</p>}
         {step === 'sent' && <p role="status" className="m-0 text-xs text-muted">{t('pair-sent')}</p>}
         {/* The question has a place of its own above the buttons, so the buttons never move when it appears: the yes is not under the

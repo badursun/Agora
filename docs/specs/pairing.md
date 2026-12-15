@@ -424,7 +424,7 @@ Web: `apps/web/src/net/pairing.ts` (pure: the notices, the state, the rules), `u
   window alone, T32), the address or the name a request gave (anyone on the network can type one; a push provider is a third party).
   It does not follow quiet hours or "only when I am not looking", on purpose: the owner has just opened the switch, which closes by
   itself within minutes, and a request nobody answers in time is lost.
-- **Not built:** trusting the owner's device from a card (ADR-0067 Amendment A5.2).
+- **Trusting the owner's device from a card** (ADR-0067 Amendment A5.2) is built: section 16, "Allow and trust in one press".
 
 ## 16. A browser signing in, as built (ADR-0067 Amendment A5.1, t-6757)
 `Pairing::browser_request`, `browser_poll`, `browser_cancel` and `approve_as` (`pairing.rs`), `pairing_net::browser_pair` and the three routes in
@@ -454,6 +454,29 @@ Web: `apps/web/src/net/pairing.ts` (pure: the notices, the state, the rules), `u
 - **The sign-in screen** asks (`Ask the owner to approve this browser`, `net/session.ts` `askToSignIn`, `pollApproval`, `cancelApproval`; `useSignInFlow`): the page keeps the id and the poll token in memory only, polls every 2.5 s (or the `Retry-After`), signs in with the session of the one poll that finds it approved, and gives the request up when the screen goes away. The code form stays beside it.
 - **Cards.** A browser's request is a card of kind `browser` like a machine's, with the number, for owner windows only; `pending_node_id` is
   nothing for it, so a browser's name is never checked against enrolled machines.
+- **Allow and trust in one press** (A5.2, t-6758). Three optional fields, no new message, capability or error code: `BrowserPairRequest.device` (2),
+  `PairRequested.device` (8) and `PairApprove.endorsement` (3). The browser sends its own device key with its request, as the proto3 JSON of
+  `DeviceRegister` (`deviceId`, `name`, `publicKey` and `signature` in base64, `signedAtMs`): the proof of possession of ADR-0061, signed over
+  `agora-device-register-v1`. The hub checks it **after** the limits and the name (a request over a limit never makes the hub verify a signature):
+  a bad id, name or key, a signature that does not verify or a time more than 10 minutes off is `protocol.invalid_message` (field `device`, 400)
+  and makes no request and no card. The card carries it to owner windows; a window computes the key's **fingerprint** itself (never taken from
+  the hub) and shows it beside the number; the waiting browser shows the same fingerprint beside its number, and the card says to compare both.
+  When the approving window is a device the machines trust, the card also offers "Also trust it on my machines", ticked: the approval then
+  carries a `DeviceEndorsement` that window signed (`agora-device-endorse-v1`, every machine, 90 days). The hub (`pairing_net::approve_trusting`, `Pairing::approve_browser_trusting`)
+  accepts it only for exactly the device the pending request carries (id, key and name; else `protocol.invalid_message`, field `endorsement`),
+  and, **under the pairing state and only for a request that is still pending**, registers that device under the approving person
+  (the same proof checked again) and checks the endorsement against the approver's own registered device, both in **one transaction**
+  (`Devices::register_endorsed`: a registered device of the person is authority by itself, so a refused endorsement must not leave the card's key
+  registered; `record_endorsement`'s rules: a device the person does not have, a wrong signature, an expired or over-long one are refused with the device
+  errors of ADR-0061); the request is approved in the same step. A refusal of either leaves the request waiting with nothing trusted and nothing registered, so
+  the owner can still allow the sign-in alone (the card says so and the box can be cleared), and a card that ran out before the press
+  registers and trusts nothing. After the approval the endorsement is carried to the person's machines on the `DeviceEndorse` path and
+  audited `pair.trust` (who the approver, node the device id) beside `pair.approve`. The hub makes and widens nothing:
+  each machine trusts the device only if it trusts the endorser. Without the field everything is as in A5.1; an older hub drops the unknown
+  fields and the card offers sign-in only. Tests: `pairing_net::tests` (`a_browsers_device_with_a_good_proof...`, `the_proof_is_checked_only_after_the_limits`,
+  `allow_and_trust_registers_the_device...`, `a_refused_trust_leaves_the_request_waiting...`, `a_member_or_a_viewer_cannot_trust_a_device`),
+  `crates/agora-protocol/tests/pair_device.rs` with fixtures in `schema/fixtures/pair-device/`, and the web tests `net/pairTrust.test.tsx`,
+  `net/pairing.test.ts`, `net/session.test.ts`, `components/pairing.test.tsx`.
 
 ## 15. Names and discovery, as built (choices the design left open)
 Built in `crates/agora-hub/src/names.rs` (which names), `leaf.rs` (issuing and replacing the leaf), `discovery.rs` (both halves of the UDP exchange), `tls.rs`

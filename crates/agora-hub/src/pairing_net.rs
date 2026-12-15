@@ -584,13 +584,18 @@ pub fn owner_command(
             match taken {
                 Err(_) => Err(Error::new(ErrorCode::Internal)),
                 Ok(true) => Err(Refusal::State("name_in_use").to_error()),
-                Ok(false) => pairing
-                    .with(|p| {
-                        // Check the deadline when the decision acquires the pairing state.
-                        p.approve_as(mono(), &a.pair_id, a.replace, &who.user)
-                    })
-                    .map(|()| (empty(), node_name))
-                    .map_err(|r| r.to_error()),
+                Ok(false) => match &a.endorsement {
+                    // ADR-0067 Amendment A5.2: the device is registered and its endorsement recorded under the pairing state, only for a
+                    // request that can still be approved, and the approval follows in the same step: a refusal of either leaves the
+                    // request waiting and nothing registered, so the owner can still allow it for this sign-in only.
+                    Some(e) => {
+                        approve_trusting(hub, who, &a.pair_id, e).map(|()| (empty(), node_name))
+                    }
+                    None => pairing
+                        .with(|p| p.approve_as(mono(), &a.pair_id, a.replace, &who.user))
+                        .map(|()| (empty(), node_name))
+                        .map_err(|r| r.to_error()),
+                },
             }
         }
         Some(C::PairDeny(d)) => {
@@ -619,6 +624,51 @@ pub fn owner_command(
     }
 }
 
+/// ADR-0067 Amendment A5.2: the owner allowed a browser and trusts its device in the same press. The endorsement must be for exactly the
+/// device the pending request carries (its id, key and name), as the hub has verified it. Under the pairing state, so that nothing can
+/// end the request in between, the device is registered under the approving person and the endorsement is checked against the
+/// approver's own registered device and stored; only then is the request approved. Afterwards the endorsement is carried to the
+/// machines like any `DeviceEndorse`. The hub makes and widens nothing: a machine still trusts only a device whose endorser it trusts.
+fn approve_trusting(
+    hub: &Hub,
+    who: &Access,
+    pair_id: &[u8],
+    e: &v1::DeviceEndorsement,
+) -> Result<(), Error> {
+    use crate::pairing::Trusting;
+    let devices = crate::devices::Devices::new(hub.store());
+    let wall = now_ms();
+    // The pairing lock is held across the device transaction on purpose: nothing may end the request in between. The transaction is one
+    // short write; no code may take the store lock and then the pairing lock (none does today), or this would deadlock.
+    hub.pairing()
+        .with(|p| {
+            p.approve_browser_trusting(mono(), pair_id, &who.user, |device| {
+                if e.device_id != device.device_id
+                    || e.public_key != device.public_key
+                    || e.name != device.name
+                {
+                    return Err(Refusal::Invalid("endorsement").to_error());
+                }
+                // One transaction for both: a refused endorsement must not leave the card's key registered.
+                devices.register_endorsed(&who.user, device, e, wall)
+            })
+        })
+        .map_err(|t| match t {
+            Trusting::Refused(r) => r.to_error(),
+            Trusting::Failed(e) => e,
+        })?;
+    hub.replication().flush();
+    crate::server::carry_device_change(
+        hub,
+        command_request::Command::DeviceEndorse(v1::DeviceEndorse {
+            endorsement: Some(e.clone()),
+        }),
+        &e.nodes,
+    );
+    audit(hub, &who.user, "pair.trust", &e.device_id, "ok");
+    Ok(())
+}
+
 /// What an owner's window is told about pairing, read from the shared state: the cards waiting when it connects, then each change,
 /// batched to at most one push a second (section 6). In memory only.
 pub struct WindowFeed {
@@ -643,6 +693,7 @@ fn card_frame(c: &crate::pairing::Card) -> Frame {
             address: c.address.clone(),
             number: c.number.clone(),
             expires_ms: to_wall(c.expires_ms),
+            device: c.device.as_deref().cloned(),
         }
         .encode_to_vec(),
     }
@@ -702,6 +753,37 @@ impl WindowFeed {
     }
 }
 
+/// The `device` of a browser's request, read from its proto3 JSON (`DeviceRegister`: `deviceId`, `name`, `publicKey` and `signature` as
+/// base64, `signedAtMs` as a number or a decimal string). `None` for anything else; the proof is checked by the caller.
+fn device_from_json(v: &serde_json::Value) -> Option<v1::DeviceRegister> {
+    let text = |k: &str| v.get(k).and_then(|x| x.as_str());
+    let bytes = |k: &str| {
+        // Standard or URL-safe, padded or not: proto3 JSON parsers accept all four.
+        let raw: String = text(k)?
+            .trim_end_matches('=')
+            .chars()
+            .map(|c| match c {
+                '+' => '-',
+                '/' => '_',
+                c => c,
+            })
+            .collect();
+        crate::passkey::b64url_decode(&raw)
+    };
+    let signed_at_ms = match v.get("signedAtMs")? {
+        serde_json::Value::Number(n) => n.as_u64()?,
+        serde_json::Value::String(s) => s.parse().ok()?,
+        _ => return None,
+    };
+    Some(v1::DeviceRegister {
+        device_id: text("deviceId")?.to_string(),
+        name: text("name")?.to_string(),
+        public_key: bytes("publicKey")?,
+        signed_at_ms,
+        signature: bytes("signature")?,
+    })
+}
+
 /// A browser's pairing path (spec section 6), over HTTP. `mint` makes a session for the approving owner's user (`None`: the hub's
 /// one owner) and returns its token; it is called once, by the poll that proves the request's token and finds it approved.
 pub fn browser_pair(
@@ -751,17 +833,30 @@ pub fn browser_pair(
             .unwrap_or_default()
     };
     match op {
-        Op::Ask { name } => match pairing.with(|p| p.browser_request(mono(), addr, name)) {
-            Ok(c) => {
-                audit(
-                    hub,
-                    &format!("pair:{addr}"),
-                    "pair.request",
-                    "browser",
-                    "ok",
-                );
-                pairing.wake();
-                Reply {
+        Op::Ask { name, device } => {
+            // The device is parsed before anything is made (a malformed one is the page's mistake); its signature is checked inside the
+            // pairing state's request, after the limits.
+            let device = match device.map(device_from_json) {
+                None => None,
+                Some(Some(d)) => Some(d),
+                Some(None) => return refused(Refusal::Invalid("device")),
+            };
+            let wall = now_ms();
+            match pairing.with(|p| {
+                p.browser_request_with(mono(), addr, name, device.map(Box::new), |d| {
+                    crate::devices::check_registration(d, wall).is_ok()
+                })
+            }) {
+                Ok(c) => {
+                    audit(
+                        hub,
+                        &format!("pair:{addr}"),
+                        "pair.request",
+                        "browser",
+                        "ok",
+                    );
+                    pairing.wake();
+                    Reply {
                     status: 200,
                     body: serde_json::json!({
                         "pairId": c.pair_id.iter().map(|b| format!("{b:02x}")).collect::<String>(),
@@ -773,9 +868,10 @@ pub fn browser_pair(
                     session: None,
                     retry_after: None,
                 }
+                }
+                Err(r) => refused(r),
             }
-            Err(r) => refused(r),
-        },
+        }
         Op::Poll { id, token } => {
             let id = hex_id(id);
             match pairing.with(|p| p.browser_poll(mono(), addr, &id, token)) {
@@ -910,6 +1006,7 @@ mod tests {
                 command_request::Command::PairApprove(v1::PairApprove {
                     pair_id: c.pair_id.to_vec(),
                     replace: false,
+                    endorsement: None,
                 }),
                 command_request::Command::PairDeny(v1::PairDeny {
                     pair_id: c.pair_id.to_vec(),
@@ -934,6 +1031,7 @@ mod tests {
                 command_request::Command::PairApprove(v1::PairApprove {
                     pair_id: c.pair_id.to_vec(),
                     replace: false,
+                    endorsement: None,
                 }),
                 "",
             ),
@@ -1292,5 +1390,297 @@ mod tests {
                 ErrorCode::ProtocolInvalidMessage
             );
         }
+    }
+    // ---- ADR-0067 Amendment A5.2: allow and trust in one press ----
+
+    use crate::devices::tests::Key;
+    use crate::devices::Devices;
+    use crate::password::Client;
+
+    /// Standard base64, padded: what a proto3 JSON writer produces.
+    fn b64(bytes: &[u8]) -> String {
+        let mut s = crate::passkey::b64url_encode(bytes)
+            .replace('-', "+")
+            .replace('_', "/");
+        while !s.len().is_multiple_of(4) {
+            s.push('=');
+        }
+        s
+    }
+
+    fn device_json(d: &v1::DeviceRegister) -> serde_json::Value {
+        serde_json::json!({
+            "deviceId": d.device_id,
+            "name": d.name,
+            "publicKey": b64(&d.public_key),
+            "signedAtMs": d.signed_at_ms.to_string(),
+            "signature": b64(&d.signature),
+        })
+    }
+
+    fn ask_json(
+        hub: &Hub,
+        last: u8,
+        device: Option<&serde_json::Value>,
+    ) -> crate::web::BrowserPairReply {
+        browser_pair(
+            hub,
+            crate::web::BrowserPairOp::Ask {
+                name: "Chrome on Mac",
+                device,
+            },
+            &Client::new(Some([203, 0, 113, last].into()), "Chrome/140.0"),
+            |_| None,
+        )
+    }
+
+    fn the_cards(hub: &Hub) -> Vec<crate::pairing::Card> {
+        hub.pairing().with(|p| p.cards(mono()).0)
+    }
+
+    fn approve_with(
+        hub: &Hub,
+        role: Role,
+        pair_id: &[u8],
+        endorsement: Option<v1::DeviceEndorsement>,
+    ) -> Option<v1::CommandResponse> {
+        owner_command(
+            hub,
+            &who(role),
+            &req(
+                command_request::Command::PairApprove(v1::PairApprove {
+                    pair_id: pair_id.to_vec(),
+                    replace: false,
+                    endorsement,
+                }),
+                "",
+            ),
+        )
+    }
+
+    fn is_ok(r: Option<v1::CommandResponse>) -> bool {
+        matches!(r.unwrap().result.unwrap(), command_response::Result::Ok(_))
+    }
+
+    /// The owner's own device, registered under their user, and a browser's device that asks to be trusted.
+    fn owner_and_browser(hub: &Hub) -> (Key, Key, v1::DeviceRegister) {
+        let (owner, new) = (Key::new(), Key::new());
+        let at = now_ms();
+        Devices::new(hub.store())
+            .register("u", &owner.register("tui-04a1b2", "Terminal", at), at)
+            .unwrap();
+        let device = new.register("web-3fa9c1", "Chrome · macOS", at);
+        (owner, new, device)
+    }
+
+    fn endorsement_of(owner: &Key, device: &v1::DeviceRegister) -> v1::DeviceEndorsement {
+        let mut e = owner.endorse(
+            "tui-04a1b2",
+            &device.device_id,
+            &device.public_key,
+            now_ms(),
+            86_400_000,
+        );
+        e.name = device.name.clone();
+        e.signature = owner.sign(&crate::devices::endorse_message(&e));
+        e
+    }
+
+    fn pending_pair_id(hub: &Hub) -> Vec<u8> {
+        the_cards(hub)[0].pair_id.to_vec()
+    }
+
+    #[test]
+    fn a_browsers_device_with_a_good_proof_reaches_the_card_and_a_bad_one_makes_nothing() {
+        let hub = hub(true);
+        let (_, _, device) = owner_and_browser(&hub);
+        let ok = ask_json(&hub, 1, Some(&device_json(&device)));
+        assert_eq!(ok.status, 200, "{}", ok.body);
+        let cards = the_cards(&hub);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].device.as_deref(), Some(&device));
+        // The card frame carries it to the owner's windows.
+        let frame = card_frame(&cards[0]);
+        let sent = v1::PairRequested::decode(frame.payload.as_slice()).unwrap();
+        assert_eq!(sent.device, Some(device.clone()));
+
+        let mut forged = device.clone();
+        forged.signature[0] ^= 1;
+        let mut skewed = device.clone();
+        skewed.signed_at_ms -= 11 * 60_000;
+        let mut shortkey = device.clone();
+        shortkey.public_key.pop();
+        let mut badid = device.clone();
+        badid.device_id = "web 3fa9c1".into();
+        for (n, bad) in [forged, skewed, shortkey, badid].iter().enumerate() {
+            let r = ask_json(&hub, 10 + n as u8, Some(&device_json(bad)));
+            assert_eq!(r.status, 400, "{n}: {}", r.body);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["error"],
+                "protocol.invalid_message"
+            );
+        }
+        // Not an object, a field missing, bytes that are not base64: the page's mistake, no request made.
+        for (n, bad) in [
+            serde_json::json!("x"),
+            serde_json::json!({"deviceId": "web-3fa9c1"}),
+            serde_json::json!({"deviceId":"web-3fa9c1","name":"n","publicKey":"***","signedAtMs":"1","signature":"AA=="}),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let r = ask_json(&hub, 20 + n as u8, Some(bad));
+            assert_eq!(r.status, 400, "{n}: {}", r.body);
+        }
+        assert_eq!(
+            the_cards(&hub).len(),
+            1,
+            "only the good request made a card"
+        );
+        // A request without one is as before, and its card has none.
+        let plain = ask_json(&hub, 30, None);
+        assert_eq!(plain.status, 200);
+        assert!(the_cards(&hub).iter().any(|c| c.device.is_none()));
+    }
+
+    #[test]
+    fn the_proof_is_checked_only_after_the_limits() {
+        let hub = hub(true);
+        let (_, _, device) = owner_and_browser(&hub);
+        // Fill the address's one slot; the next request from it is over the limit and is refused before its proof is looked at.
+        assert_eq!(ask_json(&hub, 1, None).status, 200);
+        let mut forged = device.clone();
+        forged.signature[0] ^= 1;
+        let r = ask_json(&hub, 1, Some(&device_json(&forged)));
+        assert_eq!(r.status, 429, "{}", r.body);
+    }
+
+    #[test]
+    fn allow_and_trust_registers_the_device_keeps_the_endorsement_and_lets_the_browser_in() {
+        let hub = hub(true);
+        let (owner, _, device) = owner_and_browser(&hub);
+        let created = ask_json(&hub, 1, Some(&device_json(&device)));
+        assert_eq!(created.status, 200, "{}", created.body);
+        let id = pending_pair_id(&hub);
+        assert!(is_ok(approve_with(
+            &hub,
+            Role::Owner,
+            &id,
+            Some(endorsement_of(&owner, &device))
+        )));
+        let devices = Devices::new(hub.store()).list_for("u").unwrap();
+        let new = devices
+            .iter()
+            .find(|d| d.device_id == "web-3fa9c1")
+            .expect("registered under the approving person");
+        assert_eq!(new.public_key, device.public_key);
+        assert_eq!(new.endorsed_by, vec!["tui-04a1b2".to_string()]);
+        let rows = crate::audit::Audit::new(hub.store())
+            .list(0, None, 50)
+            .unwrap();
+        assert!(rows
+            .iter()
+            .any(|r| r.action == "pair.trust" && r.outcome == "ok" && r.who == "u"));
+        assert!(rows
+            .iter()
+            .any(|r| r.action == "pair.approve" && r.outcome == "ok"));
+        // The request is approved: the next card list is empty.
+        assert!(the_cards(&hub).is_empty());
+    }
+
+    #[test]
+    fn a_refused_trust_leaves_the_request_waiting_and_the_owner_can_still_allow_the_sign_in_alone()
+    {
+        let hub = hub(true);
+        let (owner, _, device) = owner_and_browser(&hub);
+        assert_eq!(ask_json(&hub, 1, Some(&device_json(&device))).status, 200);
+        let id = pending_pair_id(&hub);
+        let good = endorsement_of(&owner, &device);
+        let mut other_id = good.clone();
+        other_id.device_id = "web-aaaaaa".into();
+        let mut other_key = good.clone();
+        other_key.public_key = Key::new().public();
+        let mut other_name = good.clone();
+        other_name.name = "Something else".into();
+        // Each names a device other than the card's, so the hub refuses before it registers anything.
+        for (n, e) in [other_id, other_key, other_name].into_iter().enumerate() {
+            assert_eq!(
+                code(approve_with(&hub, Role::Owner, &id, Some(e))),
+                ErrorCode::ProtocolInvalidMessage,
+                "{n}"
+            );
+            assert!(Devices::new(hub.store())
+                .list_for("u")
+                .unwrap()
+                .iter()
+                .all(|d| d.device_id != "web-3fa9c1"));
+        }
+        // Signed by a device this person does not have, and signed wrongly: neither the endorsement nor the card's key is kept (one
+        // transaction): a registered device of the person is authority by itself, so a refused trust must not leave one behind.
+        let mut stranger_signed = good.clone();
+        stranger_signed.endorser_device_id = "tui-ffffff".into();
+        let mut forged = good.clone();
+        forged.signature[0] ^= 1;
+        for e in [stranger_signed, forged] {
+            assert!(!is_ok(approve_with(&hub, Role::Owner, &id, Some(e))));
+        }
+        let listed = Devices::new(hub.store()).list_for("u").unwrap();
+        assert!(
+            listed.iter().all(|d| d.device_id != "web-3fa9c1"),
+            "a refused trust leaves the card's key unregistered: {listed:?}"
+        );
+        assert_eq!(
+            the_cards(&hub).len(),
+            1,
+            "still waiting after every refusal"
+        );
+        // An endorsement for a card that carried no device is refused too.
+        assert_eq!(ask_json(&hub, 2, None).status, 200);
+        let plain = the_cards(&hub)
+            .into_iter()
+            .find(|c| c.device.is_none())
+            .unwrap();
+        assert_eq!(
+            code(approve_with(
+                &hub,
+                Role::Owner,
+                &plain.pair_id,
+                Some(good.clone())
+            )),
+            ErrorCode::ProtocolInvalidMessage
+        );
+        // Without the trust, the same press lets the browser in.
+        assert!(is_ok(approve_with(&hub, Role::Owner, &id, None)));
+        let listed = Devices::new(hub.store()).list_for("u").unwrap();
+        assert!(listed.iter().all(|d| d.endorsed_by.is_empty()));
+        assert!(
+            listed.iter().all(|d| d.device_id != "web-3fa9c1"),
+            "the plain approval registers no device"
+        );
+    }
+
+    #[test]
+    fn a_member_or_a_viewer_cannot_trust_a_device() {
+        let hub = hub(true);
+        let (owner, _, device) = owner_and_browser(&hub);
+        assert_eq!(ask_json(&hub, 1, Some(&device_json(&device))).status, 200);
+        let id = pending_pair_id(&hub);
+        for role in [Role::Member, Role::Viewer] {
+            assert_eq!(
+                code(approve_with(
+                    &hub,
+                    role,
+                    &id,
+                    Some(endorsement_of(&owner, &device))
+                )),
+                ErrorCode::AuthForbidden
+            );
+        }
+        assert!(Devices::new(hub.store())
+            .list_for("u")
+            .unwrap()
+            .iter()
+            .all(|d| d.device_id != "web-3fa9c1"));
+        assert_eq!(the_cards(&hub).len(), 1);
     }
 }

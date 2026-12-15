@@ -430,6 +430,7 @@ mod tests {
             address: "192.168.1.50".into(),
             number: number.into(),
             expires_ms: 1_272_000,
+            device: None,
         }
     }
 
@@ -658,16 +659,16 @@ mod tests {
     #[test]
     fn no_card_is_shown_until_the_hub_says_this_is_the_owner_and_none_is_kept_for_anyone_else() {
         let mut b = Book::default();
-        b.apply(PairNote::Requested(requested(1, "a", "482193")));
+        b.apply(PairNote::Requested(Box::new(requested(1, "a", "482193"))));
         assert!(b.shown().is_empty());
         b.set_owner(Owner::Yes);
         // What arrived before the answer was held and is shown now.
         assert_eq!(b.shown().len(), 1);
         let mut other = Book::default();
-        other.apply(PairNote::Requested(requested(1, "a", "482193")));
+        other.apply(PairNote::Requested(Box::new(requested(1, "a", "482193"))));
         other.set_owner(Owner::No);
         assert!(other.shown().is_empty());
-        other.apply(PairNote::Requested(requested(2, "b", "111222")));
+        other.apply(PairNote::Requested(Box::new(requested(2, "b", "111222"))));
         assert!(other.shown().is_empty());
         assert!(other.first().is_none());
     }
@@ -676,15 +677,17 @@ mod tests {
     fn cards_are_kept_four_at_most_one_per_request_and_ended_by_the_decision() {
         let mut b = owner_book();
         for i in 1..=5u8 {
-            b.apply(PairNote::Requested(requested(
+            b.apply(PairNote::Requested(Box::new(requested(
                 i,
                 &format!("m{i}"),
                 "482193",
-            )));
+            ))));
         }
         assert_eq!(b.shown().len(), MAX_CARDS);
         assert_eq!(b.first().unwrap().name, "m2");
-        b.apply(PairNote::Requested(requested(3, "again", "482193")));
+        b.apply(PairNote::Requested(Box::new(requested(
+            3, "again", "482193",
+        ))));
         assert_eq!(
             b.shown()
                 .iter()
@@ -710,11 +713,11 @@ mod tests {
     #[test]
     fn a_new_connection_removes_the_stale_cards_and_keeps_who_the_owner_is() {
         let mut b = owner_book();
-        b.apply(PairNote::Requested(requested(1, "a", "482193")));
+        b.apply(PairNote::Requested(Box::new(requested(1, "a", "482193"))));
         b.reset();
         assert!(b.shown().is_empty());
         assert_eq!(b.owner, Owner::Yes);
-        b.apply(PairNote::Requested(requested(1, "a", "482193")));
+        b.apply(PairNote::Requested(Box::new(requested(1, "a", "482193"))));
         assert_eq!(b.shown().len(), 1);
     }
 
@@ -728,7 +731,7 @@ mod tests {
         b.lost();
         assert_eq!(b.owner, Owner::Unknown, "a lost link asks again");
         let mut b = owner_book();
-        b.apply(PairNote::Requested(requested(1, "a", "482193")));
+        b.apply(PairNote::Requested(Box::new(requested(1, "a", "482193"))));
         b.lost();
         assert!(b.shown().is_empty());
         assert_eq!(b.owner, Owner::Unknown);
@@ -753,10 +756,10 @@ mod tests {
     #[test]
     fn a_name_that_is_taken_stays_marked_when_the_hub_sends_the_card_again() {
         let mut b = owner_book();
-        b.apply(PairNote::Requested(requested(1, "a", "482193")));
+        b.apply(PairNote::Requested(Box::new(requested(1, "a", "482193"))));
         b.mark_taken(&[1; 16]);
         assert!(b.first().unwrap().taken);
-        b.apply(PairNote::Requested(requested(1, "a", "482193")));
+        b.apply(PairNote::Requested(Box::new(requested(1, "a", "482193"))));
         assert!(b.first().unwrap().taken);
     }
 

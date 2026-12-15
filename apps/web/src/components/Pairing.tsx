@@ -16,7 +16,10 @@ export interface PairingUi {
   offline: boolean;
   /** The hub reports that its listener accepts direct connections from this computer only; absent for older hubs. */
   loopbackOnly?: boolean;
-  onAnswer: (card: PairCard, approve: boolean, replace: boolean) => Promise<PairAnswer>;
+  /** `alsoTrust`: the owner also trusts the browser's device on their machines (ADR-0067 Amendment A5.2). */
+  onAnswer: (card: PairCard, approve: boolean, replace: boolean, alsoTrust?: boolean) => Promise<PairAnswer>;
+  /** This window is a device the owner's machines trust, so it can sign the endorsement a card with a device offers. */
+  canTrust?: boolean;
   /** Opens the 10-minute window / closes it; resolve to whether the hub did it. */
   onOpen?: () => Promise<boolean>;
   onClose?: () => Promise<boolean>;
@@ -24,7 +27,7 @@ export interface PairingUi {
 
 // The full cards, one after the other. Used where there is no queue to put them in (the phone list, a page that is not Home).
 export function PairCards({ ui, inline = true }: { ui: PairingUi; inline?: boolean }) {
-  return <>{ui.cards.map((c) => <PairRequest key={c.id} inline={inline} request={c} offline={ui.offline} onAnswer={(a, r) => ui.onAnswer(c, a, r)} />)}</>;
+  return <>{ui.cards.map((c) => <PairRequest key={c.id} inline={inline} request={c} offline={ui.offline} trust={ui.canTrust} onAnswer={(a, r, tr) => ui.onAnswer(c, a, r, tr)} />)}</>;
 }
 
 // "A machine named X was approved": one line each, a little while after the request ended. The name is what the machine called itself.

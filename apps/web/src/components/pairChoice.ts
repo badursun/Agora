@@ -13,11 +13,15 @@ export interface PairRequestModel {
   address: string;
   /** The number both screens show (ADR-0065 decision 4): 6 digits. */
   number: string;
+  /** A browser that sent its device key (ADR-0067 Amendment A5.2): what the card can also trust. Absent for a machine and for a browser that sent none. */
+  device?: { deviceId: string; name: string; publicKey: Uint8Array };
 }
 
 /** ADR-0065: a sign-in that waits for the owner's approval, as the browser sees it. */
 export interface SignInApprovalModel {
   number: string;
+  /** This browser's device fingerprint, when it sent its key with the request (A5.2): the owner compares it on the card. */
+  fingerprint?: string;
   state: 'waiting' | 'denied' | 'expired';
 }
 
@@ -58,15 +62,15 @@ export const isolated = (s: string): string => `\u2068${peerText(s)}\u2069`;
 export const MIN_THINK_MS = 500;
 
 /** What the owner has done on one request's card. Approving takes two presses (`approve`, then `send` once `armed`), so a reflex click lets nobody in. */
-export interface PairCardState { step: 'idle' | 'confirm' | 'busy' | 'sent'; failed: boolean; replace: boolean; /** the question has been up long enough to answer */ armed: boolean }
+export interface PairCardState { step: 'idle' | 'confirm' | 'busy' | 'sent'; failed: boolean; /** the hub refused to trust the device (the sign-in itself can still be allowed) */ trustFailed: boolean; replace: boolean; /** the question has been up long enough to answer */ armed: boolean }
 export type PairCardAction =
   | { type: 'approve' } // the first press of Approve: asks "do the numbers match?"
   | { type: 'armed' } // MIN_THINK_MS after the question appeared
   | { type: 'back' }
   | { type: 'send'; approve: boolean } // an answer goes out: a yes only from the question, once armed; a deny from the card
-  | { type: 'answered'; answer: 'ok' | 'taken' | 'failed' }
+  | { type: 'answered'; answer: 'ok' | 'taken' | 'failed' | 'trust-failed' }
   | { type: 'replace'; on: boolean };
-export const initialPairCard: PairCardState = { step: 'idle', failed: false, replace: false, armed: false };
+export const initialPairCard: PairCardState = { step: 'idle', failed: false, trustFailed: false, replace: false, armed: false };
 
 /**
  * The card's steps. `taken` (the hub kept the request open and said the name belongs to an enrolled machine) brings the card back to its
@@ -75,13 +79,13 @@ export const initialPairCard: PairCardState = { step: 'idle', failed: false, rep
  */
 export function pairCardReducer(s: PairCardState, a: PairCardAction): PairCardState {
   switch (a.type) {
-    case 'approve': return s.step === 'idle' ? { ...s, step: 'confirm', failed: false, armed: false } : s;
+    case 'approve': return s.step === 'idle' ? { ...s, step: 'confirm', failed: false, trustFailed: false, armed: false } : s;
     case 'armed': return s.step === 'confirm' ? { ...s, armed: true } : s;
     case 'back': return s.step === 'confirm' ? { ...s, step: 'idle', armed: false } : s;
     case 'send':
-      if (a.approve) return s.step === 'confirm' && s.armed ? { ...s, step: 'busy', failed: false } : s;
-      return s.step === 'idle' ? { ...s, step: 'busy', failed: false } : s;
-    case 'answered': return s.step !== 'busy' ? s : { ...s, step: a.answer === 'ok' ? 'sent' : 'idle', failed: a.answer === 'failed', armed: false };
+      if (a.approve) return s.step === 'confirm' && s.armed ? { ...s, step: 'busy', failed: false, trustFailed: false } : s;
+      return s.step === 'idle' ? { ...s, step: 'busy', failed: false, trustFailed: false } : s;
+    case 'answered': return s.step !== 'busy' ? s : { ...s, step: a.answer === 'ok' ? 'sent' : 'idle', failed: a.answer === 'failed' || a.answer === 'trust-failed', trustFailed: a.answer === 'trust-failed', armed: false };
     case 'replace': return s.step === 'busy' || s.step === 'sent' ? s : { ...s, replace: a.on, step: 'idle', armed: false };
   }
 }

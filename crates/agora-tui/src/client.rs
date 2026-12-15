@@ -913,7 +913,7 @@ pub fn start_kinds(all: Vec<Kind>) -> StartKinds {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PairNote {
     /// A machine (or browser) is waiting for the owner's answer.
-    Requested(agora_protocol::v1::PairRequested),
+    Requested(Box<agora_protocol::v1::PairRequested>),
     /// A request was decided, expired or ended.
     Decided(agora_protocol::v1::PairDecided),
 }
@@ -1118,7 +1118,7 @@ impl Session {
         for f in self.term_frames.drain(..) {
             if f.stream_id == STREAM_EVENTS && f.kind == kinds::PAIR_REQUESTED {
                 if let Ok(c) = agora_protocol::v1::PairRequested::decode(f.payload.as_slice()) {
-                    notes.push(PairNote::Requested(c));
+                    notes.push(PairNote::Requested(Box::new(c)));
                 }
             } else if f.stream_id == STREAM_EVENTS && f.kind == kinds::PAIR_DECIDED {
                 if let Ok(d) = agora_protocol::v1::PairDecided::decode(f.payload.as_slice()) {

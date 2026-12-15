@@ -2,6 +2,8 @@
 // sessionStorage, the console or the page title), asks the hub whether this session is the owner's, and sends the owner's answers.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PairAnswer } from '../components/PairRequest';
+import type { Device } from './approval';
+import { signEndorsement } from './devices';
 import type { PairingUi } from '../components/Pairing';
 import type { Live, LinkState } from './live';
 import { applyPairNote, emptyPairState, shownCards, shownRecent, type PairCard, type PairNote, type PairOwner, type PairWindow } from './pairing';
@@ -14,7 +16,7 @@ const windowOf = (s: { open?: boolean | null; closesAtMs?: unknown; pending?: nu
 /** How often the switch's state is read again while the owner has the window open (the hub closes it by itself after 10 minutes). */
 export const WINDOW_POLL_MS = 20_000;
 
-export function usePairing(api: Live | undefined, link: LinkState, role: PersonRole = 'unspecified', loopbackOnly?: boolean): { ui: PairingUi | undefined; owner: PairOwner; dispatch: (n: PairNote) => void } {
+export function usePairing(api: Live | undefined, link: LinkState, role: PersonRole = 'unspecified', loopbackOnly?: boolean, signer?: Device): { ui: PairingUi | undefined; owner: PairOwner; dispatch: (n: PairNote) => void } {
   const [state, setState] = useState(emptyPairState);
   const dispatch = useCallback((n: PairNote) => setState((s) => applyPairNote(s, n)), []);
   // A new hub connection starts from nothing: what the last session knew is not carried over.
@@ -47,18 +49,26 @@ export function usePairing(api: Live | undefined, link: LinkState, role: PersonR
     return () => { stop = true; clearInterval(timer); };
   }, [api, live, known, dispatch]);
 
-  const onAnswer = useCallback(async (card: PairCard, approve: boolean, replace: boolean): Promise<PairAnswer> => {
+  const signerRef = useRef(signer);
+  signerRef.current = signer;
+  const onAnswer = useCallback(async (card: PairCard, approve: boolean, replace: boolean, alsoTrust = false): Promise<PairAnswer> => {
     if (!api) return 'failed';
     const current = api;
+    // A5.2: "also trust it" signs, with this window's own trusted device, an endorsement of exactly the device on the card, for every
+    // machine of the person. It goes with the approval; the hub refuses the approval when it cannot carry the trust, and the card stays.
+    const trusting = approve && alsoTrust && !!card.device && !!signerRef.current;
     try {
-      await current.command('', approve ? { pairApprove: { pairId: card.pairId, replace: replace && !!card.nameTaken } } : { pairDeny: { pairId: card.pairId } });
+      const endorsement = trusting && card.device && signerRef.current
+        ? await signEndorsement(signerRef.current, { deviceId: card.device.deviceId, publicKey: card.device.publicKey, name: card.device.name }, [], Date.now())
+        : undefined;
+      await current.command('', approve ? { pairApprove: { pairId: card.pairId, replace: replace && !!card.nameTaken, ...(endorsement ? { endorsement } : {}) } } : { pairDeny: { pairId: card.pairId } });
       return 'ok';
     } catch (e) {
       if (apiRef.current !== current) return 'failed';
       // The hub keeps the request open and says the name already belongs to a machine: the card then asks about Replace.
       const c = e as { code?: string; params?: Record<string, string> };
       if (c.code === 'pair.state' && c.params?.state === 'name_in_use') { dispatch({ type: 'name-taken', id: card.id }); return 'taken'; }
-      return 'failed';
+      return trusting ? 'trust-failed' : 'failed';
     }
   }, [api, dispatch]);
   const onOpen = useCallback(async (): Promise<boolean> => {
@@ -83,7 +93,7 @@ export function usePairing(api: Live | undefined, link: LinkState, role: PersonR
   }, [api, dispatch]);
 
   const ui = useMemo<PairingUi | undefined>(() => (state.owner === 'yes' ? {
-    cards: shownCards(state), recent: shownRecent(state, Date.now()), window: state.window, offline: !live, loopbackOnly, onAnswer, onOpen, onClose,
-  } : undefined), [state, live, loopbackOnly, onAnswer, onOpen, onClose]);
+    cards: shownCards(state), recent: shownRecent(state, Date.now()), window: state.window, offline: !live, loopbackOnly, canTrust: !!signer, onAnswer, onOpen, onClose,
+  } : undefined), [state, live, loopbackOnly, signer, onAnswer, onOpen, onClose]);
   return { ui, owner: state.owner, dispatch };
 }

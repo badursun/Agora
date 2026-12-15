@@ -68,7 +68,12 @@ export function decodePairFrame(kind: number, payload: Uint8Array, at: number): 
       const k = m.kind === agora.v1.PairKind.PAIR_KIND_MACHINE ? 'machine' : m.kind === agora.v1.PairKind.PAIR_KIND_BROWSER ? 'browser' : undefined;
       if (!k || id.length === 0 || id.length > 32 || !/^\d{6}$/.test(m.number ?? '') || !peerText(m.name)) return undefined;
       const expires = typeof m.expiresMs === 'number' ? m.expiresMs : Number(m.expiresMs?.toString() ?? 0);
-      return { type: 'requested', card: { id: hex(id), pairId: id, kind: k, name: peerText(m.name), os: peerText(m.os ?? ''), address: peerText(m.address ?? ''), number: m.number ?? '', expiresMs: expires } };
+      // A5.2: the device key a browser sent, kept only when it has the shape of one (a 65-byte point and a plain id); the card shows its
+      // fingerprint, computed here from the key and never taken from the hub.
+      const d = m.device;
+      const device = k === 'browser' && d?.publicKey?.length === 65 && d.publicKey[0] === 4 && /^[A-Za-z0-9._-]{1,64}$/.test(d.deviceId ?? '')
+        ? { deviceId: d.deviceId ?? '', name: peerText(d.name ?? ''), publicKey: d.publicKey } : undefined;
+      return { type: 'requested', card: { id: hex(id), pairId: id, kind: k, name: peerText(m.name), os: peerText(m.os ?? ''), address: peerText(m.address ?? ''), number: m.number ?? '', expiresMs: expires, ...(device ? { device } : {}) } };
     }
     if (kind === EVENT_KIND.PAIR_DECIDED) {
       const m = agora.v1.PairDecided.decode(payload);

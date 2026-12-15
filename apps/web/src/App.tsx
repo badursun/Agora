@@ -295,9 +295,11 @@ export function App() {
   const changes = mayChange(role);
   // ADR-0065: machines asking to join (owner only, memory only).
   const [pairListener, setPairListener] = useState<{ token: string; loopbackOnly?: boolean }>();
-  const pairing = usePairing(api, link, role, pairListener?.token === hub?.token ? pairListener?.loopbackOnly : undefined);
   // This browser's own key: what the node checks an approval against (ADR-0028).
   const [device, setDevice] = useState<Device | undefined>();
+  // ADR-0067 Amendment A5.2: a window whose device the machines trust can sign the endorsement that trusts a signing-in browser's device.
+  const pairSigner = useMemo(() => (device && trustedBy(live?.trusted, device.id).length > 0 ? device : undefined), [device, live?.trusted]);
+  const pairing = usePairing(api, link, role, pairListener?.token === hub?.token ? pairListener?.loopbackOnly : undefined, pairSigner);
   const clipboard = useMemo(() => hub && api && device && link === 'live' && window.isSecureContext
     && hubCapabilities.includes('clipboard.v1') ? clipboardTransport((command) => api.command('', command), device) : undefined,
   [hub, api, device, link, hubCapabilities]);
@@ -1922,8 +1924,8 @@ export function App() {
       {(hub ? link === 'live' : !!demoRelease()) && !releaseShownInline(hash) && <ReleaseToast />}
       <AgentAlerts agents={agents} attention={attention} ready={!hub || live !== undefined} />
       <AttentionLayer items={settingsDemo && !hub ? [] : attention} stale={hub ? link !== 'live' : false} phone={phone} quiet={shellDrawn && showsHome} onResolve={answerRequest} onReview={reviewAttention}
-        before={floatingPairs.map((request) => ({ key: `pair:${request.id}`, render: (more, done) => <PairRequest request={request} offline={pairing.ui?.offline} moreWaiting={more} onLater={() => done()}
-          onAnswer={async (approve, replace) => { const result = await pairing.ui!.onAnswer(request, approve, replace); if (result === 'ok') done(true); return result; }} /> }))}
+        before={floatingPairs.map((request) => ({ key: `pair:${request.id}`, render: (more, done) => <PairRequest request={request} offline={pairing.ui?.offline} trust={pairing.ui?.canTrust} moreWaiting={more} onLater={() => done()}
+          onAnswer={async (approve, replace, alsoTrust) => { const result = await pairing.ui!.onAnswer(request, approve, replace, alsoTrust); if (result === 'ok') done(true); return result; }} /> }))}
         after={recordOwner && changes && !waiting[0] && !shownSignIn && recordToConfirm ? { key: `address:${recordDraftKey}`, render: (more, done) => <HubRecordCard draft={recordToConfirm} current={recordInForce ?? undefined} moreWaiting={more}
           onConfirm={async () => { const result = await confirmRecord(); if (result === undefined) done(true); return result; }} onLater={() => { setRecordLater((l) => new Set(l).add(recordDraftKey)); done(); }} /> } : undefined} />
       {clipboardOwnerNow && clipboardOpening?.owner === clipboardOwnerNow && device && <ClipboardDialog

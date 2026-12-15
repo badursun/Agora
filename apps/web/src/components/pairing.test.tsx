@@ -99,6 +99,33 @@ describe('the card of a browser whose address the hub could not tell (ADR-0067 A
   });
 });
 
+describe('allow and trust in one press (ADR-0067 Amendment A, A5.2)', () => {
+  beforeEach(() => setLanguage('en'));
+  const withKey = { ...browser, device: { deviceId: 'web-3fa9c1', name: 'Chrome · macOS', publicKey: new Uint8Array(65).fill(4) } };
+
+  it('offers "Also trust it", ticked, only to a window that can sign it and only for a card with a device', async () => {
+    const { PairCardView } = await import('./PairRequest');
+    const { initialPairCard } = await import('./pairChoice');
+    const view = (props: object) => renderToStaticMarkup(<PairCardView request={withKey} state={initialPairCard} now={0} onApprove={() => {}} onBack={() => {}} onSend={() => {}} onReplace={() => {}} {...props} />);
+    const on = view({ print: '0123-4567-89ab-cdef-0123-4567', trust: { on: true, set: () => {} } });
+    expect(on).toContain('Also trust it on my machines');
+    expect(on).toContain('checked=""');
+    expect(on).toContain('0123-4567-89ab-cdef-0123-4567');
+    expect(on).toContain('Compare the number and the fingerprint');
+    const plain = view({});
+    expect(plain).not.toContain('Also trust it on my machines');
+    expect(plain).toContain('Compare with the number on that browser');
+    expect(view({ state: { ...initialPairCard, failed: true, trustFailed: true } })).toContain('could not be trusted');
+  });
+
+  it('shows the same fingerprint on the browser that waits, beside its number', () => {
+    const html = renderToStaticMarkup(<SignInWaiting approval={{ number: '731004', fingerprint: '0123-4567-89ab-cdef-0123-4567', state: 'waiting' }} onAskAgain={() => {}} onUseCode={() => {}} />);
+    expect(html).toContain('731-004');
+    expect(html).toContain('0123-4567-89ab-cdef-0123-4567');
+    expect(renderToStaticMarkup(<SignInWaiting approval={{ number: '731004', state: 'waiting' }} onAskAgain={() => {}} onUseCode={() => {}} />)).not.toContain('signin-wait__print');
+  });
+});
+
 describe('signing in by approval (ADR-0065 decision 6)', () => {
   beforeEach(() => setLanguage('en'));
 

@@ -183,6 +183,16 @@ describe('signing in by approval', () => {
     expect(JSON.parse(String(calls[0]?.[1]?.body))).toEqual({ name: 'Chrome on Mac' });
   });
 
+  it('sends this browser\'s device key with its proof, as proto3 JSON, when it has one (A5.2)', async () => {
+    const calls: [string, RequestInit | undefined][] = [];
+    const key = new Uint8Array(65).fill(255); key[0] = 4;
+    const device = { deviceId: 'web-3fa9c1', name: 'Chrome · macOS', publicKey: key, signedAtMs: 1_797_332_000_000, signature: new Uint8Array(64).fill(1) };
+    await askToSignIn('Chrome on Mac', (async (u: string, i?: RequestInit) => { calls.push([u, i]); return json(created); }) as unknown as typeof fetch, device);
+    const sent = JSON.parse(String(calls[0]?.[1]?.body)) as { name: string; device: Record<string, string> };
+    expect(sent.name).toBe('Chrome on Mac');
+    expect(sent.device).toEqual({ deviceId: 'web-3fa9c1', name: 'Chrome · macOS', publicKey: btoa(String.fromCharCode(...key)), signedAtMs: '1797332000000', signature: btoa(String.fromCharCode(...new Uint8Array(64).fill(1))) });
+  });
+
   it('says too many for a 429 and failed for anything it cannot read', async () => {
     const f = (r: Response) => (async () => r) as unknown as typeof fetch;
     expect(await askToSignIn('x', f(new Response('', { status: 429 })))).toEqual({ ok: false, reason: 'too-many' });

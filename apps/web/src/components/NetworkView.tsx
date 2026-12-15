@@ -195,7 +195,7 @@ export function NetworkView({ machines: all, agents, hubName, onForget, focus, n
       </section>}
 
       {/* A request to join, in full: who asks (name, system and address on rows of their own), the number, then its two presses. */}
-      {pairing?.cards.map((c) => <PairRequest key={c.id} inline wide now={clock} request={c} offline={pairing.offline} onAnswer={(a, r) => pairing.onAnswer(c, a, r)} />)}
+      {pairing?.cards.map((c) => <PairRequest key={c.id} inline wide now={clock} request={c} offline={pairing.offline} trust={pairing.canTrust} onAnswer={(a, r, tr) => pairing.onAnswer(c, a, r, tr)} />)}
 
       <section aria-label={t('network-hub')} className="kit-card hub-strip">
         <span aria-hidden className="hub-strip__mark">A</span>
