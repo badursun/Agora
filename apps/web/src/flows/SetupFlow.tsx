@@ -136,7 +136,7 @@ function partHolders(binding: FlowBinding | undefined, team: FlowTeam | undefine
   return [{ who: t('flow-part-who', { agent: visible(binding.agent.name), machine: visible(agent?.machine ?? '') }), running: !!agent?.running }];
 }
 
-/** Machines hosting the running agent(s) of a bound part, matched by node id or display name. */
+/** Machines hosting a bound part's running agents. Match by node id; use the display name only when no id is available. */
 function boundRunningMachines(
   binding: FlowBinding | undefined,
   team: FlowTeam | undefined,
@@ -154,7 +154,7 @@ function boundRunningMachines(
   const seen = new Set<string>();
   const out: { id: string; name: string; choice: MachineFlowChoice }[] = [];
   for (const ref of refs) {
-    const m = machines.find((x) => (ref.node && x.id === ref.node) || x.name === ref.machine);
+    const m = machines.find((x) => ref.node === undefined ? x.name === ref.machine : x.id === ref.node);
     if (m && !seen.has(m.id)) { seen.add(m.id); out.push(m); }
   }
   return out;

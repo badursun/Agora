@@ -1,0 +1,1 @@
+- Flow setup and signing confirmation now show the right policy warning when two machines have the same name (ADR-0169).
