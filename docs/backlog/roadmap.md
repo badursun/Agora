@@ -79,9 +79,10 @@ Where things stand (2026-12-15): v0.3.75 is tagged at `20877b59c` (0.3.71 `847b4
 
 Plan for 0.3.76 (2026-12-15): five lanes, one owner each, and a release when lanes A to D are on `main` and the by-hand CI is green. A lane
 pushes its own finished steps; the leader reviews every risky one first (auth, approvals, mesh, networking, hot paths, schema).
-- A. Reach from anywhere (ADR-0067 Amendment A, agent-249): t-6759 the owner-only `GET /api/reach` and its read-only place, then t-6762 the
-  QR code, then t-6757 a new browser asks in (auth: reviewed before the push). t-6758 and t-6760 are schema steps and wait for the
-  maintainer's OK per step. The web bundle is at 99.2% of its budget, so each web push reports the bytes left.
+- A. Reach from anywhere (ADR-0067 Amendment A, agent-249): done on `main`: t-6759 the owner-only `GET /api/reach` and its read-only place
+  (64bfdaf3e), t-6762 the QR code (ffac1ec2b), t-6757 a new browser asks in and the owner approves (hub 01db8f3f5, screen b76ad0ca8; auth,
+  reviewed before the push). Left: t-6758 and t-6760 are schema steps and wait for the maintainer's OK per step (M7.14). The web bundle
+  is at 98.4% of its budget after the diet of t-7222; each web push reports the bytes left.
 - B. Proof replay of the node pile (agent-248): t-7214, t-7215 (approvals, cert_renew, lease_renewal, holder), each with a red test on `main`
   or dropped with a mutation proof; later, evidence-audit rounds on the crates with the least coverage.
 - C. Hub (agent-246): t-6961 14a by proof; then t-6820 cold start, coalescing the chatty event kinds first (decided below).
@@ -609,7 +610,9 @@ Items already in M2 and M3 are not repeated here.
 - [x] **M7.4 Where am I signed in** (ADR-0067 rung 5): the session list with revoke; the rung-4 banner (2026-12-01, `scripts/e2e-sessions.mjs`)
 - [x] **M7.5 Pairing leftovers** (ADR-0065): the owner's devices trusted in the same step, the push notice, discovery over IPv6
   (**schema**): all three built 2026-12-02, Windows' IPv6 socket and index included (9586a7ba6). Approve on the hub remains the pairing
-  flow (t-6774, 2026-12-13).
+  flow (t-6774, 2026-12-13). A browser's sign-in by the owner's approval (ADR-0065 decision 6 = ADR-0067 Amendment A5.1,
+  `docs/specs/pairing.md` section 16) is built too, 2026-12-15: the hub's path (01db8f3f5) and the sign-in screen with "Ask the owner to
+  approve this browser" (b76ad0ca8). Left: trusting the new device in the same press (A5.2, t-6758, **schema**).
 - [x] **M7.6 Prices and the panel** (ADR-0021, ADR-0056): periodic price-catalog fetch (off until `agora hub prices auto on`), owner
   overrides (`agora hub prices set|unset|show`), manifest `model_map`, `agora panel` and `agora web` opening the browser, an exclusive
   bind of the panel port. Plain `agora` opens the panel on a node-only machine when the browser is its chosen interface (done
@@ -650,3 +653,9 @@ Items already in M2 and M3 are not repeated here.
   each kind says whether it updates itself and whether it can check (6d5fcf743, f65472903, t-6441). Left: each agent's installed version
   and its last update in the list (t-6651); the run on macOS and Windows, recorded (t-6789).
 
+- [ ] **M7.14 Reach Agora from anywhere, from the window** (ADR-0067 Amendment A, Accepted 2026-12-10 with schema; plan:
+  `docs/reviews/2026-12-10-reach-from-anywhere-plan.md`, parent t-6754). Built: A1 one name list (c4d0ff557), A6 the window says why instead
+  of failing at a way in (10300b2d1), A2 the owner's read-only reach place, `GET /api/reach` (64bfdaf3e, bdfdaa62a), A5.4 the QR code of
+  the address (ffac1ec2b), A5.1 a new browser asks in and the owner approves with one press (01db8f3f5, b76ad0ca8). Left: A5.2 allow and
+  trust in one press (t-6758, **schema**), A3 Tailscale on and off from the window (t-6760, **schema**, a real tailnet on the Mac for the live
+  check), A4 the Cloudflare form (t-6679, **human**). The two schema steps wait for the maintainer's OK per step (t-7230).
