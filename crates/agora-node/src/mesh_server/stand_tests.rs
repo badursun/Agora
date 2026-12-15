@@ -447,6 +447,10 @@ fn a_block_the_commit_no_longer_finds_leaves_the_stand_parked() {
     assert_eq!(out["stood"], "deadline");
 }
 
+fn quiet_ms() -> u64 {
+    u64::try_from(crate::mesh_notice::QUIET.as_millis()).unwrap()
+}
+
 #[test]
 fn no_stand_begins_within_the_quiet_time_after_a_persons_key_and_one_begins_after_it() {
     let r = scripted(|n, _, _| {
@@ -457,8 +461,9 @@ fn no_stand_begins_within_the_quiet_time_after_a_persons_key_and_one_begins_afte
         })
     });
     let (sig, clock) = (Sig::new(), TestClock::new());
-    // A key 119 s ago.
-    sig.typed_at.store(BASE_MS - 119_000, Ordering::Release);
+    // A key just inside the quiet time.
+    sig.typed_at
+        .store(BASE_MS - quiet_ms() + 1_000, Ordering::Release);
     let (out, took) = stand(&r, &ask(1800, true), &sig.signals(), &mut || false, &clock);
     assert_eq!(out, json!({"accepted": true, "stood": "person"}));
     assert_eq!(took, Duration::ZERO);
@@ -474,8 +479,8 @@ fn no_stand_begins_within_the_quiet_time_after_a_persons_key_and_one_begins_afte
         &clock,
     );
     assert_eq!(out["reason"], "token");
-    // 120 s after the key, a stand parks.
-    sig.typed_at.store(BASE_MS - 120_000, Ordering::Release);
+    // The quiet time after the key, a stand parks.
+    sig.typed_at.store(BASE_MS - quiet_ms(), Ordering::Release);
     let r = scripted(|n, _, _| {
         Ok(if n < 2 {
             StandLook::Park(RUN, 4)

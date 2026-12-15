@@ -2762,7 +2762,10 @@ mod tests {
             (w[0].status, w[0].detail.as_str()),
             (Status::Warn, "agent-7")
         );
-        assert_eq!(w[0].args, [("limit", "20".to_string())]);
+        assert_eq!(
+            w[0].args,
+            [("limit", crate::mesh_notice::STANDBY_BUDGET.to_string())]
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -2894,7 +2897,12 @@ mod tests {
     #[test]
     fn the_wake_of_terminal_agents_is_shown_while_standby_is_allowed() {
         for (name, policy, id) in [
-            ("wake-default", "", "mesh-wake-terminal-leader"),
+            ("wake-default", "", "mesh-wake-terminal-any"),
+            (
+                "wake-leader",
+                "mesh.wake_terminal = leader\n",
+                "mesh-wake-terminal-leader",
+            ),
             (
                 "wake-any",
                 "mesh.wake_terminal = any\n",
@@ -2926,7 +2934,12 @@ mod tests {
     #[test]
     fn the_resume_for_mail_is_shown_with_the_last_resume_and_the_held_agents() {
         for (name, policy, id) in [
-            ("resume-default", "", "mesh-wake-resume-leader"),
+            ("resume-default", "", "mesh-wake-resume-any"),
+            (
+                "resume-leader",
+                "mesh.wake_resume = leader\n",
+                "mesh-wake-resume-leader",
+            ),
             (
                 "resume-any",
                 "mesh.wake_resume = any\n",

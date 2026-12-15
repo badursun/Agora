@@ -569,8 +569,9 @@ pub struct Unread {
     pub oldest_at_ms: u64,
     /// ADR-0147 Amendment B: the newest unread items, at most [`agora_protocol::MAX_UNREAD_KEYS`], newest first; the node keys them.
     pub items: Vec<UnreadItem>,
-    /// ADR-0167: of these, the ones addressed to the agent itself (not to a `#channel`, nor a hub's copy of a channel post, t-6382): how many, the newest one's number and when
-    /// the oldest was posted (0 when there are none). A standby wake counts only these.
+    /// ADR-0167: of these, the ones that wake the agent: how many, the newest one's number and when the oldest was posted (0 when there
+    /// are none). A standby wake and the hooks count only these. Fork (2026-12-15, the owner's rule: a message to one agent or to all of
+    /// them falls on each at once): every unread item counts, a `#channel` post and a hub's copy of one too, not only direct mail.
     pub direct: usize,
     pub direct_newest: u64,
     pub direct_oldest_at_ms: u64,
@@ -2931,7 +2932,8 @@ impl Mesh {
             return None;
         }
         items.sort_unstable_by_key(|(n, _)| *n);
-        let direct: Vec<&(u64, &Message)> = items.iter().filter(|(_, m)| is_direct(m)).collect();
+        // Fork (2026-12-15): every unread item wakes, a channel post too (see `Unread::direct`).
+        let direct: Vec<&(u64, &Message)> = items.iter().collect();
         Some(Unread {
             direct: direct.len(),
             direct_newest: direct.last().map_or(0, |(n, _)| *n),
@@ -7518,7 +7520,8 @@ mod tests {
         m.deliver_person_post("person:x", "Deniz", &id("a"), "[#team] all", POST, 11)
             .unwrap();
         let u = m.unread(&id("a")).unwrap();
-        assert_eq!((u.count, u.direct), (2, 0));
+        // Fork (2026-12-15): a channel copy wakes too, though it is still not direct mail from its sender.
+        assert_eq!((u.count, u.direct), (2, 2));
         let carried = |p: &Provenance| p.from.as_str() == "n2/lead";
         assert_eq!(m.unread_direct_from(&id("a"), carried), (0, 0, 0));
         // A direct post from the same sender (no post id) still is.
@@ -7534,7 +7537,7 @@ mod tests {
         )
         .unwrap();
         let u = m.unread(&id("a")).unwrap();
-        assert_eq!((u.count, u.direct, u.direct_newest), (3, 1, u.newest));
+        assert_eq!((u.count, u.direct, u.direct_newest), (3, 3, u.newest));
         assert_eq!(m.unread_direct_from(&id("a"), carried).0, 1);
     }
 
@@ -7555,19 +7558,16 @@ mod tests {
         let u = m.unread(&id("a")).unwrap();
         assert_eq!(u.count, 3);
         assert_eq!(u.oldest_at_ms, 10);
-        // ADR-0167: the direct view leaves the #p post out.
+        // Fork (2026-12-15): the #p post wakes too.
         assert_eq!(
             (u.direct, u.direct_oldest_at_ms),
-            (2, 10),
+            (3, 10),
             "two messages to a, one post to #p"
         );
         assert_eq!(u.direct_newest, u.newest);
         let only_post = m.unread(&id("b")).unwrap();
-        assert_eq!((only_post.count, only_post.direct), (1, 0));
-        assert_eq!(
-            (only_post.direct_newest, only_post.direct_oldest_at_ms),
-            (0, 0)
-        );
+        assert_eq!((only_post.count, only_post.direct), (1, 1));
+        assert_eq!(only_post.direct_newest, only_post.newest);
         // The sender's own #p post is not unread for it.
         assert_eq!(m.unread(&id("c")), None);
         assert_eq!(m.unread(&id("b")).map(|u| u.count), Some(1), "c's post");

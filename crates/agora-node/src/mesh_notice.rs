@@ -18,20 +18,22 @@ use agora_mesh::broker::Unread;
 use crate::spawn::StartupRefusal;
 use crate::supervisor::{ScreenCheck, Supervisor};
 
-/// How long the oldest unread message waits before the first notice, so a quick exchange is not interrupted.
-pub const GRACE: Duration = Duration::from_secs(20);
+/// How long the oldest unread message waits before the first notice, so items sent together are one notice. Fork (2026-12-15): a
+/// message wakes its agent at once, so this is a few seconds, not ADR-0147's 20.
+pub const GRACE: Duration = Duration::from_secs(3);
 /// How long after a notice another one goes to the same run when no message arrived since.
 pub const REPEAT: Duration = Duration::from_secs(5 * 60);
 /// The shortest time between two tries for one run, whatever their outcome (a terminal agent's screen that was not ready is tried
-/// again at a later idle moment, never more than once a minute).
-pub const RETRY: Duration = Duration::from_secs(60);
+/// again at a later idle moment). Fork (2026-12-15): 15 s, so a box that was not ready is tried again soon.
+pub const RETRY: Duration = Duration::from_secs(15);
 /// ADR-0167: the most standby wakes one run gets in [`STANDBY_WINDOW`] (two enrolled agents answering each other would otherwise
 /// wake each other once a minute forever, with no person in the loop).
-pub const STANDBY_BUDGET: usize = 20;
+pub const STANDBY_BUDGET: usize = 60;
 pub const STANDBY_WINDOW: Duration = Duration::from_secs(60 * 60);
 /// ADR-0167 Amendment A: a terminal agent is woken only when no input reached its terminal for this long (the node's own typing
-/// included), so a person who just typed or just pressed Enter there is never interrupted.
-pub const QUIET: Duration = Duration::from_secs(120);
+/// included), so a person who just typed or just pressed Enter there is never interrupted. Fork (2026-12-15): 20 s (a person's
+/// unsent text keeps the box from being empty, which the empty-box rule already guards).
+pub const QUIET: Duration = Duration::from_secs(20);
 /// The audit file in the node's data folder, and the size past which it is moved aside (`.1`, replacing an older one).
 pub const AUDIT_FILE: &str = "mesh-notices.log";
 /// t-6413: the plan windows' numbers last sent, in the node's data folder, so a node's restart keeps the resume for mail's plan gate
@@ -98,7 +100,7 @@ impl TellIdle {
 
 /// ADR-0167 Amendment A: node policy `mesh.wake_terminal`, the owner's consent to wake this machine's terminal agents without a
 /// per-run enrollment: `off`, `leader` (items addressed to the agent by its project's bound leader) or `any` (any item addressed to
-/// it). Read as `off` until the node sets it; the policy file's default is `leader`.
+/// it). Read as `off` until the node sets it; the policy file's default is `any` (fork, 2026-12-15).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum WakeTerminal {
     #[default]
@@ -2171,7 +2173,7 @@ mod tests {
         // A message posted just now (by its own time) is inside the grace though the node saw unread for longer.
         assert!(n
             .tick(
-                &[seen(AgentState::Idle, unread(2, 8, 15_000))],
+                &[seen(AgentState::Idle, unread(2, 8, 19_000))],
                 later,
                 21_000
             )
@@ -2223,11 +2225,11 @@ mod tests {
         assert!(
             n.tick(
                 &[seen(AgentState::Idle, first.clone())],
-                t0 + 50 * SEC,
-                50_000
+                t0 + 30 * SEC,
+                30_000
             )
             .is_empty(),
-            "a minute between tries"
+            "RETRY between tries"
         );
         let got = n.tick(&[seen(AgentState::Idle, first)], t0 + 80 * SEC, 80_000);
         assert_eq!(got.len(), 1, "tried again");
@@ -2386,10 +2388,10 @@ mod tests {
         };
         n.tick(&look(t0), t0, 0);
         // Past the grace but inside the quiet time: nothing.
-        assert!(n.tick(&look(t0), t0 + 30 * SEC, 30_000).is_empty());
+        assert!(n.tick(&look(t0), t0 + 10 * SEC, 10_000).is_empty());
         let at = |s: u64| t0 + Duration::from_secs(s);
-        // Past the quiet time from the first look: agent-2 is woken; agent-1 typed again at 100 s, so it waits.
-        let woke = n.tick(&look(at(100)), at(121), 121_000);
+        // Past the quiet time from the first look: agent-2 is woken; agent-1 typed again at 110 s, so it waits.
+        let woke = n.tick(&look(at(110)), at(121), 121_000);
         assert_eq!(woke.len(), 1, "{woke:?}");
         assert_eq!(
             (

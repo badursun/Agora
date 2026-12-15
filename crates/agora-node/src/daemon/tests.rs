@@ -1505,12 +1505,12 @@ mod announce_tests {
         assert!(!reg("mesh.standby = off\n").mesh_standby);
         let standby_typo = reg("mesh.standby = onn\n");
         assert!(!standby_typo.mesh_standby && !standby_typo.problems.is_empty());
-        // ADR-0167 Amendment A: `mesh.wake_terminal` is `leader` unless it says off or any; a word it does not know turns it off and
+        // ADR-0167 Amendment A: `mesh.wake_terminal` is `any` (fork, 2026-12-15) unless it says off or leader; a word it does not know turns it off and
         // is a problem.
         use crate::mesh_notice::WakeTerminal;
         assert_eq!(
             read_policy(&dir.join("absent")).wake_terminal,
-            WakeTerminal::Leader
+            WakeTerminal::Any
         );
         assert_eq!(
             reg("mesh.wake_terminal = off\n").wake_terminal,
@@ -1525,7 +1525,7 @@ mod announce_tests {
         // t-6322 (ADR-0167 Amendment B): `mesh.wake_resume`, the same words and the same rule, apart from `mesh.wake_terminal`.
         assert_eq!(
             read_policy(&dir.join("absent")).wake_resume,
-            WakeTerminal::Leader
+            WakeTerminal::Any
         );
         let resume_any = reg("mesh.wake_resume = any\nmesh.wake_terminal = off\n");
         assert_eq!(
