@@ -1431,4 +1431,102 @@ returned = "take"
             "text"
         );
     }
+
+    // Use fixed format limits so changing the implementation's constants cannot move the expectations.
+    // An odd byte length ends in ASCII, keeping the whole string valid UTF-8.
+    fn word(bytes: usize) -> String {
+        "ü".repeat(bytes / 2) + if bytes % 2 == 1 { "x" } else { "" }
+    }
+
+    fn accepts_through(key: &str, limit: usize, make: impl Fn(usize) -> String) {
+        for n in [limit - 1, limit, limit + 1] {
+            let result = parse(make(n).as_bytes());
+            if n <= limit {
+                assert!(result.is_ok(), "{key} at {n}: {:?}", result.err());
+            } else {
+                let error = result.expect_err("one over the limit");
+                assert_eq!(
+                    (error.code, error.key.as_str()),
+                    (Code::Invalid, key),
+                    "{key} at {n}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_document_fits_exactly_64_kib_and_64_steps() {
+        let header = "format=1\nname='f'\n";
+        let base = format!("{header}[[steps]]\nid='t'\nkind='take'\nnext='t'\n#");
+        for n in [65_535, 65_536, 65_537] {
+            let doc = base.clone() + &"x".repeat(n - base.len());
+            assert_eq!(
+                parse(doc.as_bytes()).err().map(|e| e.code),
+                (n > 65_536).then_some(Code::TooLarge),
+                "{n}"
+            );
+        }
+        accepts_through("steps", 64, |n| {
+            let mut s = header.to_owned();
+            for i in 0..n {
+                s += &format!(
+                    "[[steps]]\nid='s{i}'\nkind='take'\nnext='s{}'\n",
+                    (i + 1) % n
+                );
+            }
+            s
+        });
+    }
+
+    #[test]
+    fn label_message_and_note_limits_count_bytes() {
+        accepts_through("label", 32, |n| {
+            around(&format!("kind='take'\nlabel='{}'\nnext='end'", word(n)))
+        });
+        accepts_through("text", 1024, |n| {
+            around(&format!(
+                "kind='message'\nto='person'\ntext='{}'\nnext='end'",
+                word(n)
+            ))
+        });
+        accepts_through("next", 1024, |n| {
+            around(&format!(
+                "kind='take'\nnext={{to='end',note='{}'}}",
+                word(n)
+            ))
+        });
+    }
+
+    #[test]
+    fn checks_accept_the_last_argument_and_variable_and_the_last_byte_of_each_field() {
+        let check = |fields: String| {
+            around(&format!("kind='check'\n{fields}\nnext='b'\n[[steps]]\nid='b'\nkind='branch'\nif_true='end'\nif_false='end'"))
+        };
+        accepts_through("argv", 64, |n| {
+            check(format!("argv=[{}]", vec!["'x'"; n].join(",")))
+        });
+        accepts_through("argv", 4096, |n| check(format!("argv=['x','{}']", word(n))));
+        accepts_through("dir", 4096, |n| {
+            check(format!("argv=['x']\ndir='{}'", word(n)))
+        });
+        accepts_through("env", 32, |n| {
+            let entries = (0..n)
+                .map(|i| format!("N{i}='x'"))
+                .collect::<Vec<_>>()
+                .join(",");
+            check(format!("argv=['x']\nenv={{{entries}}}"))
+        });
+        accepts_through("env", 128, |n| {
+            check(format!("argv=['x']\nenv={{{}='x'}}", "X".repeat(n)))
+        });
+        accepts_through("env", 4096, |n| {
+            check(format!("argv=['x']\nenv={{A='{}'}}", word(n)))
+        });
+        accepts_through("metric", 256, |n| {
+            check(format!(
+                "argv=['x']\nmetric={{after='{}',at_most=1}}",
+                word(n)
+            ))
+        });
+    }
 }

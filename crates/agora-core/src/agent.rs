@@ -490,4 +490,23 @@ mod tests {
     fn levels_are_ordered() {
         assert!(IntegrationLevel::L2Acp > IntegrationLevel::L1Manifest);
     }
+
+    #[test]
+    fn same_observation_does_not_change_state() {
+        let mut a = agent();
+        assert!(a.observe_at(AgentState::Working, StateSource::Hook, 1));
+        assert!(!a.observe_at(AgentState::Working, StateSource::Hook, 2));
+        assert!(!a.observe_at(AgentState::Working, StateSource::Screen, 3));
+        assert!(!a.observe_at(AgentState::Working, StateSource::Screen, 1_000_000));
+        assert_eq!(a.state_source(), StateSource::Hook);
+    }
+
+    #[test]
+    fn input_does_not_cancel_idle_hook() {
+        let mut a = agent();
+        assert!(a.observe_at(AgentState::Idle, StateSource::Hook, 1));
+        a.input_written();
+        assert!(!a.observe_at(AgentState::Working, StateSource::Screen, 2));
+        assert_eq!(a.state(), AgentState::Idle);
+    }
 }

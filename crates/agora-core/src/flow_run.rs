@@ -1553,4 +1553,93 @@ next = "take"
         assert_eq!(ended, Action::End(EndWhy::TaskGone));
         assert_eq!(run.phase, Phase::Ended(EndWhy::TaskGone));
     }
+
+    #[test]
+    fn a_step_pointing_to_itself_uses_one_loop_per_return() {
+        let flow = parse(
+            br#"format = 1
+name = "self-loop"
+[[steps]]
+id = "take"
+kind = "take"
+next = "say"
+[[steps]]
+id = "say"
+kind = "message"
+to = "person"
+text = "ok"
+next = { to = "say", max = 2 }
+"#,
+        )
+        .unwrap();
+        let r = runner(&flow);
+        let mut u = FlowUse::default();
+        let mut run = r.start(&mut u);
+        // The first visit is free, followed by two returns to the same step.
+        for _ in 0..3 {
+            assert!(matches!(
+                r.advance(&mut run, task(TaskFact::Open), &mut u, NOW),
+                Action::Message { .. }
+            ));
+            r.complete(&mut run, Done::Messaged, &mut u, NOW);
+        }
+        assert_eq!(run.loop_count, 2);
+        assert_eq!(
+            r.advance(&mut run, task(TaskFact::Open), &mut u, NOW),
+            Action::BlockAndTell
+        );
+    }
+
+    #[test]
+    fn review_claim_keeps_the_original_task_revision() {
+        let f = template();
+        let r = runner(&f);
+        let mut u = FlowUse::default();
+        let mut run = r.start(&mut u);
+        run.phase = Phase::Given { claim_revision: 1 };
+        run.given_to = Holder::Task;
+        run.record_claim_revision(7);
+        assert_eq!(run.task_claim_revision, Some(7));
+        run.given_to = Holder::Review;
+        run.record_claim_revision(8);
+        assert_eq!(run.task_claim_revision, Some(7));
+        assert_eq!(run.phase, Phase::Given { claim_revision: 8 });
+    }
+
+    #[test]
+    fn a_check_still_counts_against_the_budget_when_the_clock_moves_back() {
+        let flow = template();
+        let r = Runner {
+            budget: Budget::resolve(1, 0, 1).unwrap(),
+            ..runner(&flow)
+        };
+        let mut used = FlowUse::default();
+        let mut run = at_the_check(&r, &mut used);
+        assert!(r.check_result(&mut run, ID, false, None, &mut used));
+        r.complete(
+            &mut run,
+            Done::Given {
+                claim_revision: 2,
+                to: Holder::Task,
+            },
+            &mut used,
+            NOW,
+        );
+        assert_eq!(
+            r.advance(&mut run, task(TaskFact::Reported), &mut used, NOW - 1),
+            Action::Paused(Pause::ChecksSpent)
+        );
+    }
+
+    #[test]
+    fn hourly_usage_counts_future_checks_but_not_one_exactly_an_hour_old() {
+        let now = HOUR_MS + 11;
+        for (at, count) in [(10, 0), (11, 0), (12, 1), (now, 1), (now + 1, 1)] {
+            let used = FlowUse {
+                checks: vec![at],
+                ..FlowUse::default()
+            };
+            assert_eq!(used.checks_this_hour(now), count, "at {at}");
+        }
+    }
 }

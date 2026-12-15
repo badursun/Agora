@@ -604,4 +604,68 @@ mod tests {
             assert_eq!(parse_threshold(bad), None, "{bad}");
         }
     }
+
+    #[test]
+    fn an_ahead_count_change_alone_makes_an_event_due() {
+        let mut c = FolderClocks::new();
+        c.look(42, ["a"], none, 1);
+        let first = c.due(42 + T, T).expect("event due");
+        assert_eq!(first.oldest_held_ms, 42);
+        assert_eq!(first.ahead_since_ms, 42);
+        c.look(42 + T + EVENT_EVERY_MS, ["a"], none, 2);
+        assert_eq!(
+            c.due(42 + T + EVENT_EVERY_MS, T)
+                .expect("event due")
+                .ahead_commits,
+            2
+        );
+    }
+
+    #[test]
+    fn cleanup_keeps_a_folder_shared_at_the_last_millisecond() {
+        let mut s = SharedFolders::new();
+        assert!(s.note(10, "x", 2));
+        s.forget_old(10 + SHARED_FOR_MS);
+        assert!(s.note(10 + SHARED_FOR_MS, "x", 1));
+        s.forget_old(11 + SHARED_FOR_MS);
+        assert!(s.last_two.is_empty());
+    }
+
+    #[test]
+    fn a_new_path_starts_fresh_when_the_set_shrinks_to_exactly_the_cap() {
+        let mut c = FolderClocks::new();
+        let mut paths: Vec<_> = (0..MAX_PATHS + 1).map(|i| format!("old{i:05}")).collect();
+        c.look(42, paths.iter().map(String::as_str), none, 0);
+        assert_eq!(c.held(T + 41, T).held_paths, 0);
+        assert_eq!(c.held(T + 42, T).held_paths as usize, MAX_PATHS + 1);
+        paths.truncate(MAX_PATHS - 1);
+        paths.push("fresh".into());
+        c.look(T + 42, paths.iter().map(String::as_str), none, 0);
+        assert_eq!(c.held(T + 42, T).held_paths as usize, MAX_PATHS - 1);
+    }
+
+    #[test]
+    fn a_missing_clock_does_not_make_the_next_event_due_early() {
+        for ahead in [0, 1] {
+            let mut c = FolderClocks::new();
+            let paths = if ahead == 0 { vec!["a"] } else { vec![] };
+            c.look(T / 2, paths, none, ahead);
+            assert!(c.due(T + T / 2, T).is_some());
+            assert!(c.due(2 * T, T).is_none());
+            assert!(c.due(2 * T + T / 2, T).is_some());
+        }
+    }
+
+    #[test]
+    fn only_the_first_two_thousand_paths_get_individual_clocks() {
+        let mut c = FolderClocks::new();
+        let paths: Vec<_> = (0..MAX_PATHS + 1).map(|i| format!("p{i}")).collect();
+        c.look(100, paths.iter().map(String::as_str), none, 0);
+        assert_eq!(c.seen.len(), MAX_PATHS);
+        assert_eq!((c.over, c.over_since), (1, 100));
+        c.look(101, paths.iter().map(String::as_str), none, 0);
+        assert_eq!(c.over_since, 100);
+        c.look(102, [], none, 0);
+        assert_eq!((c.over, c.over_since), (0, 0));
+    }
 }

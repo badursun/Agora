@@ -401,4 +401,20 @@ mod tests {
             Receipt::Replay(_)
         ));
     }
+
+    #[test]
+    fn a_checkpoint_at_all_four_limits_keeps_every_field() {
+        let commits: Vec<_> = (0..16).map(|i| format!("{i:040x}")).collect();
+        let paths: Vec<_> = (0..64).map(|i| format!("src/{i}")).collect();
+        let summary = "ü".repeat(1024);
+        let branch = "b".repeat(200);
+        let made = TaskCheckpoint::new(&summary, &commits, &branch, &paths, 7, 0, agent("a"));
+        let Ok(c) = made else {
+            panic!("checkpoint at the limits refused: {made:?}")
+        };
+        assert_eq!(c.commits, commits);
+        assert_eq!(c.paths, paths);
+        assert_eq!(c.summary, summary);
+        assert_eq!(c.branch, branch);
+    }
 }

@@ -191,4 +191,38 @@ mod tests {
         assert_eq!(t.complete(&a), Err(TaskError::NotClaimedByAgent));
         assert_eq!(t.claim(&a), Ok(()));
     }
+
+    #[test]
+    fn only_the_holder_can_complete_submit_or_release_and_a_refusal_changes_nothing() {
+        let holder = AgentId::new("one");
+        let other = AgentId::new("two");
+        let claimed = TaskState::Claimed(holder.clone());
+        let review = TaskState::Review(holder.clone());
+        let done = TaskState::Done(holder.clone());
+        type Transition = fn(&mut Task, &AgentId) -> Result<(), TaskError>;
+        let transitions: [(Transition, &TaskState); 3] = [
+            (Task::complete, &done),
+            (Task::submit_for_review, &review),
+            (Task::release, &TaskState::Open),
+        ];
+        for state in [&TaskState::Open, &claimed, &review, &done] {
+            let start = Task {
+                state: state.clone(),
+                ..Task::new(TaskId::new("t"), "title")
+            };
+            for who in [&holder, &other] {
+                for (operation, expected) in transitions {
+                    let mut task = start.clone();
+                    let result = operation(&mut task, who);
+                    if state == &claimed && who == &holder {
+                        assert_eq!(result, Ok(()));
+                        assert_eq!(task.state(), expected);
+                    } else {
+                        assert_eq!(result, Err(TaskError::NotClaimedByAgent));
+                        assert_eq!(task, start);
+                    }
+                }
+            }
+        }
+    }
 }

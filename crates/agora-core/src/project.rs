@@ -512,4 +512,16 @@ mod tests {
         }
         println!("FIX VERIFIED");
     }
+
+    #[test]
+    fn portable_ids_require_the_full_length_and_all_separators() {
+        let v = "0F8FAD5B-D9CB-469F-A165-70867728950E";
+        assert_eq!(
+            ProjectId::portable(v).map(|p| p.to_string()),
+            Ok(format!("id:{}", v.to_ascii_lowercase()))
+        );
+        for bad in [&v[..35], &v.replace('-', "0"), &format!("{v}0")] {
+            assert!(ProjectId::portable(bad).is_err());
+        }
+    }
 }
