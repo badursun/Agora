@@ -471,6 +471,8 @@ struct Queued {
     gone: bool,
     /// ADR-0104 O2: the node let the adapter go; the reader hands over what it already had without waiting for room.
     unbounded: bool,
+    /// The adapter is being shut down: nobody takes events any more, and the reader drops them instead of waiting for room (F2738).
+    discarding: bool,
     /// The session has not been started yet: the answer to `session/start` comes through this reader after whatever the adapter says
     /// first (a resume's whole replay, ADR-0104 B1), and the supervisor waits for that answer, so nothing waits for room until it is
     /// in ([`EventQueue::started`]); within [`START_BYTES`] (t-575). Bounded by the queue's limits from then on.
@@ -493,6 +495,7 @@ impl EventQueue {
             return false;
         }
         while !q.gone
+            && !q.discarding
             && !q.unbounded
             && !q.starting
             && !q.items.is_empty()
@@ -502,6 +505,9 @@ impl EventQueue {
         }
         if q.gone {
             return false;
+        }
+        if q.discarding {
+            return true;
         }
         q.bytes = q.bytes.saturating_add(size);
         q.items.push_back((event, size));
@@ -549,6 +555,12 @@ impl EventQueue {
                 .map(|(g, _)| g)
                 .unwrap_or_else(|e| e.into_inner().0);
         }
+    }
+
+    /// Nobody takes events any more (the adapter is being shut down): a reader waiting for room goes on, and drops what it reads.
+    fn discard(&self) {
+        self.lock().discarding = true;
+        self.changed.notify_all();
     }
 
     fn unbound(&self) {
@@ -1794,6 +1806,10 @@ impl Adapter {
 
     /// Asks the adapter to shut down, then makes sure it is gone.
     pub fn shutdown(mut self, grace: Duration) {
+        // Nobody takes events from an adapter being shut down: a reader waiting for room in a full queue would never reach the reply
+        // to `shutdown`, and the call would wait out its whole grace (F2738). The reader goes on reading, so the reply still comes, and
+        // what it reads meanwhile is dropped.
+        self.events.discard();
         let _ = self.call("shutdown", Value::Null, grace);
         self.kill_and_reap();
     }
@@ -2474,6 +2490,120 @@ mod tests {
         assert!(matches!(prompted, Err(HostError::Detached)), "{prompted:?}");
         assert!(text.contains("session/prompt"), "{text}");
         assert!(!text.contains("session/cancel"), "{text}");
+    }
+
+    /// The node stops and takes no more events: an adapter whose output is backed up behind a full event queue has its reader stuck
+    /// handing an event over, so the reply to `shutdown` is never read and the call waits out its whole grace, once for every adapter
+    /// one after the other. Shutting down lets go of the queue first (F2738).
+    #[test]
+    fn shutdown_does_not_wait_out_its_grace_behind_a_full_event_queue_f2738() {
+        struct Capture(Arc<Mutex<Vec<u8>>>);
+        impl Write for Capture {
+            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        /// More events than the queue holds; then, once the node's `shutdown` request has been written, one more event and, in a read of
+        /// its own, the answer to the request; then the end.
+        struct FloodThenAnswer {
+            flood: Cursor<Vec<u8>>,
+            written: Arc<Mutex<Vec<u8>>>,
+            phase: u8,
+            id: Value,
+            read_after_event: Arc<AtomicBool>,
+        }
+        impl Read for FloodThenAnswer {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                loop {
+                    let n = self.flood.read(out)?;
+                    if n > 0 {
+                        return Ok(n);
+                    }
+                    let line = match self.phase {
+                        0 => {
+                            let id = {
+                                let w = self.written.lock().unwrap();
+                                w.split(|b| *b == b'\n')
+                                    .filter_map(|l| serde_json::from_slice::<Value>(l).ok())
+                                    .find(|m| m["method"] == "shutdown")
+                                    .map(|m| m["id"].clone())
+                            };
+                            let Some(id) = id else {
+                                std::thread::sleep(Duration::from_millis(2));
+                                continue;
+                            };
+                            self.id = id;
+                            flood(1, 1)
+                        }
+                        1 => {
+                            self.read_after_event.store(true, Ordering::SeqCst);
+                            format!(
+                                "{}\n",
+                                json!({"jsonrpc": "2.0", "id": self.id, "result": null})
+                            )
+                            .into_bytes()
+                        }
+                        _ => return Ok(0),
+                    };
+                    self.phase += 1;
+                    out[..line.len()].copy_from_slice(&line);
+                    return Ok(line.len());
+                }
+            }
+        }
+        struct Ended;
+        impl agora_platform::HeldControl for Ended {
+            fn signal(&self, _: agora_platform::HeldSignal) -> io::Result<()> {
+                Ok(())
+            }
+            fn exit_status(&self) -> io::Result<Option<agora_platform::ExitStatus>> {
+                Ok(Some(agora_platform::ExitStatus {
+                    code: Some(0),
+                    signal: None,
+                }))
+            }
+        }
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let read_after_event = Arc::new(AtomicBool::new(false));
+        let a = Adapter::attach_held(
+            HeldIo {
+                pid: 1,
+                input: Box::new(Capture(Arc::clone(&written))),
+                output: Box::new(FloodThenAnswer {
+                    flood: Cursor::new(flood(EVENT_QUEUE * 3, 16)),
+                    written,
+                    phase: 0,
+                    id: Value::Null,
+                    read_after_event: Arc::clone(&read_after_event),
+                }),
+                control: Arc::new(Ended),
+                stop: Arc::new(AtomicBool::new(false)),
+                dropped: Arc::default(),
+                ready: Arc::default(),
+                exit: Arc::default(),
+            },
+            Vec::new(),
+        )
+        .unwrap();
+        // Nobody takes events: the reader fills the queue and then waits for room.
+        assert!(wait_for(|| a.events.len() == EVENT_QUEUE));
+        let grace = Duration::from_secs(5);
+        let began = std::time::Instant::now();
+        a.shutdown(grace);
+        let took = began.elapsed();
+        assert!(
+            took < grace / 2,
+            "shutdown took {took:?} of a {grace:?} grace"
+        );
+        // The reader went on after the event that came before the answer, so the answer was read: the adapter was given its say.
+        assert!(
+            read_after_event.load(Ordering::SeqCst),
+            "the reader stopped at the first event after the request"
+        );
     }
 
     /// #1119 item 1: a call whose line was being written when the reader of an adapter the node let go ended, and whose write then
