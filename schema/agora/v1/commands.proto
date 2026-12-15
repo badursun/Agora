@@ -310,6 +310,7 @@ message CommandRequest {
     // ADR-0182, agent.prompt_review.v1. Signed owner read or confirmed fresh restart.
     AgentPromptReview agent_prompt_review = 227;
     SpecialistRequest specialist_request = 228; // ADR-0185, team.specialists.v1
+    AgentVersions agent_versions = 229; // ADR-0181, agent.versions.v1. Unscoped owner only.
   }
 }
 
@@ -447,6 +448,7 @@ message CommandOk {
     AgentRestartPlan agent_restart_plan = 106;
     AgentPromptDetails agent_prompt_details = 107;
     SpecialistCatalogue specialist_catalogue = 108;
+    AgentVersionsResult agent_versions = 109; // ADR-0181.
     ProjectGitHubConnected project_github_connected = 105; // ADR-0172: the read-only binding the connect wrote.
   }
 }
@@ -1349,6 +1351,49 @@ message AgentListResult {
 
 // ADR-0030: which agents this node can start.
 message AgentKinds {}
+
+// ADR-0181: the selected installed program and its update evidence, for the machine's page.
+// Asks only the node named by CommandRequest.target_node.
+message AgentVersions {}
+
+message AgentVersionsResult {
+  repeated AgentVersionInfo versions = 1;
+  bool refreshing = 2; // The node is preparing a fresh snapshot; retry later.
+}
+
+enum AgentVersionSource {
+  AGENT_VERSION_SOURCE_UNSPECIFIED = 0;
+  AGENT_VERSION_SOURCE_MANAGED = 1;
+  AGENT_VERSION_SOURCE_PERSONAL = 2;
+}
+
+message AgentVersionInfo {
+  string kind = 1;
+  AgentVersionSource source = 2;
+  string detected_version = 3; // Empty if unknown.
+  bool check_supported = 4;
+  AgentVersionCheck last_check = 5; // Only evidence for the selected program.
+  AgentVersionUpdate last_update = 6; // Last successful update of the selected program.
+}
+
+enum AgentVersionCheckOutcome {
+  AGENT_VERSION_CHECK_OUTCOME_UNSPECIFIED = 0;
+  AGENT_VERSION_CHECK_OUTCOME_CURRENT = 1;
+  AGENT_VERSION_CHECK_OUTCOME_AVAILABLE = 2;
+  AGENT_VERSION_CHECK_OUTCOME_FAILED = 3;
+}
+
+message AgentVersionCheck {
+  uint64 at_ms = 1;
+  AgentVersionCheckOutcome outcome = 2; // Unknown if the check could not establish either version.
+  string offered_version = 3; // Only set for a verified available update.
+}
+
+message AgentVersionUpdate {
+  uint64 at_ms = 1;
+  string from_version = 2;
+  string to_version = 3;
+}
 
 message AgentKind {
   // What AgentStart.kind takes.

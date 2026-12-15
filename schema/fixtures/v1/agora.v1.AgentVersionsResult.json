@@ -1,0 +1,21 @@
+{
+  "versions": [
+    {
+      "kind": "x",
+      "source": "AGENT_VERSION_SOURCE_MANAGED",
+      "detectedVersion": "x",
+      "checkSupported": true,
+      "lastCheck": {
+        "atMs": "1",
+        "outcome": "AGENT_VERSION_CHECK_OUTCOME_CURRENT",
+        "offeredVersion": "x"
+      },
+      "lastUpdate": {
+        "atMs": "1",
+        "fromVersion": "x",
+        "toVersion": "x"
+      }
+    }
+  ],
+  "refreshing": true
+}

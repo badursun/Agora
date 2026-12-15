@@ -1054,6 +1054,9 @@ impl Router {
                 command_request::Command::AgentSelfUpdatePlan(_)
                 | command_request::Command::AgentSelfUpdate(_),
             ) => Some(agora_protocol::handshake::AGENT_SELF_UPDATE_V1),
+            Some(command_request::Command::AgentVersions(_)) => {
+                Some(agora_protocol::handshake::AGENT_VERSIONS_V1)
+            }
             // ADR-0170: a start grant goes only to a node that keeps and checks one.
             Some(
                 command_request::Command::StartGrantSet(_)
@@ -2103,6 +2106,33 @@ mod tests {
             assert!(r.send("new", request).is_ok());
             assert!(matches!(new_rx.try_recv(), Ok(ToNode::Command { .. })));
         }
+    }
+
+    #[test]
+    fn agent_versions_go_only_to_a_node_that_offers_the_query() {
+        let r = Router::new();
+        let (_old, mut old_rx) = r.register_with_capabilities(
+            "old",
+            vec![agora_protocol::handshake::AGENT_SELF_UPDATE_V1.into()],
+        );
+        let (_new, mut new_rx) = r.register_with_capabilities(
+            "new",
+            vec![agora_protocol::handshake::AGENT_VERSIONS_V1.into()],
+        );
+        let versions = |node| {
+            let mut request = req(node);
+            request.command = Some(command_request::Command::AgentVersions(
+                v1::AgentVersions {},
+            ));
+            request
+        };
+        assert_eq!(
+            r.send("old", versions("old")).err().unwrap().code,
+            ErrorCode::ProtocolCapabilityMissing
+        );
+        assert!(old_rx.try_recv().is_err());
+        assert!(r.send("new", versions("new")).is_ok());
+        assert!(matches!(new_rx.try_recv(), Ok(ToNode::Command { .. })));
     }
 
     /// ADR-0170: a start grant, its end and the stop of what it started go only to a node that offers `agent.start_grant.v1`.

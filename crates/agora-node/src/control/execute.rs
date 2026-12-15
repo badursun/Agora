@@ -233,6 +233,15 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
                 result: Some(result),
             })
         }
+        Cmd::AgentVersions(_) => {
+            let versions = ctx
+                .agent_versions
+                .as_ref()
+                .ok_or_else(|| capability_missing(agora_protocol::handshake::AGENT_VERSIONS_V1))?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::AgentVersions(versions.list())),
+            })
+        }
         Cmd::AgentSelfUpdatePlan(_) | Cmd::AgentSelfUpdate(_) => {
             let updates = ctx
                 .self_updates

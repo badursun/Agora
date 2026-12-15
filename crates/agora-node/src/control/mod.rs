@@ -126,6 +126,7 @@ pub struct ControlContext {
     installs: Option<Arc<crate::agent_installs::Installs>>,
     /// ADR-0166: running an agent's own updater. `None`: the two commands are a missing capability.
     self_updates: Option<Arc<crate::self_updates::SelfUpdates>>,
+    agent_versions: Option<Arc<crate::agent_versions::AgentVersions>>,
     /// ADR-0171: new folders and clones from the Start an agent dialog. `None`: the three commands are a missing capability.
     clones: Option<Arc<crate::clones::Clones>>,
     /// ADR-0172: connecting a project's GitHub through the machine's own `gh` login. `None`: not offered here.
@@ -259,6 +260,7 @@ impl ControlContext {
             github_actions: None,
             installs: None,
             self_updates: None,
+            agent_versions: None,
             clones: None,
             gh_connect: None,
             seen: Mutex::new(IdempotencyCache::default()),
@@ -431,6 +433,14 @@ impl ControlContext {
     #[must_use]
     pub fn with_self_updates(mut self, updates: Arc<crate::self_updates::SelfUpdates>) -> Self {
         self.self_updates = Some(updates);
+        self
+    }
+
+    pub(crate) fn with_agent_versions(
+        mut self,
+        versions: Arc<crate::agent_versions::AgentVersions>,
+    ) -> Self {
+        self.agent_versions = Some(versions);
         self
     }
 
@@ -726,6 +736,7 @@ pub(crate) fn command_name(c: &Cmd) -> &'static str {
         // ADR-0166.
         Cmd::AgentSelfUpdatePlan(_) => "agent.self_update_plan",
         Cmd::AgentSelfUpdate(_) => "agent.self_update",
+        Cmd::AgentVersions(_) => "agent.versions",
         // ADR-0170: answered once the node keeps start grants (t-5861 step 2).
         Cmd::StartGrantSet(_) => "agent.start_grant_set",
         Cmd::StartGrantEnd(_) => "agent.start_grant_end",

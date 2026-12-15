@@ -15,3 +15,14 @@ Show both versions before replacing a personal installation, warning on a known 
 ## Consequences and checks
 
 Old nodes show unknown values. Test unmanaged and managed copies together, stale checks, unsupported versions, failures and machines with the same kind at different versions.
+
+## Node query (t-7239)
+
+The hub routes `AgentVersions` only from the unscoped owner and only to a machine that negotiated
+`agent.versions.v1`. The query is `CommandRequest` 229 and its answer is `CommandOk` 109. The fields
+named in the original proposal were already published for other commands. The node answers from its cache
+and refreshes on a worker. It resolves the
+selected program through the same lookup as the kind list. Managed versions come from the installer
+record. Personal versions come from the manifest's version probe when the node permits it. The node
+keeps the previous successful update and the latest explicit check separately. A failed check or
+changed program cannot establish that the installed version is current.

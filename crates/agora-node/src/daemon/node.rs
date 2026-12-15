@@ -952,6 +952,25 @@ impl Node {
             )
             .with_policy_file(cfg.data_dir.join(POLICY_FILE)),
         );
+        let agent_versions = {
+            let sup = Arc::clone(&supervisor);
+            let store = crate::credentials::SecretStore::in_data(&cfg.data_dir);
+            let board = Arc::clone(&chat);
+            Arc::new(crate::agent_versions::AgentVersions::new(
+                agora_adapters::package::agora_home(),
+                cfg.data_dir.clone(),
+                installs.busy_slot(),
+                Arc::new(move || {
+                    let (candidates, mut scrub) = sup
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .version_candidates();
+                    scrub.extend(store.list());
+                    (candidates, scrub)
+                }),
+                Arc::new(move |text| board.redact_text(text)),
+            ))
+        };
         // ADR-0166: an agent's own updater, sharing the installs' one slot and the machine's install lock. Its output lines wait in the
         // event sink for a hub link that agreed `agent.self_update.v1` (step 3).
         let self_updates = {
@@ -959,6 +978,7 @@ impl Node {
             let lines = Arc::clone(&events);
             let board = Arc::clone(&chat);
             let store = crate::credentials::SecretStore::in_data(&cfg.data_dir);
+            let versions = Arc::clone(&agent_versions);
             Arc::new(
                 crate::self_updates::SelfUpdates::new(
                     cfg.node_id.clone(),
@@ -975,6 +995,7 @@ impl Node {
                     Arc::new(move || store.list()),
                 )
                 .with_policy_file(cfg.data_dir.join(POLICY_FILE))
+                .with_finished(Arc::new(move |event, path| versions.record(event, path)))
                 .with_output(Arc::new(move |line| lines.self_update_lines().push(line))),
             )
         };
@@ -1051,6 +1072,7 @@ impl Node {
         )
         .with_installs(installs)
         .with_self_updates(self_updates)
+        .with_agent_versions(agent_versions)
         .with_clones(clones)
         .with_gh_connect(&cfg.data_dir, cfg.data_dir.join(POLICY_FILE))
         .with_stopping(Arc::clone(&stop))

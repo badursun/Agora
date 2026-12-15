@@ -20,6 +20,7 @@ macro_rules! log_line {
 pub mod accounts;
 pub mod activity;
 pub mod agent_installs;
+mod agent_versions;
 pub mod approvals;
 pub mod cert_renew;
 pub mod chat;

@@ -136,7 +136,7 @@ fn bed_npm(extra: &[&str], limit: Duration, shim: Option<&MakeShim>, off: bool, 
         limit,
     )
     .with_output(Arc::new(move |line| l.lock().unwrap().push(line)))
-    .with_finished(Arc::new(move |f| {
+    .with_finished(Arc::new(move |f, _| {
         let _ = tx.lock().unwrap().send(f.clone());
     }))
     .with_off(off);

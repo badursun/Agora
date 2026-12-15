@@ -107,7 +107,7 @@ impl OutputQueue {
             .clear();
     }
 }
-pub type FinishedFn = dyn Fn(&v1::AgentSelfUpdateFinished) + Send + Sync;
+pub type FinishedFn = dyn Fn(&v1::AgentSelfUpdateFinished, Option<&Path>) + Send + Sync;
 
 /// Whether this machine offers self-updates now: its policy allows installs and self-updates. Read again at each dial.
 pub fn offered(policy: &crate::daemon::Policy) -> bool {
@@ -201,7 +201,7 @@ impl SelfUpdates {
             redact,
             secret_names,
             output: Arc::new(|_| {}),
-            finished: Arc::new(|_| {}),
+            finished: Arc::new(|_, _| {}),
             run_limit: RUN_LIMIT,
         }
     }
@@ -220,7 +220,7 @@ impl SelfUpdates {
         self
     }
 
-    /// Also told each outcome as it is recorded (tests; the event is what the hub gets).
+    /// Also told each outcome as it is recorded, with the selected program when the update or check ran.
     #[must_use]
     pub fn with_finished(mut self, finished: Arc<FinishedFn>) -> Self {
         self.finished = finished;
@@ -453,6 +453,7 @@ impl SelfUpdates {
                         detail: "interrupted".into(),
                         ..Default::default()
                     },
+                    None,
                 );
             }
             let _ = std::fs::remove_file(&path);
@@ -485,7 +486,7 @@ impl Planner {
             redact: Arc::new(str::to_string),
             secret_names: Arc::clone(&self.secret_names),
             output: Arc::new(|_| {}),
-            finished: Arc::new(|_| {}),
+            finished: Arc::new(|_, _| {}),
             run_limit: RUN_LIMIT,
         }
     }
@@ -513,15 +514,19 @@ impl Runner {
             check,
             ..Default::default()
         };
-        let finish =
-            |f: v1::AgentSelfUpdateFinished| record(self.events.as_deref(), &*self.finished, f);
+        let finish = |f: v1::AgentSelfUpdateFinished, executable: Option<&Path>| {
+            record(self.events.as_deref(), &*self.finished, f, executable);
+        };
         let fail = |code: ErrorCode, detail: &str, from: &str| {
-            finish(v1::AgentSelfUpdateFinished {
-                error_code: code.as_str().to_string(),
-                detail: detail.to_string(),
-                from_version: from.to_string(),
-                ..base.clone()
-            });
+            finish(
+                v1::AgentSelfUpdateFinished {
+                    error_code: code.as_str().to_string(),
+                    detail: detail.to_string(),
+                    from_version: from.to_string(),
+                    ..base.clone()
+                },
+                None,
+            );
         };
         // The machine's install lock first: no install and no other update while this one is checked and runs.
         let _lock = match agora_adapters::agent_install::hold_install_lock(&self.home) {
@@ -590,23 +595,26 @@ impl Runner {
         let verified = latest.filter(|_| {
             check && code.is_empty() && to_version.as_ref() == Some(&plan.from_version)
         });
-        finish(v1::AgentSelfUpdateFinished {
-            from_version: plan.from_version.clone(),
-            checked_program_sha256: if verified.is_some() {
-                crate::device_trust::hex(
-                    ring::digest::digest(&ring::digest::SHA256, plan.executable.as_bytes())
-                        .as_ref(),
-                )
-            } else {
-                String::new()
+        finish(
+            v1::AgentSelfUpdateFinished {
+                from_version: plan.from_version.clone(),
+                checked_program_sha256: if verified.is_some() {
+                    crate::device_trust::hex(
+                        ring::digest::digest(&ring::digest::SHA256, plan.executable.as_bytes())
+                            .as_ref(),
+                    )
+                } else {
+                    String::new()
+                },
+                latest_version: verified.unwrap_or_default(),
+                to_version: to_version.unwrap_or_default(),
+                error_code: code,
+                detail,
+                exit_code: ended.exit_code,
+                ..base.clone()
             },
-            latest_version: verified.unwrap_or_default(),
-            to_version: to_version.unwrap_or_default(),
-            error_code: code,
-            detail,
-            exit_code: ended.exit_code,
-            ..base.clone()
-        });
+            Some(Path::new(&plan.executable)),
+        );
         let _ = std::fs::remove_file(&marker);
     }
 
@@ -761,7 +769,7 @@ fn command(exe: &Path, args: &[String], cwd: &Path, scrub: &[String]) -> std::pr
 
 /// Runs a version probe and returns the first 4096 bytes of its output, or `None` when it cannot start, fails or runs past `limit`
 /// (its tree is ended then).
-fn probe(
+pub(crate) fn probe(
     exe: &Path,
     argv: &[String],
     cwd: &Path,
@@ -866,8 +874,9 @@ fn record(
     events: Option<&crate::daemon::EventSink>,
     hook: &FinishedFn,
     f: v1::AgentSelfUpdateFinished,
+    executable: Option<&Path>,
 ) {
-    hook(&f);
+    hook(&f, executable);
     if let Some(events) = events {
         events.record_bodies(vec![Body::AgentSelfUpdateFinished(f)]);
     }

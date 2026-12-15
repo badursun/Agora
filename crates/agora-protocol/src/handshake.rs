@@ -136,6 +136,8 @@ pub const CLIPBOARD_V1: &str = "clipboard.v1";
 /// the memory-only `AgentSelfUpdateOutput` frames, kind `AGENT_SELF_UPDATE_OUTPUT`). Named in the schema step; offered by nobody until
 /// the node and hub steps.
 pub const AGENT_SELF_UPDATE_V1: &str = "agent.self_update.v1";
+/// ADR-0181: the node answers the owner's installed version and update evidence query.
+pub const AGENT_VERSIONS_V1: &str = "agent.versions.v1";
 /// ADR-0170 (t-5861): a node keeps start grants and starts agents an agent asks for under them with no card (`StartGrantSet`,
 /// `StartGrantEnd`, `StartedAgentsStop`, `GrantListResult.start_grants`, `AgentStarted.start_grant_id`). Named in the schema step; offered
 /// by nobody until the node and hub steps.
@@ -340,6 +342,7 @@ pub const NAMED: &[&str] = &[
     TEAM_CHAT_POST_V1,
     CLIPBOARD_V1,
     AGENT_SELF_UPDATE_V1,
+    AGENT_VERSIONS_V1,
     AGENT_START_GRANT_V1,
     FILES_FOLDER_CREATE_V1,
     GIT_CLONE_V1,

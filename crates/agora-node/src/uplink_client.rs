@@ -1779,6 +1779,9 @@ where
     if offers.self_updates {
         capabilities.push(crate::self_updates::CAPABILITY);
     }
+    if commands.is_some() {
+        capabilities.push(agora_protocol::handshake::AGENT_VERSIONS_V1);
+    }
     // ADR-0171: each offered only while this machine's policy allows it. The hub agrees on them in its own step.
     if offers.folders {
         capabilities.push(crate::clones::FOLDER_CAPABILITY);

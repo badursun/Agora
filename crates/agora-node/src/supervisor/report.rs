@@ -792,6 +792,48 @@ impl Supervisor {
             .collect()
     }
 
+    /// ADR-0181: snapshot manifest inputs without resolving or executing a program under the supervisor lock.
+    pub(crate) fn version_candidates(
+        &self,
+    ) -> (Vec<crate::agent_versions::Candidate>, Vec<String>) {
+        let paths = self.sandbox.node_paths();
+        let candidates = self
+            .kinds
+            .values()
+            .filter_map(|entry| {
+                let manifest = &entry.manifest;
+                let program = crate::manifests::program(manifest)?;
+                if self.registry_refusal(&manifest.kind).is_some() {
+                    return None;
+                }
+                let update = manifest.update.as_ref().filter(|_| {
+                    !self.registry_kinds.contains(&manifest.kind)
+                        && manifest
+                            .process
+                            .launch
+                            .first()
+                            .is_some_and(|p| p == program)
+                });
+                Some(crate::agent_versions::Candidate {
+                    kind: manifest.kind.clone(),
+                    program: program.to_string(),
+                    install_dirs: crate::manifests::install_dirs(manifest, &paths),
+                    update: update.cloned(),
+                })
+            })
+            .take(crate::agent_versions::MAX_KINDS)
+            .collect();
+        (candidates, self.update_credential_names())
+    }
+
+    fn update_credential_names(&self) -> Vec<String> {
+        self.kinds
+            .values()
+            .filter_map(|k| k.manifest.accounts.as_ref())
+            .flat_map(|a| a.credential_env.iter().cloned())
+            .collect()
+    }
+
     /// ADR-0166: what a self-update of `kind` needs from this node's kinds as they are now: its `[update]`, its program (`[process]
     /// launch`'s first word, the one `[update]` names), the folders its installer uses, every agent of the kind this node has (the
     /// mid-turn guard counts each, whatever its state) and every kind's declared credential names (kept out of the updater's
@@ -810,12 +852,7 @@ impl Supervisor {
             .filter(|a| a.kind == kind)
             .map(|a| a.id.as_str().to_string())
             .collect();
-        let credential_env = self
-            .kinds
-            .values()
-            .filter_map(|k| k.manifest.accounts.as_ref())
-            .flat_map(|a| a.credential_env.iter().cloned())
-            .collect();
+        let credential_env = self.update_credential_names();
         Some(crate::self_updates::KindView {
             spec,
             program,

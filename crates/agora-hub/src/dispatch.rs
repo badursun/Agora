@@ -206,6 +206,8 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
             // ADR-0166 item 3: so is running an agent's own updater, planned or started.
             && (!matches!(c, C::AgentSelfUpdatePlan(_) | C::AgentSelfUpdate(_))
                 || (who.role == Role::Owner && who.projects.is_none()))
+            // ADR-0181: the machine's installed programs and update evidence are the unscoped owner's.
+            && (!matches!(c, C::AgentVersions(_)) || unscoped_owner)
             // ADR-0170: a machine's start grant (setting, ending it, stopping what it started) is its owner's, unscoped; the node checks
             // the grant's signature against its own owner devices.
             && (!matches!(c, C::StartGrantSet(_) | C::StartGrantEnd(_) | C::StartedAgentsStop(_))
@@ -2162,6 +2164,7 @@ mod tests {
             // ADR-0166: so is an agent's own updater.
             C::AgentSelfUpdatePlan(v1::AgentSelfUpdatePlan::default()),
             C::AgentSelfUpdate(v1::AgentSelfUpdate::default()),
+            C::AgentVersions(v1::AgentVersions {}),
             // ADR-0170: so is a machine's start grant.
             C::StartGrantSet(v1::StartGrantSet::default()),
             C::StartGrantEnd(v1::StartGrantEnd::default()),
