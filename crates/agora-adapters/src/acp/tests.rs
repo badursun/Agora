@@ -58,6 +58,63 @@ fn explicit_stop_delivers_buffered_chat() -> Result<(), Box<dyn std::error::Erro
     Ok(())
 }
 
+/// The longest line an agent can send is `MAX_LINE`, and the node drops a longer one: every line the bridge builds from a permission
+/// request of that size (the approval request, or the notice and the log of a request nobody can answer) must fit too, or the agent
+/// waits for an answer nobody was asked for (F2737).
+#[test]
+fn every_line_built_from_the_longest_permission_line_fits_max_line(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use super::*;
+    // Where the padding goes: the tool's title (with something to allow, and with nothing), or the name or the id of the one
+    // allow-always option.
+    let mut over = Vec::new();
+    for pad in ["title", "title, nothing to allow", "name", "id"] {
+        let request = |n: usize| {
+            let filler = "a".repeat(n);
+            // The smallest request an agent can send, so its own envelope leaves the most room for the padding.
+            let mut options = vec![json!({ "optionId": "o", "kind": "allow_once" })];
+            let mut title = json!("t");
+            match pad {
+                "title" => title = json!(filler),
+                "title, nothing to allow" => {
+                    title = json!(filler);
+                    options = vec![json!({ "optionId": "o", "kind": "reject_once" })];
+                }
+                "name" => {
+                    options =
+                        vec![json!({ "optionId": "o", "name": filler, "kind": "allow_always" })];
+                }
+                _ => options = vec![json!({ "optionId": filler, "kind": "allow_always" })],
+            }
+            json!({
+                "id": 99,
+                "method": "session/request_permission",
+                "params": { "sessionId": "s", "toolCall": { "title": title }, "options": options }
+            })
+        };
+        let longest = request(MAX_LINE - request(0).to_string().len());
+        assert_eq!(longest.to_string().len(), MAX_LINE, "{pad}");
+        let mut bridge = bridge_with_buffered_chat()?;
+        bridge.out.clear();
+        bridge.text.clear();
+        bridge.waiting.insert(
+            1,
+            Waiting::Prompt {
+                cancelling: false,
+                superseded: false,
+            },
+        );
+        bridge.handle_agent(&longest)?;
+        let out = String::from_utf8(bridge.out)?;
+        assert!(out.lines().count() > 0, "{pad}: the bridge said nothing");
+        for line in out.lines().filter(|l| l.len() > MAX_LINE) {
+            over.push(format!("{pad}: a line of {} bytes", line.len()));
+        }
+    }
+    assert!(over.is_empty(), "lines over MAX_LINE: {over:?}");
+    Ok(())
+}
+
 #[test]
 fn node_eof_delivers_buffered_chat() -> Result<(), Box<dyn std::error::Error>> {
     let mut bridge = bridge_with_buffered_chat()?;

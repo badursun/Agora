@@ -361,12 +361,15 @@ impl<W: Write> Bridge<W> {
                 self.flush_text()?;
                 let p = msg.get("params").cloned().unwrap_or(Value::Null);
                 let call = p.get("toolCall").cloned().unwrap_or(Value::Null);
-                let action = call
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .or_else(|| call.get("kind").and_then(Value::as_str))
-                    .unwrap_or("permission")
-                    .to_string();
+                // What the agent names is bounded before it goes anywhere: its request line may be as long as `MAX_LINE`, and every line the
+                // bridge builds from it (the approval request, the notice, the log) carries more than the agent's own did (F2737).
+                let action = clip(
+                    call.get("title")
+                        .and_then(Value::as_str)
+                        .or_else(|| call.get("kind").and_then(Value::as_str))
+                        .unwrap_or("permission"),
+                    APPROVAL_TEXT_MAX,
+                );
                 let detail = call.get("rawInput").map(short).unwrap_or_default();
                 // (option id, name, kind) of every option with an id.
                 let options: Vec<(String, String, String)> = p
@@ -395,8 +398,10 @@ impl<W: Write> Bridge<W> {
                 };
                 let mut always_options = options.iter().filter(|(_, _, k)| k == "allow_always");
                 // ADR-0101 (Codex review): exactly one always option, or none is offered; two would leave the signed answer ambiguous.
+                // An id that does not fit the line is not offered as "always" (the person can still allow once): it is signed as it is, so it
+                // is never cut.
                 let always = match (always_options.next(), always_options.next()) {
-                    (Some(one), None) => Some(one.clone()),
+                    (Some(one), None) if one.0.len() <= APPROVAL_TEXT_MAX => Some(one.clone()),
                     _ => None,
                 };
                 let once = first("allow_once");
@@ -421,7 +426,7 @@ impl<W: Write> Bridge<W> {
                 let (always_label, always_option_id) = match &always {
                     Some((id, name, _)) => {
                         scopes.push("APPROVAL_SCOPE_ALWAYS");
-                        (name.clone(), id.clone())
+                        (clip(name, APPROVAL_TEXT_MAX), id.clone())
                     }
                     None => (String::new(), String::new()),
                 };

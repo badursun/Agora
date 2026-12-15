@@ -62,6 +62,8 @@ const JOIN: Duration = Duration::from_millis(150);
 /// The most text one joined item holds: a chunk that would take it past this is sent in an item of its own (Audit F54).
 const JOIN_MAX: usize = 4096;
 const MAX_DETAIL: usize = 300;
+/// The longest tool title, option name or option id of a permission request that goes on to the node (F2737).
+const APPROVAL_TEXT_MAX: usize = 4096;
 /// The bytes of the agent's stderr kept for an exit report, and the most of them a report carries (after secrets are removed).
 const STDERR_KEEP: usize = 4096;
 const STDERR_TAIL: usize = 400;

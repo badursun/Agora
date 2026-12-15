@@ -282,7 +282,9 @@ does not know or ALWAYS with a denial too (`data` `{code: "protocol.invalid_mess
 nothing and the request stays held (answered again, or `cancelled` when the turn ends). An option of a kind ACP does not define is
 never selected. `session/request_permission` becomes an `approval/request` whose `scopes` hold ONCE when the agent offers `allow_once`
 and ALWAYS when it offers exactly one `allow_always` (two or more are ambiguous: ALWAYS is not offered), with that option's `name` as
-`alwaysLabel` and its `optionId` as `alwaysOptionId`. A request that offers neither raises no approval: the bridge answers it
+`alwaysLabel` and its `optionId` as `alwaysOptionId`. The `action` and the `alwaysLabel` are cut at 4096 bytes, and an `allow_always` option
+whose id is longer is not offered (the id is signed as it is, so it is never cut), so no line built from a request of the largest size an
+agent can send is longer than the adapter protocol's line limit. A request that offers neither raises no approval: the bridge answers it
 `reject_once` (else `cancelled`) and reports `adapter.permission_unanswerable` (params `action`) as a `log` line and a conversation
 notice. The bridge declares the capability `approval_scopes`. A decision for an approval the bridge no longer holds (it
 answered the request `cancelled` itself, by the rules above, or never knew it) is refused with a JSON-RPC error (`-32602`) and the

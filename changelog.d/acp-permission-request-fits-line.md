@@ -1,0 +1,1 @@
+- A permission request from an ACP agent with a very long tool title or option name no longer gets lost: the title and the "always allow" label are cut, and an "always allow" option whose id is too long is not offered (you can still allow once).
