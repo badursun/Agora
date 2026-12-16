@@ -1248,6 +1248,10 @@ impl Node {
                     let mut follow_round: (u64, Instant, std::time::SystemTime) =
                         (1, Instant::now(), std::time::SystemTime::now());
                     let mut follow_looked = Instant::now();
+                    // ADR-0190 (fork): the name each running agent's conversation has in its tool, as last reported.
+                    let mut names_said: std::collections::HashMap<AgentId, String> =
+                        std::collections::HashMap::new();
+                    let mut names_looked = Instant::now();
                     // ADR-0060: the process each agent runs as, as last written to the ledger.
                     let mut processes = std::collections::HashMap::new();
                     // ADR-0147: when the running agents' unread messages were last looked at.
@@ -1442,6 +1446,32 @@ impl Node {
                                         agent.as_str()
                                     );
                                     ev.session_reported(&agent, &id);
+                                }
+                            }
+                        }
+                        // ADR-0190 (fork): every 10 s, the name each running agent's conversation has in its tool (read outside the
+                        // lock), told when it changed.
+                        if names_looked.elapsed() >= Duration::from_secs(10) {
+                            names_looked = Instant::now();
+                            let targets = sup
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .session_name_targets();
+                            names_said.retain(|a, _| targets.iter().any(|(t, ..)| t == a));
+                            for (agent, session, folder, source) in &targets {
+                                let name = crate::session_list::list(
+                                    &source.source(),
+                                    folder,
+                                    Some(session),
+                                )
+                                .first()
+                                .map(|l| l.name.clone())
+                                .unwrap_or_default();
+                                if names_said.get(agent) != Some(&name) {
+                                    if !(name.is_empty() && !names_said.contains_key(agent)) {
+                                        ev.session_named(agent, &name);
+                                    }
+                                    names_said.insert(agent.clone(), name);
                                 }
                             }
                         }

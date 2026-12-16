@@ -852,6 +852,30 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
                 })),
             })
         }
+        // ADR-0190 (fork): name the agent's conversation in its own tool, the way the tool writes a name.
+        Cmd::AgentSessionRename(q) => {
+            let agent = AgentId::new(q.agent_id.as_str());
+            if !crate::session_list::name_ok(&q.name) {
+                return Err(Error::new(ErrorCode::ProtocolInvalidMessage).with("field", "name"));
+            }
+            let (session, folder, source) = ctx.sup().session_rename_target(&agent)?;
+            let src = source.source();
+            let listed = crate::session_list::list(&src, &folder, Some(&session));
+            let file = listed.first().map(|l| l.path.clone()).ok_or_else(|| {
+                Error::new(ErrorCode::AgentNotFound).with("agent_id", q.agent_id.as_str())
+            })?;
+            let now = crate::session_list::rfc3339(crate::grants::now_ms());
+            let (target, line) = crate::session_list::rename_line(
+                &src, &file, &session, &q.name, &now,
+            )
+            .ok_or_else(|| Error::new(ErrorCode::ProtocolInvalidMessage).with("field", "name"))?;
+            crate::session_list::append_line(&target, &line).map_err(|_| {
+                Error::new(ErrorCode::AgentNotFound).with("agent_id", q.agent_id.as_str())
+            })?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::Empty(v1::Empty {})),
+            })
+        }
         Cmd::AgentDefaultLogin(q) => {
             let probe = ctx
                 .default_login

@@ -10,6 +10,7 @@ import { teamRefusal } from '../net/teamActions';
 import { AgentGlyph } from './AgentGlyph';
 import { Button } from './kit';
 import { RoleEditContext } from './LeaderMenu';
+import { MAX_SESSION_NAME, SessionRenameContext, sessionNameOk } from '../net/sessionRename';
 
 // t-1797364488373121 (fork, 2026-12-16): the pencil on an agent's card opens one window for what the person says about the agent: its
 // name (this person's own label, as F2 on the card), its colour (the card's and the tab's tint, chosen per device) and its role in its
@@ -21,6 +22,10 @@ export function EditAgentDialog({ agent, onClose }: { agent: AgentTileModel; onC
   const [name, setName] = useState(agent.name);
   const [colour, setColour] = useState<AgentColour | undefined>(savedColour);
   const [role, setRole] = useState<TeamRoleName | undefined>(edit?.current);
+  // ADR-0190 (fork): the conversation's name in the agent's own tool, where its machine renames.
+  const renamer = useContext(SessionRenameContext);
+  const canRename = !!renamer?.offered(agent);
+  const [talk, setTalk] = useState(agent.sessionName ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const save = async () => {
@@ -30,6 +35,13 @@ export function EditAgentDialog({ agent, onClose }: { agent: AgentTileModel; onC
     if (request && edit) {
       setBusy(true);
       try { await edit.send(request); } catch (e) { setError(teamRefusal(e)); setBusy(false); return; }
+      setBusy(false);
+    }
+    const wanted = talk.trim();
+    if (canRename && renamer && wanted && wanted !== (agent.sessionName ?? '')) {
+      if (!sessionNameOk(wanted)) { setError('agent-edit-talk-bad'); return; }
+      setBusy(true);
+      try { await renamer.rename(agent, wanted); } catch { setError('agent-edit-talk-failed'); setBusy(false); return; }
       setBusy(false);
     }
     // A name left as it was is not the person's own: the automatic name stays automatic.
@@ -63,6 +75,13 @@ export function EditAgentDialog({ agent, onClose }: { agent: AgentTileModel; onC
               className="min-w-0 rounded-xs border border-line bg-surface-0 px-2 py-1.5" />
             <span className="text-xs text-muted">{t('agent-edit-name-hint')}</span>
           </label>
+          {(canRename || agent.sessionName) && <label className="grid gap-1 text-sm">
+            <span className="font-medium">{t('agent-edit-talk')}</span>
+            <input type="text" value={talk} maxLength={MAX_SESSION_NAME} disabled={!canRename} placeholder={t('agent-edit-talk-none')}
+              onChange={(e) => setTalk(e.target.value)} data-edit-agent-talk=""
+              className="min-w-0 rounded-xs border border-line bg-surface-0 px-2 py-1.5" />
+            <span className="text-xs text-muted">{t(canRename ? 'agent-edit-talk-hint' : 'agent-edit-talk-off')}</span>
+          </label>}
           <div className="grid gap-1 text-sm">
             <span className="font-medium" id={`colour-${agent.id}`}>{t('agent-edit-colour')}</span>
             <div role="radiogroup" aria-labelledby={`colour-${agent.id}`} className="flex flex-wrap gap-2">

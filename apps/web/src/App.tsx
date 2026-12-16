@@ -105,6 +105,7 @@ import { CloseAgentContext, RestartAgentContext, type RestartAgent } from './com
 import { heldSession, restartPlan, type RestartPlan } from './net/restartAgent';
 import { closeAsk } from './net/closeAgent';
 import { LastReplyContext, LastReplyDialog, type LastReplyAccess } from './components/LastReply';
+import { SESSION_NAME_CAPABILITY, SessionRenameContext, type SessionRenameAccess } from './net/sessionRename';
 import { lastReplyAsk, offersLastReply } from './net/lastReply';
 import { offersTranscript, TranscriptContext } from './net/transcriptView';
 import { canStartFor, forgetGiveSupport, forgetOffline, givableTasks, giveAsk, giveTask, noteCapabilities, useGiveAsk, useGiveSupport } from './net/give';
@@ -1186,6 +1187,20 @@ export function App() {
   }, [hub, live, knownKinds, agentNames]);
   // ADR-0150: "Copy last reply", offered where the agent's machine publishes the capability and said its kind has a reply reader. Every
   // role may read it (it is text the person could already read on screen); the machine answers whoever may watch the agent.
+  // ADR-0190 (fork): renaming a running agent's conversation in its tool, where its machine renames and this window may change agents.
+  const sessionRenameAccess = useMemo((): SessionRenameAccess | undefined => {
+    // The development page's demo window: nothing is sent.
+    if (!hub && import.meta.env.DEV) return { offered: (a) => a.terminal !== false && !a.closed && !!a.machineId, rename: async () => {} };
+    if (!hub || !api || !live || !changes) return undefined;
+    const caps = new Map(machines(live).map((m) => [m.id, m.capabilities]));
+    return {
+      offered: (a) => !a.closed && !!a.machineId && !!caps.get(a.machineId)?.includes(SESSION_NAME_CAPABILITY),
+      rename: async (a, name) => {
+        if (!a.machineId) throw new Error('agent.not_found');
+        await api.command(a.machineId, { agentSessionRename: { agentId: a.id.slice(a.id.indexOf('/') + 1), name } });
+      },
+    };
+  }, [hub, api, live, changes]);
   const lastReplyAccess = useMemo((): LastReplyAccess | undefined => {
     // The development page's demo window: its terminal agents answer with a sample reply (nothing is sent).
     if (!hub && import.meta.env.DEV) return { offered: (a) => a.terminal !== false && !a.closed && !!a.machineId, read: async () => ({ text: demoLastReply, cut: false }) };
@@ -1830,7 +1845,7 @@ export function App() {
     <CloseAgentContext.Provider value={hub && api && changes ? closeAgent : undefined}>
     <RestartAgentContext.Provider value={restartAgent}>
     <ClipboardShare.Provider value={clipboardOwnerNow && clipboardEnrollment?.owner === clipboardOwnerNow ? offerClipboard : undefined}>
-    <LastReplyContext.Provider value={lastReplyAccess}>
+    <LastReplyContext.Provider value={lastReplyAccess}><SessionRenameContext.Provider value={sessionRenameAccess}>
     <TranscriptContext.Provider value={transcriptOffer}>
     <ChatActionsContext.Provider value={chatActions}>
     <AcknowledgeHandoffContext.Provider value={api && ownsMachines(role) ? async (deliveryId) => {
@@ -1989,7 +2004,7 @@ export function App() {
     </AcknowledgeHandoffContext.Provider>
     </ChatActionsContext.Provider>
     </TranscriptContext.Provider>
-    </LastReplyContext.Provider>
+    </SessionRenameContext.Provider></LastReplyContext.Provider>
     </ClipboardShare.Provider>
     </RestartAgentContext.Provider>
     </CloseAgentContext.Provider>

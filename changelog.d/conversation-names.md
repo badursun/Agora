@@ -1,0 +1,1 @@
+- An agent's card shows its conversation's name from its tool (Claude Code `/rename`, Codex thread name), and the pencil's window can rename the conversation; Agora writes the name into the tool the way the tool does.

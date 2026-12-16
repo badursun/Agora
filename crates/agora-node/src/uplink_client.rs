@@ -109,6 +109,8 @@ pub const CAPABILITIES: &[&str] = &[
     agora_protocol::handshake::BOUND_PREVIEW_FEEDBACK_V1,
     // ADR-0150: answers `AgentLastReply` from the agent's own session file.
     agora_protocol::handshake::LAST_REPLY_V1,
+    // ADR-0190 (fork): reports `AgentSessionNamed` and answers `AgentSessionRename`.
+    agora_protocol::handshake::SESSION_NAME_V1,
     // ADR-0168: `chat.subscribe` shows a terminal agent's conversation, read from its own session file.
     agora_protocol::handshake::CHAT_TRANSCRIPT_V1,
     // ADR-0061: verifies the endorsements and revocations the hub carries, and reports `NodeTrustedDevices`.

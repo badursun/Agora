@@ -38,7 +38,8 @@ use serde::Deserialize;
 /// 38: [sessions] append_system_prompt, a terminal tool supporting --append-system-prompt.
 /// 39: [update] explicit check result templates (ADR-0181).
 /// 40: `[sessions] names` and `name_index`, the name a person gave a session in the tool (fork, t-1797364488373029).
-pub const ENGINE_VERSION: u32 = 40;
+/// 41: `[sessions] rename` and `name_index.time`, the node writes a new name the way the tool does (fork, ADR-0190).
+pub const ENGINE_VERSION: u32 = 41;
 
 /// Longest stable agent-kind id. Kinds are ASCII, so this is both bytes and characters.
 pub const MAX_KIND_BYTES: usize = 64;
@@ -1020,6 +1021,11 @@ pub struct SessionsSpec {
     /// `session_index.jsonl`: `id`, `thread_name`); the last line for a session wins, read from its last [`SESSIONS_NAME_TAIL_BYTES`].
     #[serde(default)]
     pub name_index: Option<SessionNameIndex>,
+    /// Engine 41 (fork, ADR-0190): the node may rename a session: it appends one line the tool reads as its name, to `name_index`'s
+    /// file when there is one (with `id`, `name` and, when set, `time`), else to the session's own file shaped as the first of
+    /// `names` (its `select` value, the name at its `path`, the session's id at `id`).
+    #[serde(default)]
+    pub rename: bool,
 }
 
 /// How much of a session file's end, or of a `name_index` file's, is read for a name.
@@ -1043,6 +1049,9 @@ pub struct SessionNameIndex {
     pub file: String,
     pub id: String,
     pub name: String,
+    /// Engine 41: where a renaming line puts the time it was written (RFC 3339, UTC), for a tool that reads one.
+    #[serde(default)]
+    pub time: Option<String>,
 }
 
 /// The longest `[sessions] id_after`.
@@ -2144,6 +2153,14 @@ impl Manifest {
                     .is_none_or(|s| path_ok(&s.path) && !s.equals.is_empty())
                 && (!sp.title || self.reply.is_some())
                 && ((sp.names.is_empty() && sp.name_index.is_none()) || self.min_engine >= 40)
+                && (!sp.rename
+                    || (self.min_engine >= 41
+                        && (!sp.names.is_empty() || sp.name_index.is_some())))
+                && sp.name_index.as_ref().is_none_or(|i| {
+                    i.time
+                        .as_deref()
+                        .is_none_or(|t| self.min_engine >= 41 && path_ok(t))
+                })
                 && sp.names.len() <= MAX_SESSIONS_NAMES
                 && sp.names.iter().all(|n| {
                     path_ok(&n.path) && path_ok(&n.select.path) && !n.select.equals.is_empty()

@@ -120,6 +120,8 @@ pub const PUBLISHED_CAPABILITIES: &[&str] = &[
     agora_protocol::handshake::DEFAULT_LOGIN_V1,
     // ADR-0150: the window offers "Copy last reply" only where the machine answers it.
     agora_protocol::handshake::LAST_REPLY_V1,
+    // ADR-0190 (fork): names conversations and renames them.
+    agora_protocol::handshake::SESSION_NAME_V1,
     // ADR-0168: the window shows a terminal agent's Chat view only where the machine reads its conversation.
     agora_protocol::handshake::CHAT_TRANSCRIPT_V1,
     agora_protocol::handshake::BOUND_PREVIEW_FEEDBACK_V1,
@@ -167,8 +169,9 @@ pub const PUBLISHED_CAPABILITIES: &[&str] = &[
     agora_protocol::handshake::TASK_READ_LOCAL_V1,
 ];
 // ADR-0132: a node's published list is kept to 32 words (protocol.md). Raised from 16 with its 17th word (t-4606): nothing reads the
-// number, the list is a `repeated string`, and dropping a word would hide a feature an older window still offers by it.
-const _: () = assert!(PUBLISHED_CAPABILITIES.len() <= 32);
+// number, the list is a `repeated string`, and dropping a word would hide a feature an older window still offers by it. Raised to 48 with
+// its 33rd word (fork, ADR-0190), for the same reasons; the window reads 48.
+const _: () = assert!(PUBLISHED_CAPABILITIES.len() <= 48);
 
 /// t-606: the most pending sign-ins kept per node (as the node keeps them).
 pub const SIGN_INS_PER_NODE: usize = 16;
@@ -341,6 +344,8 @@ pub struct AgentView {
     /// True when the state was reported by the agent or an adapter rather than read from the screen.
     pub reported: bool,
     pub session_id: Option<String>,
+    /// ADR-0190 (fork): the last `AgentSessionNamed`; empty when none.
+    pub session_name: String,
     pub running: bool,
     pub exit_code: Option<i32>,
     pub input_tokens: u64,
@@ -999,6 +1004,8 @@ pub(crate) fn named_node(body: &Body) -> Result<Option<&str>, &'static str> {
         | Body::AgentStateChanged(_)
         | Body::AgentUnreadChanged(_)
         | Body::AgentSessionReported(_)
+        // ADR-0190 (fork).
+        | Body::AgentSessionNamed(_)
         | Body::AgentUsageReported(_)
         | Body::AgentExited(_)
         | Body::AgentSessionOptions(_)
@@ -2130,6 +2137,7 @@ impl View {
                         state: AgentState::Idle,
                         reported: false,
                         session_id: None,
+                        session_name: String::new(),
                         running: true,
                         exit_code: None,
                         input_tokens,
@@ -2207,6 +2215,7 @@ impl View {
                         state: AgentState::Done,
                         reported: false,
                         session_id: None,
+                        session_name: String::new(),
                         running: false,
                         exit_code: None,
                         input_tokens: 0,
@@ -2312,6 +2321,12 @@ impl View {
                 } else {
                     // An agent its node has not started yet: held for that start.
                     self.hold_early_if(&e.agent_id, ev);
+                }
+            }
+            // ADR-0190 (fork): what its node read of the conversation's name.
+            Body::AgentSessionNamed(e) => {
+                if let Some(a) = self.agents.get_mut(&q(&e.agent_id)) {
+                    a.session_name = e.name.chars().take(80).collect();
                 }
             }
             Body::AgentUsageReported(e) => {

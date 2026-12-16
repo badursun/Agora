@@ -770,3 +770,5 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
 - Fork, minipc (git 2.43, 2026-12-16): `git::checkpoint_fetch::tests::a_reftable_checkout_is_refused_and_files_is_fetched` fails (this git
   cannot make a reftable checkout; the test should skip when `git init --ref-format=reftable` is refused), and
   `crates/agora/tests/hub_find.rs` `a_machine_finds_its_groups_hub_over_ipv6_on_this_link` fails on a machine with no link-local IPv6.
+- Fork, minipc (2026-12-16, under load 14): `password::tests::the_global_cap_locks_everyone_but_loopback_and_passkeys` failed once in a
+  full agora-hub run and passed alone; suspected flaky under load (it counts lockout time from a real clock). Remove when understood.

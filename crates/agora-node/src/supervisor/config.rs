@@ -1421,6 +1421,60 @@ impl Supervisor {
         })
     }
 
+    /// ADR-0190 (fork): each running terminal agent with a session whose kind reads conversation names (`[sessions] names` or
+    /// `name_index`): its id, session, folder and where its kind keeps its conversations (in its account's folder when it started in one).
+    pub fn session_name_targets(
+        &self,
+    ) -> Vec<(
+        AgentId,
+        String,
+        std::path::PathBuf,
+        crate::session_list::Owned,
+    )> {
+        self.agents
+            .iter()
+            .filter(|(_, e)| e.terminal.is_some())
+            .filter_map(|(id, e)| {
+                let session = e.agent.session.clone()?;
+                let source = self
+                    .sessions_source(&e.agent.kind, &self.account_choice(Some(id)))
+                    .ok()
+                    .flatten()?;
+                (!source.spec.names.is_empty() || source.spec.name_index.is_some())
+                    .then(|| (id.clone(), session, e.worktree.clone(), source))
+            })
+            .collect()
+    }
+
+    /// ADR-0190 (fork): what renaming `id`'s conversation needs: its session, folder and its kind's conversations. `AgentNotFound`
+    /// without a running terminal agent with a session; `AgentRenameUnsupported` (`kind`) when its kind has no `[sessions] rename`.
+    pub fn session_rename_target(
+        &self,
+        id: &AgentId,
+    ) -> Result<(String, std::path::PathBuf, crate::session_list::Owned), agora_protocol::Error>
+    {
+        use agora_protocol::{Error, ErrorCode};
+        let entry = self
+            .agents
+            .get(id)
+            .filter(|e| e.terminal.is_some())
+            .ok_or_else(|| Error::new(ErrorCode::AgentNotFound).with("agent_id", id.as_str()))?;
+        let session =
+            entry.agent.session.clone().ok_or_else(|| {
+                Error::new(ErrorCode::AgentNotFound).with("agent_id", id.as_str())
+            })?;
+        let unsupported = || {
+            Error::new(ErrorCode::AgentRenameUnsupported).with("kind", entry.agent.kind.as_str())
+        };
+        let source = self
+            .sessions_source(&entry.agent.kind, &self.account_choice(Some(id)))
+            .ok()
+            .flatten()
+            .filter(|s| s.spec.rename)
+            .ok_or_else(unsupported)?;
+        Ok((session, entry.worktree.clone(), source))
+    }
+
     /// ADR-0154: where `kind`'s earlier conversations are for a start with the account `choice`: its `[sessions]` and `[reply]`, with
     /// the glob expanded in the account's folder when the start would use one (no conversation crosses accounts), else in the kind's
     /// own. `None`: the kind keeps none ([`Self::keeps_sessions`]), or this node has no home folder. Read-only: unlike a start, it

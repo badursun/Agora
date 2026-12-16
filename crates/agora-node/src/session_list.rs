@@ -31,6 +31,11 @@ pub struct Listed {
     pub size_bytes: u64,
     /// Empty when the kind keeps no title or none was found in the head.
     pub title: String,
+    /// ADR-0190 (fork): the name the person gave it in the tool (`[sessions] names`, `name_index`); empty when none. When set it is
+    /// the title too.
+    pub name: String,
+    /// The file it was read from.
+    pub path: PathBuf,
 }
 
 /// What to read: the kind's `[sessions]` and `[reply]`, and the glob with its folders filled in
@@ -241,6 +246,139 @@ fn index_names(src: &Source) -> std::collections::HashMap<String, String> {
     names
 }
 
+/// `ms` since the Unix epoch as RFC 3339 in UTC with milliseconds (`2026-12-16T10:00:00.000Z`).
+pub fn rfc3339(ms: u64) -> String {
+    let (secs, millis) = (ms / 1000, ms % 1000);
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{millis:03}Z",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    )
+}
+
+/// ADR-0190 (fork): the longest name a rename writes, in characters.
+pub const MAX_NAME_CHARS: usize = TITLE_CHARS;
+
+/// ADR-0190: whether `name` may be written as a session's name: not empty, at most [`MAX_NAME_CHARS`] characters, no control or hidden
+/// character, no space at either end.
+pub fn name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
+        && name.chars().count() <= MAX_NAME_CHARS
+        && !name
+            .chars()
+            .any(|c| c.is_control() || agora_core::text::is_hidden(c))
+}
+
+/// `value` put at the dotted `path` of `into` (objects made on the way).
+fn put(into: &mut Value, path: &str, value: Value) {
+    let mut at = into;
+    let mut keys = path.split('.').peekable();
+    while let Some(k) = keys.next() {
+        if !at.is_object() {
+            *at = Value::Object(serde_json::Map::new());
+        }
+        let Some(map) = at.as_object_mut() else {
+            return;
+        };
+        if keys.peek().is_none() {
+            map.insert(k.to_owned(), value);
+            return;
+        }
+        at = map
+            .entry(k.to_owned())
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    }
+}
+
+/// ADR-0190 (fork): the line a rename appends and the file it goes to, by the kind's `[sessions] rename`: `name_index`'s file when
+/// there is one, else the session's own `file` shaped as the first `names` record. `None` when the kind cannot rename.
+pub fn rename_line(
+    src: &Source,
+    file: &Path,
+    id: &str,
+    name: &str,
+    now_rfc3339: &str,
+) -> Option<(PathBuf, String)> {
+    let spec = src.spec;
+    if !spec.rename || !name_ok(name) {
+        return None;
+    }
+    let mut v = Value::Object(serde_json::Map::new());
+    if let Some(index) = &spec.name_index {
+        let rest = spec.glob.strip_prefix("{config_dir}")?;
+        let dir = src.glob.strip_suffix(rest)?;
+        let target = PathBuf::from(format!("{dir}{}", index.file.strip_prefix("{config_dir}")?));
+        put(&mut v, &index.id, Value::from(id));
+        put(&mut v, &index.name, Value::from(name));
+        if let Some(t) = &index.time {
+            put(&mut v, t, Value::from(now_rfc3339));
+        }
+        return Some((target, v.to_string()));
+    }
+    let record = spec.names.first()?;
+    put(
+        &mut v,
+        &record.select.path,
+        Value::from(record.select.equals.as_str()),
+    );
+    put(&mut v, &record.path, Value::from(name));
+    put(&mut v, &spec.id, Value::from(id));
+    Some((file.to_path_buf(), v.to_string()))
+}
+
+/// ADR-0190: appends `line` to `file` in one write; a link in its place is refused (as the reader refuses it), and so is a file that
+/// does not end with a line break (the tool is writing it now). A file that is not there is made.
+pub fn append_line(file: &Path, line: &str) -> std::io::Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    let meta = match std::fs::symlink_metadata(file) {
+        // A tool's index that is not there yet is made, never through a link.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(file)?;
+            return f.write_all(format!("{line}\n").as_bytes());
+        }
+        other => other?,
+    };
+    if !meta.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a file",
+        ));
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .open(file)?;
+    let len = f.metadata()?.len();
+    if len > 0 {
+        let mut last = [0u8; 1];
+        f.seek(SeekFrom::Start(len - 1))?;
+        f.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "line open",
+            ));
+        }
+    }
+    f.write_all(format!("{line}\n").as_bytes())
+}
+
 /// Entries read from one folder while expanding a glob, and files kept from one expansion (the newest).
 const MAX_ENTRIES: usize = 5000;
 const MAX_FILES: usize = 5000;
@@ -434,8 +572,11 @@ fn list_until(src: &Source, folder: &Path, only: Option<&str>, deadline: Instant
             continue;
         };
         // Fork (t-1797364488373029): the name the person gave the session in the tool wins over its first message.
-        if let Some(name) = file_name_of(&path, src.spec).or_else(|| index.get(&id).cloned()) {
-            title = name;
+        let name = file_name_of(&path, src.spec)
+            .or_else(|| index.get(&id).cloned())
+            .unwrap_or_default();
+        if !name.is_empty() {
+            title.clone_from(&name);
         }
         // One row per session: the newest file of it (they come newest first).
         if out.iter().any(|l| l.id == id) || only.is_some_and(|o| o != id) {
@@ -447,6 +588,8 @@ fn list_until(src: &Source, folder: &Path, only: Option<&str>, deadline: Instant
             updated_at_ms: updated,
             size_bytes: size,
             title,
+            name,
+            path: path.clone(),
         });
         if only.is_some() {
             break;
@@ -726,6 +869,83 @@ title_skip = ["<"]
             .open(p)
             .and_then(|f| f.set_modified(t))
             .expect("set mtime");
+    }
+
+    /// ADR-0190 (fork): a rename appends the line the tool writes, to the session's file or to the tool's index, and the listing then
+    /// reads it back as the name; a bad name, a kind without `rename`, and a file whose last line is still open are refused.
+    #[test]
+    fn a_rename_is_written_as_the_tool_writes_it_and_read_back() {
+        let home = tmp();
+        let work = tmp();
+        let w = work.path().to_string_lossy().to_string();
+        let proj = home.path().join(".k/projects/x");
+        let a = "11111111-1111-4111-8111-111111111111";
+        let file = write(&proj, "a.jsonl", &[user(&w, a, "first words", false)]);
+        let names = "names = [{ select = { path = \"type\", equals = \"custom-title\" }, path = \"customTitle\" }]\n";
+        let in_file =
+            CLAUDE.replace("min_engine = 16", "min_engine = 41") + names + "rename = true\n";
+        let m = Manifest::parse(&in_file).expect("rename parses");
+        let spec = m.sessions.as_ref().expect("sessions");
+        let glob = spec
+            .expanded_glob(&home.path().to_string_lossy(), None)
+            .expect("glob");
+        let src = Source {
+            spec,
+            reply: m.reply.as_ref(),
+            glob: &glob,
+        };
+        let (target, line) =
+            rename_line(&src, &file, a, "Login fix", "2026-12-16T10:00:00.000Z").expect("line");
+        assert_eq!(target, file);
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).unwrap(),
+            serde_json::json!({"type": "custom-title", "customTitle": "Login fix", "sessionId": a})
+        );
+        append_line(&target, &line).unwrap();
+        assert_eq!(list(&src, work.path(), Some(a))[0].name, "Login fix");
+        for bad in ["", " x", "a\u{7}b", &"x".repeat(81)] {
+            assert!(rename_line(&src, &file, a, bad, "t").is_none(), "{bad:?}");
+        }
+        std::fs::write(&file, "{\"open\":").unwrap();
+        assert!(
+            append_line(&file, &line).is_err(),
+            "a line the tool is writing"
+        );
+        let index = CLAUDE.replace("min_engine = 16", "min_engine = 41")
+            + "name_index = { file = \"{config_dir}/index.jsonl\", id = \"id\", name = \"thread_name\", time = \"updated_at\" }\nrename = true\n";
+        let m = Manifest::parse(&index).expect("index parses");
+        let spec = m.sessions.as_ref().expect("sessions");
+        let src = Source {
+            spec,
+            reply: m.reply.as_ref(),
+            glob: &glob,
+        };
+        let (target, line) =
+            rename_line(&src, &file, a, "Billing", "2026-12-16T10:00:00.000Z").expect("line");
+        assert_eq!(target, home.path().join(".k/index.jsonl"));
+        append_line(&target, &line).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(std::fs::read_to_string(&target).unwrap().trim())
+                .unwrap(),
+            serde_json::json!({"id": a, "thread_name": "Billing", "updated_at": "2026-12-16T10:00:00.000Z"})
+        );
+        let plain = CLAUDE.replace("min_engine = 16", "min_engine = 41") + names;
+        let m = Manifest::parse(&plain).expect("names only");
+        let src = Source {
+            spec: m.sessions.as_ref().expect("sessions"),
+            reply: m.reply.as_ref(),
+            glob: &glob,
+        };
+        assert!(
+            rename_line(&src, &file, a, "x", "t").is_none(),
+            "no rename in the manifest"
+        );
+        assert!(
+            Manifest::parse(&(CLAUDE.to_string() + "rename = true\n")).is_err(),
+            "rename needs engine 41 and names"
+        );
+        assert_eq!(rfc3339(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(rfc3339(1_797_364_488_373), "2026-12-15T19:54:48.373Z");
     }
 
     /// Fork (t-1797364488373029): the name a person gave a session in the tool, in its file (the last wins) or in the tool's index

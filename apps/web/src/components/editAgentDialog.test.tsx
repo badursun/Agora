@@ -10,6 +10,7 @@ import { agentColourOf, parseAgentColours, resetAgentColours, setAgentColour } f
 import { agentNameOf } from '../net/agentNames';
 import { EditAgentDialog } from './EditAgentDialog';
 import { RoleEditContext, type RoleEdit } from './LeaderMenu';
+import { SessionRenameContext } from '../net/sessionRename';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -57,5 +58,26 @@ describe('the agent edit window', () => {
     expect(agentColourOf('a/1')).toBe('rose');
     setAgentColour('a/1', undefined);
     expect(agentColourOf('a/1')).toBeUndefined();
+  });
+  // ADR-0190 (fork): the conversation's name, where the agent's machine renames; sent only when it changed, and checked first.
+  it('renames the conversation in the agent\'s tool only when the name changed', async () => {
+    const renamed: string[] = [];
+    const access = { offered: () => true, rename: async (_: AgentTileModel, name: string) => { renamed.push(name); } };
+    const named = { ...agent, sessionName: 'Login fix' } as AgentTileModel;
+    act(() => root.render(<SessionRenameContext.Provider value={access}><EditAgentDialog agent={named} onClose={() => {}} /></SessionRenameContext.Provider>));
+    expect(q<HTMLInputElement>('[data-edit-agent-talk]').value).toBe('Login fix');
+    await act(async () => { q<HTMLButtonElement>('[data-edit-agent-save]').click(); });
+    expect(renamed).toEqual([]);
+    act(() => root.render(<SessionRenameContext.Provider value={access}><EditAgentDialog key="2" agent={named} onClose={() => {}} /></SessionRenameContext.Provider>));
+    act(() => type(q<HTMLInputElement>('[data-edit-agent-talk]'), 'Billing work'));
+    await act(async () => { q<HTMLButtonElement>('[data-edit-agent-save]').click(); });
+    expect(renamed).toEqual(['Billing work']);
+  });
+
+  it('shows a name it cannot change, and no field where there is none and no rename', () => {
+    act(() => root.render(<EditAgentDialog agent={{ ...agent, sessionName: 'Old talk' } as AgentTileModel} onClose={() => {}} />));
+    expect(q<HTMLInputElement>('[data-edit-agent-talk]').disabled).toBe(true);
+    act(() => root.render(<EditAgentDialog key="b" agent={agent} onClose={() => {}} />));
+    expect(q('[data-edit-agent-talk]')).toBeNull();
   });
 });

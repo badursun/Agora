@@ -17,6 +17,8 @@ pub const DEFAULT_LOGIN_V1: &str = "agent.default_login.v1";
 
 /// ADR-0150: the node answers `AgentLastReply` (a terminal agent's last reply from its session file).
 pub const LAST_REPLY_V1: &str = "agent.last_reply.v1";
+/// ADR-0190 (fork): the node reports `AgentSessionNamed` and answers `AgentSessionRename`.
+pub const SESSION_NAME_V1: &str = "agent.session_name.v1";
 /// ADR-0168: `chat.subscribe` and `chat.history` serve a terminal agent's conversation, read from its own session file, for a kind
 /// whose `AgentKind.transcript` is true (a node without it answers a terminal agent's chat with an empty ring).
 pub const CHAT_TRANSCRIPT_V1: &str = "chat.transcript.v1";
@@ -311,6 +313,7 @@ pub const NAMED: &[&str] = &[
     GITHUB_ACTION_RECEIPTS_V1,
     DEFAULT_LOGIN_V1,
     LAST_REPLY_V1,
+    SESSION_NAME_V1,
     CHAT_TRANSCRIPT_V1,
     BOUND_PREVIEW_FEEDBACK_V1,
     HUB_STANDBY_V1,

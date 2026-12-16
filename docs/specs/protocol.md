@@ -322,7 +322,7 @@ hub or node offers yet.
 
 Published capabilities (ADR-0132): right after a link's `NodeLink { up }` the hub records `NodeCapabilitiesChanged { node_id, generation,
 capabilities }` (event arm 97, producer `hub` only; a node that sends one is refused, field `node_capabilities_changed`): the
-capabilities that link negotiated, of the hub's published list (agora-hub `PUBLISHED_CAPABILITIES`), sorted, at most 32; a window
+capabilities that link negotiated, of the hub's published list (agora-hub `PUBLISHED_CAPABILITIES`), sorted, at most 48 (32 before the fork's ADR-0190); a window
 keeps all of them. Each word a window checks on a machine is on that list, or one it reads only from the hub's Welcome
 (`apps/web/src/net/publishedCapabilities.test.ts` reads both sides). A reader keeps it only
 while that generation is the node's current link and the node is online; a newer `NodeLink { up }` or the current link's end makes it
@@ -1252,6 +1252,15 @@ time of the last of it (`at_ms`, 0 when unknown). `AgentKind.last_reply` (10) sa
 with the capability `agent.last_reply.v1` (`protocol.capability_missing` otherwise) and allows it to whoever may watch that agent, a
 viewer included (the agent's grant, as `ChatSubscribe`); the text is never stored on the hub, and the audit row names only the agent.
 Refusals: `agent.reply_unsupported` (`kind`), `agent.no_reply` (`agent_id`). The window shows the text before it copies anything.
+
+`AgentSessionNamed` (`Event` 142) and `AgentSessionRename` (`CommandRequest` 232), ADR-0190 (fork): the name of a running terminal
+agent's conversation in its tool. Every 10 s the node reads it for each running agent with a session whose kind has `[sessions] names`
+or `name_index` (engine 40) and sends `AgentSessionNamed { agent_id, name }` when it changed (empty: it has none any more). The hub keeps
+it as `AgentSnapshot.session_name` (68), scoped as the agent. `AgentSessionRename { agent_id, name }` asks the node to write a name the
+way the tool does (`[sessions] rename`, engine 41): one line appended to the tool's index or to the session's file, never through a
+link, never into a line the tool is still writing. The hub routes it only to a node with `agent.session_name.v1`, to whoever may act on
+the agent. Refusals: `agent.rename_unsupported` (`kind`), `agent.not_found` (`agent_id`), `protocol.invalid_message` (`field: name`: empty,
+more than 80 characters, a control or hidden character, or a space at either end). The name is text the person wrote, shown as plain text.
 
 The response carries an `AccountStatus` and, for the default subscription configured
 on that machine, a validated email of at most 254 bytes when the CLI supplies one.

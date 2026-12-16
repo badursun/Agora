@@ -331,6 +331,7 @@ snap_struct!(AgentView {
     state,
     reported,
     session_id,
+    session_name,
     running,
     exit_code,
     input_tokens,
@@ -418,10 +419,10 @@ use crate::github::DeliveryHistory;
 use crate::standby::Kept;
 use agora_protocol::v1::{
     AgentQuotaObserved, AgentSignInRequired, Event, FlowChanged, FlowUse, GitHubDeliveryObserved,
-    GitHubStateReported, HubRecord, LocalTaskBoardRow, LocalTaskBoardState, QuotaRouteObserved,
-    StandbyGrant, TaskAnchor, TaskCheckpoint, TaskFields, TaskFlowRun, TaskHandoffDeliveryChanged,
-    TaskHistoryEntry, TaskPickedUp, TaskReview, TaskTransferRecord, TeamGrant, TeamRefusal,
-    PersonQuestionChanged, WorkspaceHeldChanged, WorkspaceRegistered,
+    GitHubStateReported, HubRecord, LocalTaskBoardRow, LocalTaskBoardState, PersonQuestionChanged,
+    QuotaRouteObserved, StandbyGrant, TaskAnchor, TaskCheckpoint, TaskFields, TaskFlowRun,
+    TaskHandoffDeliveryChanged, TaskHistoryEntry, TaskPickedUp, TaskReview, TaskTransferRecord,
+    TeamGrant, TeamRefusal, WorkspaceHeldChanged, WorkspaceRegistered,
 };
 
 snap_pb!(

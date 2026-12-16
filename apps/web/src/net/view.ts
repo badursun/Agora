@@ -52,8 +52,9 @@ type Num = number | bigint | { toString(): string } | null | undefined;
 // Keep these negotiated opt-ins even on a machine that advertises many features. The hub publishes at most 32 words (protocol.md,
 // ADR-0132), sorted, so the window keeps as many: with 16 a machine offering every published word lost `task.dispatch`, `prompt.startup`
 // and `workspaces.v1` to the cut (t-5518, publishedCapabilities.test.ts).
+// ADR-0190 (fork): up to 48 words, as the hub publishes them (32 before).
 function nodeCapabilities(names: readonly string[]): string[] {
-  const first = names.slice(0, 32);
+  const first = names.slice(0, 48);
   // ADR-0171 (t-5890): whether the machine makes folders and clones from the Start an agent dialog is kept wherever it stands, and
   // ADR-0170 (t-6280): whether it keeps agents' start grants ("Let agents start agents…" on its card), ADR-0166 (t-5518): whether it
   // runs agents' own updaters ("Update agents on this machine"), and ADR-0019 Amendment D (t-6297): whether it takes a restart from the
@@ -205,6 +206,8 @@ export interface AgentV {
   alwaysAllowed?: { id: string; action: string }[];
   // ADR-0094: the kind id of the agent a person runs by hand in this Shell (`AgentRunsInside`), while it runs.
   runsInside?: string;
+  // ADR-0190 (fork): the name its conversation has in its tool (`AgentSessionNamed`); absent when none.
+  sessionName?: string;
   // ADR-0123: the launch settings it was started with (`AgentStarted.launch_settings`), and the model its usage last named (or, from a
   // snapshot, the model the hub worked out).
   launchSettings?: { id: string; value: string }[];
@@ -634,6 +637,7 @@ export function fromSnapshot(s: agora.v1.Snapshot.$Properties): View {
       ...(!a.running && a.exitCode !== undefined && a.exitCode !== null ? { exitCode: a.exitCode } : {}),
       ...(a.running && a.alwaysAllowed?.length ? { alwaysAllowed: a.alwaysAllowed.slice(-ALWAYS_LIST_MAX).map((action) => ({ id: '', action })) } : {}),
       ...(a.running && a.runsInside && insideKind(a.runsInside) ? { runsInside: a.runsInside } : {}),
+      ...(a.sessionName ? { sessionName: a.sessionName.slice(0, 80) } : {}),
       ...(a.launchSettings?.length ? { launchSettings: a.launchSettings.slice(0, 8).map((s) => ({ id: s.id ?? '', value: s.value ?? '' })) } : {}),
       ...(a.model ? { usageModel: a.model } : {}),
       ...(a.sharedItems?.length ? { sharedItems: sharedItemsOfStart(a.sharedItems) } : {}),
@@ -1353,6 +1357,14 @@ function applyAt(v: View, pos: number, ev: Ev): void {
       else if (insideKind(kind)) a.runsInside = kind;
       break;
     }
+    // ADR-0190 (fork): what the agent's machine read of its conversation's name.
+    case 'agentSessionNamed': {
+      const b = e.agentSessionNamed;
+      const a = v.agents.get(q(b.agentId));
+      if (!a) break;
+      a.sessionName = (b.name ?? '').slice(0, 80) || undefined;
+      break;
+    }
     case 'terminalOpened':
       if (e.terminalOpened.agentId) v.withTerminal.add(q(e.terminalOpened.agentId));
       break;
@@ -1655,6 +1667,7 @@ export function tiles(v: View, kindName?: (node: string, kind: string) => string
       ...(a.sharedItems?.some((i) => !i.notGiven) ? { sharedItems: a.sharedItems.filter((i) => !i.notGiven).map((i) => i.name) } : {}),
       ...(a.sharedItems?.some((i) => i.notGiven) ? { notGivenItems: a.sharedItems.flatMap((i) => (i.notGiven ? [{ name: i.name, code: i.notGiven }] : [])) } : {}),
       ...(a.running && a.runsInside ? { runsInside: { kind: a.runsInside, name: kindName?.(a.nodeId, a.runsInside) || kindWords(a.runsInside) } } : {}),
+      ...(a.sessionName ? { sessionName: a.sessionName } : {}),
       ...(a.running && a.unread ? { unreadMessages: a.unread.count, unreadSinceMs: a.unread.sinceMs, unreadWakeReason: a.unread.reason, ...(a.unread.keys ? { unreadKeys: a.unread.keys } : {}) } : {}),
       ...(a.reach && (a.running || a.reach.reach === 'resume') ? { meshReach: a.reach } : {}),
     } as AgentTileModel;

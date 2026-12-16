@@ -533,6 +533,7 @@ mod board_tests {
                     state: AgentState::Idle,
                     reported: false,
                     session_id: None,
+                    session_name: String::new(),
                     running: true,
                     exit_code: None,
                     input_tokens: 0,

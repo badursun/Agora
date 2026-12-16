@@ -594,6 +594,7 @@ fn fitted_window_snapshot(
                 state: a.state as i32,
                 reported: a.reported,
                 session_id: a.session_id.clone(),
+                session_name: a.session_name.clone(),
                 running: a.running,
                 // ADR-0155 (field 60): its role in its project's team, matched on its first run (the owner's view) or else the
                 // live run bound to the role; unspecified without one, or where the window does not see that team.
