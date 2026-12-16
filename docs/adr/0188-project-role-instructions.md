@@ -1,6 +1,7 @@
 # 0188. A project's own instructions for each built-in role (fork)
 
-Status: Proposed
+Status: Accepted
+Accepted: 2026-12-16 (the owner: "uygundur")
 Date: 2026-12-16
 
 ## Context

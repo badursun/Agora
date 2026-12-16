@@ -1,6 +1,7 @@
 # 0189. One board for a project on every machine, also while the hub is away (fork)
 
-Status: Proposed
+Status: Accepted
+Accepted: 2026-12-16 (the owner: "uygundur")
 Date: 2026-12-16
 
 ## Context

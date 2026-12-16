@@ -1,6 +1,7 @@
 # 0191. Follow a conversation the person switched to in the terminal (fork, amends ADR-0179)
 
-Status: Proposed
+Status: Accepted
+Accepted: 2026-12-16 (the owner: "uygundur")
 Date: 2026-12-16
 
 ## Context
@@ -20,6 +21,11 @@ The node follows the switch when all of these hold, and refuses it as today othe
 
 Then the run's ledger entry takes the new id (the old one stays in its history), the agent's resume uses it, and the window gets
 the usual `AgentSessionReported`. One `agent.session_switched` notice says it, instead of `agent.session_mismatch`.
+
+## Amendment (the owner, 2026-12-16)
+
+If following a switch on every report costs too much, the node may look once a minute (a one-minute tick) for a newer session of
+the agent's folder that passes the checks above, instead of on each report.
 
 ## Consequences
 
