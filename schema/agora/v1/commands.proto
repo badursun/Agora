@@ -234,6 +234,9 @@ message CommandRequest {
     // agents. Each answered by CommandOk.mesh_reminders.
     MeshRemindersSet mesh_reminders_set = 236;
     MeshRemindersGet mesh_reminders_get = 237;
+    // ADR-0194 (fork), node.task_desk.v1, unscoped owner only: the owner acts on a card of the machine's own board (approve or reject
+    // a waiting card, a note, checklist items). Answered by CommandOk with no body.
+    TaskDeskAct task_desk_act = 238;
     // ADR-0039 Amendment E, the owner of the whole hub only: the saved copy of one project's board that the hub refuses to restore,
     // read in chunks, set aside so the board starts afresh, or asked about. Answered by the hub itself, never sent to a node.
     BoardRecover board_recover = 185;
@@ -1785,6 +1788,11 @@ message AgentSessionRename {
 message MeshRemindersSet {
   uint32 idle_minutes = 1;
   uint32 leader_minutes = 2;
+  // ADR-0194 (fork), with node.task_desk.v1: the most cards an agent holds at once (a card waiting on the owner does not count), 0 for
+  // no limit, at most 10; and whether every `task_complete` on the machine's own board waits for the owner's approval (a card with a
+  // checklist always does).
+  uint32 claim_limit = 3;
+  bool approval = 4;
 }
 
 message MeshRemindersGet {}
@@ -1792,6 +1800,33 @@ message MeshRemindersGet {}
 message MeshReminders {
   uint32 idle_minutes = 1;
   uint32 leader_minutes = 2;
+  uint32 claim_limit = 3; // ADR-0194 (fork).
+  bool approval = 4; // ADR-0194 (fork).
+}
+
+// ADR-0194 (fork): the owner acts on a card of the machine's own board. Signed by the owner's device under `directory-action-v1` with
+// the operation `desk`, the empty path, and as kind the lowercase hex SHA-256 of the v3 signed list of `project_id`, `task_id`, the act's
+// name (`approve`, `reject`, `note`, `add`, `remove`) and its text (the reason, the note, the items joined by a new line, or the item
+// number in decimal).
+message TaskDeskAct {
+  string project_id = 1;
+  string task_id = 2;
+  oneof act {
+    TaskDeskDecide decide = 3;
+    string note = 4; // at most 4096 bytes
+    TaskDeskItems add_items = 5;
+    uint32 remove_item = 6; // 1-based
+  }
+  DirectoryAuthorization authorization = 7;
+}
+
+message TaskDeskDecide {
+  bool approve = 1;
+  string reason = 2; // at most 500 bytes
+}
+
+message TaskDeskItems {
+  repeated string items = 1; // each at most 200 bytes; at most 30 on a card
 }
 
 // ADR-0193 (fork): the machine's Telegram bridge. Signed by the owner's device under `directory-action-v1` with the operation `telegram`,

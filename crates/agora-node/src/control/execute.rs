@@ -286,6 +286,7 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
                 result: Some(Ok_::MeshReminders(crate::reminders::set(
                     ctx.reminders_dir.as_deref(),
                     mesh.notices(),
+                    mesh.desk().as_deref(),
                     r,
                 )?)),
             })
@@ -298,8 +299,30 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
             Ok(v1::CommandOk {
                 result: Some(Ok_::MeshReminders(crate::reminders::current(
                     mesh.notices(),
+                    mesh.desk().as_deref(),
                 ))),
             })
+        }
+        // ADR-0194 (fork): the owner acts on a card of this machine's own board, signed by their device.
+        Cmd::TaskDeskAct(a) => {
+            let mesh = ctx
+                .mesh
+                .as_ref()
+                .ok_or_else(|| capability_missing(agora_protocol::handshake::TASK_DESK_V1))?;
+            let (name, text) = crate::task_desk::act_words(a).ok_or_else(|| {
+                agora_protocol::Error::new(agora_protocol::ErrorCode::ProtocolInvalidMessage)
+                    .with("field", "act")
+            })?;
+            let digest = crate::task_desk::act_digest(&a.project_id, &a.task_id, name, &text);
+            super::sessions::grants(ctx)?.desk_action(
+                &digest,
+                a.authorization.as_ref(),
+                crate::grants::now_ms(),
+            )?;
+            if let Some(act) = &a.act {
+                mesh.desk_act(&a.project_id, &a.task_id, act, "person")?;
+            }
+            Ok(v1::CommandOk { result: None })
         }
         Cmd::RemoteAccess(r) => {
             let service = ctx

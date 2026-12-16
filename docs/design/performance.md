@@ -33,7 +33,7 @@ recalibrated at the Phase 2 and Phase 3 exits, never relaxed silently.
 | Hub on 2 vCPU / 2 GB | 100 nodes, 50 clients, 5,000 events/s sustained; ≤ 300 MB RSS |
 | Cold start | node ≤ 200 ms; hub ≤ 500 ms; client first useful paint ≤ 1.5 s (≤ 500 ms cached) |
 | Single binary incl. web assets | ≤ 48 MB on Windows, ≤ 40 MB on Linux and macOS (ADR-0022 Amendment A) |
-| Web bundle | the sign-in entry ≤ 207 kB gzip, the window ≤ 732 kB gzip, both together (a window opened with a session) ≤ 935 kB gzip, the Office's chunk ≤ 213 kB gzip, the whole app ≤ 1.58 MB as embedded; checked by every `npm run build` ([the web bundle's size](#the-web-bundles-size-t-6516-2026-12-12)) |
+| Web bundle | the sign-in entry ≤ 207 kB gzip, the window ≤ 740 kB gzip (fork, 2026-12-17), both together (a window opened with a session) ≤ 935 kB gzip, the Office's chunk ≤ 213 kB gzip, the whole app ≤ 1.595 MB as embedded (fork, 2026-12-17); checked by every `npm run build` ([the web bundle's size](#the-web-bundles-size-t-6516-2026-12-12)) |
 
 ### Measured at the Phase 2 exit (node, Linux, development machine)
 
@@ -756,10 +756,10 @@ same commit.
 | Size | Budget | 7d1b1984b (2026-12-08) | v0.3.68 | ac3c62e3a (2026-12-12) |
 | --- | ---: | ---: | ---: | ---: |
 | Entry chunk (`index-*.js`), gzip: every page loads and parses it before its first paint; since t-6575 the sign-in screen alone | 207,000 (1,100,000 until t-6517, 935,000 until t-6575) | 868,735 | 1,036,271 | 1,058,413 |
-| The window (`windowMain-*.js` and the chunks it imports, t-6575), gzip: loaded at once with a session, else behind the sign-in screen | 732,000 | in the entry | in the entry | in the entry |
+| The window (`windowMain-*.js` and the chunks it imports, t-6575), gzip: loaded at once with a session, else behind the sign-in screen | 740,000 (732,000 until the fork's 2026-12-17 features) | in the entry | in the entry | in the entry |
 | A window opened with a session: the entry and the window, gzip | 935,000 (t-6575) | 868,735 | 1,036,271 | 1,058,413 |
 | The 3D Office's chunk (`Office-*.js`), gzip: loaded when the Office opens | 213,000 | 192,644 | 196,320 | 203,704 |
-| The whole `dist` as the binary embeds it (`crates/agora/build.rs`: raw deflate at level 9 where smaller) | 1,580,000 (1,660,000 until t-6517) | 1,377,090 | 1,556,635 | 1,586,500 |
+| The whole `dist` as the binary embeds it (`crates/agora/build.rs`: raw deflate at level 9 where smaller) | 1,595,000 (1,580,000 until the fork's 2026-12-17 features; 1,660,000 until t-6517) | 1,377,090 | 1,556,635 | 1,586,500 |
 
 Bytes, decimal. Each build is a clean export with the same `node_modules`. The budgets were set about 4% (entry) and 5% over the last
 column; t-6517 lowered the entry's below it (next section).

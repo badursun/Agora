@@ -838,6 +838,17 @@ impl Grants {
         self.account_query("telegram", "", kind, authorization, now)
     }
 
+    /// ADR-0194 (fork): checks a `TaskDeskAct` as [`Self::telegram_action`] does, over `directory-action-v1` with the operation `desk`,
+    /// an empty path and as kind the act's digest ([`crate::task_desk::act_digest`]).
+    pub fn desk_action(
+        &self,
+        digest: &str,
+        authorization: Option<&v1::DirectoryAuthorization>,
+        now: u64,
+    ) -> Result<(), Error> {
+        self.account_query("desk", "", digest, authorization, now)
+    }
+
     /// ADR-0154: checks an `AgentSessions`, in the node's command handler for every path (the hub's and the local socket's alike),
     /// as [`Self::accounts_action`] does (an unlimited device marked as the owner's own, `auth.forbidden {action: sessions}`
     /// otherwise), signed over `directory-action-v1` with the operation `sessions`, the folder in the path field and the kind. The account the request names is not signed: every account is the owner's, and the node
@@ -1135,7 +1146,7 @@ impl Grants {
         // "Co-owners and the hub record" decision covers both). K17 (the maintainer, 2026-12-03): the account list follows the same rule.
         if !self.is_owner_device(&a.device_id) {
             let action = match operation {
-                "accounts" | "sessions" | "telegram" => operation,
+                "accounts" | "sessions" | "telegram" | "desk" => operation,
                 _ => "default_login",
             };
             return Err(Error::new(ErrorCode::AuthForbidden).with("action", action));

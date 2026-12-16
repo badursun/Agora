@@ -19,8 +19,10 @@ import { deflateRawSync, gzipSync } from 'node:zlib';
 /** Bytes (decimal units). Set 2026-12-12 (t-6516) from 0.3.69 + a day: entry 1.06 MB, Office 203 kB, dist 1.58 MB; the entry's lowered
  *  to about 5 % over its 888 kB once only the chosen language was loaded, once, and the dist's to about 5 % over its 1.50 MB
  *  (t-6517). With the sign-in entry of its own (t-6575): the entry about 5 % over its 197 kB, the window about 5 % over its 697 kB, and
- *  a window opened with a session kept at the 935 kB the entry alone had. */
-const BUDGETS = { entryGzip: 207_000, windowGzip: 732_000, sessionGzip: 935_000, officeGzip: 213_000, distDeflate: 1_580_000 };
+ *  a window opened with a session kept at the 935 kB the entry alone had. Fork (2026-12-17, the owner's features of 2026-12-16: the
+ *  card desk of ADR-0194, the machine page's tabs, Telegram, the reminders): the window to 740 kB and the dist to 1.595 MB; the room is
+ *  to be won back (docs/backlog/follow-ups.md). */
+const BUDGETS = { entryGzip: 207_000, windowGzip: 740_000, sessionGzip: 935_000, officeGzip: 213_000, distDeflate: 1_595_000 };
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {

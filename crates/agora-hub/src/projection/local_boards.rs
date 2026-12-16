@@ -15,7 +15,7 @@ use super::View;
 const MAX_LOCAL_BOARD_TASKS: usize = 4096;
 const MAX_ANCHOR_BYTES: usize = 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LocalBoardView {
     pub revision: u64,
     pub(crate) adopted_at: u64,

@@ -21,7 +21,7 @@ import { CommandPalette, type PaletteItem } from './components/CommandPalette';
 import { settingsPaletteEntries, settingsSelection } from './settings/search';
 import { ContextMenuHost } from './layout/ContextMenu';
 import { useAgentNamesVersion, withOwnNames } from './net/agentNames';
-import { demoAccounts, demoAgents, demoApprovals, demoBoards, demoLastReply, demoList, demoMachines, demoMailbox, demoMessages, demoPreviewActions, demoPreviewState, demoProjects, demoQuota, demoSessions, demoTeamChatPost, demoTeamPost, demoFlowMessages, demoRenamed, demoRenameMachine, demoQuestions, demoRestart, demoRestartMachine, demoNoMail, withDemoReach } from './fixtures';
+import { demoAccounts, demoAgents, demoApprovals, demoBoards, demoLastReply, demoList, demoMachines, demoMailbox, demoMessages, demoPreviewActions, demoPreviewState, demoProjects, demoQuota, demoSessions, demoTeamChatPost, demoTeamPost, demoFlowMessages, demoRenamed, demoRenameMachine, demoQuestions, demoRestart, demoRestartMachine, demoNoMail, withDemoReach, demoDeskOn } from './fixtures';
 import { QuotaProvider } from './components/Quota';
 import { DefaultLoginAccess, type LoginMachine } from './components/DefaultLogins';
 import { demoDiff, demoFiles } from './demoWorkspace';
@@ -41,7 +41,7 @@ import { TypingRestoreCard } from './terminal/TypingRestoreCard';
 import { useGrantRereads } from './terminal/TypingGrantChip';
 import { useGrantFlow } from './net/useGrantFlow';
 import type { TerminalSource } from './terminal/source';
-import { parentPath, restartDigest, RESTART_CHOOSE_CAPABILITY, signDirectory, telegramDigest, signWorkspacesClean, type DirectoryInfo, type DirectoryListing } from './net/directory';
+import { deskDigest, parentPath, restartDigest, RESTART_CHOOSE_CAPABILITY, signDirectory, telegramDigest, signWorkspacesClean, type DirectoryInfo, type DirectoryListing } from './net/directory';
 import { CloneBoard, signFolderCreate, signRepoClone, type FolderActions } from './net/repoClone';
 import { demoFolderActions, withFolderActions } from './demoClone';
 import { outcomesOf, workspacesOf } from './net/workspaces';
@@ -81,7 +81,8 @@ import { commitsOf, type CommitItem } from './net/history';
 import type { WorkspaceFiles } from './net/files';
 import { demoSource } from './terminal/source';
 import { TELEGRAM_CAPABILITY, type TelegramActions, type TelegramView } from './components/MachineTelegram';
-import { REMINDERS_CAPABILITY, type ReminderActions, type Reminders } from './components/MachineReminders';
+import { actWords, setDeskActor } from './net/desk';
+import { REMINDERS_CAPABILITY, TASK_DESK_CAPABILITY, type ReminderActions, type Reminders } from './components/MachineReminders';
 import { AuditPage, DevicePage, Focus, Gallery, MachinesPage, SettingsDemo, SignInPage, demoAgentUpdates, useDemoAgentUpdates, withAgentUpdates, type MyDevice } from './screens';
 import { browserName, canBeApprovedOn, deviceLabel, fingerprint, fromHex, registrationVerifies, signAsk, signEndorsement, signRegistration, signRevocation, trustedBy, waitingForApproval, type DeviceInfo } from './net/devices';
 import { DeviceRequest } from './components/DeviceRequest';
@@ -188,7 +189,7 @@ import { useProjectList } from './net/projectList';
 import { askDesktopZoom, ZOOM_COMMANDS } from './net/desktopZoom';
 import { inDesktopApp } from './net/desktopNotify';
 import { TRANSFER_TARGET_CAPABILITIES } from './net/taskTransfer';
-import { TEAM_CAPABILITY } from './net/team';
+import { TEAM_CAPABILITY, type AgentRoleV } from './net/team';
 import { grantOffered, moveOnQuotaOffered, signGrant as signTeamGrant, type GrantRequest } from './net/teamGrant';
 
 // ADR-0059: why the machine refused the chosen launch option, as a message id (its `policy` parameter, a stable value).
@@ -250,8 +251,8 @@ const demoSessionsOf = async (kind: string) => {
 const demoInspect = async (path: string) => ({ path, projectId: 'demo', gitRoot: /\/(Downloads|notes)$/.test(path) ? '' : path, branch: 'main', portable: false,
   ...(path.endsWith('/docs') ? { previousProjectId: 'demo-before' } : {}) });
 
-/** ADR-0193 (fork): the development page's machine page with a Telegram section (`?demo-telegram`). */
-const demoTelegram = () => { try { return new URLSearchParams(location.search).has('demo-telegram'); } catch { return false; } };
+/** ADR-0193 (fork): the development page's machine page with the Telegram and Reminders sections (unless `?demo-no-telegram`). */
+const demoTelegram = () => { try { return !new URLSearchParams(location.search).has('demo-no-telegram'); } catch { return false; } };
 
 export function App() {
   const language = useSyncExternalStore(subscribeLanguage, getLanguage);
@@ -447,15 +448,30 @@ export function App() {
         demo = { enabled: c.enabled, tokenSet: !!token, tokenHint: token.slice(-4), ownerUserId: c.ownerUserId, state: !c.enabled ? 1 : token && c.ownerUserId !== '0' ? 3 : 2, language: c.language }; return demo; },
     };
   }, [api, device, role, hub]);
+  // ADR-0194 (fork): the owner's acts on a machine board's card, signed by this device (the machine checks the signature).
+  useEffect(() => {
+    if (!api || !device || !ownsMachines(role)) return;
+    setDeskActor(async (node, projectId, taskId, act) => {
+      const [name, text] = actWords(act);
+      const authorization = await signDirectory(device, node, 'desk', '', await deskDigest(projectId, taskId, name, text));
+      await api.command(node, { taskDeskAct: { projectId, taskId, ...act, authorization } });
+    });
+    return () => setDeskActor(undefined);
+  }, [api, device, role]);
+  useEffect(() => {
+    if (hub || !import.meta.env.DEV || !demoDeskOn()) return;
+    setDeskActor(async () => { await new Promise(r => setTimeout(r, 300)); });
+    return () => setDeskActor(undefined);
+  }, [hub]);
   // Fork (t-1797420158970111): a machine's reminder intervals (the hub forwards them from the unscoped owner only).
   const reminderActions = useMemo((): ReminderActions | undefined => {
-    const view = (r: { idleMinutes?: number | null; leaderMinutes?: number | null } | null | undefined): Reminders => ({ idleMinutes: r?.idleMinutes ?? 0, leaderMinutes: r?.leaderMinutes ?? 0 });
+    const view = (r: { idleMinutes?: number | null; leaderMinutes?: number | null; claimLimit?: number | null; approval?: boolean | null } | null | undefined): Reminders => ({ idleMinutes: r?.idleMinutes ?? 0, leaderMinutes: r?.leaderMinutes ?? 0, claimLimit: r?.claimLimit ?? 0, approval: !!r?.approval });
     if (api && ownsMachines(role)) return {
       load: async (node) => view((await api.command(node, { meshRemindersGet: {} })).meshReminders),
-      save: async (node, r) => view((await api.command(node, { meshRemindersSet: { idleMinutes: r.idleMinutes, leaderMinutes: r.leaderMinutes } })).meshReminders),
+      save: async (node, r) => view((await api.command(node, { meshRemindersSet: { idleMinutes: r.idleMinutes, leaderMinutes: r.leaderMinutes, claimLimit: r.claimLimit ?? 0, approval: !!r.approval } })).meshReminders),
     };
     if (hub || !import.meta.env.DEV || !demoTelegram()) return undefined;
-    let demo: Reminders = { idleMinutes: 5, leaderMinutes: 10 };
+    let demo: Reminders = { idleMinutes: 5, leaderMinutes: 10, claimLimit: 2, approval: false };
     return { load: async () => demo, save: async (_, r) => { demo = r; return demo; } };
   }, [api, role, hub]);
   // The development page's demo agents: a Codex agent on `build` runs under the demo account, named as a real window would name it.
@@ -1382,6 +1398,9 @@ export function App() {
   }, [hub, live, link, api, role, device, boardList, hubCapabilities, agents, flowsHidden]);
   const flowSource = demoFlowSource ?? liveFlowSourceValue;
   const teamSource = useMemo<TeamSource | undefined>(() => {
+    // The development demo: roles on its agents (the Agents tab's role labels), no team to change.
+    if (import.meta.env.DEV && !hub) return { agents, online: new Set(), speaks: () => false, demoRoles: new Map<string, AgentRoleV>([
+      ['a1', { role: 'leader' }], ['a9', { role: 'developer' }], ['a2', { role: 'leader' }], ['a3', { role: 'reviewer' }], ['a10', { role: 'developer', away: 'not-running' }]]) };
     if (!hub || !live || link !== 'live') return undefined;
     const list = machines(live);
     const online = new Set(list.filter((m) => m.online).map((m) => m.id));
@@ -1956,7 +1975,7 @@ export function App() {
     <TeamContext.Provider value={teamSource}><LeaderMenu boards={boardList}><FlowContext.Provider value={flowSource}>
     <ProjectAddContext.Provider value={projectAdding}><ProjectStartContext.Provider value={projectStarting ? projectStarter : undefined}>
       {/* The Start window is drawn by Home only: My machines goes to the window first, as the palette does, so it opens at once. */}
-      {hash === '#/gallery' ? <Gallery /> : catalogTab ? <CatalogGallery tab={catalogTab} onTab={(k) => go(k === 'plugins' ? '#/catalog/plugins' : '#/catalog')} onBack={() => go('#/')} /> : githubDemo ? <GitHubConnectDemo /> : settingsDemo ? <SettingsDemo path={hash.split('/').slice(3).join('/')} onBack={() => go('#/gallery')} /> : isMachinesHash(hash) ? <MachinesPage owner={!hub || ownsMachines(role)} focus={machineOfHash(hash)} machines={live ? machines(live) : hub ? [] : demoUpdate() ? withDemoUpdates(demoMachines) : demoRenamed() ? demoMachines.map((m) => m.id === 'laptop' ? { ...m, name: 'Build server', displayName: 'Build server', hostname: 'Laptop' } : m) : demoRestart() ? demoMachines.map((m): MachineModel => m.online ? { ...m, capabilities: [NODE_RESTART_CAPABILITY] } : m) : demoAgentUpdates() ? withAgentUpdates(demoMachines) : demoTelegram() ? demoMachines.map((m): MachineModel => m.online ? { ...m, capabilities: [TELEGRAM_CAPABILITY, REMINDERS_CAPABILITY] } : m) : demoMachines} agents={agents} onBack={() => go(phone ? PHONE_MORE : '#/')} backLabel={phone ? t('phone-back-more') : undefined} onForget={hub && ownsMachines(role) ? forgetMachines : undefined} rename={hub && ownsMachines(role) && hubCapabilities.includes('node.rename.v1') ? renameMachine : (!hub && demoRenamed() ? demoRenameMachine : undefined)} restart={hub && changes && ownsMachines(role) ? restartMachine : (!hub && demoRestart() ? demoRestartMachine : undefined)} hubCanPlainRestart={hub ? hubCapabilities.includes(HUB_RESTART_PLAIN_CAPABILITY) : demoRestart()} workspaces={hub && changes && ownsMachines(role) ? workspaceActions : undefined} updates={(hub && changes && ownsMachines(role)) || (!hub && demoUpdate()) ? updateActions : undefined} heldGrants={hub && api ? heldGrants : undefined} live={!hub || link === 'live'} revokeHeld={hub && changes ? revokeHeld : undefined} agentUpdates={agentUpdates} telegram={telegramActions} reminders={reminderActions}
+      {hash === '#/gallery' ? <Gallery /> : catalogTab ? <CatalogGallery tab={catalogTab} onTab={(k) => go(k === 'plugins' ? '#/catalog/plugins' : '#/catalog')} onBack={() => go('#/')} /> : githubDemo ? <GitHubConnectDemo /> : settingsDemo ? <SettingsDemo path={hash.split('/').slice(3).join('/')} onBack={() => go('#/gallery')} /> : isMachinesHash(hash) ? <MachinesPage owner={!hub || ownsMachines(role)} focus={machineOfHash(hash)} machines={live ? machines(live) : hub ? [] : demoUpdate() ? withDemoUpdates(demoMachines) : demoRenamed() ? demoMachines.map((m) => m.id === 'laptop' ? { ...m, name: 'Build server', displayName: 'Build server', hostname: 'Laptop' } : m) : demoRestart() ? demoMachines.map((m): MachineModel => m.online ? { ...m, capabilities: [NODE_RESTART_CAPABILITY] } : m) : demoAgentUpdates() ? withAgentUpdates(demoMachines) : demoTelegram() ? demoMachines.map((m): MachineModel => m.online ? { ...m, capabilities: [TELEGRAM_CAPABILITY, REMINDERS_CAPABILITY, TASK_DESK_CAPABILITY] } : m) : demoMachines} agents={agents} onBack={() => go(phone ? PHONE_MORE : '#/')} backLabel={phone ? t('phone-back-more') : undefined} onForget={hub && ownsMachines(role) ? forgetMachines : undefined} rename={hub && ownsMachines(role) && hubCapabilities.includes('node.rename.v1') ? renameMachine : (!hub && demoRenamed() ? demoRenameMachine : undefined)} restart={hub && changes && ownsMachines(role) ? restartMachine : (!hub && demoRestart() ? demoRestartMachine : undefined)} hubCanPlainRestart={hub ? hubCapabilities.includes(HUB_RESTART_PLAIN_CAPABILITY) : demoRestart()} workspaces={hub && changes && ownsMachines(role) ? workspaceActions : undefined} updates={(hub && changes && ownsMachines(role)) || (!hub && demoUpdate()) ? updateActions : undefined} heldGrants={hub && api ? heldGrants : undefined} live={!hub || link === 'live'} revokeHeld={hub && changes ? revokeHeld : undefined} agentUpdates={agentUpdates} telegram={telegramActions} reminders={reminderActions}
         pairing={pairing.ui} onStart={hub && api && live && changes ? (node) => { toWindow(); openStart(node); } : undefined} onNewTerminal={hub && api && live && changes ? (node) => { toWindow(); openStart(node, true); } : undefined} /> : hash === '#/audit' && hub ? <AuditPage load={(who) => loadAudit(hub.token, who)} onBack={() => go('#/')} /> : settingsPage ? <SettingsScreens path={hash.split('/').slice(2).join('/')} host={settingsHost} go={go} /> : hash === '#/theme' && phone ? <PhoneTheme onBack={() => go('#/')} />
         : phoneDetails ? <PhoneDetails conversationAvailable={!!api && link === 'live'} tab={phoneDetails} onCommand={openPalette} agents={agents} machines={live ? machines(live) : hub ? [] : demoMachines} boards={boardList} messages={live ? recentMessages(live) : hub ? [] : demoMessages} onOpen={open} onBack={() => go(backOf(screenNow) ?? '#/')}
           {...(screenNow.kind === 'details' && screenNow.item !== undefined ? { item: screenNow.item } : {})}

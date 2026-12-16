@@ -772,3 +772,9 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   `crates/agora/tests/hub_find.rs` `a_machine_finds_its_groups_hub_over_ipv6_on_this_link` fails on a machine with no link-local IPv6.
 - Fork, minipc (2026-12-16, under load 14): `password::tests::the_global_cap_locks_everyone_but_loopback_and_passkeys` failed once in a
   full agora-hub run and passed alone; suspected flaky under load (it counts lockout time from a real clock). Remove when understood.
+- Fork, ADR-0194 slice 1 leftovers (2026-12-16): the card desk is on a machine's own board only; the shared board (hub as writer)
+  needs the same. Tokens per card (decision 5), the owner's live edit of a held card's title and detail with a message to the holder
+  (decision 3), and the full Next view (decision 7; the board's top line stands in) are not built.
+- Fork (2026-12-17): the web budgets were raised (window gzip 732 → 740 kB, dist 1.58 → 1.595 MB) for the owner's features of
+  2026-12-16 (card desk, machine tabs, Telegram, reminders). Win the room back, for example by loading the card desk and the machine
+  page's settings tabs on demand, then lower them again.

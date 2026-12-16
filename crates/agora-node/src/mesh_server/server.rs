@@ -48,6 +48,7 @@ impl MeshServer {
             state_reports: Arc::new(Mutex::new(None)),
             preview_suggest: Arc::new(Mutex::new(None)),
             questions: Arc::new(Mutex::new(None)),
+            desk: Arc::new(Mutex::new(None)),
             identities: Arc::new(Mutex::new(None)),
             leader_gives: Arc::new(Mutex::new(None)),
             task_prompts: Mutex::new(None),
@@ -375,9 +376,32 @@ impl MeshServer {
                     Err(TryLockError::WouldBlock) => return,
                 }
             };
-            boards
-                .as_mut()
-                .map(|boards| boards.take_public_events(full || retry.is_some()))
+            // ADR-0194 (fork): each card's desk rides on its row; a card whose desk changed is sent again.
+            let desk = self.desk();
+            if let (Some(desk), Some(b)) = (&desk, boards.as_mut()) {
+                b.mark_rows_dirty(desk.take_dirty());
+            }
+            boards.as_mut().map(|boards| {
+                let mut events = boards.take_public_events(full || retry.is_some());
+                if let Some(desk) = &desk {
+                    for e in &mut events {
+                        if let Body::LocalTaskBoardChanged(c) = e {
+                            if let Some(
+                                agora_protocol::v1::local_task_board_changed::Task::Upsert(row),
+                            ) = c.task.as_mut()
+                            {
+                                if let Some(card) = desk.card(&row.task_id) {
+                                    row.desk = Some(crate::task_desk::public(
+                                        &card,
+                                        boards.has_reviewer(&c.project_id),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+                events
+            })
         };
         if let Some(events) = events {
             *retry = record(events)
@@ -453,6 +477,183 @@ impl MeshServer {
     }
 
     /// ADR-0088: who raises an agent's preview suggestions. Connections made after this list `preview_suggest`.
+    /// ADR-0194 (fork): what the node keeps beside its own board's cards; `task_wait_person`, `task_note` and `task_checklist` are
+    /// offered once set.
+    pub fn set_desk(&self, desk: Arc<crate::task_desk::Desk>) {
+        *self.desk.lock().unwrap_or_else(|e| e.into_inner()) = Some(desk);
+    }
+
+    /// ADR-0194 (fork): reads this node's own board for the cards' clocks and waits (at most every
+    /// [`crate::task_desk::OBSERVE_EVERY`]); a card with an open question to the person waits too.
+    pub fn observe_desk(&self, now_ms: u64) {
+        let Some(desk) = self.desk() else {
+            return;
+        };
+        if !desk.observe_due() {
+            return;
+        }
+        let projects: Vec<String> = self
+            .local_boards
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|b| b.projects().map(str::to_string).collect())
+            .unwrap_or_default();
+        let rows: Vec<(String, String, agora_mesh::broker::TaskStatus, String)> = {
+            let m = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
+            projects
+                .iter()
+                .flat_map(|p| {
+                    m.desk_rows(p)
+                        .into_iter()
+                        .map(move |(t, s, o)| (t, p.clone(), s, o))
+                })
+                .collect()
+        };
+        let asked: std::collections::BTreeSet<String> = self
+            .questions()
+            .map(|q| {
+                q.open_all()
+                    .into_iter()
+                    .map(|q| q.task)
+                    .filter(|t| !t.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        use crate::task_desk::{Seen, Status};
+        use agora_mesh::broker::TaskStatus as S;
+        let seen: Vec<Seen<'_>> = rows
+            .iter()
+            .map(|(task, project, status, owner)| Seen {
+                task,
+                project,
+                status: match status {
+                    S::Open => Status::Open,
+                    S::Claimed => Status::Claimed,
+                    S::Review => Status::Review,
+                    S::Done => Status::Done,
+                },
+                owner,
+            })
+            .collect();
+        desk.observe(&seen, &asked, now_ms);
+    }
+
+    /// ADR-0194 (fork): whether every card `agent` holds waits on the owner (its desk wait, or an open question to the person), so it
+    /// is not reminded that it holds work and sits idle.
+    pub fn holds_only_waiting(&self, agent: &AgentId) -> bool {
+        let held = self
+            .mesh
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .claimed_task_ids(agent);
+        if held.is_empty() {
+            return false;
+        }
+        let desk = self.desk();
+        let asked: std::collections::BTreeSet<String> = self
+            .questions()
+            .map(|q| {
+                q.of(agent.as_str(), Some(crate::person_questions::State::Open))
+                    .into_iter()
+                    .map(|q| q.task)
+                    .collect()
+            })
+            .unwrap_or_default();
+        held.iter()
+            .all(|t| asked.contains(t) || desk.as_ref().is_some_and(|d| d.is_waiting(t)))
+    }
+
+    /// ADR-0194 (fork): the owner acts on a card of this node's own board (from the window, signed, or from Telegram): approve or
+    /// reject its wait, write in its conversation, or change its checklist. The holder hears a decision or a note in its inbox.
+    pub fn desk_act(
+        &self,
+        project: &str,
+        task: &str,
+        act: &agora_protocol::v1::task_desk_act::Act,
+        by: &str,
+    ) -> Result<(), agora_protocol::Error> {
+        use agora_protocol::v1::task_desk_act::Act;
+        use agora_protocol::{Error, ErrorCode};
+        let desk = self.desk().ok_or_else(|| {
+            Error::new(ErrorCode::ProtocolCapabilityMissing).with("capability", "node.task_desk.v1")
+        })?;
+        let project = agora_core::fold_project_id(project);
+        if !self.board_writes_project(&project) {
+            return Err(Error::new(ErrorCode::TaskNotFound).with("task_id", task));
+        }
+        let holder = self
+            .mesh
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .task_holder(&project, task)
+            .cloned();
+        let refused = |r: crate::task_desk::Refusal| match r {
+            crate::task_desk::Refusal::Invalid | crate::task_desk::Refusal::ChecklistFull => {
+                Error::new(ErrorCode::ProtocolInvalidMessage).with("field", r.code())
+            }
+            _ => Error::new(ErrorCode::TaskNotFound).with("task_id", task),
+        };
+        let now = now_ms();
+        let tell = |to: &str, body: &str| {
+            if let Err(e) =
+                self.deliver_person_here("person:owner", "Owner", &AgentId::new(to), body, "")
+            {
+                crate::log_line!("desk: {to} not told ({})", e.code.as_str());
+            }
+        };
+        match act {
+            Act::Decide(d) => {
+                let decided = desk
+                    .decide(task, d.approve, &d.reason, by, now)
+                    .map_err(refused)?;
+                crate::log_line!(
+                    "desk: {by} {} {task}",
+                    if d.approve { "approved" } else { "rejected" }
+                );
+                tell(
+                    &decided.agent,
+                    &super::decision_text(
+                        task,
+                        d.approve,
+                        decided.kind == crate::task_desk::WaitKind::Approval,
+                        &d.reason,
+                    ),
+                );
+            }
+            Act::Note(text) => {
+                let note = desk.note(task, &project, by, text, now).map_err(refused)?;
+                if let Some(h) = holder {
+                    tell(
+                        h.as_str(),
+                        &format!("[Agora] The person wrote on {task}: {}", note.text),
+                    );
+                }
+            }
+            Act::AddItems(i) => {
+                desk.add_items(task, &project, &i.items).map_err(refused)?;
+            }
+            Act::RemoveItem(n) => {
+                desk.remove_item(task, usize::try_from(*n).unwrap_or(0))
+                    .map_err(refused)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// ADR-0194 (fork): a task's title on this node's board.
+    pub fn task_title(&self, task: &str) -> String {
+        self.mesh
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .task_title(task)
+    }
+
+    /// ADR-0194 (fork): the cards' desk, once set.
+    pub fn desk(&self) -> Option<Arc<crate::task_desk::Desk>> {
+        self.desk.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// ADR-0187 (fork): the node's questions to the person; `ask_person` and `my_questions` are offered once set.
     pub fn set_questions(&self, questions: Arc<crate::person_questions::Questions>) {
         *self.questions.lock().unwrap_or_else(|e| e.into_inner()) = Some(questions);
@@ -3131,6 +3332,7 @@ impl MeshServer {
             let report_slot = Arc::clone(&self.state_reports);
             let suggest_slot = Arc::clone(&self.preview_suggest);
             let questions_slot = Arc::clone(&self.questions);
+            let desk_slot = Arc::clone(&self.desk);
             let identities_slot = Arc::clone(&self.identities);
             let gives_slot = Arc::clone(&self.leader_gives);
             let statements_slot = Arc::clone(&self.hub_statements);
@@ -3210,6 +3412,10 @@ impl MeshServer {
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner())
                                     .clone();
+                                let desk = desk_slot
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .clone();
                                 let reports = report_slot
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner())
@@ -3248,6 +3454,7 @@ impl MeshServer {
                                                 reports,
                                                 preview,
                                                 questions,
+                                                desk,
                                                 typed: &typed,
                                                 stands: &stands,
                                                 typed_at: &typed_at,

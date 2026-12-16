@@ -889,6 +889,8 @@ fn nudge_leaders(
 ) {
     use crate::mesh_notice::{nudge_text, TeamNow};
     let now = Instant::now();
+    // ADR-0194 (fork): the cards' clocks and waits follow the board, whether reminders are on or not.
+    mesh.observe_desk(now_ms());
     if !mesh.notices().leader_nudge().look_due(now) {
         return;
     }
@@ -974,6 +976,10 @@ fn nudge_leaders(
             continue;
         };
         holders.insert(id.clone());
+        // ADR-0194 (fork): a card that waits on the owner is not idle work.
+        if mesh.holds_only_waiting(&id) {
+            continue;
+        }
         let idle = matches!(
             v.state,
             agora_core::AgentState::Idle | agora_core::AgentState::Done

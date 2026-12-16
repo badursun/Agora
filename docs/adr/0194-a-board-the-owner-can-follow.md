@@ -1,6 +1,6 @@
 # 0194. A board the owner can follow: waiting on you, a closing checklist, decisions on Telegram (fork)
 
-Status: Proposed
+Status: Accepted (the owner, 2026-12-16: "tamam hangi sırayla istiyorsan başla, bitir")
 Date: 2026-12-16
 
 ## Context
@@ -83,3 +83,27 @@ its own capability, so an older window or node keeps today's board.
 - The Telegram bridge gains buttons (inline keyboard callbacks), still answered only from the owner's user id.
 - Idle reminders become quieter: a waiting task no longer counts as idle work.
 - Order of work: 1 and 5 (they remove the noise and need no Telegram), then 4, then 2, then 3, 6 and 7.
+
+## Implementation (slice 1, 2026-12-16)
+
+Built for a machine's own board (the boards this fork uses, ADR-0189), as capability `node.task_desk.v1`:
+
+- The machine keeps a desk beside each card in `<data>/task-desk.json` (`crates/agora-node/src/task_desk.rs`): the wait, the
+  checklist with its three marks, the conversation (200 notes kept, 30 shown), the time per state, the returns, and whether the
+  owner approved. It rides on each card's row as `LocalTaskBoardRow.desk`.
+- Mesh tools `task_wait_person`, `task_note` and `task_checklist` (one tool for add, remove and the three marks, in place of
+  `task_check_item`). `task_complete` on a card whose checklist is not complete is refused with `task.checklist_open` and the open
+  items; with a checklist, or with "every finished card waits for my approval" on, it puts the card in the owner's wait instead
+  and answers `waiting_for_approval`. After the owner approves, the holder calls `task_complete` again and the card closes.
+- The owner acts with `TaskDeskAct` (approve, reject with a reason, note, add or remove an item), signed by their device over
+  `directory-action-v1` with the operation `desk` and the act's digest as kind; the hub forwards it from the unscoped owner only.
+- Telegram: a waiting card goes to the machine's bot with Approve and Reject buttons; Reject asks for the reason; a reply
+  "onay"/"red …" decides, any other reply is a note on the card.
+- The window: the card shows its wait, the time since it was taken, its checklist count and its returns; the details show the
+  desk with Approve and Reject, the checklist, and the conversation; the board's top line lists what waits on you and the next
+  three cards (To do first, then priority).
+- The claim limit and "every finished card waits for my approval" are machine settings beside the reminders (the machine page's
+  Reminders tab), the limit off by default rather than 2, so a machine's other projects keep their pace until the owner sets it.
+
+Not yet: the shared board (the hub as writer), tokens per card, the owner's live edit of a held card's title and detail, and
+the full Next view (the top line stands in for it). They are in `docs/backlog/follow-ups.md`.

@@ -2285,8 +2285,22 @@ theme-agent-colour-teal = Teal
 theme-agent-colour-violet = Violet
 theme-agent-colour-rose = Rose
 theme-agent-colour-slate = Slate
+agent-colour-blue = Blue
+agent-colour-indigo = Indigo
+agent-colour-pink = Pink
+agent-colour-fuchsia = Fuchsia
+agent-colour-cyan = Cyan
+agent-colour-emerald = Emerald
+agent-colour-lime = Lime
 theme-agent-colour-sky = Sky
 theme-agent-colour-mint = Mint
+theme-agent-colour-blue = Blue
+theme-agent-colour-indigo = Indigo
+theme-agent-colour-pink = Pink
+theme-agent-colour-fuchsia = Fuchsia
+theme-agent-colour-cyan = Cyan
+theme-agent-colour-emerald = Emerald
+theme-agent-colour-lime = Lime
 # The controls whose state is shown by a colour (they need 3:1 to be seen): named as "{ $control }" in theme-error-control.
 theme-control-segmented = Chosen option ring
 theme-control-risk-segmented = Risky chosen option ring
@@ -2924,8 +2938,6 @@ project-quota-failed-untrusted = Your Agora could not verify this browser as one
 project-quota-failed-changed = These settings were changed somewhere else since you opened them, so nothing was saved. This now shows what is in force; make your change again.
 project-quota-failed-forbidden = Only the owner of this Agora can change plan limit settings.
 project-add-confirm = Add project
-project-start-usual = Start { $kind } in { $project } on { $machine }
-project-start-instead = Start { $kind } in { $project } on { $machine } ({ $usual } is offline)
 project-start-in = Start an agent in { $project }
 project-start-in-on = Start an agent in { $project } on { $machine }
 project-start-offline = { $machine } is offline
@@ -5827,6 +5839,8 @@ machine-section-maintenance = Maintenance
 machine-section-permissions = Permissions
 machine-section-activity = Resources and agents
 machine-section-agent-updates = Agent updates
+machine-tab-overview = Overview
+machine-tabs = Machine sections
 machine-maintenance-unavailable = No updates, restart or workspace cleanup are available from this window.
 machine-flow-title = Flow permission
 machine-flow-off = Off
@@ -6043,3 +6057,65 @@ reminders-saved = Saved
 reminders-loading = Reading the reminders…
 reminders-load-failed = The machine did not answer. Try again when it is online.
 reminders-save-failed = The machine did not take the change.
+
+# ADR-0194 (fork): a machine board's card desk.
+desk-by-you = You
+desk-by-telegram = You, from Telegram
+desk-title = Card desk
+desk-span-minutes = { $minutes } min
+desk-span-hours = { $hours } h { $minutes } min
+desk-span-days = { $days } d { $hours } h
+desk-waits-you = Waits on you
+desk-waits-approval = Waits for you to accept it
+desk-waits-you-long = { $agent } waits on you
+desk-waits-approval-long = { $agent } finished this card and waits for you to accept it
+desk-waiting-for = Waiting for { $time }
+desk-held-help = Time since the agent took this card
+desk-held-for = Held for { $time }
+desk-time-working = Worked { $time }
+desk-time-waiting = Waited on you { $time }
+desk-time-review = In review { $time }
+desk-returns = { $count ->
+    [one] Came back once
+   *[other] Came back { $count } times
+}
+desk-checklist-help = Checklist items checked by everyone they need
+desk-checklist-count = { $done }/{ $total }
+desk-checklist-title = Closing checklist
+desk-checklist-title-count = Closing checklist ({ $done }/{ $total })
+desk-checklist-empty = No checklist. The card closes when its agent finishes it.
+desk-mark-done = Done
+desk-mark-reviewer = Reviewer
+desk-mark-leader = Leader
+desk-mark-by = Checked by { $who }: { $text }
+desk-mark-not-yet = Not checked yet
+desk-item-add = Add item
+desk-item-placeholder = What must be true before this card closes
+desk-item-remove = Remove
+desk-reason = Your note to the agent
+desk-reason-placeholder = Why (needed to reject; optional to approve)
+desk-approve = Approve
+desk-reject = Reject
+desk-reject-needs-reason = Write why first
+desk-notes-title = Conversation
+desk-notes-empty = Nothing written on this card yet.
+desk-note-by = { $who }, { $time } ago
+desk-note-add = Write on the card
+desk-note-placeholder = The agent holding the card reads this in its inbox
+desk-failed = The machine did not take it. Try again.
+desk-strip-waiting = { $count ->
+    [0] Nothing waits on you
+    [one] 1 card waits on you
+   *[other] { $count } cards wait on you
+}
+desk-strip-none = Agents ask here when they need you.
+desk-strip-next = Next:
+desk-claim-limit = Cards an agent may hold at once
+desk-claim-limit-n = { $count ->
+    [one] 1 card
+   *[other] { $count } cards
+}
+desk-claim-limit-help = A further claim is refused until the agent finishes or gives one back.
+desk-approval = Every finished card waits for me to accept it
+desk-approval-help = Otherwise only cards with a checklist, or whose agent asks, wait for you.
+audit-action-taskdeskact = Act on a machine board's card
