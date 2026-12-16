@@ -2751,6 +2751,13 @@ fn launch_checked(
     // t-606: a pending sign-in's start, signed in now, takes the id it had.
     if let Some(id) = reuse {
         sup.reuse_id_for_next_start(id.clone());
+    } else if let Some(id) = picked
+        .as_ref()
+        .and_then(|found| super::sessions::closed_owner(ctx, &sup, &a.kind, &a.path, &found.id))
+    {
+        // Fork (t-1797420158970110): continuing an ended agent's own conversation brings that agent back under its own id, as
+        // Start again does, instead of a new `agent-N`.
+        sup.reuse_id_for_next_start(id);
     }
     sup.prompt_for_next_start(prompt.as_ref().map(|(_, text)| text.clone()));
     sup.account_for_next_start(account);

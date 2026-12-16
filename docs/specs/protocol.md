@@ -1217,6 +1217,9 @@ command result the hub never stores.
   between. `AgentStart`, an agent's `agent_start` (helpers) and the node's control socket's unsigned path get no such field. The hub
   forwards a launch that carries one only from the unscoped owner (`auth.forbidden {action: AgentLaunch}` otherwise; a project-scoped
   member's scope also clears it).
+  Fork (t-1797420158970110): when the picked conversation is an ended agent's own (its last one or an earlier one, of that kind in that
+  folder) and Start again could bring that agent back (it is kept by the ledger, not running, not a helper or a granted start), the start
+  takes that agent's id instead of a new `agent-N`, as Start again does. When more than one ended agent had it, the start gets a new id.
 - **Signed: `directory-action-v6`.** A launch with a `resume_session_id` is authorized over the `directory-action-v5` fields (the
   account as sent, empty when none), then the session id, before the nonce:
 
