@@ -900,6 +900,7 @@ cli-update-root-step-done = Yerel hizmetin çalıştırdığı kopya zaten bu s�
 cli-update-desktop-app = Bu makinedeki Agora uygulaması ({ $app }) ayrı güncellenir. { $version } sürümünden eskiyse { $version } kurulum dosyasını kurun: { $url } (.sha256 ve .sig dosyaları yanında). `agora update` orada kendisi bir şey kurmaz.
 cli-update-desktop-app-older = Bu makinedeki Agora uygulaması ({ $app }) { $have } sürümünde ve ayrı güncellenir. { $version } kurulum dosyasını kurun: { $url } (.sha256 ve .sig dosyaları yanında). `agora update` orada kendisi bir şey kurmaz.
 cli-update-done = Agora { $version } sürümüne güncellendi. Çalışan ajanlar çalışmaya devam eder; yeni sürümü kullanmak için yerel hizmeti yeniden başlatın.
+cli-update-done-unheld = Agora { $version } sürümüne güncellendi. Burada ajan koruyucusu çalışmıyor; yerel hizmeti yeniden başlatmak bu makinedeki çalışan ajanları sonlandırır: önce bitmelerini bekleyin. `agora service install` hizmeti, ajanlar yeniden başlatmadan sonra da sürsün diye kurar.
 cli-update-hub-kept = Bu makine Agora'nızı çalıştırıyor, bu yüzden { $version } sürümünü diğer makineleriniz için de tutuyor: { $count } program, bu diskte { $megabytes } MB, imzalı listesine göre denetlendi. Her kanalın en yeni üç sürümünü tutar. Diğer makineleriniz pencereden ona güncellenebilir.
 cli-update-hub-keep-failed = Bu makine Agora'nızı çalıştırıyor, ama { $version } sürümü diğer makineleriniz için tutulamadı ({ $reason }). Tutmak için burada `agora hub releases add { $version }` çalıştırın.
 cli-update-agent-list-refused = Agora { $version } ile gelen kurulabilir ajan listesi saklanmadı ({ $reason }); bu makinedeki liste olduğu gibi kalıyor.
@@ -1184,6 +1185,7 @@ doctor-holder-old = Bu makinedeki sohbet ajanları node yeniden başlayınca ça
    *[other] şu an { $detail } ajan
 }) ve ardından yenisi başlar.
 doctor-holder-link-legacy = Ajan koruyucusu ({ $pid } numaralı süreç) bağlantı protokolünün { $detail }. Sürümünü kullanıyor. Güncellemeden önce, ajanları durdurabileceğiniz bir zamanda "agora down --agents" komutunu çalıştırın. Güncellemeden sonra yerel hizmeti yeniden başlatmak için "agora" komutunu çalıştırın.
+doctor-holder-none = Yerel hizmet ajan koruyucusu olmadan çalışıyor: ajanları o durunca ya da yeniden başlayınca sonlanır. Sürmeleri için `agora service install` ile kurun.
 doctor-agent-list = Agora ile gelen imzalı kurulabilir ajan listesi { $detail ->
     [one] 1 gün daha
    *[other] { $detail } gün daha

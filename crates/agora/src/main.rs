@@ -1116,6 +1116,7 @@ fn doctor_sentence(c: &agora_node::doctor::Check) -> Option<&'static str> {
         ("firewall-blocked", _) => key!("doctor-firewall-blocked"),
         ("holder-old", _) => key!("doctor-holder-old"),
         ("holder-link-legacy", _) => key!("doctor-holder-link-legacy"),
+        ("holder-none", _) => key!("doctor-holder-none"),
         ("agent-list", _) => key!("doctor-agent-list"),
         ("agent-list-expiring", _) => key!("doctor-agent-list-expiring"),
         ("agent-list-expired", _) => key!("doctor-agent-list-expired"),
@@ -1177,6 +1178,11 @@ fn doctor(say: &Say, o: &Opts) -> ExitCode {
         &h,
         &o.manifests.clone().unwrap_or_else(|| h.join("manifests")),
     ));
+    // Fork (t-1797364488373022): a node that runs with no terminal holder takes its agents down with it when it restarts.
+    let node_answers = checks
+        .iter()
+        .any(|c| c.id == "node" && c.status == Status::Ok);
+    checks.extend(agora_node::doctor::holder_missing_check(&h, node_answers));
     // t-3228 follow-up: a project of this machine's node that it cannot open any more, so the node runs without it.
     if let Some(m) = frontdoor::load(&h) {
         checks.extend(agora_node::doctor::project_checks(&m.node_projects));
@@ -1384,7 +1390,14 @@ fn node_run(say: &Say, o: &Opts) -> ExitCode {
         named: confinementcmd::profile_program(),
     });
     // ADR-0079: agents start through the terminal holder where there is one, so they outlive this node.
-    let node = match Node::start_with_holder(&cfg, hold::setup_for_node(&h)) {
+    let holder = hold::setup_for_node(&h);
+    // Fork (t-1797364488373022): said once per start, so a node that will take its agents down with it is not a surprise.
+    if holder.is_none() && agora_platform::HOLDER_BUILT {
+        agora_node::log_line!(
+            "no terminal holder: agents started here end when this node stops or restarts (start it with `agora service install`)"
+        );
+    }
+    let node = match Node::start_with_holder(&cfg, holder) {
         Ok(n) => n,
         // Audit F2040: another node holds this data folder (or its control socket); nothing was read or written.
         Err(agora_node::daemon::NodeError::Io(e)) if e.kind() == std::io::ErrorKind::AddrInUse => {

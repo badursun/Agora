@@ -693,8 +693,15 @@ pub fn update(say: &Say, o: &Opts) -> ExitCode {
     let _ = std::fs::remove_dir_all(&dir);
     match result {
         Ok(()) => {
+            // Fork (t-1797364488373022): agents keep going only where a terminal holder keeps them; a node without one ends them.
+            let held = agora_platform::HOLDER_BUILT
+                && crate::hold::read_info(&o.home.clone().unwrap_or_else(crate::home)).is_some();
             say.out(
-                key!("cli-update-done"),
+                if held {
+                    key!("cli-update-done")
+                } else {
+                    key!("cli-update-done-unheld")
+                },
                 &[("version", wanted.clone().into())],
             );
             keep_release_agent_list(say, o, &base, &wanted, false);
