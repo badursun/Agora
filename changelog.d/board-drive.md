@@ -1,0 +1,1 @@
+- Agents can keep the board true with `task_update` (title, detail, priority, labels of an open task or one they hold). The leader's check-in now says how many open tasks wait for an agent and how many are claimed, and comes sooner while work waits and an agent sits idle.

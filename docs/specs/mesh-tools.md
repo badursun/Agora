@@ -15,6 +15,7 @@ the node per MCP connection; agents cannot impersonate each other.
 | `inbox_wait` | `{ since?: message_id, limit?: number, timeout_s?: number (default 600, at most 3600) }` | as `inbox`, once at least one message is there; `[]` when the time runs out (see "Waiting for messages") |
 | `task_list` | `{ status?: "open"\|"claimed"\|"review"\|"done", task_id?, before? }` | `[{ task_id, title, status, owner, depends_on }]`; with `task_id` that task alone, or `[]` (ADR-0095); a big board in part, see "A big board" |
 | `task_create` | `{ title, detail?, depends_on?, priority?, labels?, reviews? }` | `{ task_id }`; `reviews` names the task this one reviews (ADR-0155; offered only where the board's writer has `team.v1`, refused with `protocol.capability_missing` elsewhere; see "Teams") |
+| `task_update` | `{ task_id, title?, detail?, priority?, labels? }` | `{ task_id }`; fork (t-1797364488373127): changes an open task of the agent's project or one it holds (only what is passed; `labels` replaces them, `[]` clears); never its column (a person's, ADR-0163); refused for another agent's task, a task in review or done, an archived one (`protocol.invalid_message`, `field: task_id`). One of the board tools: on a shared board the hub's board answers it |
 | `task_release` | `{ task_id, reason }` | `{ task_id }` for a claim held by the caller |
 | `task_claim` | `{ task_id }` | `{ ok }` or `lease.held`-style conflict |
 | `task_complete` | `{ task_id, summary, refs? }` | `{ ok }` |
@@ -193,7 +194,10 @@ schema change (ADR-0147 point 5).
 > `workspace_status`, give each open unclaimed task to an idle agent, wake one that holds a task and stopped, and tell the owner about
 > blockers. It wakes the leader as any message does. It comes every `mesh.leader_nudge` minutes (`off` or 1 to 240, default 10), after
 > a third of that while an agent besides the leader is idle or stopped; at most one waits unread. The node logs
-> `leader check-in: <ID> (...)`.
+> `leader check-in: <ID> (...)`. It also says how many of the project's open tasks on the node's board wait for an agent (unheld, their
+> dependencies done) and how many are claimed; while work waits and an agent sits idle it comes after a fifth of the interval
+> (t-1797364488373127). When the owner gives an agent a role or takes it away, the node that writes the team tells that agent at once
+> with a message from `agora`, filed even beside an unread check-in (t-1797364488373121).
 >
 > **An idle agent that holds a task (fork, 2026-12-16).** An agent of the node that holds a claimed task on the node's board and has
 > sat idle (or done) for 5 minutes gets the same kind of message from `agora`: go on with the task, or tell the leader why it is
