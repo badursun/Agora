@@ -52,12 +52,10 @@ describe('an Agents-list row (#945)', () => {
       expect(row.className).toContain('flex-nowrap');
       expect(row.className).not.toContain('flex-wrap');
       expect(row.querySelector('[data-shared-mark]')).toBeNull();
-      const badge = row.querySelector('[data-no-ask]') as HTMLElement;
-      expect(badge.getAttribute('role')).toBe('img');
-      expect(badge.getAttribute('aria-label')).toMatch(/^Runs without asking: /);
-      expect(badge.textContent).toBe('');
-      expect(badge.className).toContain('text-risk');
-      expect(badge.className).toContain('flex-none');
+      // t-1797364488373059 (fork): acting without asking is the red bolt on the mark's corner, and words, never a sign of its own.
+      const badge = row.querySelector('.agent-glyph [data-no-ask]') as HTMLElement;
+      expect(badge.getAttribute('aria-hidden')).toBe('true');
+      expect(row.querySelector('.agent-glyph .sr-only')?.textContent).toContain('Runs without asking');
       expect(badge.hasAttribute('tabindex')).toBe(false); // inside the row's button, which stays the one stop
       expect(row.title).toContain('Runs without asking');
     }

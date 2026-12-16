@@ -1,4 +1,5 @@
 import { RestartClosed } from './RestartClosed';
+import { AgentGlyph } from './AgentGlyph';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAgentMenu } from './agentMenu';
 import { mergeHandlers } from '../layout/ContextMenu';
@@ -273,7 +274,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
   const agentRow = (a: AgentTileModel, depth: number, place: CardPlace = 'list') => { const doing = doingOf?.(a); return <li key={a.id} className={depth === 0 ? undefined : depth === 1 ? 'ms-3' : 'ms-6'}>
     <div className="group relative flex items-center">
     {isNaming(a.id, place) ? <div className="ide-row ide-card flex-1" data-agent-naming={a.id}>
-      <AgentAvatar accent={a.accent} kind={agentKind(a)} size="s" needsYou={a.state === 'needs-you'} />
+      <AgentGlyph agent={a} number={numbers.get(a.id)} />
       <input type="text" autoFocus defaultValue={a.name} maxLength={MAX_AGENT_NAME * 2} placeholder={visible(a.autoName ?? a.name)}
         aria-label={t('agent-rename-field', { name: visible(a.autoName ?? a.name) })} title={t('agent-rename-hint')}
         className="min-w-0 flex-1 rounded-xs px-1 py-0 text-[0.8125rem]"
@@ -285,12 +286,12 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
         onBlur={(e) => endNaming(a, place, e.currentTarget.value)} />
     </div>
     : <button type="button" data-agent-row={a.id} data-state={a.state} className="ide-row ide-card @container min-w-0 flex-1 flex-nowrap overflow-hidden whitespace-nowrap" aria-current={current === a.id ? 'true' : undefined} aria-pressed={open.includes(a.id)} onClick={() => onToggle(a.id)} {...mergeHandlers(agentMenu(a, () => startNaming(a.id, place)), { onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => { if (e.key === 'F2') { e.preventDefault(); startNaming(a.id, place); } } })} title={`${visible(a.name)}${a.autoName ? ` (${visible(a.autoName)})` : ''} · ${t(`state-${a.state}`)}${a.since ? ` · ${agoShort(a.since, now)}` : ''}${doing ? ` · ${visible(doing)}` : ''} · ${visible(a.machine)} · ${visible(a.workspace)}${a.branch ? ` · ${visible(a.branch)}` : ''}${a.parentName ? ` · ${t('helper-started-by', { name: visible(a.parentName) })}` : ''}${a.shared ? ` · ${t('ide-shared')}` : ''}${a.skipsPermissions ? ` · ${t('agent-does-not-ask')}` : ''}${modelWords(a) ? ` · ${modelWords(a)?.full}` : ''}${(a.filesChanged ?? 0) > 0 ? ` · ${t('changes-files', { count: a.filesChanged ?? 0 })}` : ''}`}>
-      <AgentAvatar accent={a.accent} kind={agentKind(a)} size="s" needsYou={a.state === 'needs-you'} />
+      {/* t-1797364488373059 (fork): the agent's one mark: its state as the ring's colour and motion, its number on the corner. */}
+      <AgentGlyph agent={a} number={numbers.get(a.id)} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5" data-agent-lines>
         <span className="flex min-w-0 items-baseline overflow-hidden" data-agent-name-cell>
           {/* The name gives way before its number does (t-2346). */}
           <span className="min-w-0 shrink truncate" data-agent-name>{visible(a.name)}</span>
-          <AgentNumber label={numbers.get(a.id)} className="ms-1.5" />
           {/* t-5806: its team role in a word, one letter where the row is narrow (the word stays its accessible name and tooltip). */}
           <RoleBadge {...roles.get(a.id)} fit="row" className="ms-1.5 self-center" />
           {a.parentName && <span className="@container flex min-w-0 flex-1 items-baseline overflow-hidden">
@@ -320,9 +321,6 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
           <LimitChip agent={a} compact fit />
         </span>
       </span>
-      <NoAskBadge agent={a} nested bare />
-      <FinishedMark agentId={a.id} compact />
-      <StatusMark state={a.state} />
     </button>}
     {/* Rename and Close agent: the target is this card's agent. Shown on hover, while the card or they have keyboard focus (t-4157: Tab goes
         card, Rename, ⋯) and while the ⋯ menu is open; always on a touch screen. Where they show only

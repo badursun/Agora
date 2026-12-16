@@ -47,19 +47,16 @@ describe('the left list', () => {
   it('puts the number after the name, the machine too on a clash, the full id in the tooltip and the accessible name', () => {
     list();
     const waiting = host.querySelector('[data-needs-you]');
-    expect(numbers(waiting ?? undefined)).toEqual([['blackview/agent-113', '#113']]);
+    expect([...(waiting?.querySelectorAll('.agent-glyph [data-agent-number]') ?? [])].map((n) => [n.getAttribute('data-agent-number'), n.textContent])).toEqual([['blackview/agent-113', '113']]);
+    // t-1797364488373059 (fork): the number is a count on the corner of the agent's mark, the number alone; the machine and the full id
+    // are in the mark's tooltip and words.
     const cards = [...host.querySelectorAll('[data-group] [data-agent-row]')];
-    expect(cards.map((c) => [c.querySelector('[data-agent-name]')?.textContent, c.querySelector('[data-agent-number] [aria-hidden]')?.textContent ?? null])).toEqual(expect.arrayContaining([
-      ['claude · amber', '#113'], ['codex · teal', 'blackview #40'], ['claude · sky', 'mac #40'], ['shell · rose', null],
+    expect(cards.map((c) => [c.querySelector('[data-agent-name]')?.textContent, c.querySelector('.agent-glyph [data-agent-number]')?.textContent ?? null])).toEqual(expect.arrayContaining([
+      ['claude · amber', '113'], ['codex · teal', '40'], ['claude · sky', '40'], ['shell · rose', null],
     ]));
-    const mark = host.querySelector('[data-agent-number="mac/agent-40"]');
-    expect(mark?.getAttribute('title')).toBe('mac/agent-40');
-    expect(mark?.querySelector('.sr-only')?.textContent).toBe('Agent mac/agent-40');
-    // The number comes right after the name, and the name is the one that gives way.
-    const cell = mark?.closest('[data-agent-name-cell]');
-    expect(cell?.firstElementChild?.hasAttribute('data-agent-name')).toBe(true);
-    expect(cell?.firstElementChild?.className).toContain('shrink');
-    expect(mark?.className).toContain('flex-none');
+    const mark = host.querySelector('[data-agent-row] [data-agent-number="mac/agent-40"]')?.closest('.agent-glyph');
+    expect(mark?.getAttribute('title')).toContain('mac/agent-40');
+    expect(mark?.querySelector('.sr-only')?.textContent).toContain('Agent mac/agent-40');
   });
 
   it('finds an agent by "#113", "113" and "agent-113" in every grouping', () => {
