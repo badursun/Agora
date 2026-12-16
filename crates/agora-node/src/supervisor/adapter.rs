@@ -1341,6 +1341,42 @@ impl Supervisor {
             .collect()
     }
 
+    /// ADR-0191 (fork): terminal agents that run with a session id and whose kind names its file (`[session.file]`, Codex): each is
+    /// looked at for a new conversation started in its folder since `since` (`/new`, `/clear` in its terminal). `round` stands for the
+    /// process in [`crate::session_files::Target::launch`], so each round is a fresh wait from its own `since`. With the id it has now.
+    pub fn session_follow_targets(
+        &self,
+        round: u64,
+        since: std::time::SystemTime,
+    ) -> Vec<(crate::session_files::Target, String)> {
+        self.agents
+            .iter()
+            .filter_map(|(id, e)| {
+                let current = e.agent.session.clone()?;
+                e.terminal.as_ref()?;
+                let spec = self
+                    .kinds
+                    .get(&e.agent.kind)?
+                    .manifest
+                    .session
+                    .as_ref()?
+                    .file
+                    .clone()?;
+                Some((
+                    crate::session_files::Target {
+                        agent: id.clone(),
+                        launch: round,
+                        started: Some(since),
+                        kind: e.agent.kind.clone(),
+                        folder: e.worktree.clone(),
+                        spec,
+                    },
+                    current,
+                ))
+            })
+            .collect()
+    }
+
     /// Starts a terminal agent's process, in `folder` when it is given (F1012): `worktree` is that folder's path.
     #[allow(clippy::too_many_arguments)] // each is one part of the launch
     pub(super) fn launch_in(

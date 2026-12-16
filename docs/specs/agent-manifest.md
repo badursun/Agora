@@ -780,6 +780,12 @@ The node holds a session id only when it learned one:
   holder keeps that start as the earlier node recorded it in the ledger (`process_since_ms`); only a process whose start the node does
   not know counts files from 2 s before it first saw it. An id found for a process that has been replaced or stopped since is dropped,
   as is one another agent holds by the time it is set, and one found never replaces a session the agent already has (#925).
+  ADR-0191 (fork): an agent that has its session is still followed. In rounds of a minute, the node looks every 3 s for a file of
+  the agent's folder created since the round began whose id no agent of the node has; exactly one moves the agent to it (the person
+  began a new conversation in its terminal, `/new` or `/clear`), as long as the agent still has the id the round began with. Two
+  such files, or rivals in the folder, move nothing. The node logs `session followed: <agent>`. A conversation continued from an
+  older file (`/resume`) is not followed: its file was created before the round. Claude Code's switches are followed by its own
+  `SessionStart` report (ADR-0118 Amendment B).
   It takes one only when exactly one new file fits and no other agent has that id. Two agents in one folder are rivals, and both get
   none (a file cannot say which is whose), when they are of one kind, or of kinds whose globs could match the same files: the fixed
   directory of one glob (before its first `*`, with `{home}` replaced, `.` and `..` resolved) is the other's or holds it, as written or
