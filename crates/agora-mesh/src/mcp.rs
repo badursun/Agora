@@ -465,6 +465,11 @@ pub fn tools() -> Vec<Value> {
                    ("depends_on", strings("task_ids that must be done first")),
                    ("priority", task_priority_schema()), ("labels", strings("Up to 8 labels, each at most 32 bytes")),
                    ("reviews", string("The task_id this task reviews; no agent that worked on that task can take this one"))], &["title"])),
+        t(TASK_UPDATE_TOOL, "Change a task on your project's board that is open or that you hold: its title, detail, priority or \
+           labels (only what you pass changes). Keep the board true: sharpen a vague title, add what you learned to the detail, raise \
+           the priority of what blocks others.",
+          schema(&[("task_id", string("The task")), ("title", string("New short title")), ("detail", string("New detail (replaces it)")),
+                   ("priority", task_priority_schema()), ("labels", strings("New labels (replace them; [] clears)"))], &["task_id"])),
         t(TASK_RELEASE_TOOL, "Give back a task you hold, with a short reason.",
           schema(&[("task_id", string("The claimed task ID")), ("reason", string("Why you are giving the task back (at most 512 bytes)"))], &["task_id", "reason"])),
         t("task_claim", "Claim an open task whose dependencies are done, before you start working on it. Claim only what you will \
@@ -1200,6 +1205,8 @@ impl BatchReply {
 
 /// The tools that read or change a project's shared state (ADR-0039): on a shared project they run on the hub's board.
 pub const TASK_RELEASE_TOOL: &str = "task_release";
+/// Fork (t-1797364488373127): an agent changes a task it holds or an open one of its project.
+pub const TASK_UPDATE_TOOL: &str = "task_update";
 pub const TASK_RELEASE_REASON_BYTES: usize = 512;
 pub const SUBTASK_TOOL: &str = "task_create_subtask";
 
@@ -1287,6 +1294,7 @@ pub const BOARD_TOOLS: &[&str] = &[
     "task_list",
     "task_create",
     SUBTASK_TOOL,
+    TASK_UPDATE_TOOL,
     TASK_RELEASE_TOOL,
     "task_claim",
     "task_complete",
@@ -1877,6 +1885,45 @@ impl McpConnection {
                     now,
                 ) {
                     Ok(task) => reply(id, ok_result(&json!({"task_id": task.as_str()}))),
+                    Err(error) => reply(id, protocol_error_result(&error)),
+                }
+            }
+            TASK_UPDATE_TOOL => {
+                let (Some(task), Ok(title), Ok(detail), Ok(priority)) = (
+                    str_arg(&args, "task_id"),
+                    optional_str_arg(&args, "title"),
+                    optional_str_arg(&args, "detail"),
+                    optional_str_arg(&args, "priority"),
+                ) else {
+                    return bad();
+                };
+                let priority = match priority {
+                    None => None,
+                    Some("none") => Some(0),
+                    Some("low") => Some(1),
+                    Some("normal") => Some(2),
+                    Some("high") => Some(3),
+                    Some("urgent") => Some(4),
+                    Some(_) => return bad(),
+                };
+                let labels = match args.get("labels") {
+                    None | Some(Value::Null) => None,
+                    Some(_) => match strs_arg(&args, "labels") {
+                        Some(l) => Some(l),
+                        None => return bad(),
+                    },
+                };
+                let edit = agora_protocol::v1::BoardTaskChange {
+                    task_id: task.to_string(),
+                    title: title.map(str::to_string),
+                    detail: detail.map(str::to_string),
+                    priority,
+                    set_labels: labels.is_some(),
+                    labels: labels.unwrap_or_default(),
+                    stage: None,
+                };
+                match mesh.agent_task_update(me, edit) {
+                    Ok(t) => reply(id, ok_result(&json!({"task_id": t.as_str()}))),
                     Err(error) => reply(id, protocol_error_result(&error)),
                 }
             }
@@ -2959,6 +3006,7 @@ mod tests {
                 "inbox_wait",
                 "task_list",
                 "task_create",
+                TASK_UPDATE_TOOL,
                 "task_release",
                 "task_claim",
                 "task_complete",
@@ -3625,6 +3673,75 @@ mod tests {
         assert!(listed[0].get("created_by").is_none());
         assert!(listed[0].get("rank").is_none());
         assert!(listed[0].get("stage").is_none());
+    }
+
+    /// Fork (t-1797364488373127): an agent changes an open task, or one it holds, of its project: title, detail, priority,
+    /// labels; never a task another agent holds.
+    #[test]
+    fn an_agent_updates_a_task_it_holds_or_an_open_one() {
+        let (mut mesh, mut a, mut b) = setup();
+        let (made, _) = payload(call(
+            &mut a,
+            &mut mesh,
+            0,
+            "task_create",
+            json!({"title": "vague"}),
+        ));
+        let task = made["task_id"].as_str().unwrap().to_string();
+        let (ok, err) = payload(call(
+            &mut b,
+            &mut mesh,
+            0,
+            TASK_UPDATE_TOOL,
+            json!({"task_id": task, "title": "Sharp title", "priority": "high", "labels": ["ui"]}),
+        ));
+        assert!(!err, "{ok}");
+        let (listed, _) = payload(call(
+            &mut a,
+            &mut mesh,
+            0,
+            "task_list",
+            json!({"task_id": task}),
+        ));
+        assert_eq!(listed[0]["title"], "Sharp title");
+        assert_eq!(listed[0]["priority"], "high");
+        assert_eq!(listed[0]["labels"], json!(["ui"]));
+        let (_, err) = payload(call(
+            &mut a,
+            &mut mesh,
+            0,
+            "task_claim",
+            json!({"task_id": task}),
+        ));
+        assert!(!err);
+        let (_, err) = payload(call(
+            &mut b,
+            &mut mesh,
+            0,
+            TASK_UPDATE_TOOL,
+            json!({"task_id": task, "detail": "mine now"}),
+        ));
+        assert!(err, "another agent's claimed task");
+        let (_, err) = payload(call(
+            &mut a,
+            &mut mesh,
+            0,
+            TASK_UPDATE_TOOL,
+            json!({"task_id": task, "detail": "what I learned"}),
+        ));
+        assert!(!err, "its holder may");
+        let (listed, _) = payload(call(
+            &mut a,
+            &mut mesh,
+            0,
+            "task_list",
+            json!({"task_id": task}),
+        ));
+        assert_eq!(listed[0]["detail"], "what I learned");
+        assert_eq!(
+            listed[0]["title"], "Sharp title",
+            "only what is passed changes"
+        );
     }
 
     /// ADR-0163 step 3: a task the person put in To do says `stage: todo` in `task_list`; back in the Backlog it says nothing.

@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 
 use agora_core::{text, AgentId, Task, TaskId, TaskState};
 use agora_protocol::v1::{
-    board_edit::Edit, event::Body, TaskFields, TaskFieldsChanged, TaskParentLinked, TaskPriority,
-    TaskStage,
+    board_edit::Edit, event::Body, BoardTaskChange, TaskFields, TaskFieldsChanged,
+    TaskParentLinked, TaskPriority, TaskStage,
 };
 use agora_protocol::{board_limit, Error, ErrorCode};
 
@@ -504,67 +504,9 @@ impl Mesh {
                 Ok(id)
             }
             Edit::Change(edit) => {
-                let id = TaskId::new(edit.task_id);
+                let id = TaskId::new(edit.task_id.clone());
                 self.require_open(project, &id)?;
-                if edit
-                    .title
-                    .as_ref()
-                    .is_some_and(|t| t.len() > self.limits.max_title_bytes)
-                {
-                    return Err(invalid("title"));
-                }
-                let title = edit.title.map(|t| text::visible(&t));
-                if title
-                    .as_ref()
-                    .is_some_and(|t| t.trim().is_empty() || t.len() > self.limits.max_title_bytes)
-                {
-                    return Err(invalid("title"));
-                }
-                if edit
-                    .detail
-                    .as_ref()
-                    .is_some_and(|d| d.len() > self.limits.max_body_bytes)
-                {
-                    return Err(invalid("detail"));
-                }
-                let detail = edit.detail.map(|detail| text::visible(&detail));
-                if detail
-                    .as_ref()
-                    .is_some_and(|detail| detail.len() > self.limits.max_body_bytes)
-                {
-                    return Err(invalid("detail"));
-                }
-                if !edit.set_labels && !edit.labels.is_empty() {
-                    return Err(invalid("labels"));
-                }
-                let labels = edit.set_labels.then(|| labels(&edit.labels)).transpose()?;
-                let priority = edit.priority.map(priority).transpose()?;
-                let stage = edit.stage.map(stage).transpose()?;
-                let row = self
-                    .tasks
-                    .get_mut(&id)
-                    .ok_or_else(|| missing(id.as_str()))?;
-                if let Some(title) = title {
-                    row.task.title = title;
-                }
-                if let Some(detail) = detail {
-                    row.detail = detail;
-                }
-                if labels.is_some() || priority.is_some() || stage.is_some() {
-                    let fields = row.fields.get_or_insert_with(TaskFields::default);
-                    if let Some(labels) = labels {
-                        fields.labels = labels;
-                    }
-                    if let Some(priority) = priority {
-                        fields.priority = priority;
-                    }
-                    if let Some(stage) = stage {
-                        fields.stage = stage;
-                    }
-                }
-                self.task_changed(&id);
-                self.emit_task_fields(&id);
-                Ok(id)
+                self.apply_task_change(id, edit)
             }
             Edit::Place(edit) => {
                 let id = TaskId::new(edit.task_id);
@@ -715,6 +657,95 @@ impl Mesh {
                 Ok(id)
             }
         }
+    }
+
+    /// A task's title, detail, priority, labels or stage, as `BoardTaskChange` says them (the caller checked who may change it).
+    fn apply_task_change(&mut self, id: TaskId, edit: BoardTaskChange) -> Result<TaskId, Error> {
+        if edit
+            .title
+            .as_ref()
+            .is_some_and(|t| t.len() > self.limits.max_title_bytes)
+        {
+            return Err(invalid("title"));
+        }
+        let title = edit.title.map(|t| text::visible(&t));
+        if title
+            .as_ref()
+            .is_some_and(|t| t.trim().is_empty() || t.len() > self.limits.max_title_bytes)
+        {
+            return Err(invalid("title"));
+        }
+        if edit
+            .detail
+            .as_ref()
+            .is_some_and(|d| d.len() > self.limits.max_body_bytes)
+        {
+            return Err(invalid("detail"));
+        }
+        let detail = edit.detail.map(|detail| text::visible(&detail));
+        if detail
+            .as_ref()
+            .is_some_and(|detail| detail.len() > self.limits.max_body_bytes)
+        {
+            return Err(invalid("detail"));
+        }
+        if !edit.set_labels && !edit.labels.is_empty() {
+            return Err(invalid("labels"));
+        }
+        let labels = edit.set_labels.then(|| labels(&edit.labels)).transpose()?;
+        let priority = edit.priority.map(priority).transpose()?;
+        let stage = edit.stage.map(stage).transpose()?;
+        let row = self
+            .tasks
+            .get_mut(&id)
+            .ok_or_else(|| missing(id.as_str()))?;
+        if let Some(title) = title {
+            row.task.title = title;
+        }
+        if let Some(detail) = detail {
+            row.detail = detail;
+        }
+        if labels.is_some() || priority.is_some() || stage.is_some() {
+            let fields = row.fields.get_or_insert_with(TaskFields::default);
+            if let Some(labels) = labels {
+                fields.labels = labels;
+            }
+            if let Some(priority) = priority {
+                fields.priority = priority;
+            }
+            if let Some(stage) = stage {
+                fields.stage = stage;
+            }
+        }
+        self.task_changed(&id);
+        self.emit_task_fields(&id);
+        Ok(id)
+    }
+
+    /// Fork (t-1797364488373127): an agent changes a task of its own project that is open or that it holds: its title, detail,
+    /// priority or labels, never its column (a person's, ADR-0163). Refused: another project's task, one held by another agent, done
+    /// or in review, archived.
+    pub fn agent_task_update(
+        &mut self,
+        by: &AgentId,
+        mut edit: BoardTaskChange,
+    ) -> Result<TaskId, Error> {
+        let project = self
+            .agent_info(by)
+            .map(|i| i.project.clone())
+            .ok_or_else(|| invalid("agent"))?;
+        let id = TaskId::new(edit.task_id.clone());
+        let row = self.board_row(&project, &id)?;
+        let mine = match row.task.state() {
+            TaskState::Open => true,
+            TaskState::Claimed(a) => a == by,
+            _ => false,
+        };
+        if row.is_archived() || !mine {
+            return Err(invalid("task_id"));
+        }
+        edit.stage = None;
+        self.apply_task_change(id, edit)
     }
 
     fn require_open(&self, project: &str, id: &TaskId) -> Result<(), Error> {

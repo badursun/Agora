@@ -501,6 +501,10 @@ pub struct TeamNow {
     pub working: usize,
     pub idle: usize,
     pub stopped: usize,
+    /// Fork (t-1797364488373127): the project's open tasks on this node's board that wait for an agent (dependencies done, unheld).
+    pub open: usize,
+    /// And the claimed ones.
+    pub claimed: usize,
 }
 
 impl LeaderNudge {
@@ -523,7 +527,10 @@ impl LeaderNudge {
         let Some(every) = self.every else {
             return false;
         };
-        let wait = if team.idle + team.stopped > 0 {
+        // Fork (t-1797364488373127): work waiting while an agent sits idle is the board stalling: the leader hears of it soonest.
+        let wait = if team.open > 0 && team.idle > 0 {
+            every / 5
+        } else if team.idle + team.stopped > 0 {
             every / 3
         } else {
             every
@@ -583,10 +590,11 @@ pub const HELD_TEXT: &str = "[Agora] You hold a claimed task on the board and ha
 pub fn nudge_text(team: TeamNow) -> String {
     format!(
         "[Agora] Leader check-in. Your project's agents on this machine: {} working, {} idle, {} stopped. \
+         Its board here: {} open tasks waiting for an agent, {} claimed. \
          Call task_list and workspace_status now. Give every open, unclaimed task to an idle agent (send_message or handoff, with \
          the task id); wake any agent that holds a task but stopped or sits idle, and ask why; check that claimed tasks moved since \
          the last check-in; tell the owner about blockers and decisions only they can make. Then go on with your own work.",
-        team.working, team.idle, team.stopped
+        team.working, team.idle, team.stopped, team.open, team.claimed
     )
 }
 
@@ -2273,13 +2281,12 @@ mod tests {
         let lead = AgentId::new("agent-1");
         let busy = TeamNow {
             working: 2,
-            idle: 0,
-            stopped: 0,
+            ..TeamNow::default()
         };
         let idle = TeamNow {
             working: 1,
             idle: 1,
-            stopped: 0,
+            ..TeamNow::default()
         };
         assert!(!n.look_due(t0) && !n.due(&lead, busy, t0), "off until set");
         n.every = Some(Duration::from_secs(600));
@@ -2305,6 +2312,27 @@ mod tests {
             text.starts_with("[Agora] Leader check-in.")
                 && text.contains("1 working, 1 idle, 0 stopped")
         );
+    }
+
+    /// Fork (t-1797364488373127): open work while an agent is idle brings the check-in after a fifth of the interval, and the
+    /// check-in says how much waits.
+    #[test]
+    fn a_stalled_board_brings_the_leader_s_check_in_soonest() {
+        let mut n = LeaderNudge::default();
+        let t0 = Instant::now();
+        let lead = AgentId::new("agent-1");
+        n.every = Some(Duration::from_secs(600));
+        let stalled = TeamNow {
+            working: 1,
+            idle: 1,
+            open: 3,
+            claimed: 1,
+            ..TeamNow::default()
+        };
+        assert!(n.due(&lead, stalled, t0));
+        assert!(!n.due(&lead, stalled, t0 + 119 * SEC));
+        assert!(n.due(&lead, stalled, t0 + 120 * SEC), "a fifth of it");
+        assert!(nudge_text(stalled).contains("3 open tasks waiting for an agent, 1 claimed"));
     }
 
     /// Fork (2026-12-16, t-1797364488373062): an agent that holds a task is reminded once idle for HELD_IDLE, then not again within

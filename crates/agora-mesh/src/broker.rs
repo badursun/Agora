@@ -1513,6 +1513,30 @@ impl Mesh {
         })
     }
 
+    /// Fork (t-1797364488373127): a project's board at a glance, for its leader's check-in: open tasks nobody holds whose dependencies
+    /// are done (work waiting for an agent), and claimed tasks. Archived tasks are left out.
+    pub fn board_counts(&self, project: &str) -> (usize, usize) {
+        let done = |id: &TaskId| {
+            self.tasks
+                .get(id)
+                .is_none_or(|t| matches!(t.task.state(), TaskState::Done(_)))
+        };
+        let mut open = 0;
+        let mut claimed = 0;
+        for t in self
+            .tasks
+            .values()
+            .filter(|t| t.project == project && !t.is_archived())
+        {
+            match t.task.state() {
+                TaskState::Open if t.depends_on.iter().all(done) => open += 1,
+                TaskState::Claimed(_) => claimed += 1,
+                _ => {}
+            }
+        }
+        (open, claimed)
+    }
+
     /// The title of a task `agent` has claimed, if it holds one (the first by id).
     pub fn claimed_task(&self, agent: &AgentId) -> Option<&str> {
         self.tasks.values().find_map(|t| match t.task.state() {
@@ -7640,6 +7664,25 @@ mod tests {
             "read: the next one comes"
         );
         assert!(!m.deliver_nudge(&id("nobody"), "check in", 40));
+    }
+
+    /// Fork (t-1797364488373127): a board at a glance counts open tasks whose dependencies are done, and claimed ones.
+    #[test]
+    fn a_board_at_a_glance_counts_waiting_and_claimed_work() {
+        let mut m = Mesh::new(Limits::default());
+        m.join(agent("a", "p", "n"), 0);
+        let first = m.task_create(&id("a"), "first", "", &[]).unwrap();
+        m.task_create(&id("a"), "after", "", &[first.as_str().to_string()])
+            .unwrap();
+        m.task_create(&id("a"), "free", "", &[]).unwrap();
+        assert_eq!(
+            m.board_counts("p"),
+            (2, 0),
+            "the one after waits on the first"
+        );
+        m.task_claim(&id("a"), first.as_str()).unwrap();
+        assert_eq!(m.board_counts("p"), (1, 1));
+        assert_eq!(m.board_counts("other"), (0, 0));
     }
 
     /// t-1797364488373121 (fork): a notice from Agora (a role changed) is filed even while a check-in waits unread.

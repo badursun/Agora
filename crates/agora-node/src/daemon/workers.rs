@@ -933,6 +933,11 @@ fn nudge_leaders(
                 team.idle += 1;
             }
         }
+        (team.open, team.claimed) = mesh
+            .mesh()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .board_counts(project);
         if !mesh.notices().leader_nudge().due(&leader_id, team, now) {
             continue;
         }
@@ -943,11 +948,13 @@ fn nudge_leaders(
             .deliver_nudge(&leader_id, &nudge_text(team), now_ms());
         if filed {
             crate::log_line!(
-                "leader check-in: {} ({} working, {} idle, {} stopped)",
+                "leader check-in: {} ({} working, {} idle, {} stopped, {} open, {} claimed)",
                 leader_id.as_str(),
                 team.working,
                 team.idle,
-                team.stopped
+                team.stopped,
+                team.open,
+                team.claimed
             );
         }
     }
