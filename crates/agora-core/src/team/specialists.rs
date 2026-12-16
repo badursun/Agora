@@ -36,6 +36,21 @@ pub struct Assignment {
 pub(super) struct Catalogue {
     definitions: BTreeMap<u64, (u64, Definition)>,
     pub(super) assignments: BTreeMap<AgentIdentity, Assignment>,
+    /// ADR-0188 (fork): the owner's own instructions for a built-in role in this project, beside Agora's.
+    role_texts: BTreeMap<Role, String>,
+}
+
+/// ADR-0188: the longest project text for one built-in role.
+pub const MAX_ROLE_TEXT_BYTES: usize = 8192;
+
+/// ADR-0188: a role's project text is plain text: not empty, at most [`MAX_ROLE_TEXT_BYTES`], no control character but a line
+/// break or tab, no hidden character.
+pub fn role_text_ok(text: &str) -> bool {
+    !text.trim().is_empty()
+        && text.len() <= MAX_ROLE_TEXT_BYTES
+        && !text
+            .chars()
+            .any(|c| (c.is_control() && !matches!(c, '\n' | '\t')) || is_hidden(c))
 }
 
 pub enum Change {
@@ -44,6 +59,8 @@ pub enum Change {
     Delete(Revision),
     Assign(AgentIdentity, Assignment),
     Clear(AgentIdentity, Assignment),
+    /// ADR-0188: set (`Some`) or clear (`None`) the project's own text for a built-in role.
+    RoleText(Role, Option<String>),
 }
 
 fn folded(name: &str) -> String {
@@ -105,6 +122,37 @@ impl TeamState {
 
     pub fn assignments(&self) -> impl Iterator<Item = (&AgentIdentity, &Assignment)> {
         self.specialists.assignments.iter()
+    }
+
+    /// ADR-0188: the project's own text for `role`, when the owner wrote one.
+    pub fn role_text(&self, role: Role) -> Option<&str> {
+        self.specialists.role_texts.get(&role).map(String::as_str)
+    }
+
+    /// ADR-0188: every role the owner wrote a project text for, with it.
+    pub fn role_texts(&self) -> impl Iterator<Item = (Role, &str)> {
+        self.specialists
+            .role_texts
+            .iter()
+            .map(|(r, t)| (*r, t.as_str()))
+    }
+
+    /// Whether the team keeps anything beyond its members: specialist definitions or role texts (what a writer stores with it).
+    pub fn has_catalogue(&self) -> bool {
+        !self.specialists.definitions.is_empty() || !self.specialists.role_texts.is_empty()
+    }
+
+    /// ADR-0188: restore the role texts of a stored team; a text that does not pass [`role_text_ok`] makes it inconsistent.
+    pub fn with_role_texts(
+        mut self,
+        texts: impl IntoIterator<Item = (Role, String)>,
+    ) -> Result<Self, TeamError> {
+        for (role, text) in texts {
+            if !role_text_ok(&text) || self.specialists.role_texts.insert(role, text).is_some() {
+                return Err(TeamError::Inconsistent);
+            }
+        }
+        Ok(self)
     }
 
     pub fn definition(&self, role: Revision) -> Option<&Definition> {
@@ -214,6 +262,24 @@ impl TeamState {
                 self.specialists.assignments.remove(&id);
                 changed.push(id);
             }
+            Change::RoleText(role, text) => {
+                if text.as_deref().is_some_and(|t| !role_text_ok(t)) {
+                    return Err(TeamError::InvalidChange);
+                }
+                if self.specialists.role_texts.get(&role) == text.as_ref() {
+                    return Err(TeamError::Unchanged);
+                }
+                match text {
+                    Some(t) => self.specialists.role_texts.insert(role, t),
+                    None => self.specialists.role_texts.remove(&role),
+                };
+                // Every member that holds the role reads its instructions again.
+                changed.extend(
+                    self.members()
+                        .filter(|(_, m)| m.role == role)
+                        .map(|(id, _)| id.clone()),
+                );
+            }
         }
         self.version = next;
         Ok(TeamApplied {
@@ -269,6 +335,50 @@ mod tests {
         team.apply_specialist(3, Change::Assign(holder(1), assignment.clone()))
             .unwrap();
         (team, assignment)
+    }
+
+    /// ADR-0188: the owner's text for a built-in role, the leader's too; its holders are the members told; bad text is refused.
+    #[test]
+    fn a_role_text_is_set_cleared_and_tells_its_holders() {
+        let (mut team, _) = ready();
+        let v = team.version();
+        let told = team
+            .apply_specialist(
+                v,
+                Change::RoleText(Role::Developer, Some("Run the tests.".into())),
+            )
+            .unwrap()
+            .changed;
+        assert_eq!(told, vec![holder(1), holder(2)]);
+        assert_eq!(team.role_text(Role::Developer), Some("Run the tests."));
+        assert!(team.has_catalogue());
+        let v = team.version();
+        assert!(team
+            .apply_specialist(v, Change::RoleText(Role::Leader, Some("Plan.".into())))
+            .unwrap()
+            .changed
+            .is_empty());
+        for bad in ["", "  ", "a\u{202e}b", &"x".repeat(MAX_ROLE_TEXT_BYTES + 1)] {
+            let v = team.version();
+            assert!(team
+                .apply_specialist(v, Change::RoleText(Role::Reviewer, Some(bad.into())))
+                .is_err());
+        }
+        let v = team.version();
+        assert!(matches!(
+            team.apply_specialist(v, Change::RoleText(Role::Reviewer, None)),
+            Err(TeamError::Unchanged)
+        ));
+        team.apply_specialist(v, Change::RoleText(Role::Developer, None))
+            .unwrap();
+        assert_eq!(team.role_text(Role::Developer), None);
+        let restored = TeamState::new()
+            .with_role_texts([(Role::Leader, "Plan.".to_string())])
+            .unwrap();
+        assert_eq!(restored.role_text(Role::Leader), Some("Plan."));
+        assert!(TeamState::new()
+            .with_role_texts([(Role::Leader, String::new())])
+            .is_err());
     }
 
     #[test]

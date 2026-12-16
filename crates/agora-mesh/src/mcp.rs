@@ -315,6 +315,9 @@ pub fn team_role(
         "instructions": you.map(|m| default_role_instructions(m.role, language).trim_end()),
         "instructions_author": you.map(|_| DEFAULT_INSTRUCTIONS_AUTHOR),
         "instructions_language": you.map(|_| language),
+        // ADR-0188 (fork): the project owner's own text for this role, read after Agora's; never mixed into it.
+        "project_instructions": you.and_then(|m| team.role_text(m.role)),
+        "project_instructions_author": you.and_then(|m| team.role_text(m.role)).map(|_| "owner"),
     })
 }
 
@@ -2258,6 +2261,10 @@ mod tests {
         assert_eq!(role["instructions_language"], "tr");
         let (legacy, _) = payload(call(&mut a, &mut mesh, 0, TEAM_ROLE_TOOL, json!({})));
         assert!(legacy.get("specialist").is_none());
+        assert!(
+            legacy["project_instructions"].is_null(),
+            "ADR-0188: none written"
+        );
         b.set_team(
             true,
             Some(AgentIdentity {
@@ -2344,7 +2351,8 @@ mod tests {
         assert_eq!(
             role,
             json!({"role": null, "bound": false, "team_version": 2, "identity_known": true,
-                   "instructions": null, "instructions_author": null, "instructions_language": null})
+                   "instructions": null, "instructions_author": null, "instructions_language": null,
+                   "project_instructions": null, "project_instructions_author": null})
         );
         b.set_team(true, Some(ib));
         let (role, _) = payload(call(&mut b, &mut m, 0, TEAM_ROLE_TOOL, json!({})));
@@ -2401,6 +2409,26 @@ mod tests {
         assert_eq!(notices.len(), 1);
         assert_eq!(notices[0]["body"], crate::broker::team::TEAM_NOTICE);
         assert!(!m.team_notice(&AgentId::new("nobody"), 7));
+        // ADR-0188 (fork): the owner's text for the role comes beside Agora's, never mixed into it.
+        let mut team = m.team("p");
+        let v = team.version();
+        team.apply_specialist(
+            v,
+            agora_core::team::specialists::Change::RoleText(
+                Role::Reviewer,
+                Some("Check both themes.".into()),
+            ),
+        )
+        .unwrap();
+        m.install_team("p", team);
+        b.set_team(true, Some(who("b", 2)));
+        let (role, _) = payload(call(&mut b, &mut m, 0, TEAM_ROLE_TOOL, json!({})));
+        assert_eq!(role["project_instructions"], "Check both themes.");
+        assert_eq!(role["project_instructions_author"], "owner");
+        assert!(role["instructions"]
+            .as_str()
+            .unwrap()
+            .starts_with("Review changes"));
     }
 
     /// ADR-0155: `task_create` offers and takes a review link only where the writer keeps it (`team.v1`); elsewhere a link is refused,

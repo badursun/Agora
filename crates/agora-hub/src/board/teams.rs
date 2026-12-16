@@ -240,7 +240,7 @@ pub(crate) fn team_json(team: &TeamState, granted_by: Option<&str>) -> Option<Va
                 stored["grant_by"] = json!({"version": grant.version, "user": user});
             }
         }
-        if team.definitions().next().is_some() {
+        if team.has_catalogue() {
             // The enclosing board owns the project key, including after alias merges.
             let wire = agora_mesh::specialists::catalogue("", team);
             stored["specialists"] = json!(prost::Message::encode_to_vec(&wire)

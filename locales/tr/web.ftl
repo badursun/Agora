@@ -5674,6 +5674,12 @@ terminal-past-newer = Daha yeni
 terminal-past-older = Daha eski
 
 specialists-title = Proje uzmanlıkları
+role-texts-title = Bu projede rol talimatları
+role-texts-help = Bu projedeki her rol için kendi sözleriniz. Rolü taşıyan her ajan bunları Agora'nın kendi talimatlarından sonra okur ve değişince haber alır. Hiçbir izin vermez.
+role-texts-none = Yalnız Agora'nın talimatları.
+role-texts-add = Yaz
+role-texts-label = Bu projede { $role } için talimatlar
+role-texts-confirm-clear = Bu projenin bu rol için talimatları kaldırılsın mı? Ajanları Agora'nınkilerle devam eder.
 specialists-add = Yeni uzmanlık
 specialists-help = Temel rolü seçip görev tanımını yazın. Bu rolde çalışan bir ajana atayabilirsiniz. Talimatlar siz kullanana kadar burada kalır.
 specialists-instructions = Sorumluluklar, sınırlar ve beklenen sonuç
