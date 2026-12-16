@@ -493,6 +493,23 @@ impl Supervisor {
         Ok(true)
     }
 
+    /// ADR-0191 (fork): a running terminal agent moved to a new conversation of its folder (found by its kind's `[session.file]`):
+    /// it takes `session` when it still has `previous` and no agent of the node has `session`. `true` when it changed.
+    pub fn report_followed_session(&mut self, id: &AgentId, previous: &str, session: &str) -> bool {
+        if !crate::session_files::argv_safe(session) || self.known_sessions().contains(session) {
+            return false;
+        }
+        match self.agents.get_mut(id) {
+            Some(entry)
+                if entry.terminal.is_some() && entry.agent.session.as_deref() == Some(previous) =>
+            {
+                entry.agent.session = Some(session.to_string());
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Whether anyone is looking at the agent's terminal; hidden terminals are still checked, less often.
     pub fn set_visible(&mut self, id: &AgentId, visible: bool) {
         if let Some(e) = self.agents.get_mut(id) {

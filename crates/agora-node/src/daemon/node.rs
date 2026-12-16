@@ -1242,6 +1242,12 @@ impl Node {
                         .unwrap_or_else(|e| e.into_inner())
                         .account_store();
                     let mut sessions = crate::session_files::SessionWatcher::default();
+                    // ADR-0191 (fork): a running agent whose kind names its session file, followed when the person starts a new
+                    // conversation in its terminal; a round a minute, each a fresh wait from its own start.
+                    let mut follow = crate::session_files::SessionWatcher::default();
+                    let mut follow_round: (u64, Instant, std::time::SystemTime) =
+                        (1, Instant::now(), std::time::SystemTime::now());
+                    let mut follow_looked = Instant::now();
                     // ADR-0060: the process each agent runs as, as last written to the ledger.
                     let mut processes = std::collections::HashMap::new();
                     // ADR-0147: when the running agents' unread messages were last looked at.
@@ -1399,6 +1405,44 @@ impl Node {
                                 .report_found_session(&agent, launch, &id);
                             if matches!(set, Ok(true)) {
                                 ev.session_reported(&agent, &id);
+                            }
+                        }
+                        // ADR-0191 (fork): every few seconds, the agents with a session whose kind names its file, looked at for a new
+                        // conversation of their folder begun in this minute's round.
+                        if follow_looked.elapsed() >= Duration::from_secs(3) {
+                            follow_looked = Instant::now();
+                            if follow_round.1.elapsed() >= Duration::from_secs(60) {
+                                follow_round = (
+                                    follow_round.0.wrapping_add(1),
+                                    Instant::now(),
+                                    std::time::SystemTime::now(),
+                                );
+                            }
+                            let (targets, known) = {
+                                let s = sup.lock().unwrap_or_else(|e| e.into_inner());
+                                (
+                                    s.session_follow_targets(follow_round.0, follow_round.2),
+                                    s.known_sessions(),
+                                )
+                            };
+                            let plain: Vec<_> = targets.iter().map(|(t, _)| t.clone()).collect();
+                            for (agent, id) in follow.poll(Instant::now(), &plain, &known) {
+                                let Some((_, previous)) =
+                                    targets.iter().find(|(t, _)| t.agent == agent)
+                                else {
+                                    continue;
+                                };
+                                let moved = sup
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .report_followed_session(&agent, previous, &id);
+                                if moved {
+                                    crate::log_line!(
+                                        "session followed: {} moved to a new conversation in its terminal",
+                                        agent.as_str()
+                                    );
+                                    ev.session_reported(&agent, &id);
+                                }
                             }
                         }
                         // Usage that terminal agents wrote to their own files (ADR-0042); the files are read outside the lock.

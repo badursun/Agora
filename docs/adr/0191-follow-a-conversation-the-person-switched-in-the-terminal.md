@@ -31,3 +31,10 @@ the agent's folder that passes the checks above, instead of on each report.
 
 Amends ADR-0179's refusal; no schema change beyond a notice key. Tests: `/clear` followed; `/resume` to a folder's other
 conversation followed; a session of another folder, one another agent holds, or one named by a non-hook source refused.
+
+## Built (2026-12-16)
+
+Claude Code's `/clear` and `/resume` were already followed by its verified `SessionStart` report (ADR-0118 Amendment B,
+b047668cb). For a kind that names its session file (`[session.file]`, Codex) the node now looks in one-minute rounds, as the owner
+allowed: a new file of the agent's folder created in the round moves it (`docs/specs/agent-manifest.md`). A Codex `/resume` of an
+older conversation is not followed yet: its file was created before the round.

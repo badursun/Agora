@@ -332,3 +332,48 @@ fn an_agent_restored_after_a_node_restart_keeps_its_own_session() {
     assert_eq!(sup.session_of(&id).as_deref(), Some(OLD));
     sup.stop(&id).unwrap();
 }
+
+/// ADR-0191 (fork): an agent with its session is followed when the person starts a new conversation in its terminal (a new file of its
+/// folder, created in the round): it takes the new id; its own file and another folder's never move it, and only while it still has
+/// the id the round started from.
+#[test]
+fn a_new_conversation_begun_in_the_terminal_is_followed() {
+    if !supported() {
+        return;
+    }
+    let e = Env::new("follow");
+    let mut sup = e.supervisor();
+    let id = e.start(&mut sup);
+    let target = the_target(&sup);
+    e.write_session("rollout-old.jsonl", OLD, &target.folder);
+    assert_eq!(sup.report_found_session(&id, target.launch, OLD), Ok(true));
+    assert!(sup.session_file_targets().is_empty(), "discovery is done");
+    let mut follow = e.watcher();
+    let since = std::time::SystemTime::now();
+    std::thread::sleep(TICK);
+    let round = sup.session_follow_targets(7, since);
+    assert_eq!(round.len(), 1);
+    assert_eq!(round[0].1, OLD);
+    let plain: Vec<Target> = round.iter().map(|(t, _)| t.clone()).collect();
+    let now = Instant::now();
+    assert!(follow.poll(now, &plain, &sup.known_sessions()).is_empty());
+    e.write_session(
+        "rollout-elsewhere.jsonl",
+        "0199aaaa-0000-4000-8000-000000000927",
+        &e.root,
+    );
+    e.write_session("rollout-new.jsonl", NEW, &plain[0].folder);
+    let found = follow.poll(now + SCAN_EVERY, &plain, &sup.known_sessions());
+    assert_eq!(found, vec![(id.clone(), NEW.to_string())]);
+    assert!(
+        !sup.report_followed_session(&id, "someone-else", NEW),
+        "only from the id the round saw"
+    );
+    assert!(sup.report_followed_session(&id, OLD, NEW));
+    assert_eq!(sup.session_of(&id).as_deref(), Some(NEW));
+    assert!(
+        !sup.report_followed_session(&id, NEW, NEW),
+        "an id the node has is never taken again"
+    );
+    sup.stop(&id).unwrap();
+}
