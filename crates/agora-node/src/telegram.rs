@@ -45,6 +45,33 @@ struct Sent {
     message: i64,
 }
 
+/// ADR-0194 (fork): one message the bot sent for a card that waits on the owner (`since_ms` tells one wait from the next).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct DeskSent {
+    task: String,
+    since_ms: u64,
+    message: i64,
+    /// The message that asked for the reason of a rejection, when the owner pressed Reject.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ask: Option<i64>,
+}
+
+/// ADR-0194 (fork): a card of the node's own board that waits on the owner, as the bridge sends it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Waiting {
+    pub task: String,
+    pub project: String,
+    pub title: String,
+    pub agent: String,
+    pub approval: bool,
+    pub reason: String,
+    pub summary: String,
+    pub since_ms: u64,
+    pub held_for_ms: u64,
+    /// Items as `(text, done, reviewer, leader)`.
+    pub checklist: Vec<(String, bool, bool, bool)>,
+}
+
 /// What `telegram.json` keeps. Never the token.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Saved {
@@ -59,6 +86,9 @@ struct Saved {
     offset: i64,
     #[serde(default)]
     sent: Vec<Sent>,
+    /// ADR-0194 (fork).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    desk: Vec<DeskSent>,
 }
 
 /// Telegram did not answer (no connection, a timeout, a body that could not be read).
@@ -149,6 +179,14 @@ pub trait Node: Send + Sync {
     /// Whether the node stopped: the bridge's threads end.
     fn gone(&self) -> bool {
         false
+    }
+    /// ADR-0194 (fork): the cards of the node's own board that wait on the owner.
+    fn waiting(&self) -> Vec<Waiting> {
+        Vec::new()
+    }
+    /// ADR-0194 (fork): the owner approves or rejects a waiting card, or writes on it (`decide` None).
+    fn desk(&self, _task: &str, _decide: Option<bool>, _text: &str) -> Result<(), Error> {
+        Err(Error::new(ErrorCode::TaskNotFound))
     }
 }
 
@@ -384,6 +422,18 @@ impl Telegram {
 
     /// One `sendMessage`; the new message's id. Sets the state from the answer.
     fn send(&self, token: &Secret, chat: i64, text: &str, reply_to: Option<i64>) -> Option<i64> {
+        self.send_with(token, chat, text, reply_to, None)
+    }
+
+    /// [`Self::send`] with inline buttons.
+    fn send_with(
+        &self,
+        token: &Secret,
+        chat: i64,
+        text: &str,
+        reply_to: Option<i64>,
+        buttons: Option<Value>,
+    ) -> Option<i64> {
         let mut body = json!({
             "chat_id": chat,
             "text": cut(text),
@@ -392,6 +442,9 @@ impl Telegram {
         if let Some(m) = reply_to {
             body["reply_parameters"] =
                 json!({"message_id": m, "allow_sending_without_reply": true});
+        }
+        if let Some(b) = buttons {
+            body["reply_markup"] = json!({"inline_keyboard": b});
         }
         let answer = self.api.call(
             token.expose(),
@@ -487,6 +540,251 @@ impl Telegram {
         ok
     }
 
+    /// ADR-0194 (fork): one round for the cards that wait on the owner: each new wait goes out with Approve and Reject; a wait that
+    /// ended elsewhere is forgotten. Returns whether every call went through.
+    pub fn desk_round(&self) -> bool {
+        let Some((token, user)) = self.ready() else {
+            return true;
+        };
+        let c = self.catalog();
+        let waiting = self.node.waiting();
+        let sent: Vec<DeskSent> = self.lock().saved.desk.clone();
+        let mut ok = true;
+        for w in &waiting {
+            if sent
+                .iter()
+                .any(|s| s.task == w.task && s.since_ms == w.since_ms)
+            {
+                continue;
+            }
+            let text = self.desk_text(&c, w);
+            let buttons = json!([[
+                {"text": self.say(&c, "telegram-desk-approve", &[]), "callback_data": format!("a:{}", w.task)},
+                {"text": self.say(&c, "telegram-desk-reject", &[]), "callback_data": format!("r:{}", w.task)},
+            ]]);
+            match self.send_with(&token, user, &text, None, Some(buttons)) {
+                Some(message) => {
+                    let mut i = self.lock();
+                    i.saved.desk.retain(|s| s.task != w.task);
+                    i.saved.desk.push(DeskSent {
+                        task: w.task.clone(),
+                        since_ms: w.since_ms,
+                        message,
+                        ask: None,
+                    });
+                    let over = i.saved.desk.len().saturating_sub(MAX_SENT);
+                    i.saved.desk.drain(..over);
+                    let saved = i.saved.clone();
+                    drop(i);
+                    self.save(&saved);
+                }
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        let gone: Vec<DeskSent> = sent
+            .into_iter()
+            .filter(|s| {
+                !waiting
+                    .iter()
+                    .any(|w| w.task == s.task && w.since_ms == s.since_ms)
+            })
+            .collect();
+        if !gone.is_empty() {
+            let mut i = self.lock();
+            i.saved.desk.retain(|s| !gone.contains(s));
+            let saved = i.saved.clone();
+            drop(i);
+            self.save(&saved);
+        }
+        ok
+    }
+
+    fn desk_text(&self, c: &Catalog, w: &Waiting) -> String {
+        let label = self.node.label(&w.agent);
+        let agent = if label.is_empty() {
+            w.agent.clone()
+        } else {
+            format!("{label} ({})", w.agent)
+        };
+        let minutes = i64::try_from(w.held_for_ms / 60_000).unwrap_or(i64::MAX);
+        let mut text = self.say(
+            c,
+            if w.approval {
+                "telegram-desk-head-approval"
+            } else {
+                "telegram-desk-head-person"
+            },
+            &[
+                ("machine", self.node_id.as_str().into()),
+                ("project", w.project.as_str().into()),
+                ("agent", agent.as_str().into()),
+            ],
+        );
+        text.push_str(&format!("\n{} · {}\n", w.task, w.title));
+        text.push_str(&self.say(c, "telegram-desk-time", &[("minutes", minutes.into())]));
+        let body = if w.approval { &w.summary } else { &w.reason };
+        if !body.is_empty() {
+            text.push_str("\n\n");
+            text.push_str(body);
+        }
+        if !w.checklist.is_empty() {
+            text.push_str("\n\n");
+            text.push_str(&self.say(c, "telegram-desk-checklist", &[]));
+            for (n, (item, done, reviewer, leader)) in w.checklist.iter().enumerate() {
+                let m = |b: &bool| if *b { "✓" } else { "·" };
+                text.push_str(&format!(
+                    "\n{}. [{} {} {}] {item}",
+                    n + 1,
+                    m(done),
+                    m(reviewer),
+                    m(leader)
+                ));
+            }
+        }
+        let foot = self.say(c, "telegram-desk-foot", &[]);
+        let room = MAX_TEXT.saturating_sub(foot.chars().count() + 2);
+        let mut text = if text.chars().count() > room {
+            let mut t: String = text.chars().take(room.saturating_sub(1)).collect();
+            t.push('…');
+            t
+        } else {
+            text
+        };
+        text.push_str("\n\n");
+        text.push_str(&foot);
+        text
+    }
+
+    /// ADR-0194 (fork): a press of Approve or Reject under a card's message, from the owner only.
+    fn on_callback(&self, token: &Secret, user: i64, q: &Value) {
+        let Some(id) = q.get("id").and_then(Value::as_str) else {
+            return;
+        };
+        let from = q.pointer("/from/id").and_then(Value::as_i64);
+        let _ = self.api.call(
+            token.expose(),
+            "answerCallbackQuery",
+            &json!({"callback_query_id": id}),
+            Duration::from_secs(10),
+        );
+        if from != Some(user) {
+            return;
+        }
+        let data = q.get("data").and_then(Value::as_str).unwrap_or("");
+        let message = q.pointer("/message/message_id").and_then(Value::as_i64);
+        let c = self.catalog();
+        let Some(sent) = message.and_then(|m| {
+            self.lock()
+                .saved
+                .desk
+                .iter()
+                .find(|s| s.message == m)
+                .cloned()
+        }) else {
+            let _ = self.send(
+                token,
+                user,
+                &self.say(&c, "telegram-desk-gone", &[]),
+                message,
+            );
+            return;
+        };
+        match data.split_once(':') {
+            Some(("a", task)) if task == sent.task => {
+                self.desk_answer(token, user, &sent, Some(true), "", sent.message)
+            }
+            Some(("r", task)) if task == sent.task => {
+                if let Some(ask) = self.send(
+                    token,
+                    user,
+                    &self.say(&c, "telegram-desk-ask-reason", &[]),
+                    Some(sent.message),
+                ) {
+                    let mut i = self.lock();
+                    if let Some(s) = i.saved.desk.iter_mut().find(|s| s.message == sent.message) {
+                        s.ask = Some(ask);
+                    }
+                    let saved = i.saved.clone();
+                    drop(i);
+                    self.save(&saved);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Hands the owner's word on a card to the node and says how it went, under `reply_to`.
+    fn desk_answer(
+        &self,
+        token: &Secret,
+        user: i64,
+        sent: &DeskSent,
+        decide: Option<bool>,
+        text: &str,
+        reply_to: i64,
+    ) {
+        let c = self.catalog();
+        let id = match self.node.desk(&sent.task, decide, text) {
+            Ok(()) => match decide {
+                Some(true) => "telegram-desk-approved",
+                Some(false) => "telegram-desk-rejected",
+                None => "telegram-desk-noted",
+            },
+            Err(e) => {
+                crate::log_line!("telegram: {} not decided ({})", sent.task, e.code.as_str());
+                "telegram-desk-gone"
+            }
+        };
+        let _ = self.send(token, user, &self.say(&c, id, &[]), Some(reply_to));
+    }
+
+    /// ADR-0194 (fork): a reply from the owner to a card's message (or to the question for a rejection's reason): `onay`/`approve`
+    /// approves, `red`/`reject` rejects with the rest as the reason, the reason message rejects, anything else is a note on the card.
+    /// Whether the message was one.
+    fn on_desk_reply(&self, token: &Secret, user: i64, to: i64, own: i64, text: &str) -> bool {
+        let Some(sent) = self
+            .lock()
+            .saved
+            .desk
+            .iter()
+            .find(|s| s.message == to || s.ask == Some(to))
+            .cloned()
+        else {
+            return false;
+        };
+        if text.is_empty() {
+            return true;
+        }
+        if sent.ask == Some(to) {
+            self.desk_answer(token, user, &sent, Some(false), text, own);
+            return true;
+        }
+        let lower = text.to_lowercase();
+        let word = lower
+            .split(|c: char| !c.is_alphanumeric())
+            .next()
+            .unwrap_or("");
+        let rest = |n: usize| {
+            text.get(n..)
+                .unwrap_or("")
+                .trim_start_matches([':', ' ', ',', '-'])
+                .trim()
+        };
+        match word {
+            "onay" | "onayla" | "approve" | "ok" | "tamam" => {
+                self.desk_answer(token, user, &sent, Some(true), rest(word.len()), own)
+            }
+            "red" | "reddet" | "reject" => {
+                self.desk_answer(token, user, &sent, Some(false), rest(word.len()), own)
+            }
+            _ => self.desk_answer(token, user, &sent, None, text, own),
+        }
+        true
+    }
+
     fn question_text(&self, c: &Catalog, q: &Question) -> String {
         let label = self.node.label(&q.agent);
         let agent = if label.is_empty() {
@@ -560,7 +858,7 @@ impl Telegram {
             return true;
         };
         let offset = self.lock().saved.offset;
-        let body = json!({"offset": offset, "timeout": wait, "allowed_updates": ["message"]});
+        let body = json!({"offset": offset, "timeout": wait, "allowed_updates": ["message", "callback_query"]});
         let answer = self.api.call(
             token.expose(),
             "getUpdates",
@@ -581,6 +879,9 @@ impl Telegram {
             }
             if let Some(m) = u.get("message") {
                 self.on_message(&token, user, m);
+            }
+            if let Some(q) = u.get("callback_query") {
+                self.on_callback(&token, user, q);
             }
         }
         if !updates.is_empty() {
@@ -607,6 +908,11 @@ impl Telegram {
         let to = m
             .pointer("/reply_to_message/message_id")
             .and_then(Value::as_i64);
+        if let Some(to) = to {
+            if self.on_desk_reply(token, user, to, own, text) {
+                return;
+            }
+        }
         let sent = to.and_then(|to| {
             self.lock()
                 .saved
@@ -687,7 +993,7 @@ impl Telegram {
         let me = Arc::clone(self);
         let _ = std::thread::Builder::new()
             .name("telegram-send".into())
-            .spawn(move || me.run(|t| t.send_round(), SEND_EVERY));
+            .spawn(move || me.run(|t| t.send_round() && t.desk_round(), SEND_EVERY));
         let me = Arc::clone(self);
         let _ = std::thread::Builder::new()
             .name("telegram-poll".into())
@@ -771,6 +1077,70 @@ impl Node for NodeView {
 
     fn gone(&self) -> bool {
         self.mesh.strong_count() == 0
+    }
+
+    fn waiting(&self) -> Vec<Waiting> {
+        let Some(mesh) = self.mesh.upgrade() else {
+            return Vec::new();
+        };
+        let Some(desk) = mesh.desk() else {
+            return Vec::new();
+        };
+        let now = crate::grants::now_ms();
+        desk.waiting()
+            .into_iter()
+            .filter_map(|(task, card)| {
+                let w = card.wait?;
+                Some(Waiting {
+                    title: mesh.task_title(&task),
+                    task,
+                    project: card.project,
+                    agent: w.agent,
+                    approval: w.kind == crate::task_desk::WaitKind::Approval,
+                    reason: w.reason,
+                    summary: w.summary,
+                    since_ms: w.since_ms,
+                    held_for_ms: if card.clock.claimed_since_ms > 0 {
+                        now.saturating_sub(card.clock.claimed_since_ms)
+                    } else {
+                        0
+                    },
+                    checklist: card
+                        .checklist
+                        .iter()
+                        .map(|i| {
+                            (
+                                i.text.clone(),
+                                i.done.is_some(),
+                                i.reviewer.is_some(),
+                                i.leader.is_some(),
+                            )
+                        })
+                        .collect(),
+                })
+            })
+            .collect()
+    }
+
+    fn desk(&self, task: &str, decide: Option<bool>, text: &str) -> Result<(), Error> {
+        use agora_protocol::v1::task_desk_act::Act;
+        let mesh = self
+            .mesh
+            .upgrade()
+            .ok_or_else(|| Error::new(ErrorCode::Internal).with("field", "mesh"))?;
+        let project = mesh
+            .desk()
+            .and_then(|d| d.card(task))
+            .map(|c| c.project)
+            .ok_or_else(|| Error::new(ErrorCode::TaskNotFound).with("task_id", task))?;
+        let act = match decide {
+            Some(approve) => Act::Decide(agora_protocol::v1::TaskDeskDecide {
+                approve,
+                reason: text.to_string(),
+            }),
+            None => Act::Note(text.to_string()),
+        };
+        mesh.desk_act(&project, task, &act, "telegram")
     }
 }
 

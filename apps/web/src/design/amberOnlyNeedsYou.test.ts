@@ -15,6 +15,7 @@ const AMBER =
 
 const ALLOWED: Record<string, { uses: number; why: string }> = {
   'office/office.css': { uses: 8, why: 'the labels of agents who need you, the Needs you button on each machine or floor with waiting agents, and how long a request has waited in the close-up' },
+  'components/BoardDesk.tsx': { uses: 7, why: 'a card that waits on the person (ADR-0194, fork): its mark on the card, its box with Approve and Reject in the details, and the top line of what waits on you' },
   'design/tokens.css': { uses: 3, why: 'the token itself, Dark and Light' },
   'flows/flow.ts': { uses: 2, why: 'a card waiting in a flow for the person: its Review decision or a Go on? (t-6005, ADR-0169)' },
   'flows/FlowEditor.tsx': { uses: 1, why: 'a text with comments: the first change to its steps waits for the owner to say Change anyway (t-6175)' },

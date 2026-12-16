@@ -44,6 +44,9 @@ const LARGE_FLEET = 120;
 // on several machines). t-4238: where all the counts and the name's floor (data-group-name's min-width) do not both fit in the head, the
 // counts fold into one: what needs you, with its shape, else how many agents. Their words are the tooltip and a screen reader's. The head
 // is measured when its size changes (one observer per group head, not per agent); unmeasured (no layout yet) it shows all the counts.
+/** An agent that ended on its own or was closed (not one its machine's restart stopped). */
+const ended = (a: AgentTileModel) => !!a.closed && !a.interrupted;
+
 function GroupCounts({ list, spread: sp }: { list: readonly AgentTileModel[]; spread?: ProjectSpread }) {
   const live = list.filter((a) => !a.closed);
   const needs = live.filter((a) => a.state === 'needs-you').length;
@@ -143,9 +146,12 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
   const windowed = fleet.length >= LARGE_FLEET && typeof IntersectionObserver === 'function' && typeof ResizeObserver === 'function';
   const rowWindow = { viewport, current, windowed };
+  // The closed agents at the list's foot: closed until the person opens them.
+  const [closedOpen, setClosedOpen] = useState(false);
   const foldedKeys = useFoldedGroups();
   // A search opens every group, so a fold kept from another day hides no result; what is folded during it is its own and goes with it.
   const searching = filter.trim() !== '';
+  const closedShown = closedOpen || searching;
   const [searchFolds, setSearchFolds] = useState<readonly string[]>([]);
   useEffect(() => { if (!searching) setSearchFolds([]); }, [searching]);
   const folded = useMemo(() => new Set(searching ? searchFolds : foldedKeys), [searching, searchFolds, foldedKeys]);
@@ -190,12 +196,24 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
     }
     return groups;
   }, [fleet, machines, filter]);
-  // Closed agents wait in their own section until the owner clears them.
+  // docs/ux/sidebar-projects.md (ADR-0157): grouped by project, the list is the person's projects (added, pinned) and every project an
+  // agent runs in; a project they removed shows no row and its agents are listed under Other agents.
+  const kept = useProjectList();
+  // t-5494: the project picker offers no project the person removed from their list, unless it is the one chosen now.
+  const pickable = useMemo(() => projects.filter(([id]) => id === project || !kept.get(id)?.removed), [projects, project, kept]);
+  const rows = useMemo(() => {
+    if (by !== 'project') return undefined;
+    // The owner's request (2026-12-16, t-1797420158970109): an agent of a project that ended stays in its project's group, as its history.
+    return sidebarProjects(fleet.filter((a) => !a.closed || !!a.interrupted || projectKeyOf(a) !== ''), kept, filter, fixedOrder);
+  }, [fleet, kept, filter, by, fixedOrder]);
+  // Closed agents wait in their own section until the owner clears them. Grouped by project, those a project's group lists are not
+  // repeated there: only agents with no project (or of a project no group shows) wait at the foot.
+  const inGroups = useMemo(() => new Set(rows ? [...rows.pinned, ...rows.recent].flatMap((r) => r.agents.filter(ended).map((a) => a.id)) : []), [rows]);
   const closed = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    return fleet.filter((a) => a.closed && !a.interrupted && (!q || [a.name, a.machine, a.project ?? '', a.workspace].some((x) => x.toLowerCase().includes(q)) || matchesAgentNumber(a.id, q)))
+    return fleet.filter((a) => ended(a) && !inGroups.has(a.id) && (!q || [a.name, a.machine, a.project ?? '', a.workspace].some((x) => x.toLowerCase().includes(q)) || matchesAgentNumber(a.id, q)))
       .sort((a, b) => (b.endedMs ?? 0) - (a.endedMs ?? 0));
-  }, [fleet, filter]);
+  }, [fleet, filter, inGroups]);
   // ADR-0060: per machine, the agents its restart interrupted (shown under it, not with the closed ones).
   const interrupted = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -214,15 +232,6 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
     const live = fleet.filter((a) => (!a.closed || !!a.interrupted) && (!q || [a.name, a.id, a.machine, machineKey(a), a.project ?? '', a.workspace, a.branch ?? ''].some((x) => x.toLowerCase().includes(q)) || matchesAgentNumber(a.id, q)));
     return groupFleet(sortByUrgency(live), [], by);
   }, [fleet, filter, by]);
-  // docs/ux/sidebar-projects.md (ADR-0157): grouped by project, the list is the person's projects (added, pinned) and every project an
-  // agent runs in; a project they removed shows no row and its agents are listed under Other agents.
-  const kept = useProjectList();
-  // t-5494: the project picker offers no project the person removed from their list, unless it is the one chosen now.
-  const pickable = useMemo(() => projects.filter(([id]) => id === project || !kept.get(id)?.removed), [projects, project, kept]);
-  const rows = useMemo(() => {
-    if (by !== 'project') return undefined;
-    return sidebarProjects(fleet.filter((a) => !a.closed || !!a.interrupted), kept, filter, fixedOrder);
-  }, [fleet, kept, filter, by, fixedOrder]);
   const adding = useProjectAdding();
   // docs/ux/sidebar-projects.md: + and the menu's start entries on a project row, where this window may start agents.
   const starter = useProjectStarterOfWindow();
@@ -268,6 +277,18 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
                 </div>
                 {resumeError?.id === a.id && <p role="alert" className="m-0 px-2 pb-1 text-xs text-danger">{t(resumeReasonKey(resumeError.code))}</p>}
               </li>;
+  // A closed agent, faded: when it ended, Start again, and dismiss. In its project's group (history) and in the closed group at the foot.
+  const endedRow = (a: AgentTileModel) => <li key={a.id} className="group flex items-center" data-closed-row={a.id}>
+            <button type="button" className="ide-row min-w-0 flex-1" aria-current={current === a.id ? 'true' : undefined} aria-pressed={open.includes(a.id)} onClick={() => onToggle(a.id)} title={`${visible(a.machine)} · ${visible(a.workspace)}`}>
+              <span className="opacity-60"><AgentAvatar accent={a.accent} kind={agentKind(a)} size="s" /></span>
+              <span className="min-w-0 flex-1 truncate text-muted">{visible(a.name)}</span>
+              <AgentNumber label={numbers.get(a.id)} />
+              <span className="flex-none text-xs font-normal text-muted">{a.endedMs ? agoShort(a.endedMs, now) : ''}</span>
+              <StatusMark state="finished" failed={endedWithError(a)} />
+            </button>
+            <RestartClosed agent={a} compact />
+            <button type="button" className="ide-iconbtn size-6 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => onDismiss([a.id])} aria-label={t(everyone ? 'closed-forget' : 'closed-dismiss')} title={t(everyone ? 'closed-forget' : 'closed-dismiss')}><Icon name="close" className="size-3.5" /></button>
+          </li>;
   // #945: a row keeps the agent's name readable, and the bolt of an agent that acts without asking whole.
   // The maintainer, 2026-12-03 (replacing "always one line" of 2026-11-27): an agent is a framed card of two lines, so it can say more.
   // Line one is who it is: the avatar (its colour and kind), the name (it keeps 40 %), "started by …"; the bolt, a finished mark and the
@@ -277,7 +298,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
   // Naming: F2 on the card turns its name into a field; the pencil beside it (on hover or focus, always on a touch screen) opens the edit
   // window for name, colour and role (fork, t-1797364488373121). Enter
   // or leaving the field keeps the name, Escape keeps the old one, an empty field gives back the automatic name.
-  const agentRow = (a: AgentTileModel, depth: number, place: CardPlace = 'list') => { const doing = doingOf?.(a); return <li key={a.id} className={depth === 0 ? undefined : depth === 1 ? 'ms-3' : 'ms-6'}>
+  const agentRow = (a: AgentTileModel, depth: number, place: CardPlace = 'list') => { const doing = doingOf?.(a); const roleStrip = by === 'project' && place === 'list'; return <li key={a.id} className={depth === 0 ? undefined : depth === 1 ? 'ms-3' : 'ms-6'}>
     <div className="group relative flex items-center">
     {isNaming(a.id, place) ? <div className="ide-row ide-card flex-1" data-agent-naming={a.id}>
       <AgentGlyph agent={a} number={numbers.get(a.id)} />
@@ -292,6 +313,9 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
         onBlur={(e) => endNaming(a, place, e.currentTarget.value)} />
     </div>
     : <button type="button" data-agent-row={a.id} data-state={a.state} data-agent-colour={agentColourOf(a.id)} style={agentTint(agentColourOf(a.id))} className="ide-row ide-card @container min-w-0 flex-1 flex-nowrap overflow-hidden whitespace-nowrap" aria-current={current === a.id ? 'true' : undefined} aria-pressed={open.includes(a.id)} onClick={() => onToggle(a.id)} {...mergeHandlers(agentMenu(a, () => startNaming(a.id, place)), { onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => { if (e.key === 'F2') { e.preventDefault(); startNaming(a.id, place); } } })} title={`${visible(a.name)}${a.autoName ? ` (${visible(a.autoName)})` : ''}${a.sessionName ? ` · ${t('agent-talk-named', { name: visible(plain(a.sessionName, 80)) })}` : ''} · ${t(`state-${a.state}`)}${a.since ? ` · ${agoShort(a.since, now)}` : ''}${doing ? ` · ${visible(doing)}` : ''} · ${visible(a.machine)} · ${visible(a.workspace)}${a.branch ? ` · ${visible(a.branch)}` : ''}${a.parentName ? ` · ${t('helper-started-by', { name: visible(a.parentName) })}` : ''}${a.shared ? ` · ${t('ide-shared')}` : ''}${a.skipsPermissions ? ` · ${t('agent-does-not-ask')}` : ''}${modelWords(a) ? ` · ${modelWords(a)?.full}` : ''}${(a.filesChanged ?? 0) > 0 ? ` · ${t('changes-files', { count: a.filesChanged ?? 0 })}` : ''}`}>
+      {/* The owner's request (2026-12-16, t-1797420158970112): grouped by project, the team role is a word on the card's left edge, read
+          upward, cut where the card ends; no icon. */}
+      {roleStrip && roles.get(a.id)?.role && <span className="role-strip" style={{ '--strip': agentColourOf(a.id) ? `var(--agent-${agentColourOf(a.id)})` : a.accent } as Record<string, string>} data-agent-role-strip={roles.get(a.id)?.role}><span className="role-strip__word">{t(`team-role-${roles.get(a.id)?.role}`)}</span></span>}
       {/* t-1797364488373059 (fork): the agent's one mark: its state as the ring's colour and motion, its number on the corner. */}
       <AgentGlyph agent={a} number={numbers.get(a.id)} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5" data-agent-lines>
@@ -299,7 +323,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
           {/* The name gives way before its number does (t-2346). */}
           <span className="min-w-0 shrink truncate" data-agent-name>{visible(a.name)}</span>
           {/* t-5806: its team role in a word, one letter where the row is narrow (the word stays its accessible name and tooltip). */}
-          <RoleBadge {...roles.get(a.id)} fit="row" className="ms-1.5 self-center" />
+          {!roleStrip && <RoleBadge {...roles.get(a.id)} fit="row" className="ms-1.5 self-center" />}
           {a.parentName && <span className="@container flex min-w-0 flex-1 items-baseline overflow-hidden">
             {/* Use the space after the name. If the note cannot keep 3rem plus its leading gap, the tooltip still names the parent. */}
             <span className="ms-1.5 hidden min-w-12 truncate text-xs font-normal text-muted @min-[3.375rem]:block">{t('helper-started-by', { name: visible(a.parentName) })}</span>
@@ -361,7 +385,8 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
     // The most urgent first: in the window shell no Needs you group above repeats them (t-4238).
     const active = row.agents.filter((a) => !a.closed);
     const live = fixedOrder ? active : sortByUrgency(active);
-    const stopped = row.agents.filter((a) => a.closed);
+    const stopped = row.agents.filter((a) => a.closed && !!a.interrupted);
+    const history = row.agents.filter(ended).sort((a, b) => (b.endedMs ?? 0) - (a.endedMs ?? 0));
     return <section key={key} data-group={row.key} data-project-kept={row.kept ? 'true' : undefined} className="ide-group">
       <div className="ide-group__head group relative flex items-center">
         <button type="button" className="ide-row min-w-0 flex-1 font-medium" aria-expanded={!folded.has(key)} onClick={() => fold(key)} data-project-row={row.key}
@@ -387,11 +412,15 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
       </div>
       {!folded.has(key) && <div className="ide-group__body">
         {starter && !watching && <ProjectStartNotes row={row} starter={starter} machines={machinesNow} />}
-        {live.length === 0 && stopped.length === 0 && !starter?.pending.has(row.key) && <p className="m-0 px-2 py-1 text-xs text-muted" data-project-empty>{t('sidebar-no-agents')}</p>}
+        {live.length === 0 && stopped.length === 0 && history.length === 0 && !starter?.pending.has(row.key) && <p className="m-0 px-2 py-1 text-xs text-muted" data-project-empty>{t('sidebar-no-agents')}</p>}
         <ExplorerRows {...rowWindow} items={live} idOf={agentId} renderRow={a => agentRow(a, 0)} />
         {stopped.length > 0 && <div role="group" aria-label={t('interrupted-section')}>
           {stoppedHeading(stopped)}
           <ExplorerRows {...rowWindow} items={stopped} idOf={agentId} renderRow={stoppedRow} />
+        </div>}
+        {history.length > 0 && <div role="group" aria-label={t('closed-section')} data-project-closed>
+          <div className="px-2 pt-1.5 pb-0.5 text-xs text-muted">{t('closed-section')}</div>
+          <ExplorerRows {...rowWindow} items={history} idOf={agentId} renderRow={endedRow} />
         </div>}
       </div>}
     </section>;
@@ -440,11 +469,11 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
       {rows?.pinned.map(projectSection)}
       {rows && rows.pinned.length > 0 && rows.recent.length > 0 && heading(t(fixedOrder ? 'sidebar-projects-title' : 'sidebar-recent'), 'recent')}
       {rows?.recent.map(projectSection)}
-      {rows && rows.other.length > 0 && <section data-sidebar-other className="ide-group" aria-label={t('sidebar-other-agents')}>
+      {rows && rows.other.some((a) => !ended(a)) && <section data-sidebar-other className="ide-group" aria-label={t('sidebar-other-agents')}>
         <div className="ide-group__head px-2 py-1 font-medium" data-sidebar-heading="other">{t('sidebar-other-agents')}</div>
         <div className="ide-group__body">
           <ExplorerRows {...rowWindow} items={rows.other.filter((a) => !a.closed)} idOf={agentId} renderRow={a => agentRow(a, 0)} />
-          <ExplorerRows {...rowWindow} items={rows.other.filter((a) => a.closed)} idOf={agentId} renderRow={stoppedRow} />
+          <ExplorerRows {...rowWindow} items={rows.other.filter((a) => a.closed && !!a.interrupted)} idOf={agentId} renderRow={stoppedRow} />
         </div>
       </section>}
       {by !== 'machine' && flat.map((g) => {
@@ -504,32 +533,24 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
           </div>}
         </section>;
       })}
-      {closed.length > 0 && <section className="ide-group" aria-label={t('closed-section')}>
-        <div className="ide-group__head flex items-center">
-          <button type="button" className="ide-row min-w-0 flex-1 font-medium" aria-expanded={!folded.has('~closed')} onClick={() => fold('~closed')}>
-            <Icon name="chevron" className={`size-3.5 text-muted transition-transform duration-150 ${folded.has('~closed') ? 'rtl:rotate-180' : 'rotate-90'}`} />
-            <span className="min-w-0 flex-1 truncate">{t('closed-section')}</span><span className="text-xs font-normal text-muted">{closed.length}</span>
-          </button>
-          <Button variant="ghost" size="sm" className="me-1" onClick={() => onDismiss(closed.map((a) => a.id))} aria-label={t('closed-clear')} title={everyone ? t('closed-clear-everyone') : undefined}>{t('closed-clear-short')}</Button>
-        </div>
-        {(forgetError || !folded.has('~closed')) && <div className="ide-group__body">
-        {forgetError && <p role="alert" className="m-0 px-2 py-1 text-xs text-danger">{t('closed-forget-failed', { reason: t(forgetReasonKey(forgetError)) })}</p>}
-        {!folded.has('~closed') && <ExplorerRows {...rowWindow} items={closed} idOf={agentId} renderRow={a => <li key={a.id} className="group flex items-center">
-            <button type="button" className="ide-row min-w-0 flex-1" aria-current={current === a.id ? 'true' : undefined} aria-pressed={open.includes(a.id)} onClick={() => onToggle(a.id)} title={`${visible(a.machine)} · ${visible(a.workspace)}`}>
-              <span className="opacity-60"><AgentAvatar accent={a.accent} kind={agentKind(a)} size="s" /></span>
-              <span className="min-w-0 flex-1 truncate text-muted">{visible(a.name)}</span>
-              <AgentNumber label={numbers.get(a.id)} />
-              <span className="flex-none text-xs font-normal text-muted">{a.endedMs ? agoShort(a.endedMs, now) : ''}</span>
-              <StatusMark state="finished" failed={endedWithError(a)} />
-            </button>
-            <RestartClosed agent={a} compact />
-            <button type="button" className="ide-iconbtn size-6 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => onDismiss([a.id])} aria-label={t(everyone ? 'closed-forget' : 'closed-dismiss')} title={t(everyone ? 'closed-forget' : 'closed-dismiss')}><Icon name="close" className="size-3.5" /></button>
-          </li>} />}
-        </div>}
-      </section>}
       {fleet.length > 0 && (by === 'machine' ? tree.size === 0 : rows ? rows.pinned.length + rows.recent.length + rows.other.length === 0 : flat.length === 0) && closed.length === 0 && <p className="muted px-3 py-2">{t('filter-none')}</p>}
       {fleet.length === 0 && machines.length > 0 && !(rows && rows.pinned.length + rows.recent.length > 0) && <p className="muted px-3 py-2">{t(watching ? 'fleet-watch-empty' : 'fleet-empty')}</p>}
     </nav>
+    {/* The owner's request (2026-12-16): closed agents sit at the foot of the list as one closed group, as Add project does; a click opens
+        their list upward above it. Closed when the window opens; a search opens it while it finds something there. */}
+    {closed.length > 0 && <section className="flex max-h-[45%] flex-none flex-col border-t border-line" aria-label={t('closed-section')} data-closed-foot={closedShown ? 'open' : 'closed'}>
+      {(forgetError || closedShown) && <div className="min-h-0 overflow-y-auto" data-closed-list>
+        {forgetError && <p role="alert" className="m-0 px-2 py-1 text-xs text-danger">{t('closed-forget-failed', { reason: t(forgetReasonKey(forgetError)) })}</p>}
+        {closedShown && <ExplorerRows current={current} viewport={null} windowed={false} items={closed} idOf={agentId} renderRow={endedRow} />}
+      </div>}
+      <div className="flex flex-none items-center p-1">
+        <button type="button" className="ide-row min-w-0 flex-1 font-medium text-muted hover:text-ink" aria-expanded={closedShown} onClick={() => setClosedOpen((o) => !o)} data-closed-toggle>
+          <Icon name="chevron" className={`size-3.5 transition-transform duration-150 ${closedShown ? 'rotate-90' : '-rotate-90'}`} />
+          <span className="min-w-0 flex-1 truncate">{t('closed-section')}</span><span className="text-xs font-normal">{closed.length}</span>
+        </button>
+        {closedShown && <Button variant="ghost" size="sm" className="me-1" onClick={() => onDismiss(closed.map((a) => a.id))} aria-label={t('closed-clear')} title={everyone ? t('closed-clear-everyone') : undefined}>{t('closed-clear-short')}</Button>}
+      </div>
+    </section>}
     {canAdd && <div className="flex-none border-t border-line p-1 max-lg:hidden">
       <button type="button" className="ide-row text-muted hover:text-ink" onClick={() => setAddOpen(true)} data-project-add-open="foot"><Icon name="plus" className="size-3.5" />{t('project-add')}</button>
     </div>}

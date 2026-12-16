@@ -43,7 +43,7 @@ registers its rail. On Settings or on a phone, the window's commands are not on 
 | `go.home`, `go.machines`, `go.settings`, `go.keyboard`, `go.audit` | Go to Home, my machines, Settings, Settings > Keyboard, Activity | none |
 | `agent.start`, `terminal.new` | Start an agent, start a new terminal | none |
 | `clipboard.open` | Open the private clipboard from a signed-in window. Shared items require a secure connection to a hub offering this capability (ADR-0164). | none |
-| `project.start-here` | On a focused project row in the left list: start its usual agent, as its + does (not in the palette, which lists "Start an agent in <project>" for each project instead; [`sidebar-projects.md`](sidebar-projects.md)) | A |
+| `project.start-here` | On a focused project row in the left list: open the start window on its machine and folder, as its + does (not in the palette, which lists "Start an agent in <project>" for each project instead; [`sidebar-projects.md`](sidebar-projects.md)) | A |
 | `helper.start` | Start Helper (ADR-0096; in the palette with the default ready agent's name, and one more entry per other ready agent; not offered to a viewer or without a usable preset) | none |
 | `tool.terminal`, `tool.changes`, `tool.files`, `tool.manager` | Open the tool beside | none |
 | `panel.approvals`, `panel.tasks`, `panel.messages`, `panel.usage`, `panel.preview`, `panel.map` | Open the panel beside or bring it forward | none |

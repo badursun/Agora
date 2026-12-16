@@ -1505,6 +1505,50 @@ impl Mesh {
         }
     }
 
+    /// ADR-0194 (fork): the title of task `id` (empty when there is none).
+    pub fn task_title(&self, id: &str) -> String {
+        self.tasks
+            .get(&TaskId::new(id))
+            .map(|t| t.task.title.clone())
+            .unwrap_or_default()
+    }
+
+    /// ADR-0194 (fork): the agent that made task `id` of `project`, if an agent made it.
+    pub fn task_creator(&self, project: &str, id: &str) -> Option<&AgentId> {
+        let rec = self.tasks.get(&TaskId::new(id))?;
+        (rec.project == project)
+            .then_some(rec.creator.as_ref())
+            .flatten()
+    }
+
+    /// ADR-0194 (fork): the ids of every task `agent` holds, by id.
+    pub fn claimed_task_ids(&self, agent: &AgentId) -> Vec<String> {
+        self.tasks
+            .iter()
+            .filter(|(_, t)| {
+                !t.is_archived() && matches!(t.task.state(), TaskState::Claimed(a) if a == agent)
+            })
+            .map(|(id, _)| id.as_str().to_string())
+            .collect()
+    }
+
+    /// ADR-0194 (fork): every task of `project` that is not archived, as `(id, status, holder or last holder)`, for the cards' desk.
+    pub fn desk_rows(&self, project: &str) -> Vec<(String, TaskStatus, String)> {
+        self.tasks
+            .iter()
+            .filter(|(_, t)| t.project == project && !t.is_archived())
+            .map(|(id, t)| {
+                let (status, owner) = match t.task.state() {
+                    TaskState::Open => (TaskStatus::Open, String::new()),
+                    TaskState::Claimed(a) => (TaskStatus::Claimed, a.as_str().to_string()),
+                    TaskState::Review(a) => (TaskStatus::Review, a.as_str().to_string()),
+                    TaskState::Done(a) => (TaskStatus::Done, a.as_str().to_string()),
+                };
+                (id.as_str().to_string(), status, owner)
+            })
+            .collect()
+    }
+
     /// ADR-0187 (fork): the id of a task `agent` has claimed, if it holds one (the first by id).
     pub fn claimed_task_id(&self, agent: &AgentId) -> Option<String> {
         self.tasks.iter().find_map(|(id, t)| match t.task.state() {

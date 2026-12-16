@@ -378,6 +378,7 @@ impl Row {
             },
             // t-6003 S3b-3c: the board's own flows, filled by `LocalBoards::public_row`.
             flow_run: None,
+            desk: None,
         }
     }
 
@@ -1333,6 +1334,22 @@ impl LocalBoards {
             self.removed_rows.insert(id, project.to_owned());
         }
         Ok(())
+    }
+
+    /// ADR-0194 (fork): the cards whose desk changed are sent again with their rows (those on the board).
+    pub(super) fn mark_rows_dirty(&mut self, ids: impl IntoIterator<Item = String>) {
+        for id in ids {
+            if self.committed_rows.contains_key(&id) {
+                self.dirty_rows.insert(id);
+            }
+        }
+    }
+
+    /// ADR-0194 (fork): whether `project`'s team has a reviewer, so a checklist item needs the reviewer's mark too.
+    pub(super) fn has_reviewer(&self, project: &str) -> bool {
+        self.team(project)
+            .members()
+            .any(|(_, m)| m.role == agora_core::team::Role::Reviewer)
     }
 
     pub(super) fn take_public_events(&mut self, full: bool) -> Vec<Body> {

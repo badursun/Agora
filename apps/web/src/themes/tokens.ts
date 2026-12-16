@@ -162,11 +162,11 @@ export const pxOf = (v: string): number => Number.parseFloat(v);
 // The colours agents are told apart by (an agent's avatar, the second word of its name: design/tokens.css `--agent-*`). They are
 // not theme tokens a person sets: a theme gets the set that shows best on its own surfaces, whatever its scheme says (a theme in the
 // Light slot may have dark surfaces). Dark and Light draw them from design/tokens.css; a test keeps these values equal to it.
-export const AGENT_COLOUR_NAMES = ['amber', 'teal', 'violet', 'rose', 'slate', 'sky', 'mint'] as const;
+export const AGENT_COLOUR_NAMES = ['amber', 'teal', 'violet', 'rose', 'slate', 'sky', 'mint', 'blue', 'indigo', 'pink', 'fuchsia', 'cyan', 'emerald', 'lime'] as const;
 export type AgentColourName = (typeof AGENT_COLOUR_NAMES)[number];
 export const AGENT_COLOURS: Readonly<Record<Scheme, Readonly<Record<AgentColourName, string>>>> = {
-  dark: { amber: '#ffb454', teal: '#4fd1c5', violet: '#a78bfa', rose: '#fb7185', slate: '#94a3b8', sky: '#7dd3fc', mint: '#86efac' },
-  light: { amber: '#b45309', teal: '#0f766e', violet: '#6d28d9', rose: '#be123c', slate: '#475569', sky: '#0369a1', mint: '#15803d' },
+  dark: { amber: '#ffb454', teal: '#4fd1c5', violet: '#a78bfa', rose: '#fb7185', slate: '#94a3b8', sky: '#7dd3fc', mint: '#86efac', blue: '#60a5fa', indigo: '#818cf8', pink: '#f472b6', fuchsia: '#e879f9', cyan: '#22d3ee', emerald: '#34d399', lime: '#84cc16' },
+  light: { amber: '#b45309', teal: '#0f766e', violet: '#6d28d9', rose: '#be123c', slate: '#475569', sky: '#0369a1', mint: '#15803d', blue: '#1d4ed8', indigo: '#4338ca', pink: '#be185d', fuchsia: '#a21caf', cyan: '#0e7490', emerald: '#047857', lime: '#4d7c0f' },
 };
 const AGENT_SURFACES = ['surface-0', 'surface-1', 'surface-2'] as const;
 const worstContrast = (set: Readonly<Record<AgentColourName, string>>, tokens: Pick<Tokens, (typeof AGENT_SURFACES)[number]>) =>

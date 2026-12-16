@@ -432,6 +432,27 @@ export const demoBoards: BoardModel[] = [
       demoTask('demo-api-tests', 3, 'Report the slowest ten tests', 'done'),
     ] },
 ];
+// ADR-0194 (fork): under `?demo-desk`, api-tests is the Build server's own board and its cards carry a desk: one waits for approval with
+// a checklist, one is held with its clock running.
+export const demoDeskOn = () => { try { return new URLSearchParams(location.search).has('demo-desk'); } catch { return false; } };
+if (demoDeskOn()) {
+  const now = Date.now();
+  const board = demoBoards[1]!;
+  board.writer = { id: 'build', name: 'Build server' };
+  const mark = (by: string, ago: number, proof: string) => ({ by, atMs: now - ago * 60_000, proof });
+  const [run, retry] = board.tasks;
+  run!.desk = {
+    wait: { approval: true, reason: '', sinceMs: now - 42 * 60_000, agentId: 'a2', summary: 'The suite passes against the new schema: 214 tests, 3 skipped on purpose (they need the payments sandbox).', refs: ['commit 9f2c1ab', 'tests/api/schema.spec.ts'] },
+    checklist: [
+      { text: 'All API tests pass on the new schema', done: mark('a2', 50, 'npm test: 214 passed'), reviewer: mark('a7', 45, 'ran it again'), leader: mark('a1', 44, 'ok') },
+      { text: 'Skipped tests are listed with a reason', done: mark('a2', 48, 'tests/README.md'), reviewer: null, leader: null },
+    ],
+    notes: [{ atMs: now - 90 * 60_000, by: 'person', text: 'Keep the payments tests skipped for now.' }, { atMs: now - 42 * 60_000, by: 'a2', text: 'Finished; waiting for approval.' }],
+    clock: { claimedSinceMs: now - 3 * 3_600_000 - 12 * 60_000, claimedMs: 2 * 3_600_000, waitingMs: 42 * 60_000, reviewMs: 0, returns: 1, phaseSinceMs: now - 42 * 60_000 },
+    approved: false, reviewerNeeded: true,
+  };
+  retry!.desk = { checklist: [], notes: [], clock: { claimedSinceMs: 0, returns: 0 }, approved: false, reviewerNeeded: true };
+}
 // t-6005: under `?demo-flow`, login-fix runs a flow (flows/flowDemo.ts).
 if (demoFlowOn()) {
   const runs = demoFlowRuns();

@@ -126,6 +126,7 @@ pub const PUBLISHED_CAPABILITIES: &[&str] = &[
     agora_protocol::handshake::RESTART_CHOOSE_V1,
     agora_protocol::handshake::TELEGRAM_V1,
     agora_protocol::handshake::MESH_REMINDERS_V1,
+    agora_protocol::handshake::TASK_DESK_V1,
     // ADR-0168: the window shows a terminal agent's Chat view only where the machine reads its conversation.
     agora_protocol::handshake::CHAT_TRANSCRIPT_V1,
     agora_protocol::handshake::BOUND_PREVIEW_FEEDBACK_V1,

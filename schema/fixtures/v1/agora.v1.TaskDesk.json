@@ -1,0 +1,50 @@
+{
+  "wait": {
+    "approval": true,
+    "reason": "x",
+    "sinceMs": "1",
+    "agentId": "x",
+    "summary": "x",
+    "refs": [
+      "x"
+    ]
+  },
+  "checklist": [
+    {
+      "text": "x",
+      "done": {
+        "by": "x",
+        "atMs": "1",
+        "proof": "x"
+      },
+      "reviewer": {
+        "by": "x",
+        "atMs": "1",
+        "proof": "x"
+      },
+      "leader": {
+        "by": "x",
+        "atMs": "1",
+        "proof": "x"
+      }
+    }
+  ],
+  "notes": [
+    {
+      "atMs": "1",
+      "by": "x",
+      "text": "x"
+    }
+  ],
+  "clock": {
+    "claimedSinceMs": "1",
+    "openMs": "1",
+    "claimedMs": "1",
+    "waitingMs": "1",
+    "reviewMs": "1",
+    "returns": 1,
+    "phaseSinceMs": "1"
+  },
+  "approved": true,
+  "reviewerNeeded": true
+}

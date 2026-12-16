@@ -1,0 +1,14 @@
+{
+  "projectId": "x",
+  "taskId": "x",
+  "decide": {
+    "approve": true,
+    "reason": "x"
+  },
+  "authorization": {
+    "deviceId": "x",
+    "nonce": "x",
+    "expiresAtMs": "1",
+    "signature": "AQID"
+  }
+}

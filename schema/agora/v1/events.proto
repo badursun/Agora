@@ -922,6 +922,56 @@ message LocalTaskBoardRow {
   TaskTransferRecord last_transfer = 10; // ADR-0156 slice 3: the task's last transfer; absent when none.
   uint64 claim_revision = 11; // ADR-0156 slice 3 (t-3205 S6b): the claim's revision while the task is claimed; 0 otherwise or not known.
   TaskFlowRun flow_run = 12; // ADR-0169 (t-6003 S3b-3c): the card's place in a flow of the board's own; absent when it is in none.
+  TaskDesk desk = 13; // ADR-0194 (fork): what the node keeps beside the card for the owner; absent from an older node.
+}
+
+// ADR-0194 (fork): a card's wait on the owner, its closing checklist, its conversation (the newest 30 entries) and its clock. Agent ids
+// are node-local; every text is untrusted.
+message TaskDesk {
+  TaskDeskWait wait = 1;
+  repeated TaskDeskItem checklist = 2;
+  repeated TaskDeskNote notes = 3;
+  TaskDeskClock clock = 4;
+  bool approved = 5; // the owner approved; the holder's next `task_complete` passes
+  bool reviewer_needed = 6; // the project's team has a reviewer, so each item needs the reviewer's mark too
+}
+
+message TaskDeskWait {
+  bool approval = 1; // the holder's report waits for approval; false: the holder waits on the owner's look or word
+  string reason = 2;
+  uint64 since_ms = 3;
+  string agent_id = 4;
+  string summary = 5; // the report, for an approval
+  repeated string refs = 6;
+}
+
+message TaskDeskMark {
+  string by = 1;
+  uint64 at_ms = 2;
+  string proof = 3;
+}
+
+message TaskDeskItem {
+  string text = 1;
+  TaskDeskMark done = 2;
+  TaskDeskMark reviewer = 3;
+  TaskDeskMark leader = 4;
+}
+
+message TaskDeskNote {
+  uint64 at_ms = 1;
+  string by = 2; // `person`, `telegram`, or the agent's id
+  string text = 3;
+}
+
+message TaskDeskClock {
+  uint64 claimed_since_ms = 1; // 0 while nobody holds it
+  uint64 open_ms = 2;
+  uint64 claimed_ms = 3;
+  uint64 waiting_ms = 4;
+  uint64 review_ms = 5;
+  uint32 returns = 6;
+  uint64 phase_since_ms = 7; // when the current state began; its time is not in the totals yet
 }
 
 // ADR-0156 slice 3 (t-3205): what the holder recorded on its task at one claim revision. `summary` is the holder's untrusted words

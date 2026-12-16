@@ -2031,6 +2031,8 @@ export interface BoardTaskModel {
   lastTransfer?: agora.v1.TaskTransferRecord.$Properties;
   /** ADR-0169 decision 7 (t-6005): the task's place in a flow (`TaskSnapshot.flow_run`); absent when it is in none. */
   flowRun?: TaskFlowRun;
+  /** ADR-0194 (fork): what the machine keeps beside a card of its own board: its wait on the owner, checklist, notes and clock. */
+  desk?: agora.v1.TaskDesk.$Properties;
 }
 export interface BoardLeaseModel { path: string; holder: string; expiresAtMs: number; /** t-3339: the holder's agent id (the Office matches its close-up by it). */ holderId?: string }
 export interface BoardFolderModel { nodeId: string; machine: string; path: string }
@@ -2241,6 +2243,7 @@ export function boards(v: View, workspaceIds: ReadonlyMap<string, string> = new 
         // A row from the snapshot is the TaskSnapshot itself (its flow run there); one from LocalTaskBoardChanged carries its own
         // (`LocalTaskBoardRow.flow_run`, t-6003 S3b-3c).
         ...withFlowRun(row.flowRun),
+        ...('desk' in row && row.desk ? { desk: row.desk } : {}),
       });
     }
     localModels.push({

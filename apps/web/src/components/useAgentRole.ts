@@ -11,7 +11,7 @@ export function useAgentRoles(): ReadonlyMap<string, AgentRoleV> {
   const source = useContext(TeamContext);
   if (!source) return NONE;
   let roles = made.get(source);
-  if (!roles) { roles = agentRoles(source.teams?.values(), source.agents, source.online); made.set(source, roles); }
+  if (!roles) { roles = source.demoRoles ?? agentRoles(source.teams?.values(), source.agents, source.online); made.set(source, roles); }
   return roles;
 }
 

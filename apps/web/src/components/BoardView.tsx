@@ -18,6 +18,7 @@ import { useAgentRoles } from './useAgentRole';
 import { TaskAnchor, TaskContextButton } from './TaskAnchor';
 import { assignMachineColours, defaultMachineColour, machineColourVar, useMachineColours, type MachineColour } from '../net/machineColour';
 import { BoardHandoffs } from './BoardHandoffs';
+import { DeskChips, DeskStrip } from './BoardDesk';
 import { BoardReview, BoardReviewContext, reviewMayDecide, type ReviewAsk } from './BoardReview';
 import { BoardPickup, BoardPickupContext, PickupMark } from './BoardPickup';
 import { BoardNotices, BoardNoticesContext } from './BoardNotices';
@@ -240,6 +241,7 @@ function Card({ task, at, projectId, writer, writerName, flowKey, frozen, give, 
       {task.flowRun && !onDetails && <FlowNoteFold run={task.flowRun} />}
       <div className="flex flex-wrap gap-1 empty:hidden">
         {questionsWaiting > 0 && <button type="button" className="inline-flex items-center gap-1 rounded-xs border border-needs-you/60 px-1.5 text-xs text-needs-you" data-card-questions="" onClick={openQuestionsInbox}><Icon name="chat" className="size-3" />{t('questions-on-card', { count: questionsWaiting })}</button>}
+        <DeskChips task={task} />
         {flowBlocked && <Tag><span className="inline-flex items-center gap-1" data-flow-blocked=""><Icon name="flow" className="size-3" />{t('flow-blocked-chip', { column: t('board-col-blocked') })}</span></Tag>}
         {!!task.fields?.priority && <Tag>{t(priorityKey(task.fields.priority))}</Tag>}
         {(task.fields?.labels ?? []).map(label => <Tag key={label}><bdi>{visible(label)}</bdi></Tag>)}
@@ -476,8 +478,10 @@ export function BoardColumns({ board, onNavigate, queryKey, onOpenFlow }: { boar
   const detailsApi = useMemo(() => writerId && api
     ? { ...(api.read ? { read: api.read } : {}), ...(api.finish ? { finish: api.finish } : {}) }
     : api, [writerId, api]);
-  const activeDialog = dialog && api && detailsApi && (!dialog.task || dialogTask) &&
-    <BoardTaskDialog key={dialog.task ?? (dialog.lookup ? 'lookup' : dialog.todo ? 'create-todo' : 'create')} board={board} task={dialogTask} api={dialog.task ? detailsApi : api}
+  // ADR-0194 (fork): a card with a desk opens its details even where the machine offers no other edit: the desk is acted on there.
+  const dialogApi = (dialog?.task ? detailsApi : api) ?? (dialogTask?.desk ? {} : undefined);
+  const activeDialog = dialog && dialogApi && (!dialog.task || dialogTask) &&
+    <BoardTaskDialog key={dialog.task ?? (dialog.lookup ? 'lookup' : dialog.todo ? 'create-todo' : 'create')} board={board} task={dialogTask} api={dialogApi}
       lookup={dialog.lookup} intent={dialog.intent} todo={dialog.todo} returnFocus={dialog.trigger} fallbackFocus={() => root.current} onNavigate={onNavigate}
       onClose={() => setDialog(current => current === dialog ? undefined : current)} />;
   const projectMachines = useMemo(() => {
@@ -625,6 +629,7 @@ export function BoardColumns({ board, onNavigate, queryKey, onOpenFlow }: { boar
         if (card && task) { setMoveStatus(''); drag.start(event, task, card, plain(visible(task.title), TITLE_MAX)); }
       }}
       onClickCapture={event => { if (drag.ignoreClick.current) { event.preventDefault(); event.stopPropagation(); } }}>
+      {board.writer && <DeskStrip board={board} onOpen={(task, trigger) => setDialog({ task: task.id, trigger })} />}
       <BoardTools add={add} query={activeQuery} onChange={changeQuery} shown={matching} tasks={tasks} groups={groups} colours={colours} side={!!shared} />
       {onOpenFlow && <BoardFlowLine flowKey={flowKeyOf(board)} tasks={board.tasks} onOpen={onOpenFlow} />}
       {tabLane && matching > 0 && <LaneTabs lanes={lanes} chosen={tabLane.id} idOf={tabId} panel={panelId} onChoose={id => { setReviewMove(undefined); setLaneTab(id); }} />}
@@ -658,7 +663,7 @@ export function BoardColumns({ board, onNavigate, queryKey, onOpenFlow }: { boar
                   const target = drag.view?.allowed === 'place' ? drag.view.target : undefined;
                   return <Card key={task.id} task={task} at={columnOf(task, todo)} projectId={board.projectId} writer={board.writer?.id} writerName={board.writer?.name} flowKey={flowKeyOf(board)} frozen={board.frozen} onNavigate={onNavigate} column={lane.by !== 'column'}
                   stale={taskIsStale(task, now)}
-                  onDetails={task.taskId && !task.taskId.startsWith('local:') && api && (api.read || (board.shared && api.edit))
+                  onDetails={task.taskId && !task.taskId.startsWith('local:') && ((api && (api.read || (board.shared && api.edit))) || task.desk)
                     ? trigger => setDialog({ task: task.id, trigger }) : undefined}
                   moveRights={moveRights} onMove={(move, target, trigger) => runMove(task, move, target, trigger)}
                   up={position !== undefined && position > 0 ? () => { void place(task, beforeAt(queue, position - 1)); } : undefined}

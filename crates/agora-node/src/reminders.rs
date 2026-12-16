@@ -36,11 +36,13 @@ fn interval(m: u32) -> Option<Duration> {
 }
 
 /// The intervals in force now.
-pub fn current(notices: &Notices) -> v1::MeshReminders {
+pub fn current(notices: &Notices, desk: Option<&crate::task_desk::Desk>) -> v1::MeshReminders {
     let n = notices.leader_nudge();
     v1::MeshReminders {
         idle_minutes: minutes(n.held_after),
         leader_minutes: minutes(n.every),
+        claim_limit: desk.map_or(0, crate::task_desk::Desk::claim_limit),
+        approval: desk.is_some_and(crate::task_desk::Desk::approval),
     }
 }
 
@@ -65,6 +67,7 @@ pub fn apply_saved(data: &Path, notices: &Notices) {
 pub fn set(
     data: Option<&Path>,
     notices: &Notices,
+    desk: Option<&crate::task_desk::Desk>,
     r: &v1::MeshRemindersSet,
 ) -> Result<v1::MeshReminders, Error> {
     let invalid = |field: &str| Error::new(ErrorCode::ProtocolInvalidMessage).with("field", field);
@@ -73,6 +76,13 @@ pub fn set(
     }
     if r.leader_minutes > MAX_MINUTES {
         return Err(invalid("leader_minutes"));
+    }
+    if r.claim_limit > crate::task_desk::MAX_CLAIM_LIMIT {
+        return Err(invalid("claim_limit"));
+    }
+    if let Some(desk) = desk {
+        desk.set_settings(r.claim_limit, r.approval)
+            .map_err(|_| invalid("claim_limit"))?;
     }
     if let Some(data) = data {
         let saved = Saved {
@@ -90,7 +100,7 @@ pub fn set(
         r.idle_minutes,
         r.leader_minutes
     );
-    Ok(current(notices))
+    Ok(current(notices, desk))
 }
 
 #[cfg(test)]
@@ -108,18 +118,21 @@ mod tests {
         n.set_held_reminder(Some(crate::mesh_notice::HELD_IDLE));
         n.set_leader_nudge(Some(Duration::from_secs(600)));
         assert_eq!(
-            current(&n),
+            current(&n, None),
             v1::MeshReminders {
                 idle_minutes: 5,
-                leader_minutes: 10
+                leader_minutes: 10,
+                ..Default::default()
             }
         );
         let got = set(
             Some(&dir),
             &n,
+            None,
             &v1::MeshRemindersSet {
                 idle_minutes: 30,
                 leader_minutes: 0,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -127,16 +140,19 @@ mod tests {
             got,
             v1::MeshReminders {
                 idle_minutes: 30,
-                leader_minutes: 0
+                leader_minutes: 0,
+                ..Default::default()
             }
         );
         assert!(n.leader_nudge().every.is_none());
         assert!(set(
             Some(&dir),
             &n,
+            None,
             &v1::MeshRemindersSet {
                 idle_minutes: 241,
-                leader_minutes: 0
+                leader_minutes: 0,
+                ..Default::default()
             }
         )
         .is_err());
@@ -145,10 +161,11 @@ mod tests {
         again.set_leader_nudge(Some(Duration::from_secs(600)));
         apply_saved(&dir, &again);
         assert_eq!(
-            current(&again),
+            current(&again, None),
             v1::MeshReminders {
                 idle_minutes: 30,
-                leader_minutes: 0
+                leader_minutes: 0,
+                ..Default::default()
             }
         );
         let _ = std::fs::remove_dir_all(&dir);

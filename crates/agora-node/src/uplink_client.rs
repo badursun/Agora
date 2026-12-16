@@ -115,6 +115,7 @@ pub const CAPABILITIES: &[&str] = &[
     agora_protocol::handshake::RESTART_CHOOSE_V1,
     agora_protocol::handshake::TELEGRAM_V1,
     agora_protocol::handshake::MESH_REMINDERS_V1,
+    agora_protocol::handshake::TASK_DESK_V1,
     // ADR-0168: `chat.subscribe` shows a terminal agent's conversation, read from its own session file.
     agora_protocol::handshake::CHAT_TRANSCRIPT_V1,
     // ADR-0061: verifies the endorsements and revocations the hub carries, and reports `NodeTrustedDevices`.

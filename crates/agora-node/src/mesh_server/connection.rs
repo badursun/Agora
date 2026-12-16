@@ -161,6 +161,8 @@ pub(super) struct Links<'a> {
     pub(super) preview: Option<Arc<dyn PreviewSuggest>>,
     /// ADR-0187 (fork): the questions to the person.
     pub(super) questions: Option<Arc<crate::person_questions::Questions>>,
+    /// ADR-0194 (fork): the cards' desk.
+    pub(super) desk: Option<Arc<crate::task_desk::Desk>>,
     /// [`AgentServer::typed`].
     pub(super) typed: &'a AtomicU64,
     /// t-6331: the agent's stands so far ([`StandSignals::stands`]), and when a person last typed ([`StandSignals::typed_at`]).
@@ -962,6 +964,22 @@ fn route_inner(
         return Step::Reply(msg);
     }
     s.conn.set_questions(links.questions.is_some());
+    // ADR-0194 (fork): the cards' desk, on a project this node's own board writes.
+    s.conn
+        .set_desk(links.desk.is_some() && checkpoint_project.is_some());
+    if let (Some(desk), Some(p)) = (&links.desk, checkpoint_project) {
+        if let Some(msg) = super::desk_tools::desk_reply(
+            &s.conn,
+            text,
+            mesh,
+            links.local_boards,
+            desk,
+            p,
+            now_ms(),
+        ) {
+            return Step::Reply(msg);
+        }
+    }
     if let Some(q) = &links.questions {
         if let Some(msg) = questions_reply(&s.conn, text, mesh, q) {
             return Step::Reply(msg);

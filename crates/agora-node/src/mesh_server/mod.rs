@@ -28,6 +28,8 @@ use serde_json::{json, Value};
 use crate::lease_renewal::{self, Outcome as RenewOutcome, Renewals};
 
 mod connection;
+mod desk_tools;
+pub(crate) use desk_tools::decision_text;
 pub(crate) mod flow_driver;
 pub(crate) mod flow_writer;
 pub(crate) mod hub_team;
@@ -1379,6 +1381,7 @@ pub trait PreviewSuggest: Send + Sync {
 
 type SuggestSlot = Mutex<Option<Arc<dyn PreviewSuggest>>>;
 type QuestionsSlot = Mutex<Option<Arc<crate::person_questions::Questions>>>;
+type DeskSlot = Mutex<Option<Arc<crate::task_desk::Desk>>>;
 
 /// ADR-0187 (fork): the answer to an agent's `ask_person` or `my_questions`; `None` when the line is not one.
 fn questions_reply(
@@ -1963,6 +1966,8 @@ pub struct MeshServer {
     preview_suggest: Arc<SuggestSlot>,
     /// ADR-0187 (fork): the questions to the person.
     questions: Arc<QuestionsSlot>,
+    /// ADR-0194 (fork): what the node keeps beside its own board's cards.
+    desk: Arc<DeskSlot>,
     /// ADR-0155: the node's record of who each agent is, for the team tools.
     identities: Arc<IdentitiesSlot>,
     /// ADR-0155 slice 2: who carries out a leader's `task_give`; without it the tool is not listed.

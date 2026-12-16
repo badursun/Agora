@@ -1075,6 +1075,9 @@ impl Router {
                 command_request::Command::MeshRemindersSet(_)
                 | command_request::Command::MeshRemindersGet(_),
             ) => Some(agora_protocol::handshake::MESH_REMINDERS_V1),
+            Some(command_request::Command::TaskDeskAct(_)) => {
+                Some(agora_protocol::handshake::TASK_DESK_V1)
+            }
             // ADR-0170: a start grant goes only to a node that keeps and checks one.
             Some(
                 command_request::Command::StartGrantSet(_)

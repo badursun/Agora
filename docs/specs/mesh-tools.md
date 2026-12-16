@@ -110,6 +110,10 @@ it comes back when the holder's agent is taken up again after a node restart, a 
 keeps it, and an agent that starts fresh begins at what its inbox holds then. A run's inbox kept by a node from before this has no
 mark: what it holds is taken as read.
 
+An `inbox` call without `since` starts its page above the read mark while anything is unread, and hands the newest `limit` items
+when nothing is (fork, t-1797420158970544). Before, it began at the inbox's oldest item: an agent with more than `limit` items was
+handed old ones it had answered, never its unread ones, and was told of them again and again.
+
 **Unread** is every inbox item above the mark of these kinds: `message` (direct and `#project` posts), `ask`, `reply`, `handoff` and
 `task_accepted`. A `presence`, `delivery_failed` or `delivery_waiting` (ADR-0175 decision 6) notice does not count, nor does anything
 the agent sent itself.
@@ -1103,6 +1107,24 @@ statusline`, which reports the plan windows the tool gave its status line the sa
 - A notice holds no free text: ids, a time, the channel's name. Reading marks, wakes, types and grants nothing; a faster call than one a
   second for the run gets the last answer again when it asks the same, and the tool error `mesh.rate_limited` when it asks for another
   page (taken again under a second later), so a fast pager waits instead of reading the first page again.
+
+## The card desk (ADR-0194, fork)
+
+On a machine's own board whose machine offers `node.task_desk.v1`, each card has a desk the owner follows:
+
+- `task_wait_person { task_id, reason?, resume? }`, holder only: the card waits on the person (their look, answer or "done"). It
+  leaves the idle reminders and the claim limit, and shows in their Waiting on you line and on Telegram. `resume: true` ends it.
+- `task_note { task_id, text }`: writes in the card's conversation (at most 4 KiB; 200 kept). The owner's notes reach the holder
+  as a message naming the card.
+- `task_checklist { task_id, add?: [text], remove?: n, mark?: n, as?: done|reviewer|leader, proof?, undo? }`: the closing
+  checklist (30 items of 200 characters). Add: the leader or the card's creator; remove: the leader; `done`: the holder with a
+  proof; `reviewer`: a Reviewer of the team who does not hold the card; `leader`: the leader.
+- `task_complete` on such a card is refused with `task.checklist_open { items }` while an item lacks a mark it needs (the reviewer's
+  only where the team has a reviewer). A card with a checklist, or any card when the machine's approval setting is on, then waits for
+  the owner's approval and the answer carries `waiting_for_approval: true`; once the owner approves (window or Telegram), the holder
+  calls `task_complete` again and the card closes. A rejection returns the reason to the holder's inbox; the card stays held.
+- `task_claim` is refused with `task.claim_limit { limit, held }` when the machine's claim limit is set and the agent already holds
+  that many cards that do not wait on the owner.
 
 ## Teams
 

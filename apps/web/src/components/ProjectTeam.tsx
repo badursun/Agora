@@ -15,7 +15,7 @@ import { agentsWithoutGuide, guideItem, guideState } from '../net/guide';
 import type { CommandBody } from '../net/live';
 import { publishErrorKey, type SharedItem, type SharedSource } from '../net/share';
 import type { BoardModel } from '../net/view';
-import { TEAM_ROLES, teamBoard, teamKey, teamRows, type TeamGrantV, type TeamRoleName, type TeamRow, type TeamV } from '../net/team';
+import { TEAM_ROLES, teamBoard, teamKey, teamRows, type AgentRoleV, type TeamGrantV, type TeamRoleName, type TeamRow, type TeamV } from '../net/team';
 import { candidateOf, teamCandidates, teamIneligible, teamRefusal, teamRequest, type IneligibleCandidate, type TeamCandidate, type TeamChange } from '../net/teamActions';
 import { forgetRoleStart, roleStartRows, useRoleStarts, type RoleStartRow } from '../net/teamStart';
 import { resetAtText } from '../net/quota';
@@ -33,6 +33,8 @@ const Specialists = lazyPart(() => import('./Specialists'));
 // boards' writers speak the team protocol (`team.v1`); without a provider the Team tab is not offered.
 export interface TeamSource {
   teams?: ReadonlyMap<string, TeamV>;
+  /** The development demo only: each demo agent's role, as no demo team binds its runs. */
+  demoRoles?: ReadonlyMap<string, AgentRoleV>;
   specialists?: boolean;
   agents: readonly AgentTileModel[];
   online: ReadonlySet<string>;

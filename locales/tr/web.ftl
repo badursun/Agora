@@ -2216,8 +2216,22 @@ theme-agent-colour-teal = Turkuaz
 theme-agent-colour-violet = Mor
 theme-agent-colour-rose = Gül
 theme-agent-colour-slate = Arduvaz
+agent-colour-blue = Mavi
+agent-colour-indigo = Çivit
+agent-colour-pink = Pembe
+agent-colour-fuchsia = Fuşya
+agent-colour-cyan = Camgöbeği
+agent-colour-emerald = Zümrüt
+agent-colour-lime = Limon
 theme-agent-colour-sky = Gök mavisi
 theme-agent-colour-mint = Nane
+theme-agent-colour-blue = Mavi
+theme-agent-colour-indigo = Çivit
+theme-agent-colour-pink = Pembe
+theme-agent-colour-fuchsia = Fuşya
+theme-agent-colour-cyan = Camgöbeği
+theme-agent-colour-emerald = Zümrüt
+theme-agent-colour-lime = Limon
 theme-control-segmented = Seçili seçenek halkası
 theme-control-risk-segmented = Riskli seçili seçenek halkası
 theme-control-switch-off = Anahtar (kapalı)
@@ -2834,8 +2848,6 @@ project-quota-failed-untrusted = Agora'nız bu tarayıcının cihazlarınızdan 
 project-quota-failed-changed = Bu ayarlar siz açtıktan sonra başka bir yerde değiştirildi, bu yüzden hiçbir şey kaydedilmedi. Burada şimdi geçerli olanlar görünüyor; değişikliğinizi yeniden yapın.
 project-quota-failed-forbidden = Plan limiti ayarlarını yalnızca bu Agora'nın sahibi değiştirebilir.
 project-add-confirm = Projeyi ekle
-project-start-usual = { $project } içinde { $machine } üzerinde { $kind } başlat
-project-start-instead = { $project } içinde { $machine } üzerinde { $kind } başlat ({ $usual } çevrim dışı)
 project-start-in = { $project } içinde bir ajan başlat
 project-start-in-on = { $project } içinde { $machine } üzerinde bir ajan başlat
 project-start-offline = { $machine } çevrim dışı
@@ -5567,6 +5579,8 @@ machine-section-maintenance = Bakım
 machine-section-permissions = İzinler
 machine-section-activity = Kaynaklar ve ajanlar
 machine-section-agent-updates = Ajan güncellemeleri
+machine-tab-overview = Genel bakış
+machine-tabs = Makine bölümleri
 machine-maintenance-unavailable = Bu pencereden yapılabilecek güncelleme, yeniden başlatma veya çalışma alanı temizliği yok.
 machine-flow-title = Akış izni
 machine-flow-off = Kapalı
@@ -5783,3 +5797,65 @@ reminders-saved = Kaydedildi
 reminders-loading = Hatırlatmalar okunuyor…
 reminders-load-failed = Makine cevap vermedi. Makine açıkken yeniden deneyin.
 reminders-save-failed = Makine değişikliği almadı.
+
+# ADR-0194 (fork): makine panosundaki kartın masası.
+desk-by-you = Sen
+desk-by-telegram = Sen, Telegram'dan
+desk-title = Kart masası
+desk-span-minutes = { $minutes } dk
+desk-span-hours = { $hours } sa { $minutes } dk
+desk-span-days = { $days } g { $hours } sa
+desk-waits-you = Seni bekliyor
+desk-waits-approval = Onayını bekliyor
+desk-waits-you-long = { $agent } seni bekliyor
+desk-waits-approval-long = { $agent } bu kartı bitirdi, onayını bekliyor
+desk-waiting-for = { $time } bekliyor
+desk-held-help = Ajan bu kartı alalı geçen süre
+desk-held-for = { $time } üzerinde
+desk-time-working = { $time } çalışıldı
+desk-time-waiting = { $time } seni bekledi
+desk-time-review = { $time } incelemede
+desk-returns = { $count ->
+    [one] Bir kez geri döndü
+   *[other] { $count } kez geri döndü
+}
+desk-checklist-help = Gereken herkesin işaretlediği kontrol maddeleri
+desk-checklist-count = { $done }/{ $total }
+desk-checklist-title = Kapanış kontrol listesi
+desk-checklist-title-count = Kapanış kontrol listesi ({ $done }/{ $total })
+desk-checklist-empty = Kontrol listesi yok. Ajan bitirince kart kapanır.
+desk-mark-done = Yapıldı
+desk-mark-reviewer = Denetçi
+desk-mark-leader = Yönetici
+desk-mark-by = { $who } işaretledi: { $text }
+desk-mark-not-yet = Henüz işaretlenmedi
+desk-item-add = Madde ekle
+desk-item-placeholder = Kart kapanmadan önce doğru olması gereken
+desk-item-remove = Kaldır
+desk-reason = Ajana notun
+desk-reason-placeholder = Neden (reddetmek için gerekli, onayda isteğe bağlı)
+desk-approve = Onayla
+desk-reject = Reddet
+desk-reject-needs-reason = Önce nedenini yaz
+desk-notes-title = Konuşma
+desk-notes-empty = Bu karta henüz bir şey yazılmadı.
+desk-note-by = { $who }, { $time } önce
+desk-note-add = Karta yaz
+desk-note-placeholder = Kartı tutan ajan bunu gelen kutusunda okur
+desk-failed = Makine bunu almadı. Yeniden dene.
+desk-strip-waiting = { $count ->
+    [0] Seni bekleyen kart yok
+    [one] 1 kart seni bekliyor
+   *[other] { $count } kart seni bekliyor
+}
+desk-strip-none = Ajanlar sana ihtiyaç duyunca burada sorar.
+desk-strip-next = Sıradaki:
+desk-claim-limit = Bir ajanın aynı anda tutabileceği kart
+desk-claim-limit-n = { $count ->
+    [one] 1 kart
+   *[other] { $count } kart
+}
+desk-claim-limit-help = Ajan birini bitirene ya da geri verene kadar yeni kart alamaz.
+desk-approval = Biten her kart onayımı beklesin
+desk-approval-help = Kapalıyken yalnız kontrol listesi olan ya da ajanın sorduğu kartlar seni bekler.
+audit-action-taskdeskact = Makine panosundaki bir kart üzerinde işlem

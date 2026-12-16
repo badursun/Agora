@@ -768,6 +768,7 @@ pub(crate) fn command_name(c: &Cmd) -> &'static str {
         Cmd::TelegramTest(_) => "telegram.test",
         Cmd::MeshRemindersSet(_) => "mesh.reminders_set",
         Cmd::MeshRemindersGet(_) => "mesh.reminders_get",
+        Cmd::TaskDeskAct(_) => "task.desk_act",
         // ADR-0170: answered once the node keeps start grants (t-5861 step 2).
         Cmd::StartGrantSet(_) => "agent.start_grant_set",
         Cmd::StartGrantEnd(_) => "agent.start_grant_end",

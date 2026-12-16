@@ -905,6 +905,8 @@ impl Node {
             let tell = Arc::clone(&events);
             questions.on_change(Box::new(move |q| tell.person_question_changed(q)));
             mesh.set_questions(questions);
+            // ADR-0194 (fork): the cards' desk beside this node's own board.
+            mesh.set_desk(Arc::new(crate::task_desk::Desk::open(&cfg.data_dir)));
             // ADR-0088: an agent's `preview_suggest` becomes `PreviewSuggested`, bounded per agent.
             let say = Arc::clone(&events);
             mesh.set_preview_suggest(Arc::new(crate::preview::Suggestions::new(Box::new(
