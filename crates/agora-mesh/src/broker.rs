@@ -2672,6 +2672,22 @@ impl Mesh {
         if waiting {
             return false;
         }
+        self.file_from_agora(to, &info, body, now_ms)
+    }
+
+    /// t-1797364488373121 (fork): files one unread message from `agora` (as [`Self::deliver_nudge`] does) even when another of its
+    /// messages waits unread: a fact the agent must not miss, as its role changing. Whether it was filed.
+    pub fn deliver_notice(&mut self, to: &AgentId, body: &str, now_ms: u64) -> bool {
+        let Some(info) = self.agents.get(to).cloned() else {
+            return false;
+        };
+        if !self.message_ids_open() {
+            return false;
+        }
+        self.file_from_agora(to, &info, body, now_ms)
+    }
+
+    fn file_from_agora(&mut self, to: &AgentId, info: &AgentInfo, body: &str, now_ms: u64) -> bool {
         let m = Message {
             id: self.id("m"),
             provenance: Provenance {
@@ -7624,6 +7640,17 @@ mod tests {
             "read: the next one comes"
         );
         assert!(!m.deliver_nudge(&id("nobody"), "check in", 40));
+    }
+
+    /// t-1797364488373121 (fork): a notice from Agora (a role changed) is filed even while a check-in waits unread.
+    #[test]
+    fn a_notice_from_agora_is_filed_beside_an_unread_check_in() {
+        let mut m = Mesh::new(Limits::default());
+        m.join(agent("dev", "p", "n"), 0);
+        assert!(m.deliver_nudge(&id("dev"), "check in", 10));
+        assert!(m.deliver_notice(&id("dev"), "your role", 20));
+        assert_eq!(m.unread(&id("dev")).unwrap().count, 2);
+        assert!(!m.deliver_notice(&id("nobody"), "your role", 30));
     }
 
     #[test]

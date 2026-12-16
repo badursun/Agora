@@ -5966,3 +5966,21 @@ questions-on-card = { $count ->
 
 # t-1797364488373052 (fork): an agent's tab.
 layout-tab-agent = { $project } - { $name }
+
+# t-1797364488373121 (fork): the agent's edit window.
+agent-edit = Edit { $name }
+agent-edit-short = Edit
+agent-edit-title = Edit { $name }
+agent-edit-name = Name
+agent-edit-name-hint = Your own label for it, on your devices. Empty gives back its automatic name.
+agent-edit-colour = Colour
+agent-edit-role-none = No role
+agent-edit-role-off = The role is set by the project's owner, on a live link, while the agent runs.
+agent-edit-save = Save
+agent-colour-none = No colour
+agent-colour-teal = Teal
+agent-colour-violet = Violet
+agent-colour-rose = Rose
+agent-colour-sky = Sky
+agent-colour-mint = Mint
+agent-colour-slate = Slate

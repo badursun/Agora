@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Naming an agent from the agent list (net/agentNames.ts): the pencil or F2 turns the row's name into a field; Enter or leaving it keeps
+// Naming an agent from the agent list (net/agentNames.ts): F2 turns (the pencil opens the edit window, t-1797364488373121) the row's name into a field; Enter or leaving it keeps
 // the name, Escape keeps the old one, an empty field gives back the automatic name. The name is this browser's, kept in localStorage.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -45,9 +45,13 @@ const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new Keyboar
 describe('naming an agent in the list', () => {
   it('the pencil opens a field holding the name; Enter keeps the new one everywhere the list names it', () => {
     render();
+    // t-1797364488373121 (fork): the pencil opens the edit window (name, colour, role); F2 still names the agent in place.
     const pencil = host.querySelector<HTMLButtonElement>('[data-agent-rename="laptop/a1"]') as HTMLButtonElement;
-    expect(pencil.getAttribute('aria-label')).toBe('Rename claude · amber');
+    expect(pencil.getAttribute('aria-label')).toBe('Edit claude · amber');
     act(() => pencil.click());
+    expect(document.querySelector('[data-edit-agent="laptop/a1"]')).not.toBeNull();
+    act(() => (document.querySelector('[data-edit-agent="laptop/a1"] button:not([data-edit-agent-save]):not([role])') as HTMLButtonElement).click());
+    key(host.querySelector('[data-agent-row="laptop/a1"]') as Element, 'F2');
     const input = field() as HTMLInputElement;
     expect(input.value).toBe('claude · amber');
     expect(host.querySelector('[data-agent-rename="laptop/a1"]')).toBeNull(); // no pencil while naming
@@ -74,11 +78,11 @@ describe('naming an agent in the list', () => {
 
   it('leaving the field keeps the name; an empty name gives back the automatic one', () => {
     render();
-    act(() => (host.querySelector('[data-agent-rename="laptop/a1"]') as HTMLButtonElement).click());
+    key(host.querySelector('[data-agent-row="laptop/a1"]') as Element, 'F2');
     type(field() as HTMLInputElement, 'Docs');
     act(() => (field() as HTMLInputElement).blur());
     expect(nameOf('laptop/a1')).toBe('Docs');
-    act(() => (host.querySelector('[data-agent-rename="laptop/a1"]') as HTMLButtonElement).click());
+    key(host.querySelector('[data-agent-row="laptop/a1"]') as Element, 'F2');
     expect(field()?.placeholder).toBe('claude · amber');
     type(field() as HTMLInputElement, '   ');
     key(field() as HTMLInputElement, 'Enter');
@@ -94,10 +98,10 @@ describe('naming an agent in the list', () => {
     const waiting = fleet.map((a) => a.id === 'laptop/a1' ? { ...a, state: 'needs-you' as const } : a);
     act(() => root.render(<Explorer by="machine" onBy={noop} spread={new Map()} fleet={waiting} machines={machines} open={[]} projects={[]} project=""
       onProject={noop} onToggle={noop} onCollapse={noop} onDismiss={noop} />));
-    const pencils = host.querySelectorAll<HTMLButtonElement>('[data-agent-rename="laptop/a1"]');
-    expect(pencils.length).toBe(2);
-    for (const [i, pencil] of [...pencils].entries()) {
-      act(() => pencil.click());
+    const rows = host.querySelectorAll<HTMLButtonElement>('[data-agent-row="laptop/a1"]');
+    expect(rows.length).toBe(2);
+    for (const [i, row] of [...rows].entries()) {
+      key(row, 'F2');
       const fields = host.querySelectorAll<HTMLInputElement>('[data-agent-naming="laptop/a1"] input');
       expect(fields.length).toBe(1);
       const input = fields[0] as HTMLInputElement;
@@ -111,7 +115,7 @@ describe('naming an agent in the list', () => {
 
   it('leaving the field with the name unchanged keeps the automatic name automatic', () => {
     render();
-    act(() => (host.querySelector('[data-agent-rename="laptop/a1"]') as HTMLButtonElement).click());
+    key(host.querySelector('[data-agent-row="laptop/a1"]') as Element, 'F2');
     act(() => (field() as HTMLInputElement).blur());
     expect(field()).toBeNull();
     expect(agentNameOf('laptop/a1')).toBeUndefined();

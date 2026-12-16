@@ -30,6 +30,7 @@ import { TypingGrantChip, typingGrantChipFor } from '../terminal/TypingGrantChip
 import { LINE_HEIGHTS, MAX_SIZE, MIN_SIZE, SCROLLBACKS, setTerminalPrefs, setTerminalSize, terminalPrefs, terminalSize } from '../terminal/prefs';
 import { TabStrip } from './TabStrip';
 import { AgentGlyph } from '../components/AgentGlyph';
+import { agentColourOf, agentTint, useAgentColoursVersion } from '../net/agentColour';
 import { type Bindings, agentOf } from './streams';
 import { type Pane, MIN_RATIO, bindOf, followOf, panesOf } from './tree';
 import { Note } from './Note';
@@ -148,6 +149,7 @@ export function Workspace({ ws, dispatch, fleet, bindings, narrow, panels, state
 const paneKey = (p: Pane) => `${p.id}:${p.panel}:${bindOf(p) ?? followOf(p) ?? ''}`;
 
 // t-1797364488373052 (fork): an agent's tab says "Project - Agent", so two agents of the same name in two projects are told apart.
+  useAgentColoursVersion(); // t-1797364488373121 (fork): a tab takes its agent's colour
   const tabLabel = (p: Pane) => {
     const a = agentFor(p);
     if (!a || panels.get(p.panel)?.kind === 'tool' || !a.project) return label(p);
@@ -489,7 +491,7 @@ const paneKey = (p: Pane) => `${p.id}:${p.panel}:${bindOf(p) ?? followOf(p) ?? '
             {f.panes.map((p, i) => {
               const pa = agentFor(p);
               return (
-                <div key={paneKey(p)} id={`tab-${p.id}`} role="tab" aria-selected={i === f.active} aria-controls={`pane-${p.id}`} aria-keyshortcuts="Delete" tabIndex={i === f.active ? 0 : -1}
+                <div key={paneKey(p)} id={`tab-${p.id}`} data-agent-colour={pa ? agentColourOf(pa.id) : undefined} style={pa ? agentTint(agentColourOf(pa.id)) : undefined} role="tab" aria-selected={i === f.active} aria-controls={`pane-${p.id}`} aria-keyshortcuts="Delete" tabIndex={i === f.active ? 0 : -1}
                   className={`ide-tab pane-tab group cursor-pointer select-none ${drop?.place === 'center' && drop.target === p.id ? 'ring-2 ring-inset ring-accent' : ''}`} title={tabLabel(p)}
                   onClick={() => dispatch({ type: 'activate', pane: p.id })} {...mergeHandlers(tabMenu(p, f), { onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => tabKey(e, f, i) }, dragProps(p))}>
                   {/* t-1797364488373052 (fork): one mark (state ring, number on its corner), then "Project - Agent", then Close. */}

@@ -5706,3 +5706,21 @@ questions-on-card = { $count ->
 
 # t-1797364488373052 (fork): an agent's tab.
 layout-tab-agent = { $project } - { $name }
+
+# t-1797364488373121 (fork): the agent's edit window.
+agent-edit = { $name } düzenle
+agent-edit-short = Düzenle
+agent-edit-title = { $name } düzenle
+agent-edit-name = Ad
+agent-edit-name-hint = Senin verdiğin ad, cihazlarında görünür. Boş bırakırsan kendi adına döner.
+agent-edit-colour = Renk
+agent-edit-role-none = Rol yok
+agent-edit-role-off = Rolü projenin sahibi, bağlantı canlıyken ve ajan çalışırken verir.
+agent-edit-save = Kaydet
+agent-colour-none = Renk yok
+agent-colour-teal = Turkuaz
+agent-colour-violet = Mor
+agent-colour-rose = Gül
+agent-colour-sky = Gök mavisi
+agent-colour-mint = Nane
+agent-colour-slate = Arduvaz

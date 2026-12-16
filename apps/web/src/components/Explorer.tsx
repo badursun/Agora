@@ -1,4 +1,6 @@
 import { RestartClosed } from './RestartClosed';
+import { EditAgentDialog } from './EditAgentDialog';
+import { agentColourOf, agentTint, useAgentColoursVersion } from '../net/agentColour';
 import { AgentGlyph } from './AgentGlyph';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAgentMenu } from './agentMenu';
@@ -158,6 +160,9 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
   useEffect(() => {
     if (naming !== undefined && !fleet.some((a) => !a.closed && a.id === naming.id)) setNaming(undefined);
   }, [fleet, naming]);
+  // t-1797364488373121 (fork): the agent whose edit window (name, colour, role) is open; the cards read their colours.
+  const [editing, setEditing] = useState<string>();
+  useAgentColoursVersion();
   const startNaming = (id: string, place: CardPlace) => { namingDone.current = false; setNaming({ id, place }); };
   const agentMenu = useAgentMenu('row');
   const isNaming = (id: string, place: CardPlace) => naming?.id === id && naming.place === place;
@@ -269,7 +274,8 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
   // state's shape trail it. Line two is one plain fact (t-4238, UI round 3): what it asks you or is doing, else its state in words and for
   // how long; a plan-limit warning may follow it. Its branch, machine, model, shared folder and changed files are in the card's title, which
   // has every fact in words. Each line stays one line and is cut at its end. The card in front is an accent tint and ring, never a bar on its edge.
-  // Naming: the pencil beside the card (on hover or focus, always on a touch screen) or F2 on the card turns its name into a field. Enter
+  // Naming: F2 on the card turns its name into a field; the pencil beside it (on hover or focus, always on a touch screen) opens the edit
+  // window for name, colour and role (fork, t-1797364488373121). Enter
   // or leaving the field keeps the name, Escape keeps the old one, an empty field gives back the automatic name.
   const agentRow = (a: AgentTileModel, depth: number, place: CardPlace = 'list') => { const doing = doingOf?.(a); return <li key={a.id} className={depth === 0 ? undefined : depth === 1 ? 'ms-3' : 'ms-6'}>
     <div className="group relative flex items-center">
@@ -285,7 +291,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
         }}
         onBlur={(e) => endNaming(a, place, e.currentTarget.value)} />
     </div>
-    : <button type="button" data-agent-row={a.id} data-state={a.state} className="ide-row ide-card @container min-w-0 flex-1 flex-nowrap overflow-hidden whitespace-nowrap" aria-current={current === a.id ? 'true' : undefined} aria-pressed={open.includes(a.id)} onClick={() => onToggle(a.id)} {...mergeHandlers(agentMenu(a, () => startNaming(a.id, place)), { onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => { if (e.key === 'F2') { e.preventDefault(); startNaming(a.id, place); } } })} title={`${visible(a.name)}${a.autoName ? ` (${visible(a.autoName)})` : ''} · ${t(`state-${a.state}`)}${a.since ? ` · ${agoShort(a.since, now)}` : ''}${doing ? ` · ${visible(doing)}` : ''} · ${visible(a.machine)} · ${visible(a.workspace)}${a.branch ? ` · ${visible(a.branch)}` : ''}${a.parentName ? ` · ${t('helper-started-by', { name: visible(a.parentName) })}` : ''}${a.shared ? ` · ${t('ide-shared')}` : ''}${a.skipsPermissions ? ` · ${t('agent-does-not-ask')}` : ''}${modelWords(a) ? ` · ${modelWords(a)?.full}` : ''}${(a.filesChanged ?? 0) > 0 ? ` · ${t('changes-files', { count: a.filesChanged ?? 0 })}` : ''}`}>
+    : <button type="button" data-agent-row={a.id} data-state={a.state} data-agent-colour={agentColourOf(a.id)} style={agentTint(agentColourOf(a.id))} className="ide-row ide-card @container min-w-0 flex-1 flex-nowrap overflow-hidden whitespace-nowrap" aria-current={current === a.id ? 'true' : undefined} aria-pressed={open.includes(a.id)} onClick={() => onToggle(a.id)} {...mergeHandlers(agentMenu(a, () => startNaming(a.id, place)), { onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => { if (e.key === 'F2') { e.preventDefault(); startNaming(a.id, place); } } })} title={`${visible(a.name)}${a.autoName ? ` (${visible(a.autoName)})` : ''} · ${t(`state-${a.state}`)}${a.since ? ` · ${agoShort(a.since, now)}` : ''}${doing ? ` · ${visible(doing)}` : ''} · ${visible(a.machine)} · ${visible(a.workspace)}${a.branch ? ` · ${visible(a.branch)}` : ''}${a.parentName ? ` · ${t('helper-started-by', { name: visible(a.parentName) })}` : ''}${a.shared ? ` · ${t('ide-shared')}` : ''}${a.skipsPermissions ? ` · ${t('agent-does-not-ask')}` : ''}${modelWords(a) ? ` · ${modelWords(a)?.full}` : ''}${(a.filesChanged ?? 0) > 0 ? ` · ${t('changes-files', { count: a.filesChanged ?? 0 })}` : ''}`}>
       {/* t-1797364488373059 (fork): the agent's one mark: its state as the ring's colour and motion, its number on the corner. */}
       <AgentGlyph agent={a} number={numbers.get(a.id)} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5" data-agent-lines>
@@ -326,7 +332,7 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
         card, Rename, ⋯) and while the ⋯ menu is open; always on a touch screen. Where they show only
         on hover or focus they take no room of the card (they lie over its end as a chip); on a touch screen they have room of their own. */}
     {!isNaming(a.id, place) && <span data-agent-actions className="absolute inset-y-0 end-0 my-auto me-1 flex h-fit flex-none items-center rounded-xs bg-surface-2 opacity-0 focus-within:opacity-100 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:opacity-100">
-      <button type="button" className="ide-iconbtn size-6" data-agent-rename={a.id} onClick={() => startNaming(a.id, place)} aria-label={t('agent-rename', { name: visible(a.name) })} title={t('agent-rename-short')}><Icon name="pencil" className="size-3.5" /></button>
+      <button type="button" className="ide-iconbtn size-6" data-agent-rename={a.id} onClick={() => setEditing(a.id)} aria-label={t('agent-edit', { name: visible(a.name) })} title={t('agent-edit-short')}><Icon name="pencil" className="size-3.5" /></button>
       <CloseAgentMenu agent={a} where="row" />
     </span>}
     </div>
@@ -527,5 +533,6 @@ export function Explorer({ doingOf, by, onBy, spread, fleet, machines, open, cur
     </div>}
     {addOpen && adding && <AddProjectDialog adding={adding} onClose={() => setAddOpen(false)} />}
     {removal.dialog}
+    {editing && fleet.find((x) => x.id === editing) && <EditAgentDialog agent={fleet.find((x) => x.id === editing) as AgentTileModel} onClose={() => setEditing(undefined)} />}
   </aside>;
 }

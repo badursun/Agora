@@ -1,11 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
 import type { AgentTileModel } from '../model';
 import type { BoardModel } from '../net/view';
 import { visible } from '../net/hidden';
 import { permissionState } from '../net/teamGrant';
-import { teamBoard, teamKey, teamRows } from '../net/team';
+import { teamBoard, teamKey, teamRows, type TeamRoleName } from '../net/team';
 import { teamCandidates, teamRefusal, teamRequest } from '../net/teamActions';
 import { LeaderActionContext } from './CloseAgent';
 import { TeamContext, type TeamSource } from './ProjectTeam';
@@ -51,6 +51,46 @@ export function leaderChoices(source: TeamSource | undefined, boards: readonly B
   return choices;
 }
 
+/** t-1797364488373121 (fork): an agent's role in its project's team, and the change that gives it another (or none). */
+export interface RoleEdit {
+  current?: TeamRoleName;
+  /** The change for `role` (`undefined`: no role); sent to the board's writer through the team source. */
+  request: (role: TeamRoleName | undefined) => ReturnType<typeof teamRequest> | undefined;
+  send: (request: ReturnType<typeof teamRequest>) => Promise<unknown>;
+}
+
+/** The role edit of each agent the owner may give a role to now (one board's team per project; none where two writers would compete). */
+export function roleEdits(source: TeamSource | undefined, boards: readonly BoardModel[]): Map<string, RoleEdit | undefined> {
+  const out = new Map<string, RoleEdit | undefined>();
+  const send = source?.send;
+  if (!send) return out;
+  const seen = new Set<string>();
+  for (const board of boards) {
+    const target = teamBoard(board);
+    if (!target || !source.speaks(board)) continue;
+    const key = teamKey(target.projectId, target.writer?.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const team = source.teams?.get(key);
+    if (team?.stale) continue;
+    const agents = source.agents.filter((a) => a.projectId === target.projectId && !a.closed);
+    for (const c of teamCandidates(agents, target, source.online)) {
+      const member = team?.members.find((m) => m.identity.node === c.identity.node && m.identity.agent === c.identity.agent && m.identity.firstRun === c.identity.firstRun);
+      out.set(c.agent.id, out.has(c.agent.id) ? undefined : {
+        current: member?.role,
+        send,
+        request: (role) => role === member?.role ? undefined
+          : role ? teamRequest(target, team, { kind: 'role', role, identity: c.identity, run: c.run })
+          : member ? teamRequest(target, team, { kind: 'clear', identity: c.identity }) : undefined,
+      });
+    }
+  }
+  return out;
+}
+
+/** The role edit of an agent, where the owner's window can change it. */
+export const RoleEditContext = createContext<ReadonlyMap<string, RoleEdit | undefined>>(new Map());
+
 interface Choice {
   key: () => string; label: string; name: string; old?: string; endsPermission: () => boolean;
   request: () => ReturnType<typeof teamRequest>;
@@ -74,7 +114,8 @@ export function LeaderMenu({ boards, children }: { boards: readonly BoardModel[]
     catch (e) { setError(teamRefusal(e)); }
     finally { setBusy(false); }
   };
-  return <LeaderActionContext.Provider value={item}>
+  const edits = useMemo(() => roleEdits(source, boards), [source, boards]);
+  return <LeaderActionContext.Provider value={item}><RoleEditContext.Provider value={edits}>
     {children}
     {choice && ask && choice.key() === ask.key && <Dialog.Root open onOpenChange={open => { if (!open && !busy) setAsk(undefined); }}>
       <Dialog.Portal>
@@ -94,5 +135,5 @@ export function LeaderMenu({ boards, children }: { boards: readonly BoardModel[]
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>}
-  </LeaderActionContext.Provider>;
+  </RoleEditContext.Provider></LeaderActionContext.Provider>;
 }
