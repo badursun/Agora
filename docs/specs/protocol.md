@@ -4780,6 +4780,12 @@ the operation `telegram`, an empty path and as kind `read` (a get), `test` (a te
 v3 signed list of the enabled bit, the owner's user id in decimal, the language and the token's own SHA-256 hex (empty when the token is
 kept). `TelegramSettings` never carries the token: only whether one is set and its last four characters.
 
+Fork (t-1797420158970111): a machine that advertises `node.mesh_reminders.v1` takes `MeshRemindersSet { idle_minutes, leader_minutes }`
+and `MeshRemindersGet`, each answered by `CommandOk.mesh_reminders` with the intervals in force: the reminder to an agent that holds a
+claimed task and sits idle, and the leader's check-in (`docs/specs/mesh-tools.md`). Minutes, 0 for off, at most 240
+(`protocol.invalid_message {field}` otherwise). The node keeps them over its policy file. The hub forwards both from the unscoped owner
+only.
+
 ### Selected system prompt (ADR-0182)
 
 With `agent.prompt_launch.v1` and `AgentKind.system_prompt`, an owner may send

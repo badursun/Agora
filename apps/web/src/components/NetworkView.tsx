@@ -1,5 +1,6 @@
 import { copyOrSay } from '../net/copyRefused';
 import { MachineTelegram, canTelegram, type TelegramActions } from './MachineTelegram';
+import { MachineReminders, canSetReminders, type ReminderActions } from './MachineReminders';
 import { MachineAgentUpdates, UpdateAllAgentsButton, type AgentUpdates } from './MachineAgentUpdates';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { StandbyFollowingLine, StandbyWarning, takeOverItems, TakeOverConfirm, TakeOverLine, type TakeOverAsk } from './StandbyGrant';
@@ -49,8 +50,9 @@ import { MachineTypingLine } from './MachineTyping';
 // everywhere. Nothing here moves on its own: the old diagram's animated links are gone (visual-language.md, "nothing decorative loops").
 // ADR-0073: machines not seen for a day are listed apart, as old, folded; an offline machine can be forgotten, and the old ones cleaned
 // up in one go (`onForget` absent: no such actions, as in the demo). `now` fixes the clock (the gallery); by default it ticks every 5 s.
-export function NetworkView({ machines: all, agents, hubName, onForget, focus, now: clock, pairing, onStart, onNewTerminal, heldGrants, revokeHeld, live: linkLive = true, workspaces, updates, hubMachine, rename, restart, hubCanPlainRestart = false, owner, agentUpdates, telegram }: {
+export function NetworkView({ machines: all, agents, hubName, onForget, focus, now: clock, pairing, onStart, onNewTerminal, heldGrants, revokeHeld, live: linkLive = true, workspaces, updates, hubMachine, rename, restart, hubCanPlainRestart = false, owner, agentUpdates, telegram, reminders }: {
   telegram?: TelegramActions;
+  reminders?: ReminderActions;
   /** ADR-0166 item 6 (t-5518 step 2): the owner's updates of the agents on a machine, run from here; absent, not offered. */
   agentUpdates?: AgentUpdates;
   /** ADR-0073 Amendment A (t-6196): the owner's rename of a machine (the hub keeps it); the answer is the error code, or undefined. */
@@ -233,6 +235,11 @@ export function NetworkView({ machines: all, agents, hubName, onForget, focus, n
     {focusedOnline && agentUpdates && linkLive && <section aria-label={t('machine-section-agent-updates')} className="kit-card grid gap-2">
       <h2 className="machine-section-title">{t('machine-section-agent-updates')}</h2>
       <MachineAgentUpdates key={focusedOnline.id} machine={focusedOnline} updates={agentUpdates} />
+    </section>}
+    {/* Fork (t-1797420158970111): how often Agora reminds this machine's agents. */}
+    {focusedOnline && reminders && linkLive && canSetReminders(focusedOnline) && <section aria-label={t('machine-section-reminders')} className="kit-card grid gap-2">
+      <h2 className="machine-section-title">{t('machine-section-reminders')}</h2>
+      <MachineReminders key={focusedOnline.id} machine={focusedOnline} actions={reminders} />
     </section>}
     {/* ADR-0193 (fork): the machine's own Telegram bot for its leaders' questions. */}
     {focusedOnline && telegram && linkLive && canTelegram(focusedOnline) && <section aria-label={t('machine-section-telegram')} className="kit-card grid gap-2">

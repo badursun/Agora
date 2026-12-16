@@ -230,6 +230,10 @@ message CommandRequest {
     TelegramSettingsSet telegram_settings_set = 233;
     TelegramSettingsGet telegram_settings_get = 234;
     TelegramTest telegram_test = 235;
+    // Fork (t-1797420158970111), node.mesh_reminders.v1, unscoped owner only: the intervals of the notices Agora types into this machine's
+    // agents. Each answered by CommandOk.mesh_reminders.
+    MeshRemindersSet mesh_reminders_set = 236;
+    MeshRemindersGet mesh_reminders_get = 237;
     // ADR-0039 Amendment E, the owner of the whole hub only: the saved copy of one project's board that the hub refuses to restore,
     // read in chunks, set aside so the board starts afresh, or asked about. Answered by the hub itself, never sent to a node.
     BoardRecover board_recover = 185;
@@ -462,6 +466,7 @@ message CommandOk {
     AgentVersionsResult agent_versions = 109; // ADR-0181.
     RemoteAccessResult remote_access = 110; // ADR-0067 Amendment A3.
     TelegramSettings telegram_settings = 111; // ADR-0193 (fork).
+    MeshReminders mesh_reminders = 112; // Fork (t-1797420158970111).
     ProjectGitHubConnected project_github_connected = 105; // ADR-0172: the read-only binding the connect wrote.
   }
 }
@@ -1773,6 +1778,20 @@ message NativeSession {
 message AgentSessionRename {
   string agent_id = 1;
   string name = 2;
+}
+
+// Fork (t-1797420158970111): how many minutes an agent holding a claimed task may sit idle before Agora reminds it, and how often a
+// project's leader gets Agora's check-in, on this machine. 0 is off; at most 240. Kept by the node over its policy file.
+message MeshRemindersSet {
+  uint32 idle_minutes = 1;
+  uint32 leader_minutes = 2;
+}
+
+message MeshRemindersGet {}
+
+message MeshReminders {
+  uint32 idle_minutes = 1;
+  uint32 leader_minutes = 2;
 }
 
 // ADR-0193 (fork): the machine's Telegram bridge. Signed by the owner's device under `directory-action-v1` with the operation `telegram`,

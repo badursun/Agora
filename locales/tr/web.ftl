@@ -1272,6 +1272,8 @@ audit-action-agentsessionrename = Bir ajanın konuşmasını yeniden adlandırd�
 audit-action-telegramsettingsset = Makinenin Telegram botunu değiştirme
 audit-action-telegramsettingsget = Makinenin Telegram botunu okuma
 audit-action-telegramtest = Telegram denemesi gönderme
+audit-action-meshremindersset = Makinenin hatırlatmalarını değiştirme
+audit-action-meshremindersget = Makinenin hatırlatmalarını okuma
 audit-action-agentsessions = Bir ajanın önceki konuşmalarına baktı
 audit-action-standbygrantdraft = Yedek makine için izin hazırladı
 audit-action-standbygrantset = Bir makinenin Agora'nızı çalıştırmayı devralıp alamayacağını değiştirdi
@@ -5744,14 +5746,14 @@ agent-colour-slate = Arduvaz
 
 # ADR-0193 (fork): makinenin liderlerinin soruları için kendi Telegram botu (Makineler › makine).
 machine-section-telegram = Telegram
-telegram-explain = Bu makinedeki proje liderlerinin soruları, bu makinenin botuyla olan Telegram sohbetinize gelir. Cevaplamak için orada sorunun mesajını yanıtlayın. Her makineye ayrı bir bot verin: @BotFather ile bir bot açın, sonra Telegram'da açıp Başlat'a basın.
+telegram-explain = Bu makinedeki liderlerin soruları botuyla olan sohbetinize gelir; cevaplamak için sorunun mesajını yanıtlayın. Her makineye ayrı bot açın (@BotFather), sonra botta Başlat'a basın.
 telegram-enabled = Liderlerin sorularını Telegram'a gönder
 telegram-token = Bot token'ı
 telegram-token-placeholder = @BotFather'ın verdiği token'ı yapıştırın
 telegram-token-kept = Kayıtlı token { $short } ile bitiyor. Değiştirmek için yenisini yapıştırın.
 telegram-token-help = Yalnız bu makinede saklanır. Bir daha gösterilmez.
 telegram-user = Telegram kullanıcı numaranız
-telegram-user-help = Bir sayı. Yalnız bu hesaptan gelen yanıtlar soruları cevaplar. @userinfobot size numaranızı söyler.
+telegram-user-help = Yalnız bu hesabın yanıtları cevap sayılır. @userinfobot numaranızı söyler.
 telegram-save = Kaydet
 telegram-test = Deneme gönder
 telegram-saved = Kaydedildi
@@ -5762,4 +5764,22 @@ telegram-state-off = Kapalı
 telegram-state-not-set = Açık, ama token ya da kullanıcı numarası eksik.
 telegram-state-working = Çalışıyor
 telegram-state-refused = Telegram token'ı reddetti. Botun güncel token'ını yapıştırın.
-telegram-state-unreachable = Telegram'a ulaşılamıyor ya da bot size henüz yazamıyor: botu Telegram'da açıp Başlat'a basın. Yeniden deneniyor.
+telegram-state-unreachable = Telegram'a ulaşılamıyor ya da bot size henüz yazamıyor (botta Başlat'a basın). Yeniden deneniyor.
+
+# Fork (t-1797420158970111): Agora'nın bu makinedeki ajanlara hatırlatma sıklığı (Makineler › makine).
+machine-section-reminders = Hatırlatmalar
+reminders-explain = Agora bunları ajanların terminaline yazar. Uzun aralık, son cevabı ekranda tutar.
+reminders-idle = Görev tutan ajan boşta bekliyor
+reminders-idle-help = Bu kadar boşta kalınca; en fazla bu sıklıkta.
+reminders-leader = Liderin yoklaması
+reminders-leader-help = Her liderden panoya bakıp iş dağıtmasını ister; bekleyen iş varken daha erken.
+reminders-off = Kapalı
+reminders-minutes = { $minutes ->
+    [one] Her dakika
+   *[other] { $minutes } dakika
+}
+reminders-save = Kaydet
+reminders-saved = Kaydedildi
+reminders-loading = Hatırlatmalar okunuyor…
+reminders-load-failed = Makine cevap vermedi. Makine açıkken yeniden deneyin.
+reminders-save-failed = Makine değişikliği almadı.

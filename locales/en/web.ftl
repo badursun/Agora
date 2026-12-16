@@ -1335,6 +1335,8 @@ audit-action-agentsessionrename = Rename an agent's conversation
 audit-action-telegramsettingsset = Change a machine's Telegram bot
 audit-action-telegramsettingsget = Read a machine's Telegram bot
 audit-action-telegramtest = Send a Telegram test
+audit-action-meshremindersset = Change a machine's reminders
+audit-action-meshremindersget = Read a machine's reminders
 audit-action-agentsessions = Looked at an agent's earlier conversations
 audit-action-standbygrantdraft = Prepared permission for a standby
 audit-action-standbygrantset = Changed whether a machine can take over running your Agora
@@ -6004,14 +6006,14 @@ agent-colour-slate = Slate
 
 # ADR-0193 (fork): a machine's own Telegram bot for its leaders' questions (Machines › machine).
 machine-section-telegram = Telegram
-telegram-explain = Questions from this machine's project leaders go to your Telegram chat with this machine's bot. Reply to a question's message there to answer it. Use a bot of its own for each machine: make one with @BotFather, then open it in Telegram and press Start.
+telegram-explain = Leaders' questions on this machine go to your chat with its bot; reply to a question's message to answer it. Give each machine its own bot (@BotFather), then press Start in it.
 telegram-enabled = Send leaders' questions to Telegram
 telegram-token = Bot token
 telegram-token-placeholder = Paste the token @BotFather gave you
 telegram-token-kept = Saved token ending in { $short }. Paste a new one to replace it.
 telegram-token-help = Kept on this machine only. It is never shown again.
 telegram-user = Your Telegram user id
-telegram-user-help = A number. Only replies from this account answer questions. @userinfobot tells you yours.
+telegram-user-help = Only replies from this account answer. @userinfobot tells you yours.
 telegram-save = Save
 telegram-test = Send a test
 telegram-saved = Saved
@@ -6022,4 +6024,22 @@ telegram-state-off = Off
 telegram-state-not-set = On, but the token or the user id is missing.
 telegram-state-working = Working
 telegram-state-refused = Telegram refused the token. Paste the bot's current token.
-telegram-state-unreachable = Telegram cannot be reached, or the bot cannot write to you yet: open the bot in Telegram and press Start. Retrying.
+telegram-state-unreachable = Telegram cannot be reached, or the bot cannot write to you yet (press Start in it). Retrying.
+
+# Fork (t-1797420158970111): how often Agora reminds this machine's agents (Machines › machine).
+machine-section-reminders = Reminders
+reminders-explain = Agora types these into agents' terminals. Longer intervals keep the last reply in view.
+reminders-idle = An agent holding a task sits idle
+reminders-idle-help = After this long idle, and at most this often.
+reminders-leader = The leader's check-in
+reminders-leader-help = Asks each leader to check the board and give work out; sooner while work waits.
+reminders-off = Off
+reminders-minutes = { $minutes ->
+    [one] Every minute
+   *[other] { $minutes } minutes
+}
+reminders-save = Save
+reminders-saved = Saved
+reminders-loading = Reading the reminders…
+reminders-load-failed = The machine did not answer. Try again when it is online.
+reminders-save-failed = The machine did not take the change.

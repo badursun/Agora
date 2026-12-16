@@ -212,6 +212,8 @@ pub fn route(who: &Access, scope: Option<&Scope>, req: &CommandRequest) -> Route
             && (!matches!(c, C::RemoteAccess(_)) || unscoped_owner)
             // ADR-0193 (fork): a machine's Telegram bridge is the unscoped owner's; the node checks the device's signature.
             && (!matches!(c, C::TelegramSettingsSet(_) | C::TelegramSettingsGet(_) | C::TelegramTest(_)) || unscoped_owner)
+            // Fork (t-1797420158970111): so are the machine's reminder intervals.
+            && (!matches!(c, C::MeshRemindersSet(_) | C::MeshRemindersGet(_)) || unscoped_owner)
             // ADR-0170: a machine's start grant (setting, ending it, stopping what it started) is its owner's, unscoped; the node checks
             // the grant's signature against its own owner devices.
             && (!matches!(c, C::StartGrantSet(_) | C::StartGrantEnd(_) | C::StartedAgentsStop(_))

@@ -25,6 +25,8 @@ pub const RESTART_CHOOSE_V1: &str = "agent.restart_choose.v1";
 /// ADR-0193 (fork): the node runs a Telegram bridge for its leaders' questions and takes `TelegramSettingsSet`, `TelegramSettingsGet`
 /// and `TelegramTest`.
 pub const TELEGRAM_V1: &str = "node.telegram.v1";
+/// Fork (t-1797420158970111): the node takes `MeshRemindersSet` and `MeshRemindersGet`.
+pub const MESH_REMINDERS_V1: &str = "node.mesh_reminders.v1";
 /// ADR-0168: `chat.subscribe` and `chat.history` serve a terminal agent's conversation, read from its own session file, for a kind
 /// whose `AgentKind.transcript` is true (a node without it answers a terminal agent's chat with an empty ring).
 pub const CHAT_TRANSCRIPT_V1: &str = "chat.transcript.v1";
@@ -322,6 +324,7 @@ pub const NAMED: &[&str] = &[
     SESSION_NAME_V1,
     RESTART_CHOOSE_V1,
     TELEGRAM_V1,
+    MESH_REMINDERS_V1,
     CHAT_TRANSCRIPT_V1,
     BOUND_PREVIEW_FEEDBACK_V1,
     HUB_STANDBY_V1,

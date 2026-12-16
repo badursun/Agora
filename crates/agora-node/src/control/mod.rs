@@ -131,6 +131,8 @@ pub struct ControlContext {
     pub(crate) remote_access: Option<Arc<crate::remote_access::Service>>,
     /// ADR-0193 (fork): the machine's Telegram bridge.
     pub(crate) telegram: Option<Arc<crate::telegram::Telegram>>,
+    /// Fork (t-1797420158970111): where the window's reminder intervals are kept (`None`: in memory only).
+    pub(crate) reminders_dir: Option<PathBuf>,
     /// ADR-0171: new folders and clones from the Start an agent dialog. `None`: the three commands are a missing capability.
     clones: Option<Arc<crate::clones::Clones>>,
     /// ADR-0172: connecting a project's GitHub through the machine's own `gh` login. `None`: not offered here.
@@ -267,6 +269,7 @@ impl ControlContext {
             agent_versions: None,
             remote_access: None,
             telegram: None,
+            reminders_dir: None,
             clones: None,
             gh_connect: None,
             seen: Mutex::new(IdempotencyCache::default()),
@@ -439,6 +442,11 @@ impl ControlContext {
     #[must_use]
     pub fn with_self_updates(mut self, updates: Arc<crate::self_updates::SelfUpdates>) -> Self {
         self.self_updates = Some(updates);
+        self
+    }
+
+    pub(crate) fn with_reminders_dir(mut self, dir: PathBuf) -> Self {
+        self.reminders_dir = Some(dir);
         self
     }
 
@@ -758,6 +766,8 @@ pub(crate) fn command_name(c: &Cmd) -> &'static str {
         Cmd::TelegramSettingsSet(_) => "telegram.settings_set",
         Cmd::TelegramSettingsGet(_) => "telegram.settings_get",
         Cmd::TelegramTest(_) => "telegram.test",
+        Cmd::MeshRemindersSet(_) => "mesh.reminders_set",
+        Cmd::MeshRemindersGet(_) => "mesh.reminders_get",
         // ADR-0170: answered once the node keeps start grants (t-5861 step 2).
         Cmd::StartGrantSet(_) => "agent.start_grant_set",
         Cmd::StartGrantEnd(_) => "agent.start_grant_end",

@@ -74,6 +74,7 @@ pub mod quota_groups;
 pub mod quota_routes;
 pub mod reach_feed;
 pub mod release;
+pub mod reminders;
 pub mod remote_access;
 pub mod root_step;
 pub mod runner_folders;

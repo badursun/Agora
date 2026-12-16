@@ -276,6 +276,31 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
                 result: Some(Ok_::TelegramSettings(bridge.test()?)),
             })
         }
+        // Fork (t-1797420158970111): the intervals of the notices Agora types into this machine's agents.
+        Cmd::MeshRemindersSet(r) => {
+            let mesh = ctx
+                .mesh
+                .as_ref()
+                .ok_or_else(|| capability_missing(agora_protocol::handshake::MESH_REMINDERS_V1))?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::MeshReminders(crate::reminders::set(
+                    ctx.reminders_dir.as_deref(),
+                    mesh.notices(),
+                    r,
+                )?)),
+            })
+        }
+        Cmd::MeshRemindersGet(_) => {
+            let mesh = ctx
+                .mesh
+                .as_ref()
+                .ok_or_else(|| capability_missing(agora_protocol::handshake::MESH_REMINDERS_V1))?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::MeshReminders(crate::reminders::current(
+                    mesh.notices(),
+                ))),
+            })
+        }
         Cmd::RemoteAccess(r) => {
             let service = ctx
                 .remote_access

@@ -207,9 +207,15 @@ schema change (ADR-0147 point 5).
 > policy line `mesh.wait_first_turn = on` brings the rule back (`off` is the default; another value is a problem and keeps it off).
 >
 > **An idle agent that holds a task (fork, 2026-12-16).** An agent of the node that holds a claimed task on the node's board and has
-> sat idle (or done) for 5 minutes gets the same kind of message from `agora`: go on with the task, or tell the leader why it is
-> blocked, or give it back with `task_release`. Again at most every 15 minutes while it stays idle; off with `mesh.leader_nudge = off`.
-> The node logs `task reminder: <ID> ...`. Tasks of a board the hub keeps are not seen here yet; the leader's check-in covers them.
+> sat idle (or done) for `mesh.idle_reminder` minutes (`off` or 1 to 240, default 5) gets the same kind of message from `agora`: go on
+> with the task, or tell the leader why it is blocked, or give it back with `task_release`. Again at most every that many minutes, and
+> never closer than 15, while it stays idle. The node logs `task reminder: <ID> ...`. Tasks of a board the hub keeps are not seen here
+> yet; the leader's check-in covers them.
+>
+> **The owner sets both from the window (fork, t-1797420158970111).** A machine's page has **Reminders**: the idle reminder's interval
+> and the leader's check-in interval, each Off or a number of minutes. The node keeps them in `<data>/mesh-reminders.json`, over the
+> policy lines above, and they take effect at once (`MeshRemindersSet`/`MeshRemindersGet`, capability `node.mesh_reminders.v1`, the
+> unscoped owner only). Each reminder adds lines to the agent's terminal, so a longer interval keeps its last reply in view.
 
 ### Standby enrollment (ADR-0167)
 
