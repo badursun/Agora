@@ -121,6 +121,7 @@ impl Node {
         mesh.notices().set_policy(policy.tell_idle.clone());
         mesh.notices().set_wake_terminal(policy.wake_terminal);
         mesh.notices().set_leader_nudge(policy.leader_nudge);
+        mesh.notices().set_wait_first_turn(policy.wait_first_turn);
         mesh.dispatches().progress.configure(&policy.stop_progress);
         mesh.notices().set_wake_resume(policy.wake_resume);
         mesh.notices().set_audit_dir(&cfg.data_dir);

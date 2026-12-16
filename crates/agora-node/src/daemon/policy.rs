@@ -70,6 +70,10 @@ pub struct Policy {
     /// Fork (2026-12-16): how often a project's leader on this node gets Agora's check-in (`mesh.leader_nudge = off | <minutes>`,
     /// 1 to 240, default 10; `crate::mesh_notice::LeaderNudge`). Any other value is a problem and leaves it off.
     pub leader_nudge: Option<std::time::Duration>,
+    /// Fork (2026-12-16): whether a message waits for a terminal agent's first turn before it wakes it (`mesh.wait_first_turn =
+    /// on | off`, default `off` on this fork: a just started or restarted agent is woken like any other). Any other value is a
+    /// problem and leaves the default.
+    pub wait_first_turn: bool,
     /// Routed commands that need a user-signed grant (`signed_commands = a, b*`; ADR-0041). Empty: none do.
     pub signed_commands: crate::grants::SignedCommands,
     /// ADR-0122: whether this node gives its agents the owner's shared skills and MCP servers (`share.items = off` gives none), and
@@ -262,6 +266,7 @@ impl Default for Policy {
             leader_nudge: Some(std::time::Duration::from_secs(
                 crate::mesh_notice::NUDGE_DEFAULT_MINUTES * 60,
             )),
+            wait_first_turn: false,
             signed_commands: crate::grants::SignedCommands::default(),
             share: crate::shared_items::SharePolicy::default(),
             sandbox: crate::sandbox::Sandboxes::default(),
@@ -595,6 +600,11 @@ pub fn policy_of(text: &str) -> Policy {
                         }
                     }
                 }
+                "mesh.wait_first_turn" => match unquote(v) {
+                    "on" | "true" => p.wait_first_turn = true,
+                    "off" | "false" => p.wait_first_turn = false,
+                    _ => p.problems.push(line.chars().take(80).collect()),
+                },
                 "mesh.leader_nudge" => match unquote(v) {
                     "off" | "false" => p.leader_nudge = None,
                     m => match m.parse::<u64>() {

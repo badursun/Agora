@@ -1538,6 +1538,12 @@ mod announce_tests {
         );
         let resume_typo = reg("mesh.wake_resume = yes\n");
         assert!(resume_typo.wake_resume == WakeTerminal::Off && !resume_typo.problems.is_empty());
+        // Fork (2026-12-16): `mesh.wait_first_turn`, off unless turned on; a typo is a problem and keeps it off.
+        assert!(!read_policy(&dir.join("absent")).wait_first_turn);
+        assert!(reg("mesh.wait_first_turn = on\n").wait_first_turn);
+        assert!(!reg("mesh.wait_first_turn = off\n").wait_first_turn);
+        let first_typo = reg("mesh.wait_first_turn = maybe\n");
+        assert!(!first_typo.wait_first_turn && !first_typo.problems.is_empty());
         let fleet_typo = reg("mesh.fleet = flase\n");
         assert!(!fleet_typo.mesh_fleet && fleet_typo.problems.is_empty());
         assert!(reg("agents.registry = off\n").registry.off);
