@@ -1,1 +1,0 @@
-- The pencil on an agent's card opens one window for its name, its colour (a tint on its card and its tab, chosen per device) and its role in the project's team; the agent is told of its new role at once. F2 still renames in place.

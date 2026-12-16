@@ -1,1 +1,0 @@
-- Each project can have its own instructions for the leader, developers, reviewers, communications and board keeper: write them in the project's Team tab. Every agent with the role reads them after Agora's own (`team_role`'s `project_instructions`) and is told when they change.

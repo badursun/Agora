@@ -1,1 +1,0 @@
-- A local service that runs without a terminal holder (started by hand or by its own service file) now says so: its log at start, `agora doctor` (`holder-none`) and `agora update`, which no longer promises that running agents keep going there. Its agents end when it restarts; `agora service install` sets it up so they do not.

@@ -1,2 +1,0 @@
-- A project's leader is checked in on by Agora every 10 minutes (sooner while one of its agents sits idle or stopped): told how its team stands and asked to give open tasks out, wake agents that stopped and report blockers. Node policy `mesh.leader_nudge = off | <minutes>`.
-- An agent that holds a task and sits idle for 5 minutes is reminded by Agora to go on with it, say why it is blocked, or give it back.

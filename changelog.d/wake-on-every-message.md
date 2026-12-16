@@ -1,1 +1,0 @@
-- A message now wakes the agent it is for within seconds, whoever sent it, and a message to a channel wakes every agent in it: machines wake their agents for any sender by default (`mesh.wake_terminal = any`, `mesh.wake_resume = any`), after 3 s instead of 20 s, retried every 15 s, once nobody typed into the agent for 20 s.

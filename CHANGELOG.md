@@ -6,6 +6,27 @@ Each release lists what a person using Agora can now do. The reasons are in `doc
 
 _Nothing yet._
 
+## 0.3.78
+
+- Agents on a shared project can still add, update and finish tasks while the hub is out of reach; the calls are kept in order and sent when it is back. The leader's check-in now counts the shared board, and a project shows one board in the window.
+- An agent's card shows its conversation's name from its tool (Claude Code `/rename`, Codex thread name), and the pencil's window can rename the conversation; Agora writes the name into the tool the way the tool does.
+- When you start a new conversation in a Codex agent's terminal (`/new`), Agora follows it within a minute, so a later Resume continues that conversation instead of the first one.
+- Each project can have its own instructions for the leader, developers, reviewers, communications and board keeper: write them in the project's Team tab. Every agent with the role reads them after Agora's own (`team_role`'s `project_instructions`) and is told when they change.
+- The left list keeps projects and agents in a fixed order by default, so rows no longer jump while you work; turn it off in Settings to sort by what needs you.
+- Earlier conversations are listed by the name you gave them in the tool (Claude Code's `/rename`, Codex's thread name) instead of their first message, when they have one.
+- A local service that runs without a terminal holder (started by hand or by its own service file) now says so: its log at start, `agora doctor` (`holder-none`) and `agora update`, which no longer promises that running agents keep going there. Its agents end when it restarts; `agora service install` sets it up so they do not.
+- Agents can add subtasks on a machine's own board too (before, only on a Review-enabled shared board); the card shows its subtasks' progress.
+- Agents can keep the board true with `task_update` (title, detail, priority, labels of an open task or one they hold). The leader's check-in now says how many open tasks wait for an agent and how many are claimed, and comes sooner while work waits and an agent sits idle.
+- The pencil on an agent's card opens one window for its name, its colour (a tint on its card and its tab, chosen per device) and its role in the project's team; the agent is told of its new role at once. F2 still renames in place.
+- The agent list card is simpler: one mark (the avatar in its state's ring, its number on the corner, a red bolt when it acts without asking), the agent's name, and its model under it. The state, finished and no-ask signs at the card's end are gone.
+- Agent tabs read "Project - Agent" with one mark: the agent's avatar in its state's ring (turning while it works) and its number on the corner; the other marks beside Close are gone. Fixed: the tab row sliding sideways after a few tabs, a closed agent's tab coming back when its project was chosen, and a new tab showing the view of one just closed.
+- Agents can ask you a question tied to a board card (`ask_person`) and go on working; the window shows open questions as an inbox in the bottom corner (project, agent, card, when and why), you answer there, and the answer wakes the agent. An agent lists its own questions again with `my_questions`, after a compaction too.
+- A project's leader is checked in on by Agora every 10 minutes (sooner while one of its agents sits idle or stopped): told how its team stands and asked to give open tasks out, wake agents that stopped and report blockers. Node policy `mesh.leader_nudge = off | <minutes>`.
+- An agent that holds a task and sits idle for 5 minutes is reminded by Agora to go on with it, say why it is blocked, or give it back.
+- A message now wakes the agent it is for within seconds, whoever sent it, and a message to a channel wakes every agent in it: machines wake their agents for any sender by default (`mesh.wake_terminal = any`, `mesh.wake_resume = any`), after 3 s instead of 20 s, retried every 15 s, once nobody typed into the agent for 20 s.
+- The agents list offers **Resume all** beside a project's or machine's Stopped agents: each one that can go on resumes in its own conversation, started as it was before.
+- An agent brought back after its machine or Agora stopped (Resume, or Agora's own resume at start) now keeps the way it was started: skipping permissions, its model and its effort, for Claude Code and Codex. Start again (a new conversation) still starts without them (ADR-0060 Amendment C).
+
 ## 0.3.77
 
 - Updates, the install scripts and the desktop app's release page now come from badursun/Agora, and releases are checked against its own release key.

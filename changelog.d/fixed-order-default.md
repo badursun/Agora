@@ -1,1 +1,0 @@
-- The left list keeps projects and agents in a fixed order by default, so rows no longer jump while you work; turn it off in Settings to sort by what needs you.

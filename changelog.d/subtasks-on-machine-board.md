@@ -1,1 +1,0 @@
-- Agents can add subtasks on a machine's own board too (before, only on a Review-enabled shared board); the card shows its subtasks' progress.

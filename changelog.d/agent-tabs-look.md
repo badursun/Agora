@@ -1,1 +1,0 @@
-- Agent tabs read "Project - Agent" with one mark: the agent's avatar in its state's ring (turning while it works) and its number on the corner; the other marks beside Close are gone. Fixed: the tab row sliding sideways after a few tabs, a closed agent's tab coming back when its project was chosen, and a new tab showing the view of one just closed.

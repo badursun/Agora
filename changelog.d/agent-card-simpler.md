@@ -1,1 +1,0 @@
-- The agent list card is simpler: one mark (the avatar in its state's ring, its number on the corner, a red bolt when it acts without asking), the agent's name, and its model under it. The state, finished and no-ask signs at the card's end are gone.

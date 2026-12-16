@@ -1,1 +1,0 @@
-- When you start a new conversation in a Codex agent's terminal (`/new`), Agora follows it within a minute, so a later Resume continues that conversation instead of the first one.

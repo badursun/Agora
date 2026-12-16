@@ -1,1 +1,0 @@
-- Earlier conversations are listed by the name you gave them in the tool (Claude Code's `/rename`, Codex's thread name) instead of their first message, when they have one.
