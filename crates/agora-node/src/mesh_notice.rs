@@ -430,6 +430,10 @@ struct State {
     wake: WakeTerminal,
     /// ADR-0167 Amendment B (t-6322): node policy `mesh.wake_resume`.
     resume: WakeTerminal,
+    /// Fork (2026-12-16): node policy `mesh.wait_first_turn = off` (the fork's default): a run counts as having had its first turn
+    /// from the start, so a message wakes a terminal agent that was just started or restarted. `false` here (the rule as upstream has
+    /// it) until the policy says otherwise.
+    first_turn_off: bool,
     /// t-6322: each plan window's last numbers sent, `(kind, used_percent, resets_at_ms)` (`crate::usage_quota::QuotaGate::sent`),
     /// and the kept ones still in force beside them (t-6472).
     plan_windows: Vec<(String, u32, u64)>,
@@ -678,6 +682,11 @@ impl Notices {
 
     pub fn set_wake_terminal(&self, wake: WakeTerminal) {
         self.s().wake = wake;
+    }
+
+    /// Fork (2026-12-16): node policy `mesh.wait_first_turn` (`true`: a run's first turn is waited for, as upstream).
+    pub fn set_wait_first_turn(&self, wait: bool) {
+        self.s().first_turn_off = !wait;
     }
 
     /// t-6322: the plan windows' numbers as last sent (all this run's readings, `QuotaGate::sent`). t-6413: kept in [`PLAN_FILE`] too,
@@ -1081,6 +1090,7 @@ impl Notices {
             policy,
             wake,
             resume: _,
+            first_turn_off,
             plan_windows: _,
             plan_kept: _,
             for_mail,
@@ -1110,7 +1120,7 @@ impl Notices {
                 r.worked = false;
             }
             r.turned = v.turned;
-            r.worked |= v.turned || v.state == AgentState::Working;
+            r.worked |= v.turned || v.state == AgentState::Working || *first_turn_off;
             let seen_at = *r.seen_at.get_or_insert(now);
             // ADR-0147 Amendment C: a helper or an agent running a dispatched task, of a kind the policy covers. ADR-0167: or a
             // structured agent whose run the owner enrolled in standby, woken only for what is addressed to it. Amendment A: or a
@@ -2821,6 +2831,34 @@ mod tests {
         );
         assert_eq!(attempts.len(), 1);
         assert!(attempts[0].before_first_turn);
+    }
+
+    /// Fork (2026-12-16): with `mesh.wait_first_turn = off` a run just started (or restarted) is woken like any other; on, it waits
+    /// for its first turn as before.
+    #[test]
+    fn the_first_turn_rule_is_the_policys() {
+        for wait in [false, true] {
+            let n = Notices::default();
+            n.set_wait_first_turn(wait);
+            let start = Instant::now();
+            let fresh = Seen {
+                route: Some(Route::Terminal),
+                helper: false,
+                machine: true,
+                turned: false,
+                continued_leader: false,
+                input_at: None,
+                ..seen(AgentState::Idle, mixed(1, 8, 1, 8))
+            };
+            n.tick(std::slice::from_ref(&fresh), start, 0);
+            let attempts = n.tick(std::slice::from_ref(&fresh), start + 121 * SEC, 121000);
+            if wait {
+                assert!(attempts.is_empty());
+                assert_eq!(n.tried(&fresh.id).unwrap().1, "first_turn");
+            } else {
+                assert_eq!(attempts.len(), 1);
+            }
+        }
     }
 
     #[test]

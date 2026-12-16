@@ -185,7 +185,8 @@ schema change (ADR-0147 point 5).
 > on each at once. So, below: every unread item wakes its agent, a `#channel` post and a person's post too (`Unread::direct` counts
 > them all; a presence notice or a timeout still wakes nothing); `mesh.wake_terminal` and `mesh.wake_resume` default to `any`; the
 > grace is 3 s (`GRACE`), a try at most every 15 s (`RETRY`), the quiet time 20 s (`QUIET`) and the budget 60 wakes an hour
-> (`STANDBY_BUDGET`). The empty-box rule, the first-turn rule and the consent check right before typing are unchanged. Where the text
+> (`STANDBY_BUDGET`). The empty-box rule and the consent check right before typing are unchanged; the first-turn rule is off
+> unless `mesh.wait_first_turn = on` (below). Where the text
 > below says otherwise, these values hold.
 >
 > **The leader's check-in (fork, 2026-12-16).** The owner's rule: the board drives the work and nobody stays idle. A project's leader
@@ -198,6 +199,12 @@ schema change (ADR-0147 point 5).
 > dependencies done) and how many are claimed; while work waits and an agent sits idle it comes after a fifth of the interval
 > (t-1797364488373127). When the owner gives an agent a role or takes it away, the node that writes the team tells that agent at once
 > with a message from `agora`, filed even beside an unread check-in (t-1797364488373121).
+>
+> **No wait for the first turn (fork, 2026-12-16).** The owner's rule: a message wakes an agent that was just started or restarted (an
+> earlier conversation continued, the permissions chosen again) as it wakes any other. So the first-turn rule below (a run is woken only
+> after its first turn, ADR-0147 Amendment C point 3, and its `first_turn` skip) is off by default: every run counts as having had its
+> first turn. The startup window, the quiet time, the empty-box rule and the consent check right before typing still hold. The node
+> policy line `mesh.wait_first_turn = on` brings the rule back (`off` is the default; another value is a problem and keeps it off).
 >
 > **An idle agent that holds a task (fork, 2026-12-16).** An agent of the node that holds a claimed task on the node's board and has
 > sat idle (or done) for 5 minutes gets the same kind of message from `agora`: go on with the task, or tell the leader why it is
