@@ -33,7 +33,7 @@ export function launchMessageV6(node: string, path: string, kind: string, projec
 }
 /** `operation` `accounts` (ADR-0134 decision 4): the list of a node's accounts for `kind`, with an empty path and project. `sessions`
  * (ADR-0154): the kind's earlier sessions in the folder `path`, with an empty project. */
-export async function signDirectory(device: Device, node: string, operation: 'prompt_review' | 'prompt_upgrade' | 'prompt_launch' | 'restart_plan' | 'restart' | 'inspect' | 'launch' | 'list' | 'resume' | 'workspaces' | 'accounts' | 'sessions' | 'default_login' | 'default_login_kinds', path: string, kind = '', project = '', option = false, identityChange = false, launchOptions: readonly string[] = [], confirmed: readonly string[] = [], settings: readonly (readonly [string, string])[] = [], account = '', session = '') {
+export async function signDirectory(device: Device, node: string, operation: 'telegram' | 'prompt_review' | 'prompt_upgrade' | 'prompt_launch' | 'restart_plan' | 'restart' | 'inspect' | 'launch' | 'list' | 'resume' | 'workspaces' | 'accounts' | 'sessions' | 'default_login' | 'default_login_kinds', path: string, kind = '', project = '', option = false, identityChange = false, launchOptions: readonly string[] = [], confirmed: readonly string[] = [], settings: readonly (readonly [string, string])[] = [], account = '', session = '') {
   const nonce = toHex(crypto.getRandomValues(new Uint8Array(16)));
   const expiresAtMs = Date.now() + 120_000;
   const message = operation === 'launch' && session !== ''
@@ -177,3 +177,9 @@ export interface PromptDetails {
 
 /** ADR-0192 (fork): a machine that takes a restart plan with its launch choices made again. */
 export const RESTART_CHOOSE_CAPABILITY = 'agent.restart_choose.v1';
+
+/** ADR-0193 (fork), byte-for-byte with `telegram::set_digest`: what the owner signs as a Telegram settings change's kind. */
+export async function telegramDigest(enabled: boolean, ownerUserId: string, language: string, botToken: string): Promise<string> {
+  const sha = async (s: string) => toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
+  return sha(signedList([enabled ? '1' : '0', ownerUserId, language, botToken ? await sha(botToken) : '']));
+}

@@ -129,6 +129,8 @@ pub struct ControlContext {
     agent_versions: Option<Arc<crate::agent_versions::AgentVersions>>,
     /// ADR-0067 Amendment A3: the node's side of a signed turn on or off of a way in.
     pub(crate) remote_access: Option<Arc<crate::remote_access::Service>>,
+    /// ADR-0193 (fork): the machine's Telegram bridge.
+    pub(crate) telegram: Option<Arc<crate::telegram::Telegram>>,
     /// ADR-0171: new folders and clones from the Start an agent dialog. `None`: the three commands are a missing capability.
     clones: Option<Arc<crate::clones::Clones>>,
     /// ADR-0172: connecting a project's GitHub through the machine's own `gh` login. `None`: not offered here.
@@ -264,6 +266,7 @@ impl ControlContext {
             self_updates: None,
             agent_versions: None,
             remote_access: None,
+            telegram: None,
             clones: None,
             gh_connect: None,
             seen: Mutex::new(IdempotencyCache::default()),
@@ -436,6 +439,11 @@ impl ControlContext {
     #[must_use]
     pub fn with_self_updates(mut self, updates: Arc<crate::self_updates::SelfUpdates>) -> Self {
         self.self_updates = Some(updates);
+        self
+    }
+
+    pub(crate) fn with_telegram(mut self, t: Arc<crate::telegram::Telegram>) -> Self {
+        self.telegram = Some(t);
         self
     }
 
@@ -747,6 +755,9 @@ pub(crate) fn command_name(c: &Cmd) -> &'static str {
         Cmd::AgentVersions(_) => "agent.versions",
         // ADR-0067 Amendment A3: answered once the node verifies and runs it (t-6760 node step).
         Cmd::RemoteAccess(_) => "remote.access",
+        Cmd::TelegramSettingsSet(_) => "telegram.settings_set",
+        Cmd::TelegramSettingsGet(_) => "telegram.settings_get",
+        Cmd::TelegramTest(_) => "telegram.test",
         // ADR-0170: answered once the node keeps start grants (t-5861 step 2).
         Cmd::StartGrantSet(_) => "agent.start_grant_set",
         Cmd::StartGrantEnd(_) => "agent.start_grant_end",

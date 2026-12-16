@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "botToken": "x",
+  "ownerUserId": "1",
+  "language": "x",
+  "authorization": {
+    "deviceId": "x",
+    "nonce": "x",
+    "expiresAtMs": "1",
+    "signature": "AQID"
+  }
+}

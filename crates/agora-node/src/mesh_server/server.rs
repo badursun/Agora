@@ -1458,6 +1458,19 @@ impl MeshServer {
                     .with("rule", "mesh.remote"),
             );
         }
+        self.deliver_person_here(person, name, to, body, post_id)
+    }
+
+    /// ADR-0193 (fork): a person's message that reached this node by its own way (the machine's Telegram bot), not through a hub:
+    /// delivered and, when it starts with one of the agent's open question ids, answering that question, as [`Self::deliver_person`].
+    pub fn deliver_person_here(
+        &self,
+        person: &str,
+        name: &str,
+        to: &AgentId,
+        body: &str,
+        post_id: &str,
+    ) -> Result<(), agora_protocol::Error> {
         let mut m = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
         let limits = m.limits();
         m.deliver_person_post(person, name, to, body, post_id, now_ms())
@@ -1824,6 +1837,14 @@ impl MeshServer {
             || agents
                 .iter()
                 .any(|a| m.unread(a).is_some_and(|u| u.direct > 0))
+    }
+
+    /// ADR-0193 (fork): the name `agent` registered with (empty when it has none or is not registered).
+    pub fn agent_label(&self, agent: &AgentId) -> String {
+        let m = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
+        m.agent_info(agent)
+            .map(|i| i.label.clone())
+            .unwrap_or_default()
     }
 
     /// ADR-0167 Amendment A: the project each of `agents` registered with (empty when unknown), and that project's bound leader

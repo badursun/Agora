@@ -1269,6 +1269,9 @@ audit-action-agentdefaultlogin = Bir makinenin varsayılan ajan girişine baktı
 # t-946: needs a native read.
 audit-action-agentlastreply = Bir ajanın son yanıtını okudu
 audit-action-agentsessionrename = Bir ajanın konuşmasını yeniden adlandırdı
+audit-action-telegramsettingsset = Makinenin Telegram botunu değiştirme
+audit-action-telegramsettingsget = Makinenin Telegram botunu okuma
+audit-action-telegramtest = Telegram denemesi gönderme
 audit-action-agentsessions = Bir ajanın önceki konuşmalarına baktı
 audit-action-standbygrantdraft = Yedek makine için izin hazırladı
 audit-action-standbygrantset = Bir makinenin Agora'nızı çalıştırmayı devralıp alamayacağını değiştirdi
@@ -5738,3 +5741,25 @@ agent-colour-rose = Gül
 agent-colour-sky = Gök mavisi
 agent-colour-mint = Nane
 agent-colour-slate = Arduvaz
+
+# ADR-0193 (fork): makinenin liderlerinin soruları için kendi Telegram botu (Makineler › makine).
+machine-section-telegram = Telegram
+telegram-explain = Bu makinedeki proje liderlerinin soruları, bu makinenin botuyla olan Telegram sohbetinize gelir. Cevaplamak için orada sorunun mesajını yanıtlayın. Her makineye ayrı bir bot verin: @BotFather ile bir bot açın, sonra Telegram'da açıp Başlat'a basın.
+telegram-enabled = Liderlerin sorularını Telegram'a gönder
+telegram-token = Bot token'ı
+telegram-token-placeholder = @BotFather'ın verdiği token'ı yapıştırın
+telegram-token-kept = Kayıtlı token { $short } ile bitiyor. Değiştirmek için yenisini yapıştırın.
+telegram-token-help = Yalnız bu makinede saklanır. Bir daha gösterilmez.
+telegram-user = Telegram kullanıcı numaranız
+telegram-user-help = Bir sayı. Yalnız bu hesaptan gelen yanıtlar soruları cevaplar. @userinfobot size numaranızı söyler.
+telegram-save = Kaydet
+telegram-test = Deneme gönder
+telegram-saved = Kaydedildi
+telegram-loading = Telegram ayarları okunuyor…
+telegram-load-failed = Makine cevap vermedi. Makine açıkken yeniden deneyin.
+telegram-save-failed = Makine değişikliği almadı. Token'ı ve kullanıcı numarasını kontrol edin.
+telegram-state-off = Kapalı
+telegram-state-not-set = Açık, ama token ya da kullanıcı numarası eksik.
+telegram-state-working = Çalışıyor
+telegram-state-refused = Telegram token'ı reddetti. Botun güncel token'ını yapıştırın.
+telegram-state-unreachable = Telegram'a ulaşılamıyor ya da bot size henüz yazamıyor: botu Telegram'da açıp Başlat'a basın. Yeniden deneniyor.

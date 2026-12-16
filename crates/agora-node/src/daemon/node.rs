@@ -1055,6 +1055,18 @@ impl Node {
         // GitHub preparation.
         let receipts_hub = Arc::new(crate::quota_routes::HubAgreement::default());
         events.set_github_receipts(Arc::clone(&receipts_hub));
+        // ADR-0193 (fork): the machine's Telegram bridge for its leaders' questions; its threads sleep until the owner turns it on.
+        let telegram = Arc::new(crate::telegram::Telegram::new(
+            Some(&cfg.data_dir),
+            &cfg.node_id,
+            Arc::new(crate::telegram::Https::default()),
+            Arc::new(crate::telegram::NodeView {
+                mesh: Arc::downgrade(&mesh),
+                node_id: cfg.node_id.clone(),
+            }),
+            Arc::clone(&stop),
+        ));
+        telegram.start();
         let mut ctx = ControlContext::new(
             Arc::clone(&supervisor),
             projects,
@@ -1090,6 +1102,7 @@ impl Node {
         .with_self_updates(self_updates)
         .with_agent_versions(agent_versions)
         // ADR-0067 Amendment A3: answers only while the program installed a runner (`remote_access::install`) and the policy allows it.
+        .with_telegram(telegram)
         .with_remote_access(Arc::new(crate::remote_access::Service::new(
             Arc::clone(&grants),
             cfg.data_dir.clone(),

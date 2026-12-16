@@ -4770,6 +4770,13 @@ conversation with options or settings needs a kind whose resume takes them (`[se
 as any start does (the manifest, the `skip_permissions` policy), with the signed plan as the confirmation of an option that skips
 permissions, and records them for the next restart and resume. A machine without the capability refuses any plan but its own, as above.
 
+Fork (ADR-0193): a machine that advertises `node.telegram.v1` runs its own Telegram bot for its leaders' questions and takes
+`TelegramSettingsSet`, `TelegramSettingsGet` and `TelegramTest`, each answered by `CommandOk.telegram_settings`. They are the unscoped
+owner's at the hub, and the node checks each against the owner's own device: a `DirectoryAuthorization` over `directory-action-v1` with
+the operation `telegram`, an empty path and as kind `read` (a get), `test` (a test), or for a change the lowercase hex SHA-256 of the
+v3 signed list of the enabled bit, the owner's user id in decimal, the language and the token's own SHA-256 hex (empty when the token is
+kept). `TelegramSettings` never carries the token: only whether one is set and its last four characters.
+
 ### Selected system prompt (ADR-0182)
 
 With `agent.prompt_launch.v1` and `AgentKind.system_prompt`, an owner may send

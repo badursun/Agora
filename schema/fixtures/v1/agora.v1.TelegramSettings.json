@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "tokenSet": true,
+  "tokenHint": "x",
+  "ownerUserId": "1",
+  "state": "TELEGRAM_STATE_OFF",
+  "language": "x"
+}

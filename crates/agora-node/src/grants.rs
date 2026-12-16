@@ -826,6 +826,18 @@ impl Grants {
         self.account_query("accounts", "", &q.kind, q.authorization.as_ref(), now)
     }
 
+    /// ADR-0193 (fork): checks one of the Telegram bridge's commands as [`Self::accounts_action`] does, over `directory-action-v1` with
+    /// the operation `telegram`, an empty path and `kind` (`read`, `test`, or a settings change's digest): only an unlimited device marked
+    /// as the owner's own (`auth.forbidden {action: telegram}`).
+    pub fn telegram_action(
+        &self,
+        kind: &str,
+        authorization: Option<&v1::DirectoryAuthorization>,
+        now: u64,
+    ) -> Result<(), Error> {
+        self.account_query("telegram", "", kind, authorization, now)
+    }
+
     /// ADR-0154: checks an `AgentSessions`, in the node's command handler for every path (the hub's and the local socket's alike),
     /// as [`Self::accounts_action`] does (an unlimited device marked as the owner's own, `auth.forbidden {action: sessions}`
     /// otherwise), signed over `directory-action-v1` with the operation `sessions`, the folder in the path field and the kind. The account the request names is not signed: every account is the owner's, and the node
@@ -1123,7 +1135,7 @@ impl Grants {
         // "Co-owners and the hub record" decision covers both). K17 (the maintainer, 2026-12-03): the account list follows the same rule.
         if !self.is_owner_device(&a.device_id) {
             let action = match operation {
-                "accounts" | "sessions" => operation,
+                "accounts" | "sessions" | "telegram" => operation,
                 _ => "default_login",
             };
             return Err(Error::new(ErrorCode::AuthForbidden).with("action", action));
@@ -1415,13 +1427,13 @@ impl Grants {
             Error::new(ErrorCode::DeviceSignatureInvalid)
                 .with("device_id", r.signer_device_id.as_str())
         };
-        let invalid = |field: &str| {
-            Error::new(ErrorCode::ProtocolInvalidMessage).with("field", field)
-        };
+        let invalid =
+            |field: &str| Error::new(ErrorCode::ProtocolInvalidMessage).with("field", field);
         let Some(word) = agora_protocol::remote_access::operation_word(r.operation) else {
             return Err(invalid("operation"));
         };
-        let operation = v1::RemoteAccessOp::try_from(r.operation).map_err(|_| invalid("operation"))?;
+        let operation =
+            v1::RemoteAccessOp::try_from(r.operation).map_err(|_| invalid("operation"))?;
         let port = u16::try_from(r.port).map_err(|_| invalid("port"))?;
         if operation == v1::RemoteAccessOp::Off && port != 0 {
             return Err(invalid("port"));

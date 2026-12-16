@@ -63,6 +63,10 @@ the same entries when you search from elsewhere in the window.
   signature as the list's own button (M2.9, `settings-agent-card-install-*.png`). An agent's own updater (ADR-0166) is run where its
   machine is, from that machine's page (`#/machines/<id>`, docs/ux/main-window.md); on a machine that runs them, Agents says so in one line with the link
   (`settings-agent-self-update-link-*.png`). Not built yet: saved defaults per agent.
+- **Telegram** (ADR-0193, fork; owner only): on a machine's page (`#/machines/<id>`), not in Settings, because each machine has a bot
+  of its own and keeps its token. A switch, the bot token (write only: once saved, only "Saved token ending in …" shows), the owner's
+  Telegram user id, **Save**, **Send a test**, and the bridge's state in words (`screens/telegram-{dark,light}.png`, the demo machines
+  page with `?demo-telegram`). The machine then sends its project leaders' questions to that chat; replying to one answers it.
 - **Shared with agents** (ADR-0122, owner only): MCP servers and skills every agent gets at its start, on every machine that trusts
   the device that published them. In the web window today: Settings → Shared with agents (`#/device/shared`) lists each item (a
   server's program or address, or a skill; every project or one) with what each machine refused, in words; **Add** and **Change** open

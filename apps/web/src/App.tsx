@@ -41,7 +41,7 @@ import { TypingRestoreCard } from './terminal/TypingRestoreCard';
 import { useGrantRereads } from './terminal/TypingGrantChip';
 import { useGrantFlow } from './net/useGrantFlow';
 import type { TerminalSource } from './terminal/source';
-import { parentPath, restartDigest, RESTART_CHOOSE_CAPABILITY, signDirectory, signWorkspacesClean, type DirectoryInfo, type DirectoryListing } from './net/directory';
+import { parentPath, restartDigest, RESTART_CHOOSE_CAPABILITY, signDirectory, telegramDigest, signWorkspacesClean, type DirectoryInfo, type DirectoryListing } from './net/directory';
 import { CloneBoard, signFolderCreate, signRepoClone, type FolderActions } from './net/repoClone';
 import { demoFolderActions, withFolderActions } from './demoClone';
 import { outcomesOf, workspacesOf } from './net/workspaces';
@@ -80,6 +80,7 @@ import { chatLine, type ChatSource } from './net/chat';
 import { commitsOf, type CommitItem } from './net/history';
 import type { WorkspaceFiles } from './net/files';
 import { demoSource } from './terminal/source';
+import { TELEGRAM_CAPABILITY, type TelegramActions, type TelegramView } from './components/MachineTelegram';
 import { AuditPage, DevicePage, Focus, Gallery, MachinesPage, SettingsDemo, SignInPage, demoAgentUpdates, useDemoAgentUpdates, withAgentUpdates, type MyDevice } from './screens';
 import { browserName, canBeApprovedOn, deviceLabel, fingerprint, fromHex, registrationVerifies, signAsk, signEndorsement, signRegistration, signRevocation, trustedBy, waitingForApproval, type DeviceInfo } from './net/devices';
 import { DeviceRequest } from './components/DeviceRequest';
@@ -247,6 +248,9 @@ const demoSessionsOf = async (kind: string) => {
 // Its folders: docs has changed its project identity (a second choice under the folder), Downloads and notes are not Git folders.
 const demoInspect = async (path: string) => ({ path, projectId: 'demo', gitRoot: /\/(Downloads|notes)$/.test(path) ? '' : path, branch: 'main', portable: false,
   ...(path.endsWith('/docs') ? { previousProjectId: 'demo-before' } : {}) });
+
+/** ADR-0193 (fork): the development page's machine page with a Telegram section (`?demo-telegram`). */
+const demoTelegram = () => { try { return new URLSearchParams(location.search).has('demo-telegram'); } catch { return false; } };
 
 export function App() {
   const language = useSyncExternalStore(subscribeLanguage, getLanguage);
@@ -416,6 +420,32 @@ export function App() {
     const ok = await api.command(node, { agentSessions: { kind, path, ...(account ? { accountId: account } : {}), authorization } });
     return sessionsOf(ok.agentSessions?.sessions);
   } : undefined), [api, device, role]);
+  // ADR-0193 (fork): a machine's own Telegram bot, read and changed at this device's signature (the machine answers its owner only).
+  const telegramActions = useMemo((): TelegramActions | undefined => {
+    if (api && device && ownsMachines(role)) {
+      const view = (s: { enabled?: boolean | null; tokenSet?: boolean | null; tokenHint?: string | null; ownerUserId?: unknown; state?: number | null; language?: string | null } | null | undefined): TelegramView => ({ enabled: !!s?.enabled, tokenSet: !!s?.tokenSet, tokenHint: s?.tokenHint ?? '',
+        ownerUserId: String(s?.ownerUserId ?? 0), state: s?.state ?? 0, language: s?.language ?? '' });
+      return {
+        load: async (node) => view((await api.command(node, { telegramSettingsGet: { authorization: await signDirectory(device, node, 'telegram', '', 'read') } })).telegramSettings),
+        test: async (node) => view((await api.command(node, { telegramTest: { authorization: await signDirectory(device, node, 'telegram', '', 'test') } })).telegramSettings),
+        save: async (node, c) => {
+          const kind = await telegramDigest(c.enabled, c.ownerUserId, c.language, c.botToken);
+          const authorization = await signDirectory(device, node, 'telegram', '', kind);
+          return view((await api.command(node, { telegramSettingsSet: { enabled: c.enabled, botToken: c.botToken, ownerUserId: Number(c.ownerUserId), language: c.language, authorization } })).telegramSettings);
+        },
+      };
+    }
+    if (hub || !import.meta.env.DEV || !demoTelegram()) return undefined;
+    // The development page: one machine's bridge kept in memory.
+    let demo: TelegramView = { enabled: false, tokenSet: false, tokenHint: '', ownerUserId: '0', state: 1, language: '' };
+    const wait = () => new Promise((r) => setTimeout(r, 300));
+    return {
+      load: async () => { await wait(); return demo; },
+      test: async () => { await wait(); return demo; },
+      save: async (_, c) => { await wait(); const token = c.botToken || (demo.tokenSet ? 'x'.repeat(30) + demo.tokenHint : '');
+        demo = { enabled: c.enabled, tokenSet: !!token, tokenHint: token.slice(-4), ownerUserId: c.ownerUserId, state: !c.enabled ? 1 : token && c.ownerUserId !== '0' ? 3 : 2, language: c.language }; return demo; },
+    };
+  }, [api, device, role, hub]);
   // The development page's demo agents: a Codex agent on `build` runs under the demo account, named as a real window would name it.
   useEffect(() => { if (!hub && import.meta.env.DEV) rememberAccounts('build', demoAccounts); }, [hub]);
   const inspectDirectory = useCallback(async (node: string, path: string, createProjectId: boolean): Promise<DirectoryInfo> => {
@@ -1914,7 +1944,7 @@ export function App() {
     <TeamContext.Provider value={teamSource}><LeaderMenu boards={boardList}><FlowContext.Provider value={flowSource}>
     <ProjectAddContext.Provider value={projectAdding}><ProjectStartContext.Provider value={projectStarting ? projectStarter : undefined}>
       {/* The Start window is drawn by Home only: My machines goes to the window first, as the palette does, so it opens at once. */}
-      {hash === '#/gallery' ? <Gallery /> : catalogTab ? <CatalogGallery tab={catalogTab} onTab={(k) => go(k === 'plugins' ? '#/catalog/plugins' : '#/catalog')} onBack={() => go('#/')} /> : githubDemo ? <GitHubConnectDemo /> : settingsDemo ? <SettingsDemo path={hash.split('/').slice(3).join('/')} onBack={() => go('#/gallery')} /> : isMachinesHash(hash) ? <MachinesPage owner={!hub || ownsMachines(role)} focus={machineOfHash(hash)} machines={live ? machines(live) : hub ? [] : demoUpdate() ? withDemoUpdates(demoMachines) : demoRenamed() ? demoMachines.map((m) => m.id === 'laptop' ? { ...m, name: 'Build server', displayName: 'Build server', hostname: 'Laptop' } : m) : demoRestart() ? demoMachines.map((m): MachineModel => m.online ? { ...m, capabilities: [NODE_RESTART_CAPABILITY] } : m) : demoAgentUpdates() ? withAgentUpdates(demoMachines) : demoMachines} agents={agents} onBack={() => go(phone ? PHONE_MORE : '#/')} backLabel={phone ? t('phone-back-more') : undefined} onForget={hub && ownsMachines(role) ? forgetMachines : undefined} rename={hub && ownsMachines(role) && hubCapabilities.includes('node.rename.v1') ? renameMachine : (!hub && demoRenamed() ? demoRenameMachine : undefined)} restart={hub && changes && ownsMachines(role) ? restartMachine : (!hub && demoRestart() ? demoRestartMachine : undefined)} hubCanPlainRestart={hub ? hubCapabilities.includes(HUB_RESTART_PLAIN_CAPABILITY) : demoRestart()} workspaces={hub && changes && ownsMachines(role) ? workspaceActions : undefined} updates={(hub && changes && ownsMachines(role)) || (!hub && demoUpdate()) ? updateActions : undefined} heldGrants={hub && api ? heldGrants : undefined} live={!hub || link === 'live'} revokeHeld={hub && changes ? revokeHeld : undefined} agentUpdates={agentUpdates}
+      {hash === '#/gallery' ? <Gallery /> : catalogTab ? <CatalogGallery tab={catalogTab} onTab={(k) => go(k === 'plugins' ? '#/catalog/plugins' : '#/catalog')} onBack={() => go('#/')} /> : githubDemo ? <GitHubConnectDemo /> : settingsDemo ? <SettingsDemo path={hash.split('/').slice(3).join('/')} onBack={() => go('#/gallery')} /> : isMachinesHash(hash) ? <MachinesPage owner={!hub || ownsMachines(role)} focus={machineOfHash(hash)} machines={live ? machines(live) : hub ? [] : demoUpdate() ? withDemoUpdates(demoMachines) : demoRenamed() ? demoMachines.map((m) => m.id === 'laptop' ? { ...m, name: 'Build server', displayName: 'Build server', hostname: 'Laptop' } : m) : demoRestart() ? demoMachines.map((m): MachineModel => m.online ? { ...m, capabilities: [NODE_RESTART_CAPABILITY] } : m) : demoAgentUpdates() ? withAgentUpdates(demoMachines) : demoTelegram() ? demoMachines.map((m): MachineModel => m.online ? { ...m, capabilities: [TELEGRAM_CAPABILITY] } : m) : demoMachines} agents={agents} onBack={() => go(phone ? PHONE_MORE : '#/')} backLabel={phone ? t('phone-back-more') : undefined} onForget={hub && ownsMachines(role) ? forgetMachines : undefined} rename={hub && ownsMachines(role) && hubCapabilities.includes('node.rename.v1') ? renameMachine : (!hub && demoRenamed() ? demoRenameMachine : undefined)} restart={hub && changes && ownsMachines(role) ? restartMachine : (!hub && demoRestart() ? demoRestartMachine : undefined)} hubCanPlainRestart={hub ? hubCapabilities.includes(HUB_RESTART_PLAIN_CAPABILITY) : demoRestart()} workspaces={hub && changes && ownsMachines(role) ? workspaceActions : undefined} updates={(hub && changes && ownsMachines(role)) || (!hub && demoUpdate()) ? updateActions : undefined} heldGrants={hub && api ? heldGrants : undefined} live={!hub || link === 'live'} revokeHeld={hub && changes ? revokeHeld : undefined} agentUpdates={agentUpdates} telegram={telegramActions}
         pairing={pairing.ui} onStart={hub && api && live && changes ? (node) => { toWindow(); openStart(node); } : undefined} onNewTerminal={hub && api && live && changes ? (node) => { toWindow(); openStart(node, true); } : undefined} /> : hash === '#/audit' && hub ? <AuditPage load={(who) => loadAudit(hub.token, who)} onBack={() => go('#/')} /> : settingsPage ? <SettingsScreens path={hash.split('/').slice(2).join('/')} host={settingsHost} go={go} /> : hash === '#/theme' && phone ? <PhoneTheme onBack={() => go('#/')} />
         : phoneDetails ? <PhoneDetails conversationAvailable={!!api && link === 'live'} tab={phoneDetails} onCommand={openPalette} agents={agents} machines={live ? machines(live) : hub ? [] : demoMachines} boards={boardList} messages={live ? recentMessages(live) : hub ? [] : demoMessages} onOpen={open} onBack={() => go(backOf(screenNow) ?? '#/')}
           {...(screenNow.kind === 'details' && screenNow.item !== undefined ? { item: screenNow.item } : {})}

@@ -242,6 +242,40 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
                 result: Some(Ok_::AgentVersions(versions.list())),
             })
         }
+        // ADR-0193 (fork): the machine's Telegram bridge, only at the owner's signature, verified here for every path.
+        Cmd::TelegramSettingsSet(q) => {
+            let bridge = telegram(ctx)?;
+            super::sessions::grants(ctx)?.telegram_action(
+                &crate::telegram::set_digest(q),
+                q.authorization.as_ref(),
+                crate::grants::now_ms(),
+            )?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::TelegramSettings(bridge.set(q)?)),
+            })
+        }
+        Cmd::TelegramSettingsGet(q) => {
+            let bridge = telegram(ctx)?;
+            super::sessions::grants(ctx)?.telegram_action(
+                "read",
+                q.authorization.as_ref(),
+                crate::grants::now_ms(),
+            )?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::TelegramSettings(bridge.settings())),
+            })
+        }
+        Cmd::TelegramTest(q) => {
+            let bridge = telegram(ctx)?;
+            super::sessions::grants(ctx)?.telegram_action(
+                "test",
+                q.authorization.as_ref(),
+                crate::grants::now_ms(),
+            )?;
+            Ok(v1::CommandOk {
+                result: Some(Ok_::TelegramSettings(bridge.test()?)),
+            })
+        }
         Cmd::RemoteAccess(r) => {
             let service = ctx
                 .remote_access
@@ -2944,6 +2978,13 @@ fn start_reviewed(
     Ok(v1::CommandOk {
         result: Some(v1::command_ok::Result::AgentLaunch(started)),
     })
+}
+
+/// ADR-0193 (fork): the machine's Telegram bridge, when the node runs one.
+fn telegram(ctx: &ControlContext) -> Result<&std::sync::Arc<crate::telegram::Telegram>, Error> {
+    ctx.telegram
+        .as_ref()
+        .ok_or_else(|| capability_missing(crate::telegram::CAPABILITY))
 }
 
 #[cfg(test)]
