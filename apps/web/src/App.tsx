@@ -41,7 +41,7 @@ import { TypingRestoreCard } from './terminal/TypingRestoreCard';
 import { useGrantRereads } from './terminal/TypingGrantChip';
 import { useGrantFlow } from './net/useGrantFlow';
 import type { TerminalSource } from './terminal/source';
-import { parentPath, restartDigest, signDirectory, signWorkspacesClean, type DirectoryInfo, type DirectoryListing } from './net/directory';
+import { parentPath, restartDigest, RESTART_CHOOSE_CAPABILITY, signDirectory, signWorkspacesClean, type DirectoryInfo, type DirectoryListing } from './net/directory';
 import { CloneBoard, signFolderCreate, signRepoClone, type FolderActions } from './net/repoClone';
 import { demoFolderActions, withFolderActions } from './demoClone';
 import { outcomesOf, workspacesOf } from './net/workspaces';
@@ -639,7 +639,15 @@ export function App() {
   // runs; the owner's window only, as the list), and once the agent is seen closed it opens the start window with what it ran with.
   const promptNodes = live ? machines(live).filter(m => m.online && m.capabilities?.includes('agent.prompt_review.v1')).map(m => m.id).join('\n') : '';
   const restartNodes = live ? machines(live).filter(m => m.online && m.capabilities?.includes('agent.restart.v1')).map(m => m.id).join('\n') : '';
-  const restartAgent = useMemo<RestartAgent | undefined>(() => (hub && api && changes ? {
+  // ADR-0192 (fork): and those that take it with the launch choices made again.
+  const chooseNodes = live ? machines(live).filter(m => m.online && m.capabilities?.includes(RESTART_CHOOSE_CAPABILITY)).map(m => m.id).join('\n') : '';
+  const restartAgent = useMemo<RestartAgent | undefined>(() => (!hub && import.meta.env.DEV ? {
+    // The development page's demo window (ADR-0192): Start again on a closed agent, with its choices; nothing is sent.
+    closed: { available: () => true, choose: () => true, kinds: async () => DEMO_KINDS, start: async () => {},
+      inspect: async (_node, agentId) => ({ agentId, runId: 'demo', path: '/srv/api', projectId: 'demo', kind: agentId === 'a6' ? 'codex' : 'claude-code',
+        accountId: 'none', settings: [{ id: 'effort', value: 'high' }], launchOptions: [], skipsPermissions: false, sessionId: 'demo-session' }) },
+    plan: async () => undefined, open: () => {},
+  } : hub && api && changes ? {
     ...(device && ownsMachines(role) ? { prompts: {
       available: node => promptNodes.split('\n').includes(node),
       read: async (node, agentId) => {
@@ -659,6 +667,8 @@ export function App() {
       },
     }, closed: {
       available: node => restartNodes.split('\n').includes(node),
+      choose: node => chooseNodes.split('\n').includes(node),
+      kinds: loadKinds,
       inspect: async (node, agentId) => {
         const authorization = await signDirectory(device, node, 'restart_plan', agentId, 'plan');
         const p = (await api.command(node, { agentRestart: { agentId, authorization } })).agentRestartPlan;
@@ -684,7 +694,7 @@ export function App() {
       startedAsTerminal.current = false;
       setStarting({ node: p.node, path: p.path, kind: p.kind, again: { ...(p.account ? { account: p.account } : {}), settings: p.settings, ...(p.session ? { session: p.session } : {}) } });
     },
-  } : undefined), [hub, api, changes, loadAgentSessions, device, role, restartNodes, promptNodes]);
+  } : undefined), [hub, api, changes, loadAgentSessions, device, role, restartNodes, chooseNodes, loadKinds, promptNodes]);
   // Asks the hub to forget a closed agent for every client (ADR-0053). The answer is undefined when it did, else the error code.
   const forgetAgent = useCallback(async (agentId: string): Promise<string | undefined> => {
     if (!api) return 'hub.unreachable';

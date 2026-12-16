@@ -1,6 +1,7 @@
 # 0192. Choose permissions, model and effort again when restarting an ended agent (fork, amends ADR-0179)
 
-Status: Proposed
+Status: Accepted
+Accepted: 2026-12-16 (the owner: "Bunu çözelim")
 Date: 2026-12-16
 
 ## Context
@@ -15,7 +16,7 @@ cannot be stopped and started again acting without asking (or the other way roun
 a new agent through **Start an agent** › earlier conversations, which loses its id, name, colour, role and board claims. "Stop the agent,
 then start it again choosing its permission again" is the change that would solve the most for them.
 
-## Decision (proposed)
+## Decision
 
 1. **Start again** on a closed agent shows the plan's launch choices as editable, with the same controls and words as **Start an agent**:
    the "act without asking" option, and the kind's settings (model, effort). They start as the plan has them, so pressing **Continue the
@@ -43,3 +44,16 @@ and then started again with this dialog.
 - Web tests: unchanged choices send the plan as today; a changed choice sends it signed; a node without the capability shows it read only.
 - Docs: `docs/specs/protocol.md` (the capability and what `AgentRestart` accepts with it), `docs/ux/main-window.md` (the dialog),
   screenshots of the dialog in both themes, a changelog fragment.
+
+## Built (2026-12-16)
+
+- Node: `agent.restart_choose.v1` (`handshake::RESTART_CHOOSE_V1`, offered by every node). `control/execute.rs` `chosen_again` takes a
+  signed plan that differs from the kept one only in `settings`, `launch_options` and `skips_permissions`; the start is checked against
+  the kept plan again under its lock, and the launch carries the new choices (`start_reviewed`). Test
+  `a_restart_may_choose_its_launch_options_again` (`tests/session_pick_node.rs`): an unknown option, an option that skips permissions
+  signed as one that does not, and any other changed field are refused; a chosen option starts the same agent in its conversation with
+  it and is kept for the next restart, and taking it off again works.
+- Hub: publishes the capability to windows (`PUBLISHED_CAPABILITIES`, now 34 of 48), agreed in `hubcli`.
+- Web: `RestartClosed` loads the kind as the machine lists it and shows `Choices` (settings, then **Permissions** with its own
+  confirmation); `chosenPlan` sends the kept plan untouched unless a choice changed. The demo window offers it on a closed agent.
+  Screens: `docs/ux/screens/restart-choose-{dark,light}.png`.

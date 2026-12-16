@@ -287,6 +287,8 @@ const HUB_CAPABILITIES: &[&str] = &[
     agora_protocol::handshake::LAST_REPLY_V1,
     // ADR-0190 (fork): the hub routes `AgentSessionRename` and keeps `AgentSessionNamed` on its agent.
     agora_protocol::handshake::SESSION_NAME_V1,
+    // ADR-0192 (fork): agreeing on it tells the window which machines take a restart with new launch choices.
+    agora_protocol::handshake::RESTART_CHOOSE_V1,
     // ADR-0168: the hub relays `chat.subscribe` as before; agreeing on it tells the window which machines show a terminal agent's
     // conversation.
     agora_protocol::handshake::CHAT_TRANSCRIPT_V1,

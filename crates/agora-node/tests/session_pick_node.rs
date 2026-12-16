@@ -84,7 +84,9 @@ impl Env {
                 "kind = \"probe\"\ndisplay_name = \"Probe\"\nversion = \"1\"\nmin_engine = 38\n[process]\nlaunch = {launch}\n\
                  [session]\nid_args = [\"--fake-sid\", \"{{session_id}}\"]\n[resume]\nargv = {resume}\n\
                  [sessions]\nlaunch_args = true\nappend_system_prompt = true\nglob = \"{{config_dir}}/projects/*/*.jsonl\"\nconfig_dir = \"{{home}}/.probe-{name}\"\n\
-                 id = \"sessionId\"\ncwd = \"cwd\"\ntime = \"timestamp\"\n"
+                 id = \"sessionId\"\ncwd = \"cwd\"\ntime = \"timestamp\"\n\
+                 [[launch.option]]\nid = \"fast\"\nlabel = \"fast\"\nargs = [\"--fake-fast\"]\n\
+                 [[launch.option]]\nid = \"skip\"\nlabel = \"skip\"\nargs = [\"--fake-skip\"]\nskips_permissions = true\n"
             ),
         )
         .unwrap();
@@ -435,81 +437,9 @@ fn signed_restart_keeps_id_and_refuses_a_stale_or_changed_plan() {
 }
 
 fn verify_restart(e: &Env, info: &v1::DirectoryInfo, agent: String, prompt: Option<&str>) {
-    let stop = || {
-        e.client()
-            .call(Cmd::AgentStop(v1::AgentStop {
-                agent_id: agent.clone(),
-                stop_helpers: false,
-            }))
-            .unwrap()
-            .unwrap();
-        let start = Instant::now();
-        loop {
-            let query = Cmd::AgentRestart(v1::AgentRestart {
-                agent_id: agent.clone(),
-                authorization: Some(e.sign(|n, t| {
-                    agora_node::directory::signed_message(
-                        NODE,
-                        "restart_plan",
-                        &agent,
-                        "plan",
-                        "",
-                        false,
-                        false,
-                        n,
-                        t,
-                    )
-                })),
-                ..Default::default()
-            });
-            let reply = e.client().call(query).unwrap();
-            if let Ok(v1::CommandOk {
-                result: Some(Ok_::AgentRestartPlan(p)),
-            }) = &reply
-            {
-                return p.clone();
-            }
-            assert!(
-                start.elapsed() < Duration::from_secs(5),
-                "{reply:?} {:?}",
-                agora_node::ledger::read_entries(&e.root.join("data"))
-            );
-            std::thread::sleep(Duration::from_millis(40));
-        }
-    };
+    let stop = || stop_for_plan(e, &agent);
     let restart = |p: &v1::AgentRestartPlan, new: bool, change: bool| {
-        let mut fields = vec![
-            agent.clone(),
-            p.run_id.clone(),
-            info.path.clone(),
-            info.project_id.clone(),
-            "probe".into(),
-            "none".into(),
-            "0".into(),
-            "0".into(),
-            "0".into(),
-            p.session_id.clone(),
-            u8::from(new).to_string(),
-        ];
-        if !p.prompt_revision.is_empty() {
-            fields.push(p.prompt_revision.clone());
-        }
-        let data = agora_node::directory::signed_list(&fields);
-        let hash = agora_node::device_trust::hex(
-            ring::digest::digest(&ring::digest::SHA256, data.as_bytes()).as_ref(),
-        );
-        e.client()
-            .call(Cmd::AgentRestart(v1::AgentRestart {
-                agent_id: agent.clone(),
-                authorization: Some(e.sign(|n, t| {
-                    agora_node::directory::signed_message(
-                        NODE, "restart", &agent, &hash, "", false, false, n, t,
-                    )
-                })),
-                plan: Some(p.clone()),
-                new_session: new ^ change,
-            }))
-            .unwrap()
+        restart_with(e, info, &agent, p, new, change)
     };
     e.wait_reports(1);
     let plan = stop();
@@ -556,6 +486,149 @@ fn verify_restart(e: &Env, info: &v1::DirectoryInfo, agent: String, prompt: Opti
         .unwrap()
         .unwrap();
     assert!(restart(&fresh, true, false).is_err());
+}
+
+/// Stops `agent` and reads the restart plan its node keeps for it (once the stop is recorded).
+fn stop_for_plan(e: &Env, agent: &str) -> v1::AgentRestartPlan {
+    e.client()
+        .call(Cmd::AgentStop(v1::AgentStop {
+            agent_id: agent.to_string(),
+            stop_helpers: false,
+        }))
+        .unwrap()
+        .unwrap();
+    let start = Instant::now();
+    loop {
+        let query = Cmd::AgentRestart(v1::AgentRestart {
+            agent_id: agent.to_string(),
+            authorization: Some(e.sign(|n, t| {
+                agora_node::directory::signed_message(
+                    NODE,
+                    "restart_plan",
+                    agent,
+                    "plan",
+                    "",
+                    false,
+                    false,
+                    n,
+                    t,
+                )
+            })),
+            ..Default::default()
+        });
+        let reply = e.client().call(query).unwrap();
+        if let Ok(v1::CommandOk {
+            result: Some(Ok_::AgentRestartPlan(p)),
+        }) = &reply
+        {
+            return p.clone();
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{reply:?} {:?}",
+            agora_node::ledger::read_entries(&e.root.join("data"))
+        );
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+/// Restarts `agent` with plan `p`, signed as the window signs it (`restartDigest`); `change` flips the conversation choice after the
+/// signature.
+fn restart_with(
+    e: &Env,
+    info: &v1::DirectoryInfo,
+    agent: &str,
+    p: &v1::AgentRestartPlan,
+    new: bool,
+    change: bool,
+) -> Result<v1::CommandOk, v1::ErrorInfo> {
+    let settings: Vec<String> = p
+        .settings
+        .iter()
+        .flat_map(|s| [s.id.clone(), s.value.clone()])
+        .collect();
+    let mut fields = vec![
+        agent.to_string(),
+        p.run_id.clone(),
+        info.path.clone(),
+        info.project_id.clone(),
+        "probe".into(),
+        "none".into(),
+        agora_node::directory::signed_list(&settings),
+        agora_node::directory::signed_list(&p.launch_options),
+        if p.skips_permissions { "1" } else { "0" }.into(),
+        p.session_id.clone(),
+        u8::from(new).to_string(),
+    ];
+    if !p.prompt_revision.is_empty() {
+        fields.push(p.prompt_revision.clone());
+    }
+    let data = agora_node::directory::signed_list(&fields);
+    let hash = agora_node::device_trust::hex(
+        ring::digest::digest(&ring::digest::SHA256, data.as_bytes()).as_ref(),
+    );
+    e.client()
+        .call(Cmd::AgentRestart(v1::AgentRestart {
+            agent_id: agent.to_string(),
+            authorization: Some(e.sign(|n, t| {
+                agora_node::directory::signed_message(
+                    NODE, "restart", agent, &hash, "", false, false, n, t,
+                )
+            })),
+            plan: Some(p.clone()),
+            new_session: new ^ change,
+        }))
+        .unwrap()
+}
+
+/// ADR-0192 (fork): a restart may carry launch choices other than the kept ones, checked as a start checks them; nothing else may change.
+#[test]
+fn a_restart_may_choose_its_launch_options_again() {
+    if !supported() {
+        return;
+    }
+    let e = Env::new("choose");
+    let info = e.inspect();
+    e.conversation("choose", SID, &info.path);
+    let agent = e.launch(&info, SID).unwrap();
+    e.wait_reports(1);
+    let kept = stop_for_plan(&e, &agent);
+    assert!(kept.launch_options.is_empty() && !kept.skips_permissions);
+    // An option the kind does not have, and one that skips permissions signed as if it did not, are refused.
+    let mut unknown = kept.clone();
+    unknown.launch_options = vec!["missing".into()];
+    assert!(restart_with(&e, &info, &agent, &unknown, false, false).is_err());
+    let mut hidden = kept.clone();
+    hidden.launch_options = vec!["skip".into()];
+    assert!(restart_with(&e, &info, &agent, &hidden, false, false).is_err());
+    // Anything else than the choices still has to be the kept plan.
+    let mut moved = kept.clone();
+    moved.launch_options = vec!["fast".into()];
+    moved.path.push_str("-other");
+    assert!(restart_with(&e, &info, &agent, &moved, false, false).is_err());
+    // A harmless option chosen now: the same agent, in its conversation, started with it, and kept for the next restart.
+    let mut fast = kept.clone();
+    fast.launch_options = vec!["fast".into()];
+    assert!(
+        matches!(restart_with(&e, &info, &agent, &fast, false, false).unwrap().result, Some(Ok_::AgentLaunch(r)) if r.agent_id == agent)
+    );
+    let reports = e.wait_reports(2);
+    assert!(
+        reports
+            .iter()
+            .any(|a| a.iter().any(|x| x == "--fake-fast") && a.iter().any(|x| x == SID)),
+        "{reports:?}"
+    );
+    let next = stop_for_plan(&e, &agent);
+    assert_eq!(next.launch_options, vec!["fast".to_string()]);
+    // And taken off again.
+    let mut plain = next.clone();
+    plain.launch_options.clear();
+    assert!(
+        matches!(restart_with(&e, &info, &agent, &plain, false, false).unwrap().result, Some(Ok_::AgentLaunch(r)) if r.agent_id == agent)
+    );
+    e.wait_reports(3);
+    assert!(stop_for_plan(&e, &agent).launch_options.is_empty());
 }
 
 #[test]

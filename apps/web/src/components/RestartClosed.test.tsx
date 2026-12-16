@@ -66,3 +66,59 @@ it.each([true, false])('only offers a replacement for the inspected revision, ma
     expect(closed.start).not.toHaveBeenCalled();
   } finally { act(() => root.unmount()); host.remove(); }
 });
+
+// ADR-0192 (fork): on a machine that takes it, the choices can be made again; untouched ones send the kept plan as it was.
+const choosingKind = { kind: 'probe', name: 'Probe', installed: true,
+  options: [{ id: 'skip', label: 'option-skip-permissions', skipsPermissions: true }, { id: 'fast', label: 'fast', skipsPermissions: false }],
+  settings: [{ id: 'effort', name: 'Effort', values: ['low', 'high'], defaultValue: '' }] };
+
+async function openChoosing(plan: object) {
+  setLanguage('en');
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const agent: AgentTileModel = { id: 'm/a', name: 'Parser', accent: '#fff', machineId: 'm', machine: 'Laptop',
+    closed: true, workspace: '/a', state: 'idle', terminal: true, preview: '' };
+  const closed = { available: () => true, choose: () => true, kinds: vi.fn(async () => [choosingKind]),
+    inspect: vi.fn(async () => plan), start: vi.fn(async () => {}) };
+  act(() => root.render(<RestartAgentContext.Provider value={{ closed, plan: vi.fn(), open: vi.fn() } as never}>
+    <RestartClosed agent={agent} />
+  </RestartAgentContext.Provider>));
+  await act(async () => host.querySelector('button')!.click());
+  await act(async () => {});
+  const press = async (label: string) => act(async () => Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes(label))!.click());
+  return { closed, press, done: () => { act(() => root.unmount()); host.remove(); } };
+}
+
+const asking = { agentId: 'a', runId: 'abc', path: '/a', projectId: 'p', kind: 'probe', accountId: 'none',
+  settings: [], launchOptions: [], skipsPermissions: false, sessionId: 'last' };
+
+it('lets the person choose to act without asking again, after the confirmation', async () => {
+  const { closed, press, done } = await openChoosing(asking);
+  try {
+    expect(closed.kinds).toHaveBeenCalledWith('m');
+    expect(document.querySelector('[data-restart-choices]')).not.toBeNull();
+    await press(t('start-permission-skip'));
+    // Not chosen until confirmed.
+    expect(document.body.textContent).toContain(t('start-permission-skip-yes'));
+    await press(t('start-permission-skip-yes'));
+    expect(document.body.textContent).toContain(t('restart-skip'));
+    await press(t('restart-last'));
+    expect(closed.start).toHaveBeenCalledWith('m', { ...asking, launchOptions: ['skip'], skipsPermissions: true }, false);
+  } finally { done(); }
+});
+
+it('sends the kept plan untouched, and asks again when the person goes back to asking', async () => {
+  const skipping = { ...asking, launchOptions: ['skip'], skipsPermissions: true, settings: [{ id: 'effort', value: 'high' }] };
+  const first = await openChoosing(skipping);
+  try {
+    await first.press(t('restart-last'));
+    expect(first.closed.start).toHaveBeenCalledWith('m', skipping, false);
+  } finally { first.done(); }
+  const second = await openChoosing(skipping);
+  try {
+    await second.press(t('start-permission-ask'));
+    await second.press(t('start-session-new'));
+    expect(second.closed.start).toHaveBeenCalledWith('m', { ...skipping, launchOptions: [], skipsPermissions: false }, true);
+  } finally { second.done(); }
+});

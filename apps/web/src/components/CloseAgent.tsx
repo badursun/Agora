@@ -33,6 +33,9 @@ export interface RestartAgent {
     available: (node: string) => boolean;
     inspect: (node: string, id: string) => Promise<import('../net/directory').ClosedPlan>;
     start: (node: string, plan: import('../net/directory').ClosedPlan, fresh: boolean) => Promise<void>;
+    /** ADR-0192 (fork): whether the machine takes a plan with its launch choices made again, and its kinds as it lists them. */
+    choose?: (node: string) => boolean;
+    kinds?: (node: string) => Promise<import('./StartAgent').KindChoice[]>;
   };
   plan: (agent: AgentTileModel) => Promise<RestartPlan | undefined>; open: (plan: RestartPlan) => void }
 export const RestartAgentContext = createContext<RestartAgent | undefined>(undefined);

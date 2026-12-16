@@ -707,10 +707,16 @@ pub(super) fn execute(ctx: &ControlContext, cmd: &Cmd) -> Result<v1::CommandOk, 
                     result: Some(Ok_::AgentRestartPlan(plan)),
                 });
             };
-            if &plan != signed || (!q.new_session && plan.session_id.is_empty()) {
+            if !q.new_session && plan.session_id.is_empty() {
                 return Err(invalid("agent.restart"));
             }
-            start_reviewed(ctx, id, plan, signed, q.new_session, None)
+            // ADR-0192 (fork): the kept plan, or the same plan with the launch choices the person made again.
+            let chosen = if &plan == signed {
+                plan.clone()
+            } else {
+                chosen_again(&ctx.sup(), &plan, signed, q.new_session)?
+            };
+            start_reviewed(ctx, id, chosen, &plan, q.new_session, None)
         }
         Cmd::AgentPromptReview(q) => {
             let grants = super::sessions::grants(ctx)?;
@@ -2878,11 +2884,44 @@ impl Drop for StartPublication<'_> {
     }
 }
 
+/// ADR-0192 (fork): a signed restart plan that differs from the one the node keeps only in its launch choices (settings, launch options,
+/// acting without asking). Every other field must still match; the options must be the kind's now, and whether they skip permissions
+/// must be what the person signed. The start then checks them as any start does (the manifest, the `skip_permissions` policy, the
+/// confirmation, which the signed plan is).
+fn chosen_again(
+    sup: &crate::supervisor::Supervisor,
+    kept: &v1::AgentRestartPlan,
+    signed: &v1::AgentRestartPlan,
+    fresh: bool,
+) -> Result<v1::AgentRestartPlan, Error> {
+    let refused = || invalid("agent.restart");
+    let mut rest = signed.clone();
+    rest.settings.clone_from(&kept.settings);
+    rest.launch_options.clone_from(&kept.launch_options);
+    rest.skips_permissions = kept.skips_permissions;
+    if &rest != kept {
+        return Err(refused());
+    }
+    let options = sup
+        .checked_options(&signed.project_id, &signed.kind, &signed.launch_options)
+        .map_err(sup_err)?;
+    if options.iter().any(|o| o.2) != signed.skips_permissions {
+        return Err(refused());
+    }
+    // Continuing the conversation with choices needs a kind whose resume takes them (ADR-0060 Amendment C).
+    let chooses = !signed.launch_options.is_empty() || !signed.settings.is_empty();
+    if !fresh && chooses && !sup.picked_session_keeps_options(&signed.kind) {
+        return Err(refused());
+    }
+    Ok(signed.clone())
+}
+
+/// Starts a restart with `plan`'s choices; `kept` is the plan the node keeps, checked again under the start's lock.
 fn start_reviewed(
     ctx: &ControlContext,
     id: AgentId,
     plan: v1::AgentRestartPlan,
-    signed: &v1::AgentRestartPlan,
+    kept: &v1::AgentRestartPlan,
     fresh: bool,
     prompt: Option<(String, String)>,
 ) -> Result<v1::CommandOk, Error> {
@@ -2901,7 +2940,7 @@ fn start_reviewed(
         },
         ..Default::default()
     };
-    let started = launch_checked(ctx, &launch, Some(&id), &mut None, Some(signed), prompt)?;
+    let started = launch_checked(ctx, &launch, Some(&id), &mut None, Some(kept), prompt)?;
     Ok(v1::CommandOk {
         result: Some(v1::command_ok::Result::AgentLaunch(started)),
     })

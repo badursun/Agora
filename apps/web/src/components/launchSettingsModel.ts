@@ -60,3 +60,13 @@ export function settingName(spec: LaunchSettingChoice, translate: (id: string) =
 
 /** The `settings` part of an `AgentLaunch`: absent when nothing is chosen, so that request is byte for byte the one an older machine takes. */
 export const launchSettingsField = (pairs: readonly (readonly [string, string])[]) => (pairs.length > 0 ? { settings: pairs.map(([id, value]) => ({ id, value })) } : {});
+
+/** The given settings, for the settings this kind lists (others, and values it does not take, are left out). */
+export function presetSettings(settings: readonly (readonly [string, string])[], listed: readonly LaunchSettingChoice[]): SettingsState {
+  let state: SettingsState = noSettings;
+  for (const spec of usableSettings(listed)) {
+    const value = settings.find(([id]) => id === spec.id)?.[1];
+    if (value !== undefined) state = chooseSetting(state, spec, value);
+  }
+  return state;
+}

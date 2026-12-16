@@ -4763,6 +4763,13 @@ in ordinary folders with a known account, run identity and supported terminal ki
 A missing or held session blocks continuation. A new conversation needs its own confirmation.
 Success returns `agent_launch` with the original id. The decision gives no team role.
 
+Fork (ADR-0192): a machine that also advertises `agent.restart_choose.v1` takes a signed plan that differs from the one it keeps only in
+the settings, the launch option ids and the skip-permissions bit, the person's choices made again in the restart window. Every other field
+must still match. The option ids must be the kind's own now and the skip-permissions bit must be the one they give; continuing the
+conversation with options or settings needs a kind whose resume takes them (`[sessions] launch_args`). The start then checks the choices
+as any start does (the manifest, the `skip_permissions` policy), with the signed plan as the confirmation of an option that skips
+permissions, and records them for the next restart and resume. A machine without the capability refuses any plan but its own, as above.
+
 ### Selected system prompt (ADR-0182)
 
 With `agent.prompt_launch.v1` and `AgentKind.system_prompt`, an owner may send
