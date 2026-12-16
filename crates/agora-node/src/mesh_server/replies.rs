@@ -350,6 +350,32 @@ pub(super) fn board_reply_with_team(
             result: json!({"content": [{"type": "text", "text": text.to_string()}], "isError": true}),
         }
     };
+    // ADR-0189 decision 2 (fork): a call that notes or reports work on a project known to be shared, which surely never reached the
+    // hub, is kept and sent when the hub is back; the agent is told it waits (and its local id).
+    let keep = |why: &str| -> Option<Message> {
+        if !super::outbox::BoardOutbox::queues(name) || !matches!(known, Some((true, _))) {
+            return None;
+        }
+        Some(
+            match shares
+                .outbox
+                .push(conn.agent().as_str(), &project, name, &args)
+            {
+                Ok(local_id) => {
+                    crate::log_line!(
+                        "board outbox: kept {name} of {} ({why})",
+                        conn.agent().as_str()
+                    );
+                    let text = json!({"queued": true, "local_id": local_id});
+                    tool_reply(
+                        &id,
+                        json!({"content": [{"type": "text", "text": text.to_string()}], "isError": false}),
+                    )
+                }
+                Err(super::outbox::Refused::Full) => unavailable(),
+            },
+        )
+    };
     let refused = |error: &BoardError| match hub_refusal(error) {
         Some(e) => tool_reply(&id, agora_mesh::mcp::protocol_error_result(&e)),
         None => unavailable(),
@@ -357,6 +383,9 @@ pub(super) fn board_reply_with_team(
     // No link (the node never had a hub, or `mesh.remote` is off): a project known to be shared must not fall back to local
     // state, or two machines could each believe they hold the same path.
     let Some(link) = remote.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        if let Some(kept) = keep("no link") {
+            return Some(kept);
+        }
         return if subtask {
             Some(subtasks_unavailable())
         } else {
@@ -488,6 +517,12 @@ pub(super) fn board_reply_with_team(
                 return Some(unavailable());
             }
             Some(refused(&error))
+        }
+        // ADR-0189 decision 2 (fork): the link had no hub to send it to: nothing was sent, so it is kept.
+        Ok(Err(BoardError::Link("node.offline")))
+            if super::outbox::BoardOutbox::queues(name) && matches!(known, Some((true, _))) =>
+        {
+            keep("offline")
         }
         // t-3146: the hub's refusal, where the agent can act on it; otherwise, as with no answer, the board is unavailable.
         Ok(Err(error)) => {

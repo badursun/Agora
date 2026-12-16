@@ -187,8 +187,9 @@ describe('a machine board that holds the project\'s team alone stands in for the
     applyEvent(view, 4, event('alpha', { projectId: q, revision, upsert: { taskId: 't-2', title: 'more' } }));
     expect(of(view).map((b) => b.teamOnly)).toEqual([true]);
     applyEvent(view, 5, event('alpha', { projectId: q, revision: Long.fromString('9007199254740994', true), state: writable }));
-    expect(of(view).map((b) => [b.writer?.id, b.reviewEnabled])).toEqual([[undefined, undefined], ['alpha', true]]);
-    expect(projectBoard(of(view), q)?.writer).toBeUndefined();
+    // ADR-0189 decision 3 (fork): a Review board stands in the same way; the project still shows one board.
+    expect(of(view).map((b) => [b.writer?.id, b.reviewEnabled])).toEqual([['alpha', true]]);
+    expect(projectBoard(of(view), q)?.writer?.id).toBe('alpha');
   });
 
   it('leaves the hub\'s copy in front when it holds cards, and stands nothing in for two machines\' boards', () => {
@@ -201,10 +202,11 @@ describe('a machine board that holds the project\'s team alone stands in for the
     expect(projectBoard(of(two), q)?.writer).toBeUndefined();
   });
 
-  it('keeps today\'s two boards for an older machine\'s board, which says nothing of its team', () => {
+  // ADR-0189 decision 3 (fork): one board, also for an older machine's board, which says nothing of its team.
+  it('shows one board for an older machine\'s board too, which says nothing of its team', () => {
     const view = fromSnapshot({ pos: 3, checkouts: [checkout('alpha')], localReviewBoards: [local('alpha')] });
-    expect(of(view).map((b) => [b.writer?.id, b.reviewEnabled, b.teamOnly])).toEqual([[undefined, undefined, undefined], ['alpha', true, undefined]]);
-    expect(projectBoard(of(view), q)?.writer).toBeUndefined();
+    expect(of(view).map((b) => [b.writer?.id, b.reviewEnabled, b.teamOnly])).toEqual([['alpha', true, undefined]]);
+    expect(projectBoard(of(view), q)?.writer?.id).toBe('alpha');
   });
 
   it('maps a person-finished machine-board row ("owner" role marker) to review.byPerson without exposing "owner" (t-6360)', () => {

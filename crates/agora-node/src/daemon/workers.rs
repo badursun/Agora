@@ -316,6 +316,8 @@ pub(super) fn mail_resume_round(
     mesh.sweep_dormants();
     // t-6452: senders on other machines left untold are told once the hub link carries notices again.
     mesh.retell_gone();
+    // ADR-0189 decision 2 (fork): board calls kept while the hub was away go out once it is back (on a thread of their own).
+    mesh.replay_board_outbox();
     for (agent, arrivals) in mesh.take_dormant_arrivals() {
         // t-6321's look never waits for the hub: asked now, its answer is kept by the time the grace is over.
         if notices.wake_resume() == WakeTerminal::Leader {
@@ -933,11 +935,8 @@ fn nudge_leaders(
                 team.idle += 1;
             }
         }
-        (team.open, team.claimed) = mesh
-            .mesh()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .board_counts(project);
+        // ADR-0189 decision 4 (fork): the board the project's agents use: the hub's for a shared project.
+        (team.open, team.claimed) = mesh.board_counts_for(&leader_id, project);
         if !mesh.notices().leader_nudge().due(&leader_id, team, now) {
             continue;
         }

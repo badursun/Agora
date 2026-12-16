@@ -3177,8 +3177,13 @@ mod server_tests {
         let (server, mut client) = open();
         server.commit_local_promotion(&accept, authority).unwrap();
         assert!(server.board_join("p").is_err());
+        // ADR-0189 decision 2 (fork): noting work while the hub is away is kept for it; a claim still fails closed.
         assert_eq!(
-            client.tool("task_create", json!({"title":"still shared"}))["error"]["code"],
+            client.tool("task_create", json!({"title":"still shared"}))["queued"],
+            true
+        );
+        assert_eq!(
+            client.tool("task_claim", json!({"task_id":"t-99"}))["error"]["code"],
             "board.unavailable"
         );
         let link = Arc::new(ReleaseLink::default());

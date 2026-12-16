@@ -59,6 +59,7 @@ impl MeshServer {
             untold_gone: Arc::default(),
             team_hub: Arc::new(std::sync::atomic::AtomicU8::new(HUB_TEAM_OFF)),
             hub_leaders: Arc::default(),
+            hub_counts: Arc::default(),
             first_seen: Mutex::default(),
             take_next: Arc::new(TakeNext::default()),
             fleet: Arc::new(Fleet {
@@ -1906,6 +1907,142 @@ impl MeshServer {
             );
         }
         kept
+    }
+
+    /// ADR-0189 decision 2 (fork): keeps the board calls made while the hub is away in `<data_dir>/sessions/board-outbox.json`, and
+    /// reads what the last run kept.
+    pub fn open_board_outbox(&self, data_dir: &Path) -> io::Result<()> {
+        let dir = data_dir.join(crate::ledger::LEDGER_DIR);
+        std::fs::create_dir_all(&dir)?;
+        agora_platform::restrict_to_owner(&dir)?;
+        self.shares
+            .outbox
+            .open(dir.join(super::outbox::OUTBOX_FILE))
+    }
+
+    /// ADR-0189 decision 2 (fork): sends the board calls kept while the hub was away, in order, on a thread of its own, once a link
+    /// is up; each agent is told by Agora what came of its call (the hub's id for a task it made). Returns at once.
+    pub fn replay_board_outbox(&self) {
+        use super::outbox::Replayed;
+        if self.shares.outbox.is_empty() {
+            return;
+        }
+        let Some(link) = self
+            .remote
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        else {
+            return;
+        };
+        let (shares, mesh) = (Arc::clone(&self.shares), Arc::clone(&self.mesh));
+        let _ = std::thread::Builder::new()
+            .name("agora-board-outbox".into())
+            .spawn(move || {
+                shares.outbox.replay(
+                    |q, args| {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        link.board(
+                            &q.agent,
+                            &q.project,
+                            &q.tool,
+                            &args.to_string(),
+                            Box::new(move |r| {
+                                let _ = tx.send(r);
+                            }),
+                        );
+                        match rx.recv_timeout(BOARD_WAIT) {
+                            Ok(Ok(r)) if r.shared => {
+                                let v: Value =
+                                    serde_json::from_str(&r.result_json).unwrap_or(Value::Null);
+                                if v.get("isError").and_then(Value::as_bool) == Some(false) {
+                                    Replayed::Done(super::outbox::created_id(&v))
+                                } else {
+                                    let code = agora_mesh::mcp::tool_result_value(&v)
+                                        .and_then(|e| {
+                                            e.pointer("/error/code")?.as_str().map(str::to_owned)
+                                        })
+                                        .unwrap_or_else(|| "board.refused".to_owned());
+                                    Replayed::Refused(code)
+                                }
+                            }
+                            // No longer shared: the hub's board does not take it.
+                            Ok(Ok(_)) => Replayed::Refused("board.not_shared".to_owned()),
+                            Ok(Err(BoardError::Hub(e))) => {
+                                Replayed::Refused(e.code.as_str().to_owned())
+                            }
+                            Ok(Err(BoardError::Link(_))) | Err(_) => Replayed::NotSent,
+                        }
+                    },
+                    |q, came| {
+                        crate::log_line!("board outbox: sent {} of {}", q.tool, q.agent);
+                        let text = super::outbox::notice_text(q, came);
+                        mesh.lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .deliver_notice(&AgentId::new(q.agent.as_str()), &text, now_ms());
+                    },
+                );
+            });
+    }
+
+    /// ADR-0189 decision 4 (fork): `project`'s board at a glance for its leader's check-in ([`Mesh::board_counts`]): for a project whose
+    /// board is the hub's, as the hub's board last answered `task_list` (asked as `asker`, one of its agents, never waited for, as
+    /// [`Self::hub_leader_of`]); the node's own broker otherwise, and while the hub has not answered.
+    pub fn board_counts_for(&self, asker: &AgentId, project: &str) -> (usize, usize) {
+        let local = || {
+            self.mesh
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .board_counts(project)
+        };
+        if self
+            .mesh
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .durable_board(project)
+        {
+            return local();
+        }
+        let kept = {
+            let mut counts = self.hub_counts.lock().unwrap_or_else(|e| e.into_inner());
+            match counts.get(project) {
+                Some((at, c)) if at.elapsed() < HUB_LEADER_FOR => return c.unwrap_or_else(local),
+                found => {
+                    let kept = found.and_then(|(_, c)| *c);
+                    counts.insert(project.to_string(), (Instant::now(), kept));
+                    kept
+                }
+            }
+        };
+        let link = self
+            .remote
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(link) = link {
+            let counts = Arc::clone(&self.hub_counts);
+            let key = project.to_string();
+            link.board(
+                asker.as_str(),
+                project,
+                "task_list",
+                "{}",
+                Box::new(move |answer| {
+                    let c = answer
+                        .ok()
+                        .filter(|r| r.shared)
+                        .and_then(|r| serde_json::from_str::<Value>(&r.result_json).ok())
+                        .filter(|v| v.get("isError").and_then(Value::as_bool) != Some(true))
+                        .and_then(|v| agora_mesh::mcp::tool_result_value(&v))
+                        .map(|rows| counts_of_rows(&rows));
+                    counts
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(key, (Instant::now(), c));
+                }),
+            );
+        }
+        kept.unwrap_or_else(local)
     }
 
     /// t-6321 (ADR-0175 decision 6): marks the running agents no mail can reach: a kind given no mesh tools (`[mcp]`) and nothing that
@@ -3913,4 +4050,65 @@ fn bound_leader(status: &Value) -> Option<(String, String)> {
     let node = l.get("node")?.as_str()?;
     let agent = l.get("agent")?.as_str()?;
     (!node.is_empty() && !agent.is_empty()).then(|| (node.to_string(), agent.to_string()))
+}
+
+/// ADR-0189 decision 4 (fork): a `task_list` answer's counts as [`Mesh::board_counts`] makes them: open tasks whose every dependency
+/// is done or not listed, and claimed ones. The rows are the list itself or its `tasks`.
+pub(crate) fn counts_of_rows(answer: &Value) -> (usize, usize) {
+    let rows = answer
+        .as_array()
+        .or_else(|| answer.get("tasks").and_then(Value::as_array))
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let status = |id: &str| {
+        rows.iter()
+            .find(|r| r.get("task_id").and_then(Value::as_str) == Some(id))
+            .and_then(|r| r.get("status").and_then(Value::as_str))
+    };
+    let mut open = 0;
+    let mut claimed = 0;
+    for r in rows {
+        match r.get("status").and_then(Value::as_str) {
+            Some("claimed") => claimed += 1,
+            Some("open") => {
+                let ready = r
+                    .get("depends_on")
+                    .and_then(Value::as_array)
+                    .is_none_or(|d| {
+                        d.iter()
+                            .filter_map(Value::as_str)
+                            .all(|id| status(id).is_none_or(|s| s == "done"))
+                    });
+                if ready {
+                    open += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    (open, claimed)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod board_counts_tests {
+    use super::counts_of_rows;
+    use serde_json::json;
+
+    /// ADR-0189 decision 4: the hub's answer is counted as the broker counts its own board.
+    #[test]
+    fn a_shared_boards_answer_is_counted_as_the_nodes_own() {
+        let rows = json!([
+            {"task_id": "a", "status": "open", "depends_on": []},
+            {"task_id": "b", "status": "open", "depends_on": ["a"]},
+            {"task_id": "c", "status": "open", "depends_on": ["gone"]},
+            {"task_id": "d", "status": "claimed", "depends_on": []},
+            {"task_id": "e", "status": "done"},
+            {"task_id": "f", "status": "open", "depends_on": ["e"]},
+            {"task_id": "g", "status": "review"}
+        ]);
+        assert_eq!(counts_of_rows(&rows), (3, 1));
+        assert_eq!(counts_of_rows(&json!({"tasks": rows})), (3, 1));
+        assert_eq!(counts_of_rows(&json!("nonsense")), (0, 0));
+    }
 }

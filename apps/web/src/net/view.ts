@@ -2253,12 +2253,13 @@ export function boards(v: View, workspaceIds: ReadonlyMap<string, string> = new 
   }
   // t-6238 (t-2981's leftover): a machine's board that holds the project's team alone (Review off) is the project's one board. The
   // hub's copy beside it is left out when it holds nothing of its own (no card, not shared), and its held files go with the board. Two
-  // machines' boards of one project, or a copy with cards, are both shown: the window does not guess.
+  // machines' boards of one project, or a copy with cards, are both shown: the window does not guess. ADR-0189 decision 3 (fork): a
+  // machine's Review board is the project's one board the same way, so a project shows one board wherever it is kept.
   const locals = new Map<string, number>();
   for (const m of localModels) locals.set(m.projectId, (locals.get(m.projectId) ?? 0) + 1);
   for (const m of localModels) {
     const copy = by.get(m.projectId);
-    if (!m.teamOnly || locals.get(m.projectId) !== 1 || !copy || copy.tasks.length > 0 || copy.shared) continue;
+    if (locals.get(m.projectId) !== 1 || !copy || copy.tasks.length > 0 || copy.shared) continue;
     m.leases = copy.leases;
     by.delete(m.projectId);
   }
@@ -2278,7 +2279,8 @@ export function boards(v: View, workspaceIds: ReadonlyMap<string, string> = new 
 export function projectBoard<B extends Pick<BoardModel, 'projectId' | 'writer' | 'teamOnly'>>(list: readonly B[], projectId: string): B | undefined {
   const copy = list.find((b) => b.projectId === projectId && !b.writer);
   if (copy) return copy;
-  const alone = list.filter((b) => b.projectId === projectId && b.teamOnly);
+  // ADR-0189 decision 3 (fork): or the one machine board of the project, Review on or off, which `boards` lets stand in the same way.
+  const alone = list.filter((b) => b.projectId === projectId && !!b.writer);
   return alone.length === 1 ? alone[0] : undefined;
 }
 

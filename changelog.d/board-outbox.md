@@ -1,0 +1,1 @@
+- Agents on a shared project can still add, update and finish tasks while the hub is out of reach; the calls are kept in order and sent when it is back. The leader's check-in now counts the shared board, and a project shows one board in the window.
