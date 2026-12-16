@@ -2,8 +2,8 @@ kind = "claude-code"
 display_name = "Claude Code"
 # ADR-0123: who serves its models.
 provider = "anthropic"
-version = "2026.12.14.2"
-min_engine = 38
+version = "2026.12.16.1"
+min_engine = 40
 # ADR-0057: before Enter, the box between its two rules must hold the typed prompt (and only it), with the mode footer and no dialog.
 input_box = '^─{6,}(?:[^\n]*─)?\n❯[^\S\n]?((?s:.*?))\n─{20,}$'
 # t-3219: a text of more than 800 UTF-16 code units typed at once shows in the box as one `[Pasted text #N]` (no `+K lines` for a
@@ -99,6 +99,9 @@ time = "timestamp"
 title = true
 title_skip = ["<"]
 launch_args = true
+# Fork (t-1797364488373029): `/rename` appends `{"type":"custom-title","customTitle":...}` to the session file, again and again
+# (checked on Claude Code 2.1.3xx); the last one is the session's name in Earlier conversations.
+names = [{ select = { path = "type", equals = "custom-title" }, path = "customTitle" }]
 
 [session]
 # ADR-0060: the node chooses the session id at the first launch (`--session-id <uuid>`, checked on Claude Code 2.1.319), so `--resume`

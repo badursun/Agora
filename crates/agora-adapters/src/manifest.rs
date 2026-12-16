@@ -37,7 +37,8 @@ use serde::Deserialize;
 /// 37: `[sessions] id_filename`, check a ledger id without scanning session contents (ADR-0179).
 /// 38: [sessions] append_system_prompt, a terminal tool supporting --append-system-prompt.
 /// 39: [update] explicit check result templates (ADR-0181).
-pub const ENGINE_VERSION: u32 = 39;
+/// 40: `[sessions] names` and `name_index`, the name a person gave a session in the tool (fork, t-1797364488373029).
+pub const ENGINE_VERSION: u32 = 40;
 
 /// Longest stable agent-kind id. Kinds are ASCII, so this is both bytes and characters.
 pub const MAX_KIND_BYTES: usize = 64;
@@ -1010,6 +1011,38 @@ pub struct SessionsSpec {
     /// Appends instructions to a new conversation. A resumed conversation may keep its original snapshot.
     #[serde(default)]
     pub append_system_prompt: bool,
+    /// Engine 40 (fork, t-1797364488373029): lines of the session's own file that name it (Claude Code's `/rename` writes
+    /// `{"type":"custom-title","customTitle":...}`); the node reads them from the file's last [`SESSIONS_NAME_TAIL_BYTES`], the last
+    /// one wins, and the name replaces the first message as the session's title.
+    #[serde(default)]
+    pub names: Vec<SessionNameRecord>,
+    /// Engine 40 (fork): a file of the tool's beside its sessions that names them, one JSON object per line (Codex's
+    /// `session_index.jsonl`: `id`, `thread_name`); the last line for a session wins, read from its last [`SESSIONS_NAME_TAIL_BYTES`].
+    #[serde(default)]
+    pub name_index: Option<SessionNameIndex>,
+}
+
+/// How much of a session file's end, or of a `name_index` file's, is read for a name.
+pub const SESSIONS_NAME_TAIL_BYTES: u64 = 256 * 1024;
+/// The most `[sessions] names` records.
+pub const MAX_SESSIONS_NAMES: usize = 4;
+
+/// `[[sessions.names]]`: a line whose `select` matches holds the session's name as a string at `path`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionNameRecord {
+    pub select: UsageSelect,
+    pub path: String,
+}
+
+/// `[sessions.name_index]`: `file` starts with `{config_dir}/` as the glob does; each line has the session's id at `id` and its name at
+/// `name`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionNameIndex {
+    pub file: String,
+    pub id: String,
+    pub name: String,
 }
 
 /// The longest `[sessions] id_after`.
@@ -2110,6 +2143,22 @@ impl Manifest {
                     .as_ref()
                     .is_none_or(|s| path_ok(&s.path) && !s.equals.is_empty())
                 && (!sp.title || self.reply.is_some())
+                && ((sp.names.is_empty() && sp.name_index.is_none()) || self.min_engine >= 40)
+                && sp.names.len() <= MAX_SESSIONS_NAMES
+                && sp.names.iter().all(|n| {
+                    path_ok(&n.path) && path_ok(&n.select.path) && !n.select.equals.is_empty()
+                })
+                && sp.name_index.as_ref().is_none_or(|i| {
+                    sp.glob.starts_with("{config_dir}/")
+                        && i.file.strip_prefix("{config_dir}/").is_some_and(|rest| {
+                            !rest.is_empty()
+                                && plain(&i.file)
+                                && !rest.contains('*')
+                                && !rest.split(['/', '\\']).any(|c| c == "..")
+                        })
+                        && path_ok(&i.id)
+                        && path_ok(&i.name)
+                })
                 && sp.title_skip.len() <= MAX_SESSIONS_TITLE_SKIP
                 && sp.title_skip.iter().all(|t| {
                     !t.is_empty() && t.len() <= MAX_SESSIONS_TITLE_SKIP_BYTES && !t.contains('\0')
