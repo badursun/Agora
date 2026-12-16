@@ -1,6 +1,7 @@
 import { StartApproval } from './components/StartApproval';
 import type { AgentUpdates, MachineKind } from './components/MachineAgentUpdates';
 import type { TelegramActions } from './components/MachineTelegram';
+import type { ReminderActions } from './components/MachineReminders';
 import type { WorkspaceActions } from './components/WorkspaceCleanup';
 import type { UpdateActions } from './net/nodeUpdate';
 import type { InstallActions } from './components/AgentInstall';
@@ -684,7 +685,7 @@ function GalleryStartGrants() {
 }
 
 // `pairing`: an owner's session (requests to join are shown here in full, not floating); `onStart` / `onNewTerminal`: a live link.
-export function MachinesPage({ machines, agents = [], onBack, backLabel, onForget, focus, pairing, onStart, onNewTerminal, heldGrants, revokeHeld, live, workspaces, updates, rename, restart, hubCanPlainRestart, owner, agentUpdates, telegram }: { agentUpdates?: AgentUpdates; telegram?: TelegramActions; rename?: (id: string, name: string) => Promise<string | undefined>;
+export function MachinesPage({ machines, agents = [], onBack, backLabel, onForget, focus, pairing, onStart, onNewTerminal, heldGrants, revokeHeld, live, workspaces, updates, rename, restart, hubCanPlainRestart, owner, agentUpdates, telegram, reminders }: { agentUpdates?: AgentUpdates; telegram?: TelegramActions; reminders?: ReminderActions; rename?: (id: string, name: string) => Promise<string | undefined>;
   /** t-6183: the owner's window (the demo's too), shown how to join a machine again. */
   owner?: boolean; restart?: (node: string) => Promise<void>; hubCanPlainRestart?: boolean; focus?: string; machines: readonly MachineModel[]; agents?: readonly AgentTileModel[]; onBack: () => void; backLabel?: string; onForget?: (ids: string[], refuseReturn: boolean) => Promise<Map<string, string | undefined>>; pairing?: PairingUi; onStart?: (node: string) => void; onNewTerminal?: (node: string) => void; heldGrants?: (machine: string) => Promise<HelperGrant[]>; revokeHeld?: (machine: string, grant: HelperGrant) => Promise<void>; live?: boolean; workspaces?: WorkspaceActions; updates?: UpdateActions }) {
   const selected = machines.find((machine) => machine.id === focus);
@@ -692,7 +693,7 @@ export function MachinesPage({ machines, agents = [], onBack, backLabel, onForge
     <PageFrame wide title={selected ? visible(selected.name) : t('machines-title')}
       onBack={selected ? () => { window.location.hash = machinesHash(); } : onBack}
       backLabel={selected ? t('shell-all-machines') : backLabel}>
-      <NetworkView machines={machines} agents={agents} hubName={window.location.host} onForget={onForget} focus={focus} pairing={pairing} owner={owner} onStart={onStart} onNewTerminal={onNewTerminal} heldGrants={heldGrants} revokeHeld={revokeHeld} live={live} workspaces={workspaces} updates={updates} rename={rename} restart={restart} hubCanPlainRestart={hubCanPlainRestart} agentUpdates={agentUpdates} telegram={telegram} />
+      <NetworkView machines={machines} agents={agents} hubName={window.location.host} onForget={onForget} focus={focus} pairing={pairing} owner={owner} onStart={onStart} onNewTerminal={onNewTerminal} heldGrants={heldGrants} revokeHeld={revokeHeld} live={live} workspaces={workspaces} updates={updates} rename={rename} restart={restart} hubCanPlainRestart={hubCanPlainRestart} agentUpdates={agentUpdates} telegram={telegram} reminders={reminders} />
     </PageFrame>
   );
 }

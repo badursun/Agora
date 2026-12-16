@@ -70,6 +70,10 @@ pub struct Policy {
     /// Fork (2026-12-16): how often a project's leader on this node gets Agora's check-in (`mesh.leader_nudge = off | <minutes>`,
     /// 1 to 240, default 10; `crate::mesh_notice::LeaderNudge`). Any other value is a problem and leaves it off.
     pub leader_nudge: Option<std::time::Duration>,
+    /// Fork (t-1797420158970111): how long an agent holding a claimed task may sit idle before Agora types its reminder
+    /// (`mesh.idle_reminder = off | <minutes>`, 1 to 240, default 5). Any other value is a problem and leaves it off. The window's
+    /// setting on the machine's page (`<data>/mesh-reminders.json`) is taken over this.
+    pub idle_reminder: Option<std::time::Duration>,
     /// Fork (2026-12-16): whether a message waits for a terminal agent's first turn before it wakes it (`mesh.wait_first_turn =
     /// on | off`, default `off` on this fork: a just started or restarted agent is woken like any other). Any other value is a
     /// problem and leaves the default.
@@ -266,6 +270,7 @@ impl Default for Policy {
             leader_nudge: Some(std::time::Duration::from_secs(
                 crate::mesh_notice::NUDGE_DEFAULT_MINUTES * 60,
             )),
+            idle_reminder: Some(crate::mesh_notice::HELD_IDLE),
             wait_first_turn: false,
             signed_commands: crate::grants::SignedCommands::default(),
             share: crate::shared_items::SharePolicy::default(),
@@ -432,6 +437,7 @@ pub fn read_policy(path: &std::path::Path) -> Policy {
             p.mesh_standby = false;
             p.wake_terminal = crate::mesh_notice::WakeTerminal::Off;
             p.leader_nudge = None;
+            p.idle_reminder = None;
             p.wake_resume = crate::mesh_notice::WakeTerminal::Off;
             // ...and may refuse a leader's gives (ADR-0155 slice 2).
             p.leader_give = LeaderGive::Off;
@@ -613,6 +619,18 @@ pub fn policy_of(text: &str) -> Policy {
                         }
                         _ => {
                             p.leader_nudge = None;
+                            p.problems.push(line.chars().take(80).collect());
+                        }
+                    },
+                },
+                "mesh.idle_reminder" => match unquote(v) {
+                    "off" | "false" => p.idle_reminder = None,
+                    m => match m.parse::<u64>() {
+                        Ok(n) if (1..=240).contains(&n) => {
+                            p.idle_reminder = Some(std::time::Duration::from_secs(n * 60));
+                        }
+                        _ => {
+                            p.idle_reminder = None;
                             p.problems.push(line.chars().take(80).collect());
                         }
                     },

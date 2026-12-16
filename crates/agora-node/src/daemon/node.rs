@@ -121,6 +121,9 @@ impl Node {
         mesh.notices().set_policy(policy.tell_idle.clone());
         mesh.notices().set_wake_terminal(policy.wake_terminal);
         mesh.notices().set_leader_nudge(policy.leader_nudge);
+        mesh.notices().set_held_reminder(policy.idle_reminder);
+        // Fork (t-1797420158970111): the intervals the owner set from the window, over the policy's.
+        crate::reminders::apply_saved(&cfg.data_dir, mesh.notices());
         mesh.notices().set_wait_first_turn(policy.wait_first_turn);
         mesh.dispatches().progress.configure(&policy.stop_progress);
         mesh.notices().set_wake_resume(policy.wake_resume);
@@ -1102,6 +1105,7 @@ impl Node {
         .with_agent_versions(agent_versions)
         // ADR-0067 Amendment A3: answers only while the program installed a runner (`remote_access::install`) and the policy allows it.
         .with_telegram(telegram)
+        .with_reminders_dir(cfg.data_dir.clone())
         .with_remote_access(Arc::new(crate::remote_access::Service::new(
             Arc::clone(&grants),
             cfg.data_dir.clone(),

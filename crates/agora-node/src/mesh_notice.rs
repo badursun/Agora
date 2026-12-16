@@ -484,6 +484,9 @@ pub struct LeaderNudge {
     last: std::collections::BTreeMap<AgentId, Instant>,
     /// The last look, so the leaders are looked for at most every [`NUDGE_LOOK`].
     looked: Option<Instant>,
+    /// Fork (t-1797420158970111): how long an agent holding a task may sit idle before it is reminded (`None`: never); the reminders
+    /// to one agent are at least this far apart, and never closer than [`HELD_REPEAT`].
+    pub held_after: Option<Duration>,
     /// Fork (2026-12-16, t-1797364488373062): since when each agent holding a task sits idle, and when it was last told so.
     idle_since: std::collections::BTreeMap<AgentId, Instant>,
     held_told: std::collections::BTreeMap<AgentId, Instant>,
@@ -514,7 +517,7 @@ pub struct TeamNow {
 impl LeaderNudge {
     /// Whether the look is due at `now` (and, if so, marks it looked).
     pub fn look_due(&mut self, now: Instant) -> bool {
-        if self.every.is_none()
+        if (self.every.is_none() && self.held_after.is_none())
             || self
                 .looked
                 .is_some_and(|t| now.duration_since(t) < NUDGE_LOOK)
@@ -553,22 +556,22 @@ impl LeaderNudge {
         self.last.retain(|a, _| leaders.contains(a));
     }
 
-    /// Whether `agent`, which holds a claimed task, is due a reminder at `now`: `idle` now and since [`HELD_IDLE`], and not told within
-    /// [`HELD_REPEAT`]. An agent that works again starts over. Marks it told when due.
+    /// Whether `agent`, which holds a claimed task, is due a reminder at `now`: `idle` now and since [`LeaderNudge::held_after`]
+    /// ([`HELD_IDLE`] by default), and not told within that or [`HELD_REPEAT`], whichever is longer. An agent that works again starts over. Marks it told when due.
     pub fn held_due(&mut self, agent: &AgentId, idle: bool, now: Instant) -> bool {
-        if self.every.is_none() {
+        let Some(after) = self.held_after else {
             return false;
-        }
+        };
         if !idle {
             self.idle_since.remove(agent);
             return false;
         }
         let since = *self.idle_since.entry(agent.clone()).or_insert(now);
-        if now.duration_since(since) < HELD_IDLE
+        if now.duration_since(since) < after
             || self
                 .held_told
                 .get(agent)
-                .is_some_and(|t| now.duration_since(*t) < HELD_REPEAT)
+                .is_some_and(|t| now.duration_since(*t) < after.max(HELD_REPEAT))
         {
             return false;
         }
@@ -673,6 +676,14 @@ impl Notices {
     /// Fork (2026-12-16): node policy `mesh.leader_nudge` (`None`: off).
     pub fn set_leader_nudge(&self, every: Option<Duration>) {
         self.nudge.lock().unwrap_or_else(|e| e.into_inner()).every = every;
+    }
+
+    /// Fork (t-1797420158970111): node policy `mesh.idle_reminder` (`None`: off).
+    pub fn set_held_reminder(&self, after: Option<Duration>) {
+        self.nudge
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .held_after = after;
     }
 
     /// Fork (2026-12-16): the leader's check-in state, under its lock.
@@ -2345,6 +2356,22 @@ mod tests {
         assert!(nudge_text(stalled).contains("3 open tasks waiting for an agent, 1 claimed"));
     }
 
+    /// Fork (t-1797420158970111): the owner's interval moves both the first reminder and the gap between two; the leader's check-in
+    /// being off does not stop it.
+    #[test]
+    fn the_idle_reminder_follows_the_owners_interval() {
+        let mut n = LeaderNudge::default();
+        let t0 = Instant::now();
+        let a = AgentId::new("agent-2");
+        n.held_after = Some(Duration::from_secs(30 * 60));
+        assert!(n.look_due(t0), "looked for although the check-in is off");
+        assert!(!n.held_due(&a, true, t0));
+        assert!(!n.held_due(&a, true, t0 + Duration::from_secs(29 * 60)));
+        assert!(n.held_due(&a, true, t0 + Duration::from_secs(30 * 60)));
+        assert!(!n.held_due(&a, true, t0 + Duration::from_secs(59 * 60)));
+        assert!(n.held_due(&a, true, t0 + Duration::from_secs(60 * 60)));
+    }
+
     /// Fork (2026-12-16, t-1797364488373062): an agent that holds a task is reminded once idle for HELD_IDLE, then not again within
     /// HELD_REPEAT; working again starts over; nothing while the check-ins are off.
     #[test]
@@ -2353,7 +2380,7 @@ mod tests {
         let t0 = Instant::now();
         let a = AgentId::new("agent-2");
         assert!(!n.held_due(&a, true, t0), "off");
-        n.every = Some(Duration::from_secs(600));
+        n.held_after = Some(HELD_IDLE);
         assert!(!n.held_due(&a, true, t0));
         assert!(!n.held_due(&a, true, t0 + HELD_IDLE - SEC));
         assert!(n.held_due(&a, true, t0 + HELD_IDLE));

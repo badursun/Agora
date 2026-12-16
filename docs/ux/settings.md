@@ -67,6 +67,9 @@ the same entries when you search from elsewhere in the window.
   of its own and keeps its token. A switch, the bot token (write only: once saved, only "Saved token ending in …" shows), the owner's
   Telegram user id, **Save**, **Send a test**, and the bridge's state in words (`screens/telegram-{dark,light}.png`, the demo machines
   page with `?demo-telegram`). The machine then sends its project leaders' questions to that chat; replying to one answers it.
+- **Reminders** (fork, t-1797420158970111; owner only): also on a machine's page. How long an agent holding a task may sit idle before
+  Agora reminds it, and how often each leader gets its check-in: Off or 5 to 240 minutes, saved on the machine and in force at once
+  (`screens/reminders-{dark,light}.png`, same demo).
 - **Shared with agents** (ADR-0122, owner only): MCP servers and skills every agent gets at its start, on every machine that trusts
   the device that published them. In the web window today: Settings → Shared with agents (`#/device/shared`) lists each item (a
   server's program or address, or a skill; every project or one) with what each machine refused, in words; **Add** and **Change** open

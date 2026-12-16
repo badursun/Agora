@@ -1538,6 +1538,19 @@ mod announce_tests {
         );
         let resume_typo = reg("mesh.wake_resume = yes\n");
         assert!(resume_typo.wake_resume == WakeTerminal::Off && !resume_typo.problems.is_empty());
+        // Fork (t-1797420158970111): `mesh.idle_reminder`, 5 minutes unless set; off or minutes; a typo is a problem and keeps it off.
+        assert_eq!(
+            read_policy(&dir.join("absent")).idle_reminder,
+            Some(std::time::Duration::from_secs(300))
+        );
+        assert_eq!(
+            reg("mesh.idle_reminder = 30\n").idle_reminder,
+            Some(std::time::Duration::from_secs(1800))
+        );
+        assert_eq!(reg("mesh.idle_reminder = off\n").idle_reminder, None);
+        let idle_typo = reg("mesh.idle_reminder = 999\n");
+        assert_eq!(idle_typo.idle_reminder, None);
+        assert!(!idle_typo.problems.is_empty());
         // Fork (2026-12-16): `mesh.wait_first_turn`, off unless turned on; a typo is a problem and keeps it off.
         assert!(!read_policy(&dir.join("absent")).wait_first_turn);
         assert!(reg("mesh.wait_first_turn = on\n").wait_first_turn);
