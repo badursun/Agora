@@ -40,7 +40,8 @@ const FIXED = 'fleet.fixedOrder';
 let fixed: boolean | undefined;
 function loadFixedOrder(): boolean {
   if (fixed !== undefined) return fixed;
-  try { return storage()?.getItem(FIXED) === 'true'; } catch { return false; }
+  // Fork (#1283, t-1797364488373031): rows keep their place unless the person chose to sort them by what needs them.
+  try { return storage()?.getItem(FIXED) !== 'false'; } catch { return true; }
 }
 
 export function saveFixedOrder(value: boolean) {
@@ -49,4 +50,6 @@ export function saveFixedOrder(value: boolean) {
   for (const notify of listeners) notify();
 }
 
+/** The order setting now, outside React. */
+export const fixedOrderNow = () => loadFixedOrder();
 export const useFixedOrder = () => useSyncExternalStore(subscribe, loadFixedOrder, loadFixedOrder);

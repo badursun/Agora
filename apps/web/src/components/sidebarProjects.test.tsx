@@ -6,6 +6,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
+import { saveFixedOrder } from '../net/fleetPrefs';
 import type { AgentTileModel } from '../model';
 import type { MachineModel } from '../net/view';
 import { STORAGE_KEY, addProject, projectListSnapshot, resetProjectList } from '../net/projectList';
@@ -18,6 +19,7 @@ import { ProjectAddContext, type ProjectAdding } from './SidebarProjects';
 
 let host: HTMLElement;
 let root: Root;
+beforeEach(() => { saveFixedOrder(false); });
 beforeEach(() => { setLanguage('en'); localStorage.clear(); resetProjectList(); unfoldAll(); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); document.body.replaceChildren(); localStorage.clear(); resetProjectList(); unfoldAll(); });
 
