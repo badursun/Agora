@@ -55,25 +55,27 @@ describe('an Agents-list row', () => {
   it('leads with the avatar and trails the bare red bolt and the state; the changed files are words in its tooltip (t-4238)', () => {
     render();
     const row = host.querySelector<HTMLElement>('[data-agent-row="laptop/a1"]') as HTMLElement;
-    const avatar = row.firstElementChild as HTMLElement;
-    expect(avatar.classList.contains('kit-avatar')).toBe(true);
+    // t-1797364488373059 (fork): the card leads with the agent's one mark (avatar in its state's ring) and ends with its lines; the state
+    // is the ring, never a mark of its own at the end.
+    const glyph = row.firstElementChild as HTMLElement;
+    expect(glyph.classList.contains('agent-glyph')).toBe(true);
+    const avatar = glyph.querySelector('.kit-avatar') as HTMLElement;
     expect(avatar.querySelector('.kit-avatar__icon')).not.toBeNull(); // claude's mark
     expect(avatar.style.getPropertyValue('--avatar')).toBe('var(--agent-amber)');
-    expect(avatar.querySelector('.kit-avatar__dot')).not.toBeNull(); // needs you
+    expect(glyph.querySelector('.state-ring')?.getAttribute('data-ring')).toBe('needs-you');
     // t-4238: the cryptic ±6 left line two; the card's tooltip says it in words.
     expect(row.querySelector('[data-files-changed]')).toBeNull();
     expect(row.title).toContain('6 files changed');
     expect(row.innerHTML).not.toContain('text-needs-you'); // nothing on the card is amber text
-    expect(row.lastElementChild?.classList.contains('kit-mark')).toBe(true); // the state's shape is last
+    expect(row.lastElementChild?.hasAttribute('data-agent-lines')).toBe(true);
+    expect(row.querySelector('.kit-mark')).toBeNull();
     expect(row.getAttribute('aria-current')).toBe('true');
     expect(row.getAttribute('aria-pressed')).toBe('true');
-    // A kind the node did not report comes from the name; the bolt is a bare icon (no chip), still one sign with its meaning as its name.
+    // A kind the node did not report comes from the name; acting without asking is the bolt on the mark's corner, in its words too.
     const other = host.querySelector<HTMLElement>('[data-agent-row="laptop/a2"]') as HTMLElement;
     expect(other.querySelector('.kit-avatar__icon')).not.toBeNull();
-    const bolt = other.querySelector('[data-no-ask]') as HTMLElement;
-    expect(bolt.className).toContain('text-risk');
-    expect(bolt.className).not.toContain('ide-chip');
-    expect(bolt.getAttribute('aria-label')).toMatch(/^Runs without asking: /);
+    expect(other.querySelector('.agent-glyph [data-no-ask]')).not.toBeNull();
+    expect(other.querySelector('.agent-glyph .sr-only')?.textContent).toContain('Runs without asking');
   });
 
   it('says on line two what the agent is doing, after its state, with hidden characters shown', () => {
