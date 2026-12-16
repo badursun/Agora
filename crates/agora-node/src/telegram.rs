@@ -718,7 +718,6 @@ impl Telegram {
 /// at once, and the bridge's threads end with it.
 pub struct NodeView {
     pub mesh: std::sync::Weak<crate::mesh_server::MeshServer>,
-    pub node_id: String,
 }
 
 impl Node for NodeView {
@@ -731,11 +730,22 @@ impl Node for NodeView {
             return false;
         };
         let id = agora_core::AgentId::new(agent);
-        mesh.leaders_of(std::slice::from_ref(&id))
+        let Some((node, leader)) = mesh
+            .leaders_of(std::slice::from_ref(&id))
             .into_iter()
             .next()
             .flatten()
-            .is_some_and(|(node, a)| a == agent && (node.is_empty() || node == self.node_id))
+        else {
+            return false;
+        };
+        // As the leader's check-in decides it: the bound leader is this agent, registered here under that node.
+        leader == agent
+            && mesh
+                .mesh()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .agent_info(&id)
+                .is_some_and(|i| i.node == node)
     }
 
     fn label(&self, agent: &str) -> String {

@@ -1062,7 +1062,6 @@ impl Node {
             Arc::new(crate::telegram::Https::default()),
             Arc::new(crate::telegram::NodeView {
                 mesh: Arc::downgrade(&mesh),
-                node_id: cfg.node_id.clone(),
             }),
             Arc::clone(&stop),
         ));
