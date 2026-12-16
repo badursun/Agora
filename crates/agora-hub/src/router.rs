@@ -1065,6 +1065,12 @@ impl Router {
             Some(command_request::Command::RemoteAccess(_)) => {
                 Some(agora_protocol::handshake::REMOTE_ACCESS_V1)
             }
+            // ADR-0193 (fork): only a node that runs the Telegram bridge gets its settings.
+            Some(
+                command_request::Command::TelegramSettingsSet(_)
+                | command_request::Command::TelegramSettingsGet(_)
+                | command_request::Command::TelegramTest(_),
+            ) => Some(agora_protocol::handshake::TELEGRAM_V1),
             // ADR-0170: a start grant goes only to a node that keeps and checks one.
             Some(
                 command_request::Command::StartGrantSet(_)

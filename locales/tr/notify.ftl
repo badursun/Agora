@@ -24,3 +24,15 @@ notify-desktop-approvals =
         [one] Bir istek onayınızı bekliyor.
        *[other] { $count } istek onayınızı bekliyor.
     }
+
+# ADR-0193 (fork): makinenin Telegram botu, sahibine yazar. Düz metin.
+telegram-question-head = { $machine } · { $project } · { $agent } soruyor:
+telegram-question-task = Kart: { $task }
+telegram-question-reason = Neden: { $reason }
+telegram-question-foot = Cevaplamak için bu mesajı yanıtlayın.
+telegram-answered = { $agent } ajanına iletildi.
+telegram-answered-elsewhere = Agora'da cevaplandı.
+telegram-withdrawn = Geri çekildi: ajanın artık cevaba ihtiyacı yok.
+telegram-not-a-reply = Cevaplamak için bir sorunun mesajını yanıtlayın. Bu, açık bir soru değil.
+telegram-not-delivered = Cevabınız iletilemedi. Agora'dan cevaplayın.
+telegram-test = Bu bot { $machine } makinesine bağlı. Liderlerin soruları buraya gelecek.

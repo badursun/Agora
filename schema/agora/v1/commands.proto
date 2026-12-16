@@ -225,6 +225,11 @@ message CommandRequest {
     StandbyFlush standby_flush = 184;
     // ADR-0190 (fork): rename a running agent's conversation in its own tool.
     AgentSessionRename agent_session_rename = 232;
+    // ADR-0193 (fork), node.telegram.v1, unscoped owner only: a machine's Telegram bridge for its leaders' questions. Each answered by
+    // CommandOk.telegram_settings.
+    TelegramSettingsSet telegram_settings_set = 233;
+    TelegramSettingsGet telegram_settings_get = 234;
+    TelegramTest telegram_test = 235;
     // ADR-0039 Amendment E, the owner of the whole hub only: the saved copy of one project's board that the hub refuses to restore,
     // read in chunks, set aside so the board starts afresh, or asked about. Answered by the hub itself, never sent to a node.
     BoardRecover board_recover = 185;
@@ -456,6 +461,7 @@ message CommandOk {
     SpecialistCatalogue specialist_catalogue = 108;
     AgentVersionsResult agent_versions = 109; // ADR-0181.
     RemoteAccessResult remote_access = 110; // ADR-0067 Amendment A3.
+    TelegramSettings telegram_settings = 111; // ADR-0193 (fork).
     ProjectGitHubConnected project_github_connected = 105; // ADR-0172: the read-only binding the connect wrote.
   }
 }
@@ -1767,6 +1773,52 @@ message NativeSession {
 message AgentSessionRename {
   string agent_id = 1;
   string name = 2;
+}
+
+// ADR-0193 (fork): the machine's Telegram bridge. Signed by the owner's device under `directory-action-v1` with the operation `telegram`,
+// an empty path, and as kind the lowercase hex SHA-256 of the v3 signed list of the enabled bit (`1`/`0`), the owner's user id in
+// decimal, `language`, and the lowercase hex SHA-256 of `bot_token` (empty when `bot_token` is empty). An empty `bot_token` keeps the
+// saved one.
+message TelegramSettingsSet {
+  bool enabled = 1;
+  string bot_token = 2;
+  // The owner's own Telegram user id: the only sender whose replies answer, and the chat questions go to.
+  int64 owner_user_id = 3;
+  // The language of the bot's messages (`en`, `tr`); empty: the machine's own.
+  string language = 4;
+  DirectoryAuthorization authorization = 5;
+}
+
+// ADR-0193 (fork): signed as `TelegramSettingsSet` with the kind `read`.
+message TelegramSettingsGet {
+  DirectoryAuthorization authorization = 1;
+}
+
+// ADR-0193 (fork): sends one test message to the owner; signed as `TelegramSettingsSet` with the kind `test`.
+message TelegramTest {
+  DirectoryAuthorization authorization = 1;
+}
+
+enum TelegramState {
+  TELEGRAM_STATE_UNSPECIFIED = 0;
+  TELEGRAM_STATE_OFF = 1;
+  // On, but without a token or a user id.
+  TELEGRAM_STATE_NOT_SET = 2;
+  TELEGRAM_STATE_WORKING = 3;
+  // Telegram refused the token (401): the bridge waits for new settings.
+  TELEGRAM_STATE_TOKEN_REFUSED = 4;
+  // Telegram did not answer; the bridge retries.
+  TELEGRAM_STATE_UNREACHABLE = 5;
+}
+
+// ADR-0193 (fork): the bridge's settings as the node keeps them. Never the token: only whether one is set and its last four characters.
+message TelegramSettings {
+  bool enabled = 1;
+  bool token_set = 2;
+  string token_hint = 3;
+  int64 owner_user_id = 4;
+  TelegramState state = 5;
+  string language = 6;
 }
 
 message AgentSessionsResult {

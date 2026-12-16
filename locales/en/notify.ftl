@@ -23,3 +23,15 @@ notify-desktop-approvals =
         [one] A request needs your OK.
        *[other] { $count } requests need your OK.
     }
+
+# ADR-0193 (fork): the machine's Telegram bot, writing to the owner. Plain text, no formatting.
+telegram-question-head = { $machine } · { $project } · { $agent } asks:
+telegram-question-task = Card: { $task }
+telegram-question-reason = Why: { $reason }
+telegram-question-foot = Reply to this message to answer.
+telegram-answered = Sent to { $agent }.
+telegram-answered-elsewhere = Answered in Agora.
+telegram-withdrawn = Withdrawn: the agent no longer needs an answer.
+telegram-not-a-reply = Reply to a question's message to answer it. This one is not an open question.
+telegram-not-delivered = Your answer could not be delivered. Answer it in Agora.
+telegram-test = This bot is connected to { $machine }. Leaders' questions will arrive here.

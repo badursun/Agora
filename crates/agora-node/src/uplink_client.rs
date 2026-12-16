@@ -113,6 +113,7 @@ pub const CAPABILITIES: &[&str] = &[
     agora_protocol::handshake::SESSION_NAME_V1,
     // ADR-0192 (fork): takes a restart plan with new launch choices.
     agora_protocol::handshake::RESTART_CHOOSE_V1,
+    agora_protocol::handshake::TELEGRAM_V1,
     // ADR-0168: `chat.subscribe` shows a terminal agent's conversation, read from its own session file.
     agora_protocol::handshake::CHAT_TRANSCRIPT_V1,
     // ADR-0061: verifies the endorsements and revocations the hub carries, and reports `NodeTrustedDevices`.
@@ -3982,7 +3983,11 @@ fn run_local_on(
                 command_request::Command::AgentSessions(_)
                 | command_request::Command::AgentRestart(_)
                 | command_request::Command::AgentPromptLaunch(_)
-                | command_request::Command::AgentPromptReview(_),
+                | command_request::Command::AgentPromptReview(_)
+                // ADR-0193 (fork): the machine's Telegram bridge, at the owner's signature only.
+                | command_request::Command::TelegramSettingsSet(_)
+                | command_request::Command::TelegramSettingsGet(_)
+                | command_request::Command::TelegramTest(_),
             ) => {}
             // ADR-0142 item 4: an install only at a person's signature over the node's own plan, never a grant.
             Some(command_request::Command::AgentInstall(i)) => {

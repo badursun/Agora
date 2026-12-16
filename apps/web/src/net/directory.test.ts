@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { directoryMessage, directoryReasonKey, resumeReasonKey, signDirectory } from './directory';
+import { directoryMessage, directoryReasonKey, resumeReasonKey, signDirectory, telegramDigest } from './directory';
 import { thisDevice } from './approval';
 import { ROLE_REFUSAL } from './startRefusal';
 import { t } from '../i18n';
@@ -198,4 +198,9 @@ it('finds the folder a path is in on every machine, and tells a gone folder from
   expect(folderGone({ code: 'protocol.invalid_message', params: { field: 'directory.protected' } })).toBe(false);
   expect(folderGone({ code: 'auth.forbidden', params: {} })).toBe(false);
   expect(folderGone(undefined)).toBe(false);
+});
+
+it('signs a Telegram settings change as the machine checks it (ADR-0193)', async () => {
+  expect(await telegramDigest(true, '4242', 'en', '123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'))
+    .toBe('55a17a0ca0e39e4e48ad908494f571fddbb5b5eed689699cf95e5d56fc921629');
 });
