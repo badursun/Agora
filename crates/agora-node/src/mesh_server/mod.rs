@@ -34,6 +34,7 @@ pub(crate) mod hub_team;
 pub use hub_team::{reset_kept, KeptNumbers, ResetKeptRefused};
 mod leases;
 mod local_board;
+pub(crate) mod outbox;
 pub(crate) use local_board::rows_aside;
 mod replies;
 mod server;
@@ -67,6 +68,9 @@ type NodeAgent = (String, String);
 type HubLeaders = HashMap<String, (Instant, Option<NodeAgent>)>;
 /// t-6321: how long a shared project's leader as the hub's board said it is kept ([`MeshServer::hub_leader_of`]).
 const HUB_LEADER_FOR: Duration = Duration::from_secs(60);
+/// ADR-0189 decision 4 (fork): a shared project's board counts (open and ready, claimed) as the hub's board last said them, and when;
+/// `None`: not shared, or no answer. Asked again after [`HUB_LEADER_FOR`].
+type HubCounts = HashMap<String, (Instant, Option<(usize, usize)>)>;
 
 /// ADR-0155 (t-3069): what the node knows of its hub's board and a shared project's team tools. No hub, or one that did not agree
 /// `team.v1`: none. A hub that agreed it may be older than its team tools (a release with `team.v1` answers them `invalid_message`), so
@@ -1983,6 +1987,8 @@ pub struct MeshServer {
     /// t-6321: each shared project's bound leader as the hub's board last said it (`None`: none bound), and when, for a node that
     /// keeps no statement of that team ([`Self::leaders_of`]); asked again after [`HUB_LEADER_FOR`].
     hub_leaders: Arc<Mutex<HubLeaders>>,
+    /// ADR-0189 decision 4 (fork): [`MeshServer::board_counts_for`].
+    hub_counts: Arc<Mutex<HubCounts>>,
     /// t-6321: when [`MeshServer::look_for_no_route`] first saw each running agent.
     first_seen: Mutex<HashMap<AgentId, Instant>>,
     /// ADR-0131.

@@ -553,6 +553,16 @@ A list row can carry `created_by`, `priority`, `labels`, `rank`, `release_reason
 instructions say to take To do before the other open tasks. That is advice, like priority: a claim is judged as before.
 An unfinished archived dependency still blocks a claim.
 
+**While the hub is away (ADR-0189, fork).** On a project the node knows to be shared, `task_create`, `task_create_subtask`,
+`task_update` and `task_complete` that surely never reached the hub (no hub link, or the link said `node.offline`: nothing was sent;
+never after a timeout, which may have reached it) are kept by the node in order, at most 64 per project, in
+`<data_dir>/sessions/board-outbox.json` (owner-only, kept across a restart), and answer `{ "queued": true, "local_id": "q-<n>" }`. A
+later kept call may name a local id as `task_id`, `parent_task_id` or in `depends_on`. Once a link is up the node sends them in order
+as the agent's own calls; each local id a later call names becomes the board's id, and Agora tells the agent what came of each by a
+message (the task's id, or the board's refusal, after which that call is dropped). A full outbox answers `board.unavailable`.
+`task_claim`, leases and every other call still fail closed. The leader's check-in counts the board the agents use: the hub's for a
+shared project, from its `task_list` answer asked at most once a minute and never waited for.
+
 `task_release` reopens a task the caller currently holds. The reason is required and limited to 512 bytes. A node-local
 Review board persists the reopen and reason together. A shared board requires a hub offering `board.edit.v1`.
 The node replaces known secret values in labels and reasons before sending them. A refusal from the shared board leaves

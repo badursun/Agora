@@ -149,6 +149,12 @@ impl Node {
         if let Err(e) = mesh.open_lease_renewals(&cfg.data_dir) {
             crate::log_line!("mesh: lease renewals are not kept across a restart: {e}");
         }
+        // ADR-0189 decision 2 (fork): the board calls kept while the hub was away, sent once it is back.
+        if let Err(e) = mesh.open_board_outbox(&cfg.data_dir) {
+            crate::log_line!(
+                "mesh: board calls kept while the hub is away are not kept across a restart: {e}"
+            );
+        }
         // #965: ids never start over below what an agent kept across this restart still holds (its `inbox` cursor). A failed
         // reservation does not stop the node: its agents run on, and messages are refused until the mesh's ticker reserves.
         mesh.reserve_ids(&cfg.data_dir);

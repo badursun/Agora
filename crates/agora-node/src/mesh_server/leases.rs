@@ -7,6 +7,8 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Shares {
     shared: Mutex<HashMap<String, Share>>,
+    /// ADR-0189 decision 2 (fork): the board calls kept while the hub is away.
+    pub(super) outbox: super::outbox::BoardOutbox,
 }
 
 struct Share {

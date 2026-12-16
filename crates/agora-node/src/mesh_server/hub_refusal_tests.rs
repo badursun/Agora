@@ -321,3 +321,73 @@ fn the_hubs_error_is_read_with_its_code_and_parameters() {
     );
     assert_eq!(BoardError::Link("node.timeout").code(), "node.timeout");
 }
+
+/// ADR-0189 decision 2 (fork): while the hub is away, a shared project's agent may still note and report work: the call is kept (with a
+/// local id) and the agent told so; a claim still fails closed, and a project not known to be shared is left to the node's broker.
+#[test]
+fn work_noted_while_the_hub_is_away_is_kept_and_a_claim_is_not() {
+    let rig = Rig::new(true);
+    let call = |tool: &str, args: Value| {
+        *rig.link.0.lock().unwrap() = Err(BoardError::Link("node.offline"));
+        let line = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name": tool, "arguments": args}})
+            .to_string();
+        let Some(Message::Response { result, .. }) = board_reply_with_team(
+            &rig.conn,
+            &line,
+            &rig.mesh,
+            &rig.remote,
+            &rig.shares,
+            &rig.renewals,
+            &rig.team,
+        ) else {
+            panic!("no answer");
+        };
+        result
+    };
+    let kept = call("task_create", json!({"title": "found while away"}));
+    assert_eq!(kept["isError"], false, "{kept}");
+    let body: Value = serde_json::from_str(kept["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(body["queued"], true);
+    assert_eq!(body["local_id"], "q-1");
+    assert_eq!(
+        call("task_complete", json!({"task_id": "t-1", "summary": "x"}))["isError"],
+        false
+    );
+    assert_eq!(rig.shares.outbox.len(), 2);
+    assert_eq!(
+        rig.claim(Err(BoardError::Link("node.offline"))),
+        Some(unavailable())
+    );
+    // No link at all: kept the same way.
+    *rig.remote.lock().unwrap() = None;
+    assert_eq!(
+        call("task_create", json!({"title": "again"}))["isError"],
+        false
+    );
+    assert_eq!(rig.shares.outbox.len(), 3);
+    assert_eq!(
+        rig.claim(Err(BoardError::Link("node.offline"))),
+        Some(unavailable())
+    );
+    // A timeout may have reached the hub: never kept.
+    *rig.remote.lock().unwrap() = Some(rig.link.clone() as Arc<dyn RemoteLink>);
+    assert_eq!(
+        rig.told(
+            "task_create",
+            json!({"title": "t"}),
+            Err(BoardError::Link("node.timeout"))
+        ),
+        Some(unavailable())
+    );
+    assert_eq!(rig.shares.outbox.len(), 3);
+    let local = Rig::new(false);
+    assert_eq!(
+        local.told(
+            "task_create",
+            json!({"title": "t"}),
+            Err(BoardError::Link("node.offline"))
+        ),
+        None
+    );
+    assert_eq!(local.shares.outbox.len(), 0);
+}

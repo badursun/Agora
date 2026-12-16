@@ -36,3 +36,14 @@ still in the way:
 Item 2 needs a new reply shape for queued calls (`queued`, `local_id`), a node-side outbox file and a notice; schema only if the
 mapping should reach the window as an event. Items 3 and 4 are code and UI only. Tests: calls queued while away and replayed in
 order; a refused replay; a full outbox; a claim refused while away; counts for a shared project in the check-in.
+
+## Built (2026-12-16)
+
+- Decision 4: the leader's check-in takes its counts from the hub's `task_list` for a shared project, asked at most once a minute
+  and never waited for (the broker's counts until it answers).
+- Decision 3: a project shows one board: the hub's empty copy beside a single machine board (Review on or off) is left out, and that
+  machine board is the project's board (`projectBoard`). The window's words already named neither "local" nor "shared".
+- Decision 2: the outbox, as decided, kept in `<data_dir>/sessions/board-outbox.json`. A call is kept only when it surely never
+  reached the hub (no link, or the link's own `node.offline`); one that timed out is not, so a replay never makes a task twice. The
+  replay runs from the mail-resume round on a thread of its own, and the mapping reaches the agent as an Agora message; nothing new
+  goes to the window, so no schema change.
