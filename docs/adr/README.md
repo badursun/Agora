@@ -204,3 +204,4 @@ Date: YYYY-MM-DD
 | 0185 | Project-defined specialist roles in teams and flows | Accepted |
 | 0186 | Conversation coverage for terminal agents | Accepted |
 | 0187 | An agent asks the person, and the answer comes back to it (fork) | Accepted |
+| 0188 | A project's own instructions for each built-in role (fork) | Proposed |
