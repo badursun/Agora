@@ -909,7 +909,7 @@ report into Done or returns it to Backlog in the web window. A later report repl
 
 ### Shared-board subtasks
 
-On a Review-enabled shared board (ADR-0126), `task_create_subtask { parent_task_id, title, detail?, depends_on?, priority?, labels? }`
+On a Review-enabled shared board (ADR-0126), and (fork, t-1797364488373314) on a machine's own durable board, `task_create_subtask { parent_task_id, title, detail?, depends_on?, priority?, labels? }`
 creates a child on the caller's board and returns `{ task_id }`. The root is level one, the deepest child is level
 three, and a parent may have at most 50 direct children. The node lists this tool when its policy allows remote
 mesh calls and the link negotiated `board.subtasks.v1`. A call never falls back to the local broker. Unsupported

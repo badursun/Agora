@@ -3178,7 +3178,9 @@ impl Mesh {
             None => (None, Holders::default()),
         };
         if let Some(parent) = &parent_task_id {
-            if !self.review_enabled(&project) {
+            // Fork (t-1797364488373314): a machine's own durable board keeps a task's parent too (its rows store it), so subtasks
+            // are not only for a Review-enabled shared board.
+            if !self.durable_board(&project) {
                 return Err(MeshError::SubtasksUnavailable(project));
             }
             // F2421: an archived parent is unknown to agents here too, as for every other task operation (`visible_task`).
@@ -7683,6 +7685,25 @@ mod tests {
         m.task_claim(&id("a"), first.as_str()).unwrap();
         assert_eq!(m.board_counts("p"), (1, 1));
         assert_eq!(m.board_counts("other"), (0, 0));
+    }
+
+    /// Fork (t-1797364488373314): a machine's own durable board takes subtasks too; a board that keeps nothing does not.
+    #[test]
+    fn a_durable_machine_board_takes_subtasks() {
+        let mut m = Mesh::new(Limits::default());
+        m.join(agent("a", "p", "n"), 0);
+        let parent = m.task_create(&id("a"), "Parent", "", &[]).unwrap();
+        assert!(matches!(
+            m.task_create_subtask(&id("a"), "Child", "", &[], parent.as_str()),
+            Err(MeshError::SubtasksUnavailable(_))
+        ));
+        m.enable_durable_board("p");
+        let child = m
+            .task_create_subtask(&id("a"), "Child", "", &[], parent.as_str())
+            .unwrap();
+        let (_, tasks) = m.export_tasks();
+        let row = tasks.iter().find(|r| r.id == child).unwrap();
+        assert_eq!(row.parent_task_id.as_ref(), Some(&parent));
     }
 
     /// t-1797364488373121 (fork): a notice from Agora (a role changed) is filed even while a check-in waits unread.

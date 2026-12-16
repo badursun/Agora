@@ -1567,7 +1567,7 @@ impl McpConnection {
                 if self.subtasks {
                     list.push(json!({
                         "name": SUBTASK_TOOL,
-                        "description": "Add a child task to a task on the project's shared board with Review enabled.",
+                        "description": "Add a child task (a subtask) under a task on your project's board; the parent shows how many of its subtasks are done.",
                         "inputSchema": schema(
                             &[
                                 ("parent_task_id", string("The parent task")),
