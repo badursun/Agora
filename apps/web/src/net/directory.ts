@@ -174,3 +174,6 @@ export interface PromptDetails {
   replacementRevision: string;
   replacementText: string;
 }
+
+/** ADR-0192 (fork): a machine that takes a restart plan with its launch choices made again. */
+export const RESTART_CHOOSE_CAPABILITY = 'agent.restart_choose.v1';

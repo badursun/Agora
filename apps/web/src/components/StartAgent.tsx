@@ -36,7 +36,7 @@ import { startable as sessionStartable, type SessionRow } from '../net/sessions'
 import { recall, remember } from './launchMemory';
 import { anyAgent, pickKind, rememberKind, rememberedKind, type ReadyPreset } from '../readyAgent/presets';
 import { firstMessageFor, type FirstMessage } from '../readyAgent/instruction';
-import { chooseSetting, chosenSettings, noSettings, settingName, usableSettings, type LaunchSettingChoice, type SettingsState } from './launchSettingsModel';
+import { chosenSettings, noSettings, presetSettings, settingName, usableSettings, type LaunchSettingChoice, type SettingsState } from './launchSettingsModel';
 import { ASK, chosenIds, confirmedIds, confirmSkip, harmless, initialLaunch, keepAsking, labelOf, pickPermission, skipping, toggleHarmless, usableOptions, type LaunchOptionChoice } from './launchChoice';
 // ADR-0059: `options` are the kind's launch options as the machine lists them (none from an older machine).
 // ADR-0066: `settings` are the kind's launch settings as the machine lists them (none from an older machine).
@@ -108,14 +108,7 @@ export const readyName = (p: ReadyPreset) => (p.role ? t(`team-role-${p.role}`) 
 /** t-4126: how long the start window waits before it lists the conversations once more for an agent started again. */
 const AGAIN_RELIST_MS = 1500;
 
-function presetSettings(settings: readonly (readonly [string, string])[], listed: readonly LaunchSettingChoice[]): SettingsState {
-  let state: SettingsState = noSettings;
-  for (const spec of usableSettings(listed)) {
-    const value = settings.find(([id]) => id === spec.id)?.[1];
-    if (value !== undefined) state = chooseSetting(state, spec, value);
-  }
-  return state;
-}
+
 
 export function StartAgent({ prompts, projects, machines, initialNode, initialPath, initialKind, forTask, ready, readyIntro, again, onAddAgent, trust, askApproval, loadKinds, loadAccounts, loadSessions, onOpenAgent, inspect, list, folders, forgetFolder, stacked, onStart, onClose }: {
   prompts?: SharedSource;
