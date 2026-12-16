@@ -1,0 +1,1 @@
+- Continuing a closed agent's own conversation from the start window brings that agent back under its own id (agent-20 stays agent-20), as Start again does, instead of making a new agent.

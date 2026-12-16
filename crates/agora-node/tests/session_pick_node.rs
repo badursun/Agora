@@ -424,6 +424,21 @@ fn a_picked_conversation_is_listed_resumed_and_then_held() {
     );
 }
 
+/// Fork (t-1797420158970110): picking an ended agent's own conversation again brings that agent back under its own id.
+#[test]
+fn picking_an_ended_agents_conversation_keeps_its_id() {
+    if !supported() {
+        return;
+    }
+    let e = Env::new("keep-id");
+    let info = e.inspect();
+    e.conversation("keep-id", SID, &info.path);
+    let agent = e.launch(&info, SID).unwrap();
+    stop_for_plan(&e, &agent);
+    let again = e.launch(&info, SID).unwrap();
+    assert_eq!(again, agent);
+}
+
 #[test]
 fn signed_restart_keeps_id_and_refuses_a_stale_or_changed_plan() {
     if !supported() {

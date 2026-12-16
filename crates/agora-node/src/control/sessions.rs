@@ -117,6 +117,46 @@ pub(super) fn refuse_held(
 
 /// Only ordinary terminal starts can be reproduced without inheriting a helper's authority,
 /// rebuilding a worktree or replacing a sign-in. Call again under the start lock.
+/// Fork (t-1797420158970110): the ended agent of this node whose own conversation `session` is (its last one or an earlier one), of
+/// `kind` in `folder`, when Start again could bring it back too: not running, not a helper or a granted start, kept by the ledger.
+/// `None` when no such agent, or more than one, had it.
+pub(super) fn closed_owner(
+    ctx: &ControlContext,
+    sup: &Supervisor,
+    kind: &str,
+    folder: &str,
+    session: &str,
+) -> Option<AgentId> {
+    let ledger = ctx.ledger.as_ref()?;
+    let now = crate::grants::now_ms();
+    let mut owners: Vec<String> = ledger
+        .entries()
+        .into_iter()
+        .filter(|e| {
+            e.kind == kind
+                && e.folder == folder
+                && (e.session_id == session || e.prior_prompts.iter().any(|(s, _)| s == session))
+        })
+        .map(|e| e.agent_id)
+        .collect();
+    owners.sort();
+    owners.dedup();
+    let [owner] = owners.as_slice() else {
+        return None;
+    };
+    let id = AgentId::new(owner.as_str());
+    let e = ledger.restartable(owner, now)?;
+    (e.directory
+        && !e.managed_worktree
+        && e.parent_agent_id.is_empty()
+        && e.parent_node_id.is_empty()
+        && e.parent_node_agent_id.is_empty()
+        && e.start_grant_id.is_empty()
+        && !e.still_running()
+        && !sup.live(&id))
+    .then_some(id)
+}
+
 pub(super) fn restart_plan(
     ctx: &ControlContext,
     sup: &Supervisor,
