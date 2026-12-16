@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use agora_adapters::manifest::{ReplySpec, SessionsSpec};
+use agora_adapters::manifest::{ReplySpec, SessionsSpec, SESSIONS_NAME_TAIL_BYTES};
 use serde_json::Value;
 
 /// The most sessions listed.
@@ -162,6 +162,83 @@ fn read_head(
         }
     }
     named.map(|(id, started)| (id, started, title))
+}
+
+/// The lines of `file`'s last [`SESSIONS_NAME_TAIL_BYTES`] (the first one, likely cut, dropped when the read starts mid-file).
+fn tail_lines(file: &Path) -> Vec<String> {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut f) = agora_platform::open_read_no_follow(file) else {
+        return Vec::new();
+    };
+    let Ok(len) = f.metadata().map(|m| if m.is_file() { m.len() } else { 0 }) else {
+        return Vec::new();
+    };
+    let from = len.saturating_sub(SESSIONS_NAME_TAIL_BYTES);
+    if len == 0 || f.seek(SeekFrom::Start(from)).is_err() {
+        return Vec::new();
+    }
+    let mut bytes = Vec::new();
+    if f.take(SESSIONS_NAME_TAIL_BYTES)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    if from > 0 && !lines.is_empty() {
+        lines.remove(0);
+    }
+    lines
+}
+
+/// The name `[sessions] names` finds in the session file's tail: the last matching line's, cleaned; `None` when there is none.
+fn file_name_of(file: &Path, spec: &SessionsSpec) -> Option<String> {
+    if spec.names.is_empty() {
+        return None;
+    }
+    tail_lines(file).iter().rev().find_map(|line| {
+        let v: Value = serde_json::from_str(line).ok()?;
+        spec.names.iter().find_map(|n| {
+            (at(&v, &n.select.path).and_then(Value::as_str) == Some(n.select.equals.as_str()))
+                .then(|| at(&v, &n.path).and_then(Value::as_str))
+                .flatten()
+                .map(clean_title)
+                .filter(|t| !t.is_empty())
+        })
+    })
+}
+
+/// The names `[sessions] name_index` gives, by session id (the last line for an id wins). Its file is in the folder the glob's
+/// `{config_dir}` expanded to.
+fn index_names(src: &Source) -> std::collections::HashMap<String, String> {
+    let mut names = std::collections::HashMap::new();
+    let Some(index) = &src.spec.name_index else {
+        return names;
+    };
+    let (Some(rest), Some(file)) = (
+        src.spec.glob.strip_prefix("{config_dir}"),
+        index.file.strip_prefix("{config_dir}"),
+    ) else {
+        return names;
+    };
+    let Some(dir) = src.glob.strip_suffix(rest) else {
+        return names;
+    };
+    for line in tail_lines(Path::new(&format!("{dir}{file}"))) {
+        let Ok(v) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if let (Some(id), Some(name)) = (
+            at(&v, &index.id).and_then(Value::as_str),
+            at(&v, &index.name).and_then(Value::as_str).map(clean_title),
+        ) {
+            if !name.is_empty() {
+                names.insert(id.to_owned(), name);
+            }
+        }
+    }
+    names
 }
 
 /// Entries read from one folder while expanding a glob, and files kept from one expansion (the newest).
@@ -348,13 +425,18 @@ fn list_until(src: &Source, folder: &Path, only: Option<&str>, deadline: Instant
         Err(_) => vec![folder.to_path_buf()],
     };
     let mut out: Vec<Listed> = Vec::new();
+    let index = index_names(src);
     for (read, (path, updated, size)) in files(src.glob).into_iter().enumerate() {
         if read >= MAX_READS || out.len() >= MAX_LISTED || Instant::now() >= deadline {
             break;
         }
-        let Some((id, started, title)) = read_head(&path, src, folder, &canon) else {
+        let Some((id, started, mut title)) = read_head(&path, src, folder, &canon) else {
             continue;
         };
+        // Fork (t-1797364488373029): the name the person gave the session in the tool wins over its first message.
+        if let Some(name) = file_name_of(&path, src.spec).or_else(|| index.get(&id).cloned()) {
+            title = name;
+        }
         // One row per session: the newest file of it (they come newest first).
         if out.iter().any(|l| l.id == id) || only.is_some_and(|o| o != id) {
             continue;
@@ -644,6 +726,76 @@ title_skip = ["<"]
             .open(p)
             .and_then(|f| f.set_modified(t))
             .expect("set mtime");
+    }
+
+    /// Fork (t-1797364488373029): the name a person gave a session in the tool, in its file (the last wins) or in the tool's index
+    /// beside the sessions, replaces its first message as the title.
+    #[test]
+    fn a_session_the_person_named_is_listed_by_its_name() {
+        let home = tmp();
+        let work = tmp();
+        let w = work.path().to_string_lossy().to_string();
+        let proj = home.path().join(".k/projects/x");
+        let a = "11111111-1111-4111-8111-111111111111";
+        let b = "22222222-2222-4222-8222-222222222222";
+        let c = "33333333-3333-4333-8333-333333333333";
+        let named = |id: &str, name: &str| {
+            serde_json::json!({"type": "custom-title", "customTitle": name, "sessionId": id})
+                .to_string()
+        };
+        write(
+            &proj,
+            "a.jsonl",
+            &[
+                user(&w, a, "first words", false),
+                named(a, "Old"),
+                named(a, "  Login\nfix "),
+            ],
+        );
+        write(&proj, "b.jsonl", &[user(&w, b, "untouched", false)]);
+        write(&proj, "c.jsonl", &[user(&w, c, "indexed", false)]);
+        write(
+            &home.path().join(".k"),
+            "index.jsonl",
+            &[
+                serde_json::json!({"id": c, "thread_name": "first"}).to_string(),
+                serde_json::json!({"id": c, "thread_name": "Billing work"}).to_string(),
+            ],
+        );
+        let text = CLAUDE.replace("min_engine = 16", "min_engine = 40")
+            + "names = [{ select = { path = \"type\", equals = \"custom-title\" }, path = \"customTitle\" }]\n"
+            + "name_index = { file = \"{config_dir}/index.jsonl\", id = \"id\", name = \"thread_name\" }\n";
+        let m = Manifest::parse(&text).expect("names parse");
+        let spec = m.sessions.as_ref().expect("sessions");
+        let glob = spec
+            .expanded_glob(&home.path().to_string_lossy(), None)
+            .expect("glob");
+        let src = Source {
+            spec,
+            reply: m.reply.as_ref(),
+            glob: &glob,
+        };
+        let got = list(&src, work.path(), None);
+        let title = |id: &str| got.iter().find(|l| l.id == id).map(|l| l.title.clone());
+        assert_eq!(
+            title(a).as_deref(),
+            Some("Login fix"),
+            "the last name in its file, cleaned"
+        );
+        assert_eq!(
+            title(b).as_deref(),
+            Some("untouched"),
+            "no name: its first message"
+        );
+        assert_eq!(
+            title(c).as_deref(),
+            Some("Billing work"),
+            "the index's last line for it"
+        );
+        assert!(
+            Manifest::parse(&CLAUDE.replace("[sessions]\n", "[sessions]\nnames = [{ select = { path = \"type\", equals = \"t\" }, path = \"n\" }]\n")).is_err(),
+            "names need engine 40"
+        );
     }
 
     #[test]
