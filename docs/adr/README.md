@@ -208,3 +208,4 @@ Date: YYYY-MM-DD
 | 0189 | One board for a project on every machine, also while the hub is away (fork) | Accepted |
 | 0190 | The conversation's name on the agent, and renaming it in the tool (fork) | Accepted |
 | 0191 | Follow a conversation the person switched to in the terminal (fork, amends ADR-0179) | Accepted |
+| 0192 | Choose permissions, model and effort again when restarting an ended agent (fork, amends ADR-0179) | Proposed |
