@@ -151,6 +151,7 @@ approval-signature_required = Bu makine yanıtın okuduğunuz şeyi adlandırmas
 agent-no_reply = { $agent_id } için kopyalanacak bir yanıt yok ya da bu makine konuşmasını bulamıyor.
 # t-946: needs a native read.
 agent-reply_unsupported = Bu makine { $kind } ajanlarının yanıtlarını okuyamıyor, bu yüzden birini kopyalayamaz.
+agent-rename_unsupported = { $kind } konuşması için ad tutamıyor, bu yüzden yeniden adlandırılmadı.
 # t-5520: needs a native read.
 agent-transcript_unavailable = { $reason ->
     [gone] Bu ajanın konuşma dosyası artık yok, bu yüzden sohbeti buradan sonra gösterilemiyor. Terminal hâlâ her şeyi gösteriyor.

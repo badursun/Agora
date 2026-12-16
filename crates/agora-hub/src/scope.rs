@@ -877,6 +877,8 @@ impl Scope {
             // ADR-0175 decision 6: as the agent's unread count, whoever sees the agent.
             Body::AgentReachChanged(e) => self.granted(self.agents.get(&q(&e.agent_id))),
             Body::AgentSessionReported(e) => self.granted(self.agents.get(&q(&e.agent_id))),
+            // ADR-0190 (fork): as the agent's session.
+            Body::AgentSessionNamed(e) => self.granted(self.agents.get(&q(&e.agent_id))),
             Body::AgentUsageReported(e) => self.granted(self.agents.get(&q(&e.agent_id))),
             Body::AgentSessionOptions(e) => self.granted(self.agents.get(&q(&e.agent_id))),
             // ADR-0090
@@ -1204,6 +1206,8 @@ impl Scope {
             C::ChatEarlierHistory(c) => self.granted(self.agents.get(&q(&c.agent_id))),
             // ADR-0150: whoever may watch the agent may read its last reply.
             C::AgentLastReply(c) => self.granted(self.agents.get(&q(&c.agent_id))),
+            // ADR-0190 (fork): whoever may act on the agent may rename its conversation.
+            C::AgentSessionRename(c) => self.granted(self.agents.get(&q(&c.agent_id))),
             C::TaskAnchorConversationRead(c) => self.granted(self.agents.get(&q(&c.agent_id))),
             // ADR-0163 (t-6381): a card on a machine's own board, for a person who holds the project on that machine.
             C::TaskRead(c) if !node.is_empty() => self.projects.contains(&pq(node, &c.project_id)),

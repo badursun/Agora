@@ -154,6 +154,8 @@ message Event {
     // ADR-0187 (fork badursun/Agora), capability `person.question.v1`: an agent's question to the person was asked, answered or
     // withdrawn, written by the agent's node.
     PersonQuestionChanged person_question_changed = 141;
+    // ADR-0190 (fork): the name the person gave the agent's conversation in its tool.
+    AgentSessionNamed agent_session_named = 142;
     // ADR-0095, capability `task.dispatch`: a person gave a task to an agent (the audit record of `TaskDispatch`).
     TaskDispatched task_dispatched = 68;
     // ADR-0057: the node refused an agent's `agent_start` before any approval was asked (limits, folder, kind).
@@ -468,6 +470,14 @@ enum UnreadWakeReason {
 message AgentSessionReported {
   string agent_id = 1;
   string session_id = 2;
+}
+
+// ADR-0190 (fork): the name of a running agent's conversation, as its tool keeps it (Claude Code's `/rename`, Codex's thread name),
+// read by the kind's `[sessions] names` or `name_index`; at most 80 characters, cleaned as a title; empty when it has none. Text the
+// person wrote: a client shows it as plain text. Sent when it changes.
+message AgentSessionNamed {
+  string agent_id = 1;
+  string name = 2;
 }
 
 message AgentUsageReported {

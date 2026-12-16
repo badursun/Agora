@@ -1214,6 +1214,14 @@ impl EventSink {
         }));
     }
 
+    /// ADR-0190 (fork): the name of an agent's conversation in its tool, when it changed.
+    pub fn session_named(&self, agent: &AgentId, name: &str) {
+        self.record(Body::AgentSessionNamed(v1::AgentSessionNamed {
+            agent_id: agent.as_str().to_string(),
+            name: name.to_string(),
+        }));
+    }
+
     /// ADR-0060: an agent the ledger holds as interrupted (it ran when the node last stopped). `resumable`: the node has its own session
     /// id and its kind can continue one.
     pub fn agent_interrupted(&self, e: &crate::ledger::Entry, resumable: bool) {

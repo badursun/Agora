@@ -208,6 +208,8 @@ message AgentSnapshot {
   string mesh_reach_reason = 66;
   // ADR-0180. Cleared with unread_messages. Unspecified when no current reason is known.
   UnreadWakeReason unread_wake_reason = 67;
+  // ADR-0190 (fork): the last `AgentSessionNamed.name`; empty when none. Same scope as the agent.
+  string session_name = 68;
 }
 
 message TerminalSnapshot {

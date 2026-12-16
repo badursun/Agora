@@ -1112,6 +1112,10 @@ impl Router {
             Some(command_request::Command::AgentLastReply(_)) => {
                 Some(agora_protocol::handshake::LAST_REPLY_V1)
             }
+            // ADR-0190 (fork): a rename goes only to a node that names conversations.
+            Some(command_request::Command::AgentSessionRename(_)) => {
+                Some(agora_protocol::handshake::SESSION_NAME_V1)
+            }
             Some(
                 command_request::Command::AgentPromptBound(_)
                 | command_request::Command::AgentPromptBoundStatus(_),

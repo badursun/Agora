@@ -27,3 +27,9 @@ know the new name (t-1797364488373029). Engine 40 already lists earlier conversa
 
 Needs the owner's schema OK (one event, one command, fixtures), engine 41, and tests: a rename written as the tool writes it, the
 listing and the card showing it, a kind without support, a too-long name, a file that is a link (refused, as the reader does).
+
+## Built (2026-12-16)
+
+As decided, with these choices: the command is `CommandRequest` 232, the event `Event` 142, the snapshot field `AgentSnapshot`
+68 and the capability `agent.session_name.v1`. The node reads names every 10 s. The window shows the name on line two of the agent's
+card (in place of the model) and in its tooltip, and renames it from the pencil's window ("Conversation name"); a viewer cannot.
