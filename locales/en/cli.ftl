@@ -397,6 +397,7 @@ doctor-holder-old = Chat agents on this machine are resumed after a local servic
    *[other] { $detail } agents now
 }), and a new one then starts.
 doctor-holder-link-legacy = The agent keeper (process { $pid }) uses link version { $detail }. Before updating, run "agora down --agents" when you can stop its agents. After updating, run "agora" to start the local service again.
+doctor-holder-none = The local service runs without a terminal holder: its agents end when it stops or restarts. Set it up with `agora service install` so they keep going.
 doctor-agent-list = The signed list of agents to install that came with Agora is good for { $detail ->
     [one] 1 more day
    *[other] { $detail } more days
@@ -943,6 +944,7 @@ cli-update-root-step-done = The copy the local service runs is already this vers
 cli-update-desktop-app = The Agora app on this machine ({ $app }) updates separately. If it is older than { $version }, install { $version }'s installer: { $url } (its .sha256 and .sig are beside it). `agora update` installs nothing there itself.
 cli-update-desktop-app-older = The Agora app on this machine ({ $app }) is { $have } and updates separately. Install { $version }'s installer: { $url } (its .sha256 and .sig are beside it). `agora update` installs nothing there itself.
 cli-update-done = Updated to Agora { $version }. Running agents keep going; restart the local service to use the new version.
+cli-update-done-unheld = Updated to Agora { $version }. No terminal holder runs here, so restarting the local service ends the agents running on this machine: let them finish first. `agora service install` sets the service up so agents outlive a restart.
 cli-update-hub-kept = This machine runs your Agora, so it also keeps release { $version } for your other machines: { $count } program(s), { $megabytes } MB on this disk, checked against its signed list. It keeps the newest three releases of each channel. Your other machines can update to it from the window.
 cli-update-hub-keep-failed = This machine runs your Agora, but release { $version } could not be kept for your other machines ({ $reason }). To keep it, run `agora hub releases add { $version }` here.
 cli-update-agent-list-refused = The list of agents to install that comes with Agora { $version } was not kept ({ $reason }); the list this machine had stays as it was.

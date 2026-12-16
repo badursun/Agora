@@ -1475,6 +1475,16 @@ pub fn holder_checks_with(home: &Path, descriptor_logins: bool) -> Vec<Check> {
     checks
 }
 
+/// Fork (t-1797364488373022): `holder-none`, a warning, when this machine's node answers but no terminal holder runs for it, on a
+/// system that has one: the node then runs its agents as its own children, and they end when it stops or restarts (a node started
+/// by hand or by a service file of its own, not by `agora service install`'s supervisor).
+pub fn holder_missing_check(home: &Path, node_answers: bool) -> Option<Check> {
+    (agora_platform::HOLDER_BUILT
+        && node_answers
+        && crate::holder_note::running_holder(home).is_none())
+    .then(|| check("holder-none", Status::Warn, ""))
+}
+
 /// t-3228 follow-up: `node-project-missing` (detail: the folder) for each of the node's own projects that is not a git checkout it can
 /// open (moved, deleted, its `.git` gone, or no commit yet). The node starts without it, and no agent starts there, so a warning, never
 /// a failure. Read only: the same check the node makes at its start.
