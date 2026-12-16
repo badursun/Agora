@@ -99,7 +99,7 @@ impl StoredTeam {
         Self {
             project: project.to_string(),
             version: team.version(),
-            specialists: team.definitions().next().map(|_| {
+            specialists: team.has_catalogue().then(|| {
                 let wire = agora_mesh::specialists::catalogue(project, team);
                 prost::Message::encode_to_vec(&wire)
                     .iter()

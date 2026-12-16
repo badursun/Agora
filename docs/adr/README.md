@@ -204,7 +204,7 @@ Date: YYYY-MM-DD
 | 0185 | Project-defined specialist roles in teams and flows | Accepted |
 | 0186 | Conversation coverage for terminal agents | Accepted |
 | 0187 | An agent asks the person, and the answer comes back to it (fork) | Accepted |
-| 0188 | A project's own instructions for each built-in role (fork) | Proposed |
-| 0189 | One board for a project on every machine, also while the hub is away (fork) | Proposed |
-| 0190 | The conversation's name on the agent, and renaming it in the tool (fork) | Proposed |
-| 0191 | Follow a conversation the person switched to in the terminal (fork, amends ADR-0179) | Proposed |
+| 0188 | A project's own instructions for each built-in role (fork) | Accepted |
+| 0189 | One board for a project on every machine, also while the hub is away (fork) | Accepted |
+| 0190 | The conversation's name on the agent, and renaming it in the tool (fork) | Accepted |
+| 0191 | Follow a conversation the person switched to in the terminal (fork, amends ADR-0179) | Accepted |

@@ -22,6 +22,8 @@ const field = 'rounded-m border border-line bg-surface-0 p-2 text-sm text-ink mi
 export default function Specialists({ project, node, version, rows, send }: Props) {
   const [data, setData] = useState<Catalogue>();
   const [draft, setDraft] = useState<Definition>();
+  // ADR-0188 (fork): the role whose project text is being edited, and the text.
+  const [roleDraft, setRoleDraft] = useState<{ role: number; text: string }>();
   const [busy, setBusy] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -56,6 +58,7 @@ export default function Specialists({ project, node, version, rows, send }: Prop
     try {
       await request(action);
       setDraft(undefined);
+      setRoleDraft(undefined);
       reload(n => n + 1);
     } catch { setFailed(true); }
     finally { setBusy(false); }
@@ -69,6 +72,37 @@ export default function Specialists({ project, node, version, rows, send }: Prop
     </div>
     {failed && <div role="alert">{t('specialists-error')}</div>}
     {(failed || (!ready && data && !busy)) && <Button onClick={() => reload(n => n + 1)}>{t('specialists-refresh')}</Button>}
+    <div className="grid gap-2" data-role-texts="">
+      <strong>{t('role-texts-title')}</strong>
+      <p className="m-0 text-xs text-muted">{t('role-texts-help')}</p>
+      {TEAM_ROLES.map(role => {
+        const wire = WIRE_ROLE[role];
+        const text = data?.roleTexts?.find(r => r.role === wire)?.text ?? '';
+        const editing = roleDraft?.role === wire;
+        const size = new TextEncoder().encode(roleDraft?.text ?? '').length;
+        return <article key={role} data-role-text={role} className="grid min-w-0 gap-2 rounded-m border border-line bg-surface-0 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong className="me-auto">{t(`team-role-${role}`)}</strong>
+            {!editing && <Button disabled={!ready || !!roleDraft || !!draft} onClick={() => setRoleDraft({ role: wire, text })}>
+              {t(text ? 'tool-edit' : 'role-texts-add')}</Button>}
+            {!editing && text && <Button variant="danger-ghost" disabled={!ready || !!roleDraft || !!draft}
+              onClick={() => { if (window.confirm(t('role-texts-confirm-clear'))) void save({ roleTextClear: wire }); }}>{t('tool-delete')}</Button>}
+          </div>
+          {!editing && (text
+            ? <p className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words text-muted">{visible(text)}</p>
+            : <p className="m-0 text-xs text-muted">{t('role-texts-none')}</p>)}
+          {editing && <form className="grid gap-2" onSubmit={e => { e.preventDefault(); void save({ roleTextSet: { role: wire, text: roleDraft.text } }); }}>
+            <textarea required rows={6} className={field} aria-label={t('role-texts-label', { role: t(`team-role-${role}`) })}
+              value={roleDraft.text} onChange={e => setRoleDraft({ role: wire, text: e.target.value })} />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <small className="me-auto text-muted">{size} / 8192 B</small>
+              <Button type="button" disabled={busy} onClick={() => setRoleDraft(undefined)}>{t('team-cancel')}</Button>
+              <Button variant="primary" type="submit" disabled={!ready || size > 8192 || !roleDraft.text.trim() || roleDraft.text === text}>{t('layout-save')}</Button>
+            </div>
+          </form>}
+        </article>;
+      })}
+    </div>
     {draft && <form className="grid gap-2" onSubmit={e => {
       e.preventDefault();
       if (draft.role && !window.confirm(t('specialists-confirm'))) return;

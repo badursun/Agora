@@ -33,13 +33,7 @@ pub fn catalogue(project: &str, team: &TeamState) -> v1::SpecialistCatalogue {
                 name: d.name.clone(),
                 icon: d.icon.clone(),
                 instructions: d.instructions.clone(),
-                base: match d.base {
-                    Role::Leader => TeamRole::Leader,
-                    Role::Developer => TeamRole::Developer,
-                    Role::Reviewer => TeamRole::Reviewer,
-                    Role::Communications => TeamRole::Communications,
-                    Role::BoardKeeper => TeamRole::BoardKeeper,
-                } as i32,
+                base: wire_role(d.base) as i32,
             })
             .collect(),
         assignments: team
@@ -54,6 +48,23 @@ pub fn catalogue(project: &str, team: &TeamState) -> v1::SpecialistCatalogue {
                 run_id: a.run.as_bytes().to_vec(),
             })
             .collect(),
+        role_texts: team
+            .role_texts()
+            .map(|(role, text)| v1::RoleText {
+                role: wire_role(role) as i32,
+                text: text.to_owned(),
+            })
+            .collect(),
+    }
+}
+
+fn wire_role(role: Role) -> TeamRole {
+    match role {
+        Role::Leader => TeamRole::Leader,
+        Role::Developer => TeamRole::Developer,
+        Role::Reviewer => TeamRole::Reviewer,
+        Role::Communications => TeamRole::Communications,
+        Role::BoardKeeper => TeamRole::BoardKeeper,
     }
 }
 
@@ -81,8 +92,9 @@ fn assignment(a: v1::SpecialistAssignment) -> Option<(AgentIdentity, Assignment)
 pub fn restore(project: &str, team: TeamState, c: v1::SpecialistCatalogue) -> Option<TeamState> {
     if project != c.project_id
         || team.version() != c.team_version
-        || c.definitions.is_empty()
+        || (c.definitions.is_empty() && c.role_texts.is_empty())
         || c.definitions.len() > MAX_DEFINITIONS
+        || c.role_texts.len() > Role::ALL.len()
         || c.assignments.len() > team.members().count()
     {
         return None;
@@ -97,7 +109,15 @@ pub fn restore(project: &str, team: TeamState, c: v1::SpecialistCatalogue) -> Op
         .into_iter()
         .map(assignment)
         .collect::<Option<Vec<_>>>()?;
-    team.with_specialists(definitions, assignments).ok()
+    let texts = c
+        .role_texts
+        .into_iter()
+        .map(|t| Some((role_of(t.role)?, t.text)))
+        .collect::<Option<Vec<_>>>()?;
+    team.with_specialists(definitions, assignments)
+        .ok()?
+        .with_role_texts(texts)
+        .ok()
 }
 
 /// Convert a write action only. Reads never go through a mutation transaction.
@@ -118,6 +138,8 @@ pub fn change(action: Action) -> Result<Change, TeamError> {
             let (id, a) = assignment(a).ok_or(invalid)?;
             Change::Clear(id, a)
         }
+        Action::RoleTextSet(t) => Change::RoleText(role_of(t.role).ok_or(invalid)?, Some(t.text)),
+        Action::RoleTextClear(r) => Change::RoleText(role_of(r).ok_or(invalid)?, None),
         _ => return Err(invalid),
     })
 }
@@ -170,6 +192,28 @@ pub fn pins_match(team: &TeamState, enable: &v1::SpecialistFlowEnable) -> bool {
 mod tests {
     use super::*;
     use agora_core::team::{KeptFlow, TeamChange, TeamMember};
+    /// ADR-0188: a team with only role texts is stored and restored as the writer wrote it; the action pair sets and clears.
+    #[test]
+    fn role_texts_round_trip_through_the_catalogue() {
+        let mut team = TeamState::new();
+        let set = Action::RoleTextSet(v1::RoleText {
+            role: TeamRole::Leader as i32,
+            text: "Keep the board true.".into(),
+        });
+        team.apply_specialist(0, change(set).unwrap()).unwrap();
+        let wire = catalogue("p", &team);
+        assert_eq!(wire.role_texts.len(), 1);
+        let back = restore("p", TeamState::restore(1, []).unwrap(), wire).unwrap();
+        assert_eq!(back.role_text(Role::Leader), Some("Keep the board true."));
+        assert!(change(Action::RoleTextClear(TeamRole::Unspecified as i32)).is_err());
+        team.apply_specialist(
+            1,
+            change(Action::RoleTextClear(TeamRole::Leader as i32)).unwrap(),
+        )
+        .unwrap();
+        assert!(!team.has_catalogue());
+    }
+
     #[test]
     fn only_the_bound_agent_and_revision_satisfy_the_pin() {
         let id = AgentIdentity {

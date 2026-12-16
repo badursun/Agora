@@ -5934,6 +5934,12 @@ terminal-past-newer = Newer
 terminal-past-older = Older
 
 specialists-title = Project specialists
+role-texts-title = Role instructions in this project
+role-texts-help = Your own words for each role here. Every agent with the role reads them after Agora's own instructions, and is told when they change. They give no permission.
+role-texts-none = Agora's instructions only.
+role-texts-add = Write
+role-texts-label = Instructions for { $role } in this project
+role-texts-confirm-clear = Remove this project's instructions for the role? Its agents keep Agora's.
 specialists-add = New specialist
 specialists-help = Choose a base role and write the brief. Assign it to a running member of that role. The brief stays here until you use it.
 specialists-instructions = Responsibilities, limits and expected result

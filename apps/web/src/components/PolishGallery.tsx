@@ -29,6 +29,7 @@ import type { NoticeRowModel } from '../net/notices';
 import type { MessageModel } from '../net/view';
 import { GuideSection, ProjectTeam, TeamContext, type TeamSource } from './ProjectTeam';
 import { MachineKeptTeams } from './KeptTeam';
+import Specialists from './Specialists';
 import { ClipboardPanel, type SharedView } from './ClipboardPanel';
 import type { SharedState } from '../net/sharedClipboard';
 import { createCopyHistory } from '../net/copyHistory';
@@ -331,6 +332,13 @@ export function PolishGallery() {
       </div>
       <div data-polish-team className="max-w-3xl rounded-l border border-line bg-surface-raised">
         <TeamContext.Provider value={teamSource}><ProjectTeam board={teamBoard} machines={[{ id: 'laptop', name: 'laptop' }, { id: 'build', name: 'build' }]} /></TeamContext.Provider>
+      </div>
+      {/* ADR-0188 (fork): the project's own instructions for each built-in role, one written for the reviewer. */}
+      <div data-polish-role-texts className="max-w-3xl">
+        <Specialists project="auth" node="laptop" version="4" rows={[]} send={async () => ({ specialistCatalogue: {
+          projectId: 'auth', teamVersion: 4, definitions: [],
+          roleTexts: [{ role: 3, text: 'Review against the threat model first.\nAsk the owner before approving anything that touches sign-in.' }],
+        } })} />
       </div>
       {/* ADR-0174: a machine keeps a newer team of the shared project than your Agora: on its row, and on the project's Team tab. */}
       <div data-polish-kept-team className="grid max-w-3xl gap-4">

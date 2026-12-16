@@ -56,3 +56,29 @@ it('hides the editor if the hub reports an older local writer', async () => {
   expect(host.childElementCount).toBe(0);
   act(() => root.unmount());
 });
+
+// ADR-0188 (fork): the owner writes a project's own text for a built-in role, the leader's too, and can remove it.
+it('saves and removes a role text for this project', async () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const withText = { ...data, roleTexts: [{ role: WIRE_ROLE.reviewer, text: 'Check both themes.' }] };
+  const send = vi.fn(async (_: { node: string; body: CommandBody }) => ({ specialistCatalogue: withText }));
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await act(async () => root.render(<Specialists project="p" node="n" version="3" send={send} rows={[]} />));
+  const card = (role: string) => host.querySelector(`[data-role-text="${role}"]`)!;
+  expect(card('reviewer').textContent).toContain('Check both themes.');
+  const write = [...card('leader').querySelectorAll('button')].find(b => b.textContent === 'Write')!;
+  await act(async () => write.click());
+  const box = card('leader').querySelector('textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'Plan the week.');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => card('leader').querySelector('form')!.requestSubmit());
+  expect(send.mock.calls.at(-2)?.[0].body).toMatchObject({ specialistRequest: {
+    roleTextSet: { role: WIRE_ROLE.leader, text: 'Plan the week.' } } });
+  const remove = [...card('reviewer').querySelectorAll('button')].find(b => b.textContent === 'Delete')!;
+  await act(async () => remove.click());
+  expect(send.mock.calls.at(-2)?.[0].body).toMatchObject({ specialistRequest: { roleTextClear: WIRE_ROLE.reviewer } });
+  act(() => root.unmount());
+});

@@ -1,6 +1,7 @@
 # 0190. The conversation's name on the agent, and renaming it in the tool (fork)
 
-Status: Proposed
+Status: Accepted
+Accepted: 2026-12-16 (the owner: "uygundur")
 Date: 2026-12-16
 
 ## Context

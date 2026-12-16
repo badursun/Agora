@@ -30,7 +30,16 @@ message SpecialistRequest {
     SpecialistRevision remove = 6;
     SpecialistAssignment assign = 7;
     SpecialistAssignment clear = 8;
+    // ADR-0188 (fork): the project's own text for a built-in role (the leader's too), or none.
+    RoleText role_text_set = 9;
+    TeamRole role_text_clear = 10;
   }
+}
+
+// ADR-0188 (fork): the owner's instructions for a built-in role in one project, beside Agora's. Plain text, at most 8 KiB.
+message RoleText {
+  TeamRole role = 1;
+  string text = 2;
 }
 
 // Full owner read, never the contents of a broadcast event.
@@ -39,6 +48,8 @@ message SpecialistCatalogue {
   uint64 team_version = 2;
   repeated SpecialistDefinition definitions = 3;
   repeated SpecialistAssignment assignments = 4;
+  // ADR-0188 (fork): one per built-in role the owner wrote a text for.
+  repeated RoleText role_texts = 5;
 }
 
 // Invalidation only. An authorized client re-reads the catalogue at this version.
