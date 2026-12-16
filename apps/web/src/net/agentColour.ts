@@ -3,7 +3,7 @@
 // `{ v: 1, agents: { "<node>/<agent>": "<colour>" } }`. The colours are the agents' own tokens without amber, which means only "needs you".
 import { useSyncExternalStore } from 'react';
 
-export const AGENT_COLOURS = ['teal', 'violet', 'rose', 'sky', 'mint', 'slate'] as const;
+export const AGENT_COLOURS = ['teal', 'violet', 'rose', 'sky', 'mint', 'slate', 'blue', 'indigo', 'pink', 'fuchsia', 'cyan', 'emerald', 'lime'] as const;
 export type AgentColour = (typeof AGENT_COLOURS)[number];
 export const AGENT_COLOURS_KEY = 'agora.agentColours.v1';
 const MAX = 500;

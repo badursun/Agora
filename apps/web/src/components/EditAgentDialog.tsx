@@ -54,7 +54,7 @@ export function EditAgentDialog({ agent, onClose }: { agent: AgentTileModel; onC
       aria-label={c ? t(`agent-colour-${c}`) : t('agent-colour-none')} title={c ? t(`agent-colour-${c}`) : t('agent-colour-none')}
       onClick={() => setColour(c)}
       className={`grid size-8 place-items-center rounded-full border border-line pointer-coarse:size-11 ${colour === c ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface-raised' : ''}`}
-      style={c ? { background: `color-mix(in oklab, var(--agent-${c}) 35%, var(--surface-1))` } : undefined}>
+      style={c ? { background: `var(--agent-${c})` } : undefined}>
       {!c && <span aria-hidden className="text-xs text-muted">—</span>}
     </button>
   );

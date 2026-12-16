@@ -53,25 +53,15 @@ const plus = () => host.querySelector('[data-project-plus]') as HTMLButtonElemen
 const card = () => host.querySelector('[data-project-starting]') as HTMLElement | null;
 
 describe('docs/ux/sidebar-projects.md: + on a project row', () => {
-  it('starts the usual agent at once on its machine, shows it starting, and keeps it as the usual one', async () => {
-    rememberProjectStart(id, { node: 'laptop', kind: 'claude-code', path: '/home/a/old' });
+  it('opens the start window on the usual machine, folder and kind, and never starts an agent by itself (the owner, 2026-12-16)', async () => {
+    rememberProjectStart(id, { node: 'laptop', kind: 'claude-code', path: '/home/a/web' });
     const s = starting();
-    const r = row();
-    act(() => root.render(<Harness s={s} r={r} />));
+    act(() => root.render(<Harness s={s} r={row()} />));
     expect(plus().dataset.projectPlus).toBe('start');
     act(() => plus().click());
-    expect(card()?.dataset.projectStarting).toBe('starting');
-    expect(plus().disabled).toBe(true);
     await flush();
-    // The folder the machine reports now, not the remembered one; Ask before acting is the launch's own default.
-    expect(s.inspect).toHaveBeenCalledWith('laptop', '/home/a/web', false);
-    expect(s.launch).toHaveBeenCalledWith('laptop', expect.objectContaining({ projectId: id }), 'claude-code', []);
-    expect(s.openStart).not.toHaveBeenCalled();
-    expect(usualStartOf(id)).toMatchObject({ node: 'laptop', kind: 'claude-code', path: '/home/a/web' });
-    expect(card()).not.toBeNull();
-    // The card goes when the agent is in the list.
-    const agent = { id: 'laptop/a7' } as AgentTileModel;
-    act(() => root.render(<Harness s={s} r={r} fleet={[agent]} />));
+    expect(s.openStart).toHaveBeenCalledWith({ node: 'laptop', path: '/home/a/web', kind: 'claude-code' });
+    expect(s.launch).not.toHaveBeenCalled();
     expect(card()).toBeNull();
   });
 
@@ -103,15 +93,15 @@ describe('docs/ux/sidebar-projects.md: + on a project row', () => {
     expect(gone.launch).not.toHaveBeenCalled();
   });
 
-  it('says why a start did not go through, until it is put away', async () => {
+  it('says why a start from the menu did not go through, until it is put away', async () => {
     rememberProjectStart(id, { node: 'laptop', kind: 'claude-code', path: '/home/a/web' });
     const s = starting({ launch: vi.fn(async () => ({ failure: 'agent.spawn_failed' })) });
-    act(() => root.render(<Harness s={s} r={row()} />));
-    act(() => plus().click());
+    const r = row();
+    act(() => root.render(<Harness s={s} r={r} />));
+    await act(async () => { await starter!.startOn(r, 'laptop', 'claude-code', '/home/a/web'); });
     await flush();
     expect(card()?.dataset.projectStarting).toBe('failed');
     expect(card()?.getAttribute('role')).toBe('alert');
-    expect(plus().disabled).toBe(false);
     act(() => (card()?.querySelector('button') as HTMLButtonElement).click());
     expect(card()).toBeNull();
     expect(usualStartOf(id)?.at).toBeGreaterThan(0); // still the remembered one: a failed start changes nothing

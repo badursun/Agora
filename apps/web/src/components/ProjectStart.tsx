@@ -108,10 +108,11 @@ export function useProjectStarter(starting: ProjectStarting | undefined, fleet: 
     return (Array.isArray(k) ? k.find((x) => x.kind === kind)?.name : undefined) || kind;
   };
 
-  /** What + does for the row. */
+  /** What + does for the row. The owner (2026-12-16): it opens the start window on the project's machine and folder, its usual kind
+   *  chosen, so the permissions and settings are picked there; it never starts an agent by itself. */
   const plus = (row: SidebarProject) => {
     const plan = planOf(row);
-    if (plan.act === 'start') void startOn(row, plan.node, plan.kind, plan.path);
+    if (plan.act === 'start') starting?.openStart({ node: plan.node, path: plan.path, kind: plan.kind });
     else if (plan.act === 'window') starting?.openStart({ node: plan.node, path: plan.path });
   };
 
@@ -127,9 +128,6 @@ export function planWords(plan: PlusPlan, project: string, machines: readonly Ma
   const name = visible(project);
   switch (plan.act) {
     case 'start':
-      return plan.instead
-        ? t('project-start-instead', { kind: kindName(plan.node, plan.kind), project: name, machine: nameOf(machines, plan.node), usual: nameOf(machines, plan.instead) })
-        : t('project-start-usual', { kind: kindName(plan.node, plan.kind), project: name, machine: nameOf(machines, plan.node) });
     case 'window':
       return t('project-start-in', { project: name });
     case 'off':

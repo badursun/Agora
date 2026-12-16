@@ -98,6 +98,8 @@ describe('an Agents-list row', () => {
     const win = host.querySelector('[data-machine-id="win"]') as HTMLElement;
     expect(win.querySelector('[data-last-seen]')?.textContent).toBe('offline · 2 hr');
     expect(win.querySelector('button')?.title).toBe('Offline · last seen 2 hours ago');
+    // Closed sits folded at the list's foot (2026-12-16); its Clear shows once it is opened.
+    act(() => (host.querySelector('[data-closed-toggle]') as HTMLButtonElement).click());
     const clear = [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Clear') as HTMLButtonElement;
     expect(clear.classList.contains('kit-btn--ghost')).toBe(true);
     expect(clear.getAttribute('aria-label')).toBe('Clear closed');

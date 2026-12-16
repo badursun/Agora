@@ -61,18 +61,13 @@ As built (the development page's demo machines):
 ![The built menu, dark](screens/sidebar-projects-start-menu-dark.png)
 ![Two starts on their way, light](screens/sidebar-projects-start-starting-light.png)
 
-- **+ on the project row** (shown on hover or focus, always on a touch screen) starts the project's usual agent at once: the kind the
-  person last started there, on the machine they last used for it, in the project's folder. Its tooltip names all three ("Start
-  claude-code in web-shop on laptop"). It is the ordinary signed start (ADR-0052), with every default of the start window:
-  - **Permissions** is always **Asks for permission**. Skipping them is never remembered or reused (ADR-0059).
-  - The account is the machine's own choice.
-  - No isolated working copy is made.
-- **The first time** in a project, and whenever something is unclear, + opens the start window filled in with that project's machine
-  and folder instead of starting. "Unclear" means: no kind started there yet, a device the machine does not trust, a folder the machine
-  no longer finds, or a kind no longer installed.
+- **+ on the project row** (shown on hover or focus, always on a touch screen) opens the start window filled in with the project's
+  machine and folder, the kind the person last started there already chosen (the owner, 2026-12-16: + used to start that agent at
+  once, and the person could not choose its permissions or settings). The person checks permissions, account and the rest there and
+  presses Start. Its tooltip is "Start an agent in web-shop".
 - **While it starts**, a dashed card under the project says "Starting… · laptop" until the agent appears; a refusal replaces it with
   the reason in words.
-- **A machine that is offline:** + uses another online machine the project is on, and the row's tooltip says which. With none, + is
+- **A machine that is offline:** + opens the window on another online machine the project is on. With none, + is
   off and the project says "build is offline", with a one-click "Use laptop" when the project has another machine.
 - **⋯ on the project row** opens its menu:
   - **Start an agent in web-shop**, one entry per installed kind, the usual one ticked. A kind the machine lacks is shown dimmed

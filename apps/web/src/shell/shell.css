@@ -168,6 +168,9 @@
 /* A hovered row's Rename and Close lie over the row's end on the row's own colour, faded in from it, so they cover its marks (the shared
    icon, the state) instead of sitting on top of them (white/agent-85, WebView2). */
 .shell-side [data-agent-actions], .shell-side [data-group-actions] { inset-block: 1px; height: auto; margin-block: 0; padding-inline-start: var(--space-1); background: var(--row-hover); box-shadow: -14px 0 10px -4px var(--row-hover); }
+/* The owner (2026-12-16): an agent card's layer stays inside the card's frame (its 2px margin, its 1px border and the 1px inset ring a
+   given colour draws), its end corners the card's own, so the hovered card keeps its whole frame. */
+.shell-side [data-agent-actions] { inset-block: calc(0.125rem + 2px); inset-inline-end: 2px; margin-inline-end: 0; border-start-start-radius: 0; border-end-start-radius: 0; border-start-end-radius: calc(var(--radius-s) - 2px); border-end-end-radius: calc(var(--radius-s) - 2px); }
 .shell-side [data-group-actions] { background: var(--group-head); box-shadow: -14px 0 10px -4px var(--group-head); }
 .shell-side .ide-group__head:has(> button):hover [data-group-actions] { background: inherit; box-shadow: none; }
 .shell-side .group:has(> .ide-card[aria-current='true']) [data-agent-actions] { background: var(--row-current); box-shadow: none; }

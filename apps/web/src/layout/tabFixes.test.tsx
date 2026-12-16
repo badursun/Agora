@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '../i18n';
 import type { AgentTileModel } from '../model';
 import { AgentGlyph, shortNumber } from '../components/AgentGlyph';
-import { reveal } from './TabStrip';
+import { reveal, settleStep } from './TabStrip';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,6 +20,30 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 const rect = (left: number, right: number) => ({ left, right, top: 0, bottom: 30, width: right - left, height: 30, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
 
 describe('the tab fixes', () => {
+  // The owner's report (2026-12-16): a strip scrolled by hand stopped with its first tab cut, which is not drawn: a gap. Once the scroll
+  // stops it moves to a whole tab's start, back or on as the person scrolled, and back near the row's end.
+  it('settles a hand scroll at a whole tab, in the direction it went', () => {
+    const strip = document.createElement('div');
+    const tabs = [0, 1, 2, 3].map(() => document.createElement('div'));
+    strip.append(...tabs);
+    host.append(strip);
+    // Tabs 200 px wide; the strip shows 300 px from x = 100 and is scrolled 250 px: tab 1 is cut (from x = 50 to 250).
+    tabs.forEach((t, i) => { t.getBoundingClientRect = () => rect(100 - 250 + i * 200, 100 - 250 + (i + 1) * 200); });
+    strip.getBoundingClientRect = () => rect(100, 400);
+    Object.defineProperty(strip, 'scrollWidth', { value: 800 });
+    Object.defineProperty(strip, 'clientWidth', { value: 300 });
+    strip.scrollLeft = 250;
+    expect(settleStep(strip, true)).toBe(-50);
+    expect(settleStep(strip, false)).toBe(150);
+    // Near the end there is no room for a whole step on (250 + 150 > 500): back to the cut tab's start.
+    strip.scrollLeft = 450;
+    tabs.forEach((t, i) => { t.getBoundingClientRect = () => rect(100 - 450 + i * 200, 100 - 450 + (i + 1) * 200); });
+    expect(settleStep(strip, false)).toBe(-50);
+    // A row that starts at a whole tab stays.
+    tabs.forEach((t, i) => { t.getBoundingClientRect = () => rect(100 + i * 200, 100 + (i + 1) * 200); });
+    expect(settleStep(strip, false)).toBe(0);
+  });
+
   it('scrolls only the strip to show the tab in front, never what holds it', () => {
     const outer = document.createElement('div');
     const strip = document.createElement('div');

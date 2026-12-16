@@ -1,0 +1,1 @@
+- A project's + in the Agents list opens the start window on that project's machine and folder, with its usual agent chosen, so you pick permissions and settings before it starts; it no longer starts the last agent by itself.

@@ -13,6 +13,7 @@ import type { AgentTileModel } from '../model';
 import type { MachineModel } from '../net/view';
 import { removeProject, resetProjectList } from '../net/projectList';
 import { Explorer } from './Explorer';
+import { TeamContext } from './ProjectTeam';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -50,13 +51,40 @@ describe('the left list (t-5122)', () => {
           expect(s.classList.contains('ide-group'), s.outerHTML.slice(0, 120)).toBe(true);
           expect(s.firstElementChild?.classList.contains('ide-group__head'), s.outerHTML.slice(0, 120)).toBe(true);
         }
-        // The Closed section is a card too, and each agent is inside a card's body.
-        expect(sections.some((s) => s.getAttribute('aria-label') === 'Closed')).toBe(true);
+        // The owner's request (2026-12-16): Closed is at the list's foot, outside the scrolling groups, and closed until opened.
+        expect(sections.some((s) => s.getAttribute('aria-label') === 'Closed')).toBe(false);
+        if (by === 'project') {
+          // The owner's request (2026-12-16, t-1797420158970109): grouped by project, a project's closed agent stays in its group.
+          expect(host.querySelector('[data-closed-foot]')).toBeNull();
+          expect(host.querySelector('[data-group="id:shop"] [data-project-closed] [data-closed-row="laptop/a4"]')).not.toBeNull();
+        } else expect(host.querySelector('[data-closed-foot="closed"]')).not.toBeNull();
         for (const row of nav.querySelectorAll('[data-agent-row]')) expect(row.closest('.ide-group__body'), row.id).not.toBeNull();
         expect(nav.querySelectorAll('.border-s').length).toBe(0);
       });
     }
   }
+
+  it('grouped by project, a closed agent with no project waits at the foot, not in a group', () => {
+    const loose = { ...fleet[3], id: 'laptop/a5', name: 'gemini · mint', project: undefined, projectId: undefined, workspace: '' } as AgentTileModel;
+    act(() => root.render(<Explorer by="project" onBy={noop} spread={new Map()} fleet={[...fleet, loose]} machines={machines} open={[]} current="laptop/a2"
+      projects={[]} project="" onProject={noop} onToggle={noop} onCollapse={noop} onDismiss={noop} embedded />));
+    expect(host.querySelector('[data-closed-foot="closed"]')?.textContent).toContain('1');
+    expect(host.querySelector('[data-project-closed] [data-closed-row="laptop/a5"]')).toBeNull();
+    expect(host.querySelector('[data-project-closed] [data-closed-row="laptop/a4"]')).not.toBeNull();
+  });
+
+  it('grouped by project, a card shows its agent\'s role as a word on its left edge; other groupings keep the badge', () => {
+    const source = { agents: fleet, online: new Set<string>(), speaks: () => false, demoRoles: new Map([['laptop/a2', { role: 'leader' as const }]]) };
+    for (const by of ['project', 'machine'] as const) {
+      act(() => root.render(<TeamContext.Provider value={source}><Explorer by={by} onBy={noop} spread={new Map()} fleet={fleet} machines={machines} open={[]}
+        current="laptop/a2" projects={[]} project="" onProject={noop} onToggle={noop} onCollapse={noop} onDismiss={noop} embedded /></TeamContext.Provider>));
+      const card = host.querySelector('[data-agent-row="laptop/a2"]') as HTMLElement;
+      const strip = card.querySelector('[data-agent-role-strip]');
+      expect(!!strip, by).toBe(by === 'project');
+      expect(!!card.querySelector('[data-team-role-badge]'), by).toBe(by !== 'project');
+      if (strip) { expect(strip.textContent).toBe('Leader'); expect(strip.querySelector('svg')).toBeNull(); expect(card.firstElementChild).toBe(strip); }
+    }
+  });
 
   it('the old frame\'s Needs you section is a card like the groups', () => {
     render('machine', false);
@@ -109,5 +137,24 @@ describe('the left list (t-5122)', () => {
     expect(rule(".shell-side .ide-group:has(.ide-card[aria-current='true'])")).toMatch(/--group-head: color-mix\(in oklab, var\(--accent\)/);
     // The row in front is a tint, never a bar on its edge (visual-language.md, ListRow).
     expect(css).not.toMatch(/\.ide-card\[aria-current='true'\]::before/);
+  });
+});
+
+// The owner's request (2026-12-16): the closed agents are one group at the list's foot, closed by default; a click opens their list
+// above the toggle (in the DOM before it), and a second closes it.
+describe('the closed agents at the foot of the list', () => {
+  it('start closed and open upward on a click', () => {
+    render('machine', true);
+    const foot = host.querySelector('[data-closed-foot]') as HTMLElement;
+    const toggle = foot.querySelector('[data-closed-toggle]') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(foot.querySelector('[data-closed-list]')).toBeNull();
+    expect(foot.closest('nav')).toBeNull();
+    act(() => toggle.click());
+    const list = foot.querySelector('[data-closed-list]') as HTMLElement;
+    expect(list.textContent).toContain('gemini · sky');
+    expect(list.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => toggle.click());
+    expect(foot.querySelector('[data-closed-list]')).toBeNull();
   });
 });

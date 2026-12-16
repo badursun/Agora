@@ -28,6 +28,20 @@ export function reveal(strip: HTMLElement, id: string | undefined): void {
   }
 }
 
+/** The owner's report (2026-12-16): a strip scrolled by hand (wheel, trackpad, a drag) could stop with its first tab only partly in view;
+ *  that tab is not drawn (`data-cut`), so the row started with a gap. Once a scroll has stopped, the strip moves on to the start of a whole
+ *  tab: back to the cut tab's start when the person scrolled back, on to the next tab's when they scrolled on, so even a small step moves.
+ *  Returns how far to scroll (0: the row starts at a tab). */
+export function settleStep(strip: HTMLElement, back: boolean): number {
+  const start = strip.getBoundingClientRect().left;
+  const first = [...strip.children].map((c) => c.getBoundingClientRect()).find((c) => c.right > start + 1);
+  if (!first || first.left >= start - 1) return 0;
+  // Near the end of the row there is no room to move on by a whole tab: it goes back to the cut tab's start instead, and the room left
+  // over is after the last tab, where the row ends anyway.
+  const room = strip.scrollWidth - strip.clientWidth - strip.scrollLeft;
+  return back || first.right - start > room + 1 ? first.left - start : first.right - start;
+}
+
 // The tab row of a group. When the tabs are wider than the space they scroll sideways, the edge that has more fades, the tab in front is
 // always brought into view, and a "more" menu lists the tabs that are cut off so none is out of reach (also on a touch screen). The tabs
 // themselves (drag, close, keys) are the caller's; this only owns the strip around them.
@@ -41,6 +55,9 @@ export function TabStrip({ tabs, onPick, children, trailing }: { tabs: readonly 
   frontRef.current = front;
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
+  // Where the strip was when a scroll began, and the timer that settles it at a tab's start once the scroll stops.
+  // `rest`: where the strip last came to rest, so the direction of a scroll is told from where it began.
+  const settle = useRef<{ rest?: number; timer?: ReturnType<typeof setTimeout>; own?: number }>({});
   const measure = useCallback(() => {
     const el = strip.current;
     if (!el) return;
@@ -77,6 +94,28 @@ export function TabStrip({ tabs, onPick, children, trailing }: { tabs: readonly 
     return () => ro.disconnect();
   }, [measure]);
   useEffect(() => { if (strip.current) reveal(strip.current, front); }, [front, tabs.length]);
+  useEffect(() => () => clearTimeout(settle.current.timer), []);
+  const onScroll = () => {
+    measure();
+    const el = strip.current;
+    if (!el) return;
+    const s = settle.current;
+    // The strip's own settling move is not the person's scroll.
+    if (s.own !== undefined && Math.abs(el.scrollLeft - s.own) <= 1) return;
+    s.own = undefined;
+    const from = s.rest ?? el.scrollLeft;
+    s.rest = from;
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => {
+      s.timer = undefined;
+      const step = settleStep(el, el.scrollLeft < from - 1);
+      if (Math.abs(step) > 1) {
+        el.scrollLeft += step;
+        s.own = el.scrollLeft;
+      }
+      s.rest = el.scrollLeft;
+    }, 180);
+  };
 
   // The menu lists the tabs that are cut off, each with its state (a mark and in words), so one that needs you is never out of reach unseen.
   const hidden = (): MenuItem[] => tabs.filter((x) => hiddenIds.includes(x.id)).map((x) => ({
@@ -89,7 +128,7 @@ export function TabStrip({ tabs, onPick, children, trailing }: { tabs: readonly 
 
   return (
     <div className="tab-row flex min-w-0 flex-1 items-stretch">
-      <div ref={strip} role="tablist" aria-label={t('console-agents')} onScroll={measure} data-fade-start={edges.start || undefined} data-fade-end={edges.end || undefined}
+      <div ref={strip} role="tablist" aria-label={t('console-agents')} onScroll={onScroll} data-fade-start={edges.start || undefined} data-fade-end={edges.end || undefined}
         className="tab-strip flex min-w-0 flex-1 overflow-x-auto quiet-scroll">
         {children}
       </div>
