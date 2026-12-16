@@ -209,3 +209,4 @@ Date: YYYY-MM-DD
 | 0190 | The conversation's name on the agent, and renaming it in the tool (fork) | Accepted |
 | 0191 | Follow a conversation the person switched to in the terminal (fork, amends ADR-0179) | Accepted |
 | 0192 | Choose permissions, model and effort again when restarting an ended agent (fork, amends ADR-0179) | Accepted |
+| 0193 | A leader's questions reach the owner on Telegram, and a reply answers them (fork, extends ADR-0187) | Proposed |
