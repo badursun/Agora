@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '../i18n';
+import { saveFixedOrder } from '../net/fleetPrefs';
 import type { AgentTileModel } from '../model';
 import type { MachineModel } from '../net/view';
 import { Explorer } from './Explorer';
@@ -16,7 +17,7 @@ import { Explorer } from './Explorer';
 
 let host: HTMLElement;
 let root: Root;
-beforeEach(() => { setLanguage('en'); localStorage.clear(); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
+beforeEach(() => { setLanguage('en'); localStorage.clear(); saveFixedOrder(false); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
 const base = { machine: 'Laptop', machineId: 'laptop', workspace: '/w/webshop', project: 'webshop', projectId: 'id:webshop', preview: '' } as const;
