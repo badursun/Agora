@@ -67,9 +67,28 @@ fn team_command_with(
         _ => return Err(invalid("command")),
     };
     let team = mesh.change_team(&request, |identity| attested(ctx, identity))?;
+    // t-1797364488373121 (fork): the agent hears of its new role at once, so it reads what the role asks of it (`team_role`).
+    if let TeamCommand::SetRole { role, .. } = &request.command {
+        let text = role_notice(*role);
+        mesh.mesh()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .deliver_notice(&request.identity.agent, &text, crate::grants::now_ms());
+    }
     Ok(v1::CommandOk {
         result: Some(Ok_::Team(team)),
     })
+}
+
+/// What an agent is told when the person gives it a role or takes its role away (agent-facing words, as the node's other notices).
+pub(crate) fn role_notice(role: Option<agora_core::team::Role>) -> String {
+    match role {
+        Some(r) => format!(
+            "The person gave you the role \"{}\" in this project's team. Call team_role to read what this role asks of you, and work as it says.",
+            r.as_str()
+        ),
+        None => "The person took your role in this project's team away. Call team_role to see where you stand.".to_string(),
+    }
 }
 
 fn role_set(

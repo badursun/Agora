@@ -1819,3 +1819,7 @@ body:has([data-safe-mode='bar']) [data-safe-mode='float'] { display: none; }
   position: absolute; inset-block-end: -0.2rem; inset-inline-start: -0.3rem; display: grid; place-items: center; width: 0.875rem; height: 0.875rem;
   border-radius: var(--radius-full); background: var(--surface-1); color: var(--color-risk); pointer-events: none;
 }
+/* t-1797364488373121 (fork): an agent's own colour, a soft tint with a hairline as a project's tint (net/agentColour.ts). */
+.ide-card[data-agent-colour]:not([aria-current='true']), .pane-tab[data-agent-colour] {
+  background: color-mix(in oklab, var(--agent-tint) 14%, var(--surface-1)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--agent-tint) 40%, transparent);
+}
