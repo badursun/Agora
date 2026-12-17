@@ -229,12 +229,17 @@ function Card({ task, at, projectId, writer, writerName, flowKey, frozen, give, 
   return (
     <li ref={card} className={`kit-card kit-card--dense relative min-w-0 gap-2 ${task.fields?.priority === 4 ? 'border-risk/60' : ''} ${selected ? 'ring-2 ring-accent' : ''} ${dragging ? 'border-dashed opacity-40' : ''} ${dropEdge === 'before' ? 'before:absolute before:inset-x-0 before:top-0 before:border-t-2 before:border-accent' : dropEdge === 'after' ? 'after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-accent' : ''}`} data-task-id={task.id} data-selected={selected || undefined}
       {...mergeHandlers(contextMenu(t('board-menu', { title }), menuItems), { onClick: (event: ReactMouseEvent<HTMLLIElement>) => {
-        if (event.target instanceof Element && event.currentTarget.contains(event.target) && !event.target.closest('button, a, summary, input, [tabindex]')) onSelect();
+        if (event.target instanceof Element && event.currentTarget.contains(event.target) && !event.target.closest('button, a, summary, input, [tabindex]')) {
+          onSelect();
+          // Fork (owner, 2026-12-17): a click on a card opens it, where it has details to open.
+          if (onDetails && event.detail > 0) onDetails(card.current as HTMLElement);
+        }
       } })}>
       <button type="button" className="min-w-0 cursor-pointer rounded-xs text-start text-strong font-semibold wrap-anywhere"
         dir="auto" title={title} aria-pressed={selected} aria-controls={actionsId} data-task-select={task.id} onClick={event => {
           onSelect();
           if (event.detail === 0) actions.current?.querySelector<HTMLElement>('button:not([disabled]), a[href], summary')?.focus();
+          else if (onDetails) onDetails(card.current as HTMLElement);
         }}>{plain(title, TITLE_MAX)}</button>
       <TaskChips task={task} colours={colours} />
       {task.flowRun && <FlowRunLine flowKey={flowKey} run={task.flowRun} />}
