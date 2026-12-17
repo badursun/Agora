@@ -41,7 +41,11 @@ export function ReleaseRows({ machines }: { machines: readonly MachineModel[] })
         {view.ready && <span className="set-item__meta"><span>{readyNext(view, machines, version)}</span></span>}
         {view.failure && <span role="alert" className="set-item__alert">{t(view.failure)}</span>}
       </span>
-      {!view.ready && <span className="set-item__end"><GetIt view={view} version={version} /></span>}
+      <span className="set-item__end flex flex-wrap gap-2">
+        {!view.ready && <GetIt view={view} version={version} />}
+        {/* Fork (owner, 2026-12-17): Machines is where every machine is updated, your Agora's own with "Update everything". */}
+        <a className="kit-btn kit-btn--sm" href="#/machines" data-release-machines="">{t('release-open-machines')}</a>
+      </span>
     </li>}
     {!version && view.failure && <li className="set-item"><span role="alert" className="set-item__alert">{t(view.failure)}</span></li>}
     {!version && view.none && <li className="set-item" data-release="none"><span role="status" className="set-item__meta">{t('release-none')}</span></li>}

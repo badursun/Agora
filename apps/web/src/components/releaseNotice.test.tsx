@@ -47,12 +47,13 @@ describe('the release in Settings › About and updates', () => {
     const access = hub();
     act(() => setHubRelease(access, view({ available: '0.3.67' })));
     act(() => root.render(<AboutSettings version="0.3.66" machines={machines} />));
-    expect(text('[data-about="release"]')).toBe('Agora 0.3.67 is available.Get it');
+    expect(text('[data-about="release"]')).toBe('Agora 0.3.67 is available.Get itUpdate in Machines');
     await act(async () => { host.querySelector<HTMLButtonElement>('[data-release-get]')?.click(); });
     expect(access.keep).toHaveBeenCalledWith('0.3.67');
     expect(host.querySelector('[data-about="release"]')?.getAttribute('data-release')).toBe('ready');
     expect(text('[data-about="release"]')).toBe(
-      'Agora 0.3.67 is ready on your Agora.Update blackview, the machine your Agora runs on, first: run agora update there. Then each machine offers 0.3.67.');
+      'Agora 0.3.67 is ready on your Agora.Update blackview, the machine your Agora runs on, first: run agora update there. Then each machine offers 0.3.67.Update in Machines');
+    expect(host.querySelector('[data-release-machines]')?.getAttribute('href')).toBe('#/machines');
     expect(host.querySelector('[data-release-get]')).toBeNull();
   });
 
