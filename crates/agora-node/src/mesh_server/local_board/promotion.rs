@@ -223,19 +223,15 @@ impl LocalBoards {
         if !self.project_writable(project) {
             return Err(invalid());
         }
-        // ADR-0155: a project on this board for its team only (Review off) is never handed over (the join keeps the Review setting,
-        // and the hub joins only Review projects). One with a team (a positive version, also with every role cleared) or a review
-        // link hands over its frozen team and links with its cards (field 7, field 15), but only to a hub that agreed on `team.v1`
-        // (t-2931 slice 3d-3): to another one the join waits here, so its cards never leave without the team and no link is dropped.
-        // ProjectTeam cannot carry specialist assignments. Keep the whole board
-        // here until both sides support a lossless handover.
-        if self
-            .teams
-            .get(project.as_str())
-            .is_some_and(|t| t.definitions().next().is_some())
-        {
-            return Err(invalid());
-        }
+        // ADR-0155: a project with a team (a positive version, also with every role cleared) or a review link hands over its frozen
+        // team and links with its cards (field 7, field 15), but only to a hub that agreed on `team.v1` (t-2931 slice 3d-3): to
+        // another one the join waits here, so its cards never leave without the team and no link is dropped. ADR-0196 (fork): a
+        // project on this board for its team only (Review off) is handed over too (the hub's board keeps its Review off), so a
+        // project on several machines keeps one team, on the hub.
+        // ADR-0196 (fork): `ProjectTeam` cannot carry the team's specialist definitions and assignments (ADR-0185). They do not
+        // stop the join: the team goes without them, and the server keeps them beside this board's store before it asks for this
+        // prepare ([`LocalBoards::keep_specialists_aside`]), so the owner can make them again on the hub's team
+        // (docs/backlog/follow-ups.md).
         let team = self
             .teams
             .get(project.as_str())
@@ -245,7 +241,7 @@ impl LocalBoards {
             .committed_rows
             .values()
             .any(|row| row.project == *project && row.reviews.is_some());
-        if self.review_off.contains(project) || (!hub_teams && (team.is_some() || links)) {
+        if !hub_teams && (team.is_some() || links) {
             return Err(invalid());
         }
         // A hub that refused this very team likely refuses it again (no reason comes with a refusal, and the hub's board may already
@@ -388,13 +384,7 @@ impl LocalBoards {
             .get(project.as_str())
             .filter(|team| team.version() > 0)
             .map(|team| crate::mesh_server::team_writer::project_team(project, &self.node, team));
-        if accepted
-            && (frozen_team != snapshot.team
-                || self
-                    .teams
-                    .get(project.as_str())
-                    .is_some_and(|t| t.definitions().next().is_some()))
-        {
+        if accepted && frozen_team != snapshot.team {
             return Err(invalid());
         }
         let (next, mut candidate) = {
@@ -435,14 +425,16 @@ impl LocalBoards {
         }
         let old_accounting = (self.transfer_bytes, self.transfer_reserve);
         // The handed-over team leaves this board in the same write as its cards, and its flow with it (ADR-0169: a shared project's
-        // flow is the hub's; the owner enables one there).
-        let (old_team, old_flow) = if accepted {
+        // flow is the hub's; the owner enables one there). ADR-0196 (fork): a project held for its team alone leaves Review off with
+        // them: the hub writes its board now, so it is no longer this machine's team-only project.
+        let (old_team, old_flow, old_review_off) = if accepted {
             (
                 self.teams.remove(project.as_str()),
                 self.flows.remove(project.as_str()),
+                self.review_off.remove(project.as_str()),
             )
         } else {
-            (None, None)
+            (None, None, false)
         };
         if let Err(error) = self
             .account_for_transfers()
@@ -455,6 +447,9 @@ impl LocalBoards {
             }
             if let Some(flow) = old_flow {
                 self.flows.insert(project.clone(), flow);
+            }
+            if old_review_off {
+                self.review_off.insert(project.clone());
             }
             return Err(error);
         }

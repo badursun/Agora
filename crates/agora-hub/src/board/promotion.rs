@@ -2,6 +2,7 @@
 
 use super::{Boards, MAX_JOIN_LEASES, MAX_JOIN_LEASE_MS, MAX_JOIN_TASKS};
 use crate::projection::View;
+use agora_core::team::AgentIdentity;
 use agora_core::{lease, AgentId, TaskId};
 use agora_mesh::broker::{
     Limits, Mesh, ReviewReport, TaskEntry, TaskStatus, MAX_TASK_CHILDREN, MAX_TASK_TREE_LEVELS,
@@ -187,6 +188,10 @@ pub(crate) struct Promoted {
     pub(crate) task_ids: Vec<BoardJoinTaskMapping>,
     pub(crate) lease_ids: Vec<BoardJoinLeaseMapping>,
     pub(crate) events: Vec<Body>,
+    /// ADR-0196 (fork): the agents a merged-in team added (each told as after any team change), and the joined leaders that joined
+    /// as Developers because the hub's team has a leader (the owner chooses).
+    pub(crate) team_changed: Vec<AgentIdentity>,
+    pub(crate) demoted: Vec<AgentIdentity>,
 }
 
 impl Boards {
@@ -256,14 +261,21 @@ impl Boards {
             .or_insert_with(|| Mesh::new(Limits::default()));
         self.sync(board, view, project, now_ms);
         // A team the board already writes (set on the hub since slice 3b, or another machine's joined one) is never replaced nor
-        // moved back: the join with a team waits (fail closed, the machine keeps its board and team) until a merge rule exists. A
-        // joined team with every role cleared (a positive version, no members) brings nothing to keep: there it joins as no team.
+        // moved back. A joined team with every role cleared (a positive version, no members) brings nothing to keep: there it joins
+        // as no team. ADR-0196 (fork): one with members joins the team the board writes ([`super::teams::merge_joined`]) instead of
+        // refusing the join, which kept a project on two machines with two teams (ADR-0155 note 3d-2).
+        let mut merge = None;
         if board.team(project).version() > 0 {
-            if team.as_ref().is_some_and(|t| t.members().next().is_none()) {
-                team = None;
-            }
-            if team.is_some() {
-                return None;
+            if let Some(joined) = team.take().filter(|t| t.members().next().is_some()) {
+                let live = |identity: &AgentIdentity, run: &agora_core::RunId| {
+                    let agent = AgentId::new(format!("{source}/{}", identity.agent.as_str()));
+                    live_run(view, source, project, &agent, run.as_bytes())
+                };
+                merge = Some(super::teams::merge_joined(
+                    &board.team(project),
+                    &joined,
+                    live,
+                ));
             }
         }
         let limits = board.limits();
@@ -353,8 +365,41 @@ impl Boards {
                 shared_lease_id,
             });
         }
+        // ADR-0196 (fork): each addition is one team change at the next version, stated as the hub states any change of its team
+        // (`teams::delta`). One the team refuses (its run bound to another member meanwhile) is left out, never the join.
+        let mut team_changes = Vec::new();
+        let mut team_changed = Vec::new();
+        let mut demoted = Vec::new();
+        for (change, leader_demoted) in merge.unwrap_or_default() {
+            let before = board.team(project);
+            let mut after = before.clone();
+            let applied = match after.apply(before.version(), &change) {
+                Ok(applied) => applied,
+                Err(error) => {
+                    if let agora_core::team::TeamChange::SetRole { identity, .. } = &change {
+                        crate::log_line!(
+                            "team: {project}: member {}/{} of the joining machine left out: {error:?}",
+                            identity.node.as_str(),
+                            identity.agent.as_str()
+                        );
+                    }
+                    continue;
+                }
+            };
+            if let (true, agora_core::team::TeamChange::SetRole { identity, .. }) =
+                (leader_demoted, &change)
+            {
+                demoted.push(identity.clone());
+            }
+            board.install_team(project, after.clone());
+            team_changes.push(Body::TeamChanged(super::teams::delta(
+                project, &before, &after,
+            )));
+            team_changed.extend(applied.changed);
+        }
         board.pin_shared_board();
         let mut events = board.take_events();
+        events.extend(team_changes);
         // The hub states the installed team (no writer): its copy, and the windows that understand a restatement, take it whole.
         if let Some(team) = &team {
             let whole = super::teams::project_team(project, team);
@@ -424,6 +469,8 @@ impl Boards {
                 .collect(),
             lease_ids,
             events,
+            team_changed,
+            demoted,
         })
     }
 }
@@ -432,6 +479,7 @@ impl Boards {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use agora_core::team::Role;
     use agora_mesh::broker::MAX_SHARED_ACTIVE_TASKS;
     use agora_protocol::v1::{board_edit::Edit, BoardTaskArchive};
 
@@ -543,17 +591,23 @@ mod tests {
             );
         }
         assert_eq!(row(&shared("t-2"))["authors"]["overflow"], true);
-        // agora-ac's F1: a board that already writes a team (here the first machine's, at 3) takes no other team, and never moves
-        // its own back: another machine's join with a team waits; the same join without one is taken.
+        // agora-ac's F1: a board that already writes a team (here the first machine's, at 3) never moves its own back. ADR-0196
+        // (fork): another machine's team joins it instead of refusing the join; its leader bound to no run is left out, so here the
+        // team stays as it was; the same join without a team is taken too.
         let mut other = snapshot.clone();
         other.source_node_id = "two".into();
         let theirs = other.team.as_mut().unwrap();
         theirs.local_board_node_id = "two".into();
         theirs.team_version = 1;
         theirs.members = vec![member("two", "b", 2, agora_protocol::v1::TeamRole::Leader)];
-        assert!(boards
+        let unbound = boards
             .stage_promotion(&view, "two", "p", &other, 2)
-            .is_none());
+            .unwrap();
+        assert!(!unbound
+            .events
+            .iter()
+            .any(|b| matches!(b, Body::TeamChanged(_))));
+        assert!(unbound.team_changed.is_empty() && unbound.demoted.is_empty());
         // Its roles all cleared (a positive version, no members), it joins as no team: nothing to keep.
         let mut cleared = other.clone();
         cleared.team.as_mut().unwrap().members.clear();
@@ -587,6 +641,222 @@ mod tests {
             .stage_promotion(&view, "two", "p", &other, 2)
             .is_some());
         assert_eq!(boards.team("p").version(), 3);
+    }
+
+    fn identity(node: &str, agent: &str, first: u8) -> AgentIdentity {
+        AgentIdentity {
+            node: agora_core::NodeId::new(node),
+            agent: AgentId::new(agent),
+            first_run: agora_core::RunId::new([first; 16]),
+        }
+    }
+
+    fn wire_member(
+        node: &str,
+        agent: &str,
+        first: u8,
+        role: agora_protocol::v1::TeamRole,
+        run: Option<u8>,
+    ) -> agora_protocol::v1::TeamMember {
+        agora_protocol::v1::TeamMember {
+            agent: Some(agora_protocol::v1::TeamAgentIdentity {
+                node_id: node.into(),
+                agent_id: agent.into(),
+                first_run_id: vec![first; 16],
+            }),
+            role: role as i32,
+            bound_run_id: run.map_or_else(Vec::new, |run| vec![run; 16]),
+        }
+    }
+
+    fn joining(members: Vec<agora_protocol::v1::TeamMember>) -> BoardJoinV2Result {
+        BoardJoinV2Result {
+            source_node_id: "two".into(),
+            project_id: "p".into(),
+            board_revision: 1,
+            team: Some(agora_protocol::v1::ProjectTeam {
+                // A grant the joining machine held: it is never carried (the owner grants it again).
+                grant: Some(Box::new(agora_protocol::v1::TeamGrant {
+                    project_id: "p".into(),
+                    ..Default::default()
+                })),
+                refused_by: Vec::new(),
+                team_version: 7,
+                project_id: "p".into(),
+                local_board_node_id: "two".into(),
+                members,
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// A view in which each (agent, run) of machine `two` runs in project `p` under that run.
+    fn running(agents: &[(&str, u8)]) -> View {
+        let mut view = View::default();
+        for (seq, (agent, run)) in (1..).zip(agents) {
+            view.apply(&agora_protocol::v1::Event {
+                producer_id: "two".into(),
+                seq,
+                at_ms: seq,
+                body: Some(Body::AgentStarted(agora_protocol::v1::AgentStarted {
+                    agent_id: (*agent).into(),
+                    node_id: "two".into(),
+                    project_id: "p".into(),
+                    worktree_id: "w".into(),
+                    kind: "shell".into(),
+                    level: 2,
+                    run_id: vec![*run; 16],
+                    ..Default::default()
+                })),
+            });
+        }
+        view
+    }
+
+    fn hub_team(members: Vec<(AgentIdentity, Role, u8)>) -> Boards {
+        let boards = Boards::new();
+        boards.install_team_for_test(
+            "p",
+            agora_core::team::TeamState::restore(
+                3,
+                members.into_iter().map(|(identity, role, run)| {
+                    (
+                        identity,
+                        agora_core::team::TeamMember {
+                            role,
+                            binding: Some(agora_core::RunId::new([run; 16])),
+                        },
+                    )
+                }),
+            )
+            .unwrap(),
+        );
+        boards
+    }
+
+    /// ADR-0196 (fork): two teams, a leader on each: the hub's leader stays the one leader and the joining one joins as a Developer
+    /// (named so the owner is told); its other members bound to a live run join with their roles; a member bound to no run, or to a
+    /// run that ended, is left out; no grant is carried. Each addition is one `TeamChanged` at the next version.
+    #[test]
+    fn a_second_machines_team_joins_the_hubs_with_one_leader() {
+        use agora_protocol::v1::TeamRole;
+        let boards = hub_team(vec![(identity("one", "a", 1), Role::Leader, 0xa1)]);
+        let joined = boards
+            .stage_promotion(
+                &running(&[("b", 0xb2), ("c", 0xc3), ("e", 0xee)]),
+                "two",
+                "p",
+                &joining(vec![
+                    wire_member("two", "b", 2, TeamRole::Leader, Some(0xb2)),
+                    wire_member("two", "c", 3, TeamRole::Reviewer, Some(0xc3)),
+                    wire_member("two", "d", 4, TeamRole::Developer, None),
+                    // Its run ended: agent e runs under another run now.
+                    wire_member("two", "e", 5, TeamRole::Developer, Some(0xe5)),
+                ]),
+                1,
+            )
+            .unwrap();
+        let team = boards.team("p");
+        assert_eq!(team.version(), 5);
+        assert_eq!(team.leader().unwrap().0, &identity("one", "a", 1));
+        let role = |who: &AgentIdentity| team.member(who).map(|m| (m.role, m.binding));
+        assert_eq!(
+            role(&identity("two", "b", 2)),
+            Some((Role::Developer, Some(agora_core::RunId::new([0xb2; 16]))))
+        );
+        assert_eq!(
+            role(&identity("two", "c", 3)),
+            Some((Role::Reviewer, Some(agora_core::RunId::new([0xc3; 16]))))
+        );
+        assert_eq!(role(&identity("two", "d", 4)), None);
+        assert_eq!(role(&identity("two", "e", 5)), None);
+        assert!(team.grant().is_none());
+        assert_eq!(joined.demoted, vec![identity("two", "b", 2)]);
+        assert_eq!(
+            joined.team_changed,
+            vec![identity("two", "b", 2), identity("two", "c", 3)]
+        );
+        let stated: Vec<_> = joined
+            .events
+            .iter()
+            .filter_map(|b| match b {
+                Body::TeamChanged(c) => Some((c.team_version, c.full, c.grant.is_some())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stated, vec![(4, false, false), (5, false, false)]);
+
+        // With no leader on the hub's team, the joining leader stays the leader; a stopped one is left out, never made the leader.
+        let stopped = hub_team(vec![(identity("one", "a", 1), Role::Developer, 0xa1)]);
+        let joined = stopped
+            .stage_promotion(
+                &View::default(),
+                "two",
+                "p",
+                &joining(vec![wire_member(
+                    "two",
+                    "b",
+                    2,
+                    TeamRole::Leader,
+                    Some(0xb2),
+                )]),
+                1,
+            )
+            .unwrap();
+        assert!(stopped.team("p").leader().is_none() && joined.team_changed.is_empty());
+        let boards = hub_team(vec![(identity("one", "a", 1), Role::Developer, 0xa1)]);
+        let joined = boards
+            .stage_promotion(
+                &running(&[("b", 0xb2)]),
+                "two",
+                "p",
+                &joining(vec![wire_member(
+                    "two",
+                    "b",
+                    2,
+                    TeamRole::Leader,
+                    Some(0xb2),
+                )]),
+                1,
+            )
+            .unwrap();
+        assert_eq!(
+            boards.team("p").leader().unwrap().0,
+            &identity("two", "b", 2)
+        );
+        assert!(joined.demoted.is_empty());
+    }
+
+    /// ADR-0196 (fork): a joined team whose members are all on the hub's team already changes nothing: the hub's roles stand.
+    #[test]
+    fn a_joined_team_already_on_the_hub_changes_nothing() {
+        use agora_protocol::v1::TeamRole;
+        let boards = hub_team(vec![
+            (identity("one", "a", 1), Role::Leader, 0xa1),
+            (identity("two", "b", 2), Role::Developer, 0xb2),
+        ]);
+        let before = boards.team("p");
+        let joined = boards
+            .stage_promotion(
+                &View::default(),
+                "two",
+                "p",
+                &joining(vec![wire_member(
+                    "two",
+                    "b",
+                    2,
+                    TeamRole::Leader,
+                    Some(0xb2),
+                )]),
+                1,
+            )
+            .unwrap();
+        assert_eq!(boards.team("p"), before);
+        assert!(!joined
+            .events
+            .iter()
+            .any(|b| matches!(b, Body::TeamChanged(_))));
+        assert!(joined.team_changed.is_empty() && joined.demoted.is_empty());
     }
 
     #[test]

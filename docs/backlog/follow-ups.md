@@ -22,7 +22,10 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   Before advertising `flow.specialists.v1`, connect the owner UI and both writers to the separately signed
   SpecialistFlowEnable, preserve it across restarts and relay, and check pins and live runs before steps,
   checks, claims and queued gives. Pause stale pins.
-  Add lossless board handover before permitting joins with definitions. ProjectTeam carries only base roles.
+  Board handover: ADR-0196 (fork) lets a join go with definitions; `ProjectTeam` carries only base roles, so the machine keeps the
+  team's specialist definitions and assignments beside its store (`local-task-boards.rows-aside.json`, reason `team_specialists`)
+  and the owner makes them again on the hub's team. A lossless handover (and `agora doctor` naming them as specialists, not cards)
+  is still to do.
 - **Additional conversation sources** (t-7148, ADR-0186, 2026-12-14). Add documented adapter event sources
   and readers with fixtures for ordering, run identity, rotation and redaction. Other terminal agents currently
   show their retained scrollback in Conversation.

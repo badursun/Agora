@@ -755,6 +755,41 @@ pub(crate) fn joined_team(
     TeamState::restore(team.team_version, members).ok()
 }
 
+/// ADR-0196 (fork): what a second machine's joined team adds to the team the hub's board already writes (it replaces ADR-0155 note
+/// 3d-2's refusal), one statement each, in the joined team's order. A member whose identity is already on the hub's team is left as
+/// it is there; a member bound to no run, or to one that is not `live` (the hub's view, as for the joined cards and leases), is left
+/// out (a stopped agent); the joined leader joins as a Developer when
+/// the hub's team has a leader, and as the leader otherwise. Each member keeps its run. The joined grant is never carried: the owner
+/// grants it again. Each statement comes with whether it turned the joined leader into a Developer.
+pub(crate) fn merge_joined(
+    hub: &TeamState,
+    joined: &TeamState,
+    live: impl Fn(&AgentIdentity, &RunId) -> bool,
+) -> Vec<(agora_core::team::TeamChange, bool)> {
+    let mut led = hub.leader().is_some();
+    joined
+        .members()
+        .filter(|(identity, _)| hub.member(identity).is_none())
+        .filter_map(|(identity, member)| {
+            let run = member.binding.filter(|run| live(identity, run))?;
+            let (role, demoted) = match member.role {
+                Role::Leader if led => (Role::Developer, true),
+                Role::Leader => {
+                    led = true;
+                    (Role::Leader, false)
+                }
+                role => (role, false),
+            };
+            let change = agora_core::team::TeamChange::SetRole {
+                identity: identity.clone(),
+                role: Some(role),
+                run: Some(run),
+            };
+            Some((change, demoted))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {

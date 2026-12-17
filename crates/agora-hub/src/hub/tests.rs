@@ -4655,6 +4655,110 @@ mod hub_tests {
         remove_db(&path);
     }
 
+    /// ADR-0196 (fork): a machine board held for its team alone (Review off) is offered the durable join as a Review board is, once
+    /// a second online machine has the project; with the project on one machine it is not. The join leaves Review off.
+    #[test]
+    fn a_team_only_board_joins_the_hub_when_a_second_machine_has_the_project() {
+        use agora_protocol::handshake::BOARD_JOIN_V2;
+        use agora_protocol::v1::{LocalTaskBoardChanged, LocalTaskBoardState};
+        let (hub, path) = hub_on_file("team-only-promotion");
+        let sup = support();
+        let mut source = open_session(&hub, &sup, "source");
+        let mut peer = open_session(&hub, &sup, "peer");
+        hub.ingest(&mut source, &online("source", 1)).unwrap();
+        for bytes in in_project("source", 2, "p") {
+            hub.ingest(&mut source, &bytes).unwrap();
+        }
+        let (_link, _commands, _) = hub
+            .node_link_opened("source", vec![BOARD_JOIN_V2.into()], 4)
+            .unwrap();
+        hub.ingest(
+            &mut source,
+            &Event {
+                producer_id: "source".into(),
+                seq: 4,
+                at_ms: 4,
+                body: Some(Body::LocalTaskBoardChanged(LocalTaskBoardChanged {
+                    team_only: true,
+                    project_id: "p".into(),
+                    revision: 1,
+                    state: LocalTaskBoardState::Writable as i32,
+                    task: None,
+                })),
+            }
+            .encode_to_vec(),
+        )
+        .unwrap();
+        // One machine: a candidate (the scheduler asks), but no transfer begins.
+        assert_eq!(
+            hub.local_promotion_candidates(),
+            vec![("source".to_string(), "p".to_string())]
+        );
+        assert!(hub
+            .begin_local_promotion("source", "p", 5)
+            .unwrap()
+            .is_none());
+        // A second online machine with the project: the transfer begins, and Review stays off.
+        hub.ingest(&mut peer, &online("peer", 1)).unwrap();
+        for bytes in in_project("peer", 2, "p") {
+            hub.ingest(&mut peer, &bytes).unwrap();
+        }
+        let Some(Ok(prepare)) = hub.begin_local_promotion("source", "p", 6).unwrap() else {
+            panic!("the transfer begins");
+        };
+        // The machine froze its board (still team-only) and answers with it and its team: the hub accepts and writes the team.
+        hub.ingest(
+            &mut source,
+            &Event {
+                producer_id: "source".into(),
+                seq: 5,
+                at_ms: 5,
+                body: Some(Body::LocalTaskBoardChanged(LocalTaskBoardChanged {
+                    team_only: true,
+                    project_id: "p".into(),
+                    revision: 2,
+                    state: LocalTaskBoardState::Frozen as i32,
+                    task: None,
+                })),
+            }
+            .encode_to_vec(),
+        )
+        .unwrap();
+        let snapshot = agora_protocol::v1::BoardJoinV2Result {
+            source_node_id: "source".into(),
+            project_id: "p".into(),
+            transfer_id: prepare.transfer_id.clone(),
+            board_revision: 2,
+            team: Some(agora_protocol::v1::ProjectTeam {
+                project_id: "p".into(),
+                local_board_node_id: "source".into(),
+                team_version: 1,
+                members: vec![agora_protocol::v1::TeamMember {
+                    agent: Some(agora_protocol::v1::TeamAgentIdentity {
+                        node_id: "source".into(),
+                        agent_id: "a".into(),
+                        first_run_id: vec![1; 16],
+                    }),
+                    role: agora_protocol::v1::TeamRole::Developer as i32,
+                    bound_run_id: Vec::new(),
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let commit = hub
+            .record_local_promotion("source", "p", &snapshot, 7)
+            .unwrap();
+        assert_eq!(
+            commit.outcome(),
+            agora_protocol::v1::BoardJoinOutcome::Accepted
+        );
+        assert_eq!(hub.boards.team("p").version(), 1);
+        assert!(!hub.view().0.review_projects.contains("p"));
+        drop(hub);
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn one_nodes_checkout_cannot_authorize_another_nodes_local_board() {
         let (hub, support) = (hub(), support());

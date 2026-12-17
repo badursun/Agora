@@ -199,10 +199,13 @@ shape is agent-187's proposal (2026-12-05).
       team with every role cleared joins it as no team. A merge rule was not taken: the maintainer chose to keep refusing (option
       (a), 2026-12-06, recorded in `docs/backlog/decisions.md` by 5e4663ed5). A machine's
       own team leaves the hub's copy when its board says `Promoted`; its later `TeamChanged` for that project is ignored.
+      Superseded for a joined team with members by ADR-0196 (fork): it joins the hub's team instead of refusing the join.
     - Implementation note (t-2931 slice 3d-3): the node hands its team over only to a hub that agreed on `team.v1`; a project
       adopted for its team only (Review off) is not handed over (the hub joins only Review projects and the join keeps the Review
       setting). After a refusal the same team is not offered again for an hour unless it changes; an accepted commit against a team
       store that no longer holds the frozen team is refused and the board stays frozen.
+      Superseded for a project adopted for its team only by ADR-0196 (fork): it is handed over too, and the hub's board keeps its
+      Review off.
     - Implementation note (t-3156): the hub tells each agent whose role or binding changed on its shared board (an owner's change, or
       a binding cleared because its run ended) with the fixed notice (point 6): a `MeshPost` from `hub`/`team` to the agent's machine,
       sent only while the hub's view shows that agent running under its first run; the node files it as the fixed notice whatever its

@@ -253,6 +253,22 @@ impl MeshServer {
         self.local_review_available.load(Ordering::Acquire)
     }
 
+    /// The data folder this node's board was opened in, if any.
+    fn board_dir(&self) -> Option<std::path::PathBuf> {
+        self.local_board_at
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(dir, _)| dir.clone())
+    }
+
+    /// ADR-0196 (fork): whether this node offers the durable join (`board.join.v2`): a board with Review on, as before, or one this
+    /// node writes for its teams alone (Review off), which the hub joins too once the project has a second machine.
+    pub(crate) fn offers_board_join(&self) -> bool {
+        self.has_local_boards()
+            || (self.team_writer() && self.local_board_records.load(Ordering::Acquire))
+    }
+
     pub(crate) fn prepare_local_promotion(
         &self,
         command: &agora_protocol::v1::BoardJoinV2,
@@ -264,9 +280,18 @@ impl MeshServer {
             return Err(board_unavailable(project));
         }
         let mut boards = self.local_boards.lock().unwrap_or_else(|e| e.into_inner());
-        boards
-            .as_mut()
-            .ok_or_else(|| board_unavailable(project))?
+        let board = boards.as_mut().ok_or_else(|| board_unavailable(project))?;
+        // ADR-0196 (fork): the specialists the hand-over cannot carry are kept beside the store before the board freezes for it, so a
+        // file that cannot take them refuses the join before the hub decides anything (the team is frozen from here to the commit).
+        if let Err(error) =
+            board.keep_specialists_aside(project, self.board_dir().as_deref(), now_ms())
+        {
+            crate::log_line!(
+                "local board: specialists of project {project} not kept beside the store, hand-over refused: {error}"
+            );
+            return Err(board_unavailable(project));
+        }
+        board
             .prepare_transfer(
                 command,
                 authority,
@@ -294,9 +319,19 @@ impl MeshServer {
             return Err(board_unavailable(project));
         }
         let mut boards = self.local_boards.lock().unwrap_or_else(|e| e.into_inner());
-        let completed = boards
-            .as_mut()
-            .ok_or_else(|| board_unavailable(project))?
+        let board = boards.as_mut().ok_or_else(|| board_unavailable(project))?;
+        // ADR-0196 (fork): kept at the prepare already; here it writes nothing (the same team is kept once). The hub accepted durably,
+        // so a failure now is only told: it never holds the board frozen.
+        if commit.outcome() == BoardJoinOutcome::Accepted {
+            if let Err(error) =
+                board.keep_specialists_aside(project, self.board_dir().as_deref(), now_ms())
+            {
+                crate::log_line!(
+                    "local board: specialists of project {project} not kept again at the commit: {error}"
+                );
+            }
+        }
+        let completed = board
             .commit_transfer(commit, authority, &self.mesh)
             .map_err(|_| board_unavailable(project))?;
         if let Some(completed) =
