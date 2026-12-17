@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import { t } from '../i18n';
 import { boardEditError, type BoardEditApi } from '../net/boardEdit';
-import type { BoardTaskModel } from '../net/view';
+import type { ArchivedTaskModel, BoardTaskModel } from '../net/view';
 import { Button } from './kit';
 
-/** t-7127: every recorded task in Done; each goes off the board by itself. A `local:` id is a machine's own board's, which keeps no Archive. */
+/** t-7127: every recorded task in Done; each goes off the board by itself. A `local:` id is an older window's
+ *  name for a machine board's card; a machine's own board archives too (fork, t-1797507405541014). */
 export const archivableDone = (tasks: readonly BoardTaskModel[]): string[] =>
   tasks.flatMap(task => (task.status === 'done' && task.taskId && !task.taskId.startsWith('local:') ? [task.taskId] : []));
 
@@ -66,5 +67,40 @@ export function ArchiveDone({ projectId, ids, edit }: { projectId: string; ids: 
       </p>
       <div><Button size="sm" onClick={() => setRun(undefined)}>{t('board-archive-done-close')}</Button></div>
     </>}
+  </div>;
+}
+
+/**
+ * Fork (t-1797507405541113): the board's Archive, at the head of its Done column: the archived tasks this window knows, each with Bring
+ * back (the same Archive command with `archived` false) for the owner. Folded until opened.
+ */
+export function ArchiveList({ projectId, tasks, edit }: { projectId: string; tasks: readonly ArchivedTaskModel[]; edit?: BoardEditApi['edit'] }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState<string>();
+  if (tasks.length === 0) return null;
+  const restore = async (taskId: string) => {
+    if (!edit || busy) return;
+    setBusy(taskId);
+    setError(undefined);
+    try {
+      await edit(projectId, { archive: { taskId, archived: false } });
+    } catch (e) {
+      setError(boardEditError(e));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  return <div className="grid gap-1" data-board-archive="">
+    <Button size="sm" variant="ghost" aria-expanded={open} data-board-archive-toggle="" onClick={() => setOpen(o => !o)}>
+      {t('board-archive-open', { count: tasks.length })}
+    </Button>
+    {open && <ul className="m-0 grid max-h-64 list-none gap-1 overflow-y-auto rounded-s border border-line bg-surface-1 p-2 text-sm">
+      {[...tasks].reverse().map(task => <li key={task.id} className="flex items-center justify-between gap-2" data-board-archived={task.taskId}>
+        <span className="min-w-0 truncate" title={task.title}>{task.title || task.taskId}</span>
+        {edit && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void restore(task.taskId)}>{t('board-archive-restore')}</Button>}
+      </li>)}
+    </ul>}
+    {error && <p role="alert" className="m-0 text-caption text-danger">{t(error)}</p>}
   </div>;
 }

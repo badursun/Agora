@@ -233,3 +233,18 @@ describe('a machine board that holds the project\'s team alone stands in for the
     expect(JSON.stringify(card?.review)).not.toContain('owner');
   });
 });
+
+describe('a machine board\'s Archive (fork, t-1797507405541014)', () => {
+  it('puts an archived row in the board\'s Archive, off its cards, and back when it is brought back', () => {
+    const view = fromSnapshot({ pos: 1, localReviewBoards: [{ nodeId: 'alpha', projectId: p, revision, state: writable }] });
+    applyEvent(view, 1, event('alpha', { revision: revision.add(1), upsert: { taskId: 't-1', title: 'old', done: true, fields: { archived: true } } }));
+    applyEvent(view, 2, event('alpha', { revision: revision.add(2), upsert: { taskId: 't-2', title: 'open' } }));
+    const board = boards(view).find(b => b.writer?.id === 'alpha');
+    expect(board?.tasks.map(t => t.taskId)).toEqual(['t-2']);
+    expect(board?.archived).toEqual([{ id: JSON.stringify([p, 'alpha', 't-1']), taskId: 't-1', title: 'old', done: true }]);
+    applyEvent(view, 3, event('alpha', { revision: revision.add(3), upsert: { taskId: 't-1', title: 'old', done: true, fields: {} } }));
+    const after = boards(view).find(b => b.writer?.id === 'alpha');
+    expect(after?.archived).toBeUndefined();
+    expect(after?.tasks.map(t => t.taskId).sort()).toEqual(['t-1', 't-2']);
+  });
+});

@@ -6135,3 +6135,10 @@ roles-no-projects-hint = A project gets a team when an agent works in it.
 roles-open-team = Who holds which role
 roles-read-only = Agora's instructions for each role, which come with the release. To write a project's own text for a role, open Roles in the owner's window, where the project has a team.
 roles-project-text = This project's text, read after Agora's
+
+# Fork (t-1797507405541113): the board's Archive in its Done column.
+board-archive-open = Archive ({ $count })
+board-archive-restore = Bring back
+
+# Fork (t-1797507405541114): the Board covers the window; this closes it.
+shell-board-close = Close the board

@@ -261,3 +261,18 @@ it('shows an archived dependency and removes the archived card on hub events', (
   expect(visible().find(task => task.id === 'p/t-2')?.waitsOnArchived).toBeUndefined();
   expect(visible()).toHaveLength(2);
 });
+
+it('keeps an archived card in its board\'s Archive until the hub brings it back or purges it (fork, t-1797507405541113)', () => {
+  const view = fromSnapshot({ tasks: [{ projectId: 'p', taskId: 't-1', title: 'Prep' }, { projectId: 'p', taskId: 't-2', title: 'Old' }] });
+  const fields = (taskId: string, value: { archived?: boolean }, purged = false) => ({
+    producerId: 'hub', body: 'taskFieldsChanged' as const, taskFieldsChanged: { projectId: 'p', taskId, fields: value, purged },
+  });
+  const archive = () => boards(view).flatMap(board => board.archived ?? []);
+  applyEvent(view, 1, fields('t-1', { archived: true }));
+  applyEvent(view, 2, fields('t-2', { archived: true }));
+  expect(archive()).toEqual([{ id: 'p/t-1', taskId: 't-1', title: 'Prep', done: false }, { id: 'p/t-2', taskId: 't-2', title: 'Old', done: false }]);
+  applyEvent(view, 3, fields('t-1', { archived: false }));
+  expect(boards(view).flatMap(board => board.tasks).map(task => task.id)).toEqual(['p/t-1']);
+  applyEvent(view, 4, fields('t-2', { archived: true }, true));
+  expect(archive()).toEqual([]);
+});

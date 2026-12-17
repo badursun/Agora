@@ -316,10 +316,14 @@ impl Hub {
         for notice in &notices {
             crate::server::board_notice(self, notice);
         }
-        if !self.boards.github_board_ready(&g.view, &project, now_ms) {
+        use agora_protocol::v1::{board_edit::Edit, TaskHistoryKind as Kind};
+        // Fork (2026-12-17): the hub's copy of a project now on one machine keeps its old done cards; the owner may still archive (or
+        // bring back) those, so Archive does not wait for the board to be in use again. Every other edit does.
+        if !matches!(edit, Edit::Archive(_))
+            && !self.boards.github_board_ready(&g.view, &project, now_ms)
+        {
             return Err(unavailable());
         }
-        use agora_protocol::v1::{board_edit::Edit, TaskHistoryKind as Kind};
         let history_kind = match &edit {
             Edit::Create(_) => Kind::Created,
             // ADR-0163: a change that only moves the task between the Backlog and To do.
