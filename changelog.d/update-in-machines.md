@@ -1,0 +1,1 @@
+- Settings › About links to Machines, where a new release is installed and every machine restarts on it.

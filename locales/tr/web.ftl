@@ -5875,6 +5875,7 @@ roles-no-projects-hint = Bir projede ajan çalışınca projenin ekibi olur.
 roles-open-team = Kim hangi rolde
 roles-read-only = Her rol için Agora'nın talimatı; sürümle gelir. Bir projenin role kendi metnini yazmak için Roller'i sahibin penceresinde, ekibi olan projede aç.
 roles-project-text = Bu projenin metni, Agora'nınkinden sonra okunur
+release-open-machines = Makineler'den güncelle
 
 # Fork (t-1797507405541113): the board's Archive in its Done column.
 board-archive-open = Arşiv ({ $count })
