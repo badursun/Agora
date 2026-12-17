@@ -763,7 +763,7 @@ impl Hub {
     /// with the fixed team notice, through its machine, while the hub's view still shows that agent there under its first run and
     /// running (as a node tells only an agent its ledger and supervisor still show). A machine not connected now is not told later:
     /// `team_status` says the same.
-    fn tell_team_changed(&self, g: &Inner, changed: &[AgentIdentity]) {
+    pub(super) fn tell_team_changed(&self, g: &Inner, changed: &[AgentIdentity]) {
         for identity in changed {
             let key = crate::projection::qualified(identity.node.as_str(), identity.agent.as_str());
             let current = g.view.agents.get(&key).is_some_and(|a| {

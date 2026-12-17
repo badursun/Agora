@@ -52,3 +52,36 @@ runs only for non-durable projects).
 - Risky (board persistence, mesh, hand-over): it gets an independent review before it is pushed, and a two-machine test with fake
   agents: two nodes, one project, Review off, then one team, one leader, an ask from the second machine reaching it.
 - Verified on Bad Bad Rabbit Studio (minipc + the Mac) after the release that carries it. The Mac needs the same release.
+
+## Built
+
+Built 2026-12-17 (fork), without a schema change:
+
+- **Decision 1.** The hub offers the durable join (`BoardJoinV2`) for a machine board whose last state statement says `team_only`, as
+  for a Review board, with the same checks (two online machines with the project, the node's `board.join.v2`); the join records no
+  Review, so the hub's board keeps it off (`hub/boards.rs` `joins_hub`). The node offers `board.join.v2` for a board that holds only
+  team-only projects too (`offers_board_join`), prepares their transfer, and on the accepted commit takes the project out of
+  `review_off` in the same durable write that drops the team; the broker forgets it as durable (`retire_review_board`), so its agents'
+  team and board calls go to the hub. A project handed over counts for no local Review on the machine (`offers_review`), so a node
+  that held only team-only projects offers no local Review after a restart. The machine offers the join from its next connection to
+  the hub after its first team-only board appears (capabilities are agreed once per connection; a node update restarts it anyway).
+  Eligibility now also follows the node's own `team_only` statement, not only the owner's Review setting; that is contained because a
+  joined team's identities are limited to the source machine, no grant is carried, and an existing leader is never replaced.
+- **Decision 2.** The join rule replaces the refusal of ADR-0155 note 3d-2 (`board/teams.rs` `merge_joined`, applied in
+  `board/promotion.rs`): each joined member bound to a run and not already on the hub's team is added with its role and run, one
+  `TeamChanged` (a delta at the next version) each, stored with the joined board; a joined leader is added as a Developer when the hub's
+  team has a leader (as the leader when it has none); a member bound to no run, or to a run the hub does not see live, is left out;
+  no grant is carried; a member the team refuses (a run conflict, the member cap) is left out with a log line. The added agents get
+  the fixed team notice. The owner sees a leader turned Developer in Team (its `TeamChanged`); the hub also logs it. A separate notice
+  to the owner was not added (it would need a new message).
+- **Decision 3, partly.** Specialist definitions and assignments do not travel: `ProjectTeam` cannot carry them. They no longer stop
+  the join: the machine keeps the whole team as its store writes it beside the store
+  (`local-task-boards.rows-aside.json`, reason `team_specialists`) when it prepares the transfer; if it cannot, the join is refused
+  before the hub decides, and the commit only finds them kept. Role texts on both sides are not
+  merged. Follow-up in `docs/backlog/follow-ups.md`.
+- **Decision 6, not built.** `adopt_without_review` still refuses only when the hub has told the node the project is shared (a board
+  call's answer, or a promotion). A node has no cheap view of the project's other online machines; the hub's join brings a second
+  machine-only team into the shared one anyway.
+- Tests: `a_team_only_board_joins_the_hub_when_a_second_machine_has_the_project` (hub), `a_second_machines_team_joins_the_hubs_with_one_leader`,
+  `a_joined_team_already_on_the_hub_changes_nothing` (hub board), `a_team_only_project_is_handed_over_and_leaves_review_off` and
+  `specialists_survive_restart_and_are_kept_aside_at_handover` (node). The two-machine run with fake agents is still to do.

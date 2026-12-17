@@ -94,6 +94,38 @@ pub(in crate::mesh_server) enum TeamWrite<E> {
     Unavailable,
 }
 
+impl LocalBoards {
+    /// ADR-0196 (fork): a hand-over carries a team in `ProjectTeam`, which has no room for its specialist definitions and assignments
+    /// (ADR-0185). Before the transfer is prepared (the board freezes), a team that has them is kept whole, as this store writes it, in
+    /// the file beside the store ([`super::rows_aside`], reason `team_specialists`), which the node only ever adds to and the owner
+    /// reads with `agora doctor`; the hub's team gets them again from the owner. The same team is kept once, so the commit's call
+    /// writes nothing. An error (no folder known, or the file cannot take it) refuses the prepare: they are never dropped unseen.
+    pub(in crate::mesh_server) fn keep_specialists_aside(
+        &self,
+        project: &str,
+        dir: Option<&std::path::Path>,
+        now_ms: u64,
+    ) -> std::io::Result<()> {
+        let Some(team) = self
+            .teams
+            .get(project)
+            .filter(|team| team.definitions().next().is_some())
+        else {
+            return Ok(());
+        };
+        let dir = dir.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        let kept =
+            serde_json::to_value(StoredTeam::from_team(project, team)).map_err(|_| invalid())?;
+        super::rows_aside::keep(
+            dir,
+            self.revision,
+            now_ms,
+            &[(kept, "team_specialists")],
+            super::MAX_BYTES,
+        )
+    }
+}
+
 impl StoredTeam {
     fn from_team(project: &str, team: &TeamState) -> Self {
         Self {

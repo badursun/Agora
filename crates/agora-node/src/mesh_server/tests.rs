@@ -5075,17 +5075,8 @@ mod server_tests {
         server.shares.set("s", true);
         assert!(server.adopt_local_board_without_review("s").is_err());
         assert!(!server.mesh.lock().unwrap().durable_board("s"));
-        // Its cards never leave for the hub without its team (t-2253 carries the team).
-        assert!(server
-            .prepare_local_promotion(
-                &agora_protocol::v1::BoardJoinV2 {
-                    project_id: "p".into(),
-                    transfer_id: vec![1; 16],
-                },
-                [9; 32],
-                |_: &mut String, _: usize| {},
-            )
-            .is_err());
+        // ADR-0196 (fork): such a project is handed to the hub once a second machine has it, with its team
+        // (`team_tools_tests::a_team_only_project_is_handed_over_and_leaves_review_off`); this one stays on the machine.
         let mut client = Client::new(&sock);
         assert_eq!(
             client.tool(

@@ -79,8 +79,19 @@ impl PromotionRecord {
     }
 }
 
+/// ADR-0196 (fork): a machine board joins the hub's when its project has Review on, or when the machine holds it for its team alone
+/// (`team_only`, Review off): a project on more than one machine keeps one team, on the hub. The hub board keeps the project's Review
+/// setting (off for a team-only one): the join records none.
+fn joins_hub(view: &crate::projection::View, node: &str, project: &str) -> bool {
+    view.review_projects.contains(project)
+        || view
+            .local_boards
+            .get(&(node.to_owned(), project.to_owned()))
+            .is_some_and(|board| board.team_only)
+}
+
 impl Hub {
-    /// Only opted-in Review boards with a negotiated, connected writer can
+    /// Only opted-in Review boards, and (ADR-0196, fork) boards held for a team alone, with a negotiated, connected writer can
     /// promote. The scheduler retries the same durable attempt after a lost reply.
     pub(crate) fn local_promotion_candidates(&self) -> Vec<(String, String)> {
         if self.superseded().is_some() {
@@ -91,7 +102,7 @@ impl Hub {
             .local_boards
             .iter()
             .filter(|((node, project), board)| {
-                g.view.review_projects.contains(project)
+                (g.view.review_projects.contains(project) || board.team_only)
                     && matches!(
                         board.state,
                         LocalTaskBoardState::Writable | LocalTaskBoardState::Frozen
@@ -151,7 +162,7 @@ impl Hub {
         }
         let nodes = crate::board::nodes_with(&g.view, project);
         if board.state != LocalTaskBoardState::Writable
-            || !g.view.review_projects.contains(project)
+            || !joins_hub(&g.view, node, project)
             || nodes.len() < 2
             || !nodes.iter().any(|member| member == node)
         {
@@ -219,7 +230,7 @@ impl Hub {
         let nodes = crate::board::nodes_with(&g.view, project);
         if nodes.len() >= 2
             && nodes.iter().any(|member| member == source)
-            && g.view.review_projects.contains(project)
+            && joins_hub(&g.view, source, project)
             && self.router.has_capability(source, BOARD_JOIN_V2)
         {
             let (board_key, notices) = self
@@ -237,6 +248,7 @@ impl Hub {
                 outcome.outcome = BoardJoinOutcome::Accepted as i32;
                 outcome.task_ids = import.task_ids;
                 outcome.lease_ids = import.lease_ids;
+                let (team_changed, demoted) = (import.team_changed, import.demoted);
                 record.result = Some(outcome.encode_to_vec());
                 let bytes = record.bytes();
                 let result = self.store_board(
@@ -253,6 +265,17 @@ impl Hub {
                 }
                 // ADR-0155 (t-2931 slice 3d-2): a joined team's binding to a run that ended during the freeze is unbound now.
                 self.sweep_joined_team(&mut g, project, now_ms);
+                // ADR-0196 (fork): the agents a merged-in team added get the fixed notice of a role change, as after any team change;
+                // a joined leader that joined as a Developer shows so in the window's Team (its `TeamChanged`), where the owner
+                // chooses the leader.
+                self.tell_team_changed(&g, &team_changed);
+                for identity in &demoted {
+                    crate::log_line!(
+                        "team: {project}: leader {}/{} of the joining machine joined as a developer; the hub's team has a leader",
+                        identity.node.as_str(),
+                        identity.agent.as_str()
+                    );
+                }
                 return Ok(outcome);
             }
             self.boards.restore(project, checkpoint);

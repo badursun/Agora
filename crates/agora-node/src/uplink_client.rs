@@ -1890,7 +1890,7 @@ where
     let promotion_offered = promotion_ca.is_some()
         && mesh
             .as_ref()
-            .is_some_and(|mesh| mesh.has_local_boards() && mesh.remote_allowed());
+            .is_some_and(|mesh| mesh.offers_board_join() && mesh.remote_allowed());
     let promotion_capability = agora_protocol::handshake::BOARD_JOIN_V2;
     if promotion_offered {
         capabilities.push(promotion_capability);

@@ -1131,6 +1131,13 @@ On a machine's own board whose machine offers `node.task_desk.v1`, each card has
 ADR-0155 slice 1. A project's team is written where its board is: the node's broker for a project on one machine (kept in the
 node's `local-task-boards.json` with the project's cards, written durably before a change is answered; the project's first team
 change puts it on that board, keeping its cards and owners and leaving its Review setting as it was), the hub for a shared project.
+ADR-0196 (fork): a project with a checkout on more than one online machine keeps one team, on the hub, with Review on or off: the hub
+joins a machine board held for its team alone (Review off) as it joins a Review board (`BoardJoinV2`), and keeps its Review off. Once
+the hub accepts, the machine lets the project go (no longer Review-off nor durable there), so its agents' team and board calls go to the
+hub. A second machine's team joins the hub's: its members bound to a run are added with their roles unless already there, its leader
+joins as a Developer when the hub's team has a leader (the owner chooses), a member bound to no run is left out, and no grant is carried;
+each addition is one `TeamChanged`. Specialist definitions do not travel with the team (`ProjectTeam` cannot carry them): the machine
+keeps them beside its store.
 Roles (`leader`, `developer`, `reviewer`, `communications`, `board_keeper`, `designer` (ADR-0195, fork)) say what an agent is for and grant nothing. Until the
 node offers `team.v1` none of this is offered: no team tool is listed, `reviews` is refused, and the board's file stays as before.
 

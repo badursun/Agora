@@ -1468,9 +1468,12 @@ impl LocalBoards {
         events
     }
 
-    /// Whether a project on this board has its Review on (one adopted for its team has it off, ADR-0155).
+    /// Whether a project on this board has its Review on (one adopted for its team has it off, ADR-0155). ADR-0196 (fork): a project
+    /// handed to the hub (Promoted) counts for none: a team-only one leaves `review_off` when it goes, and its Review is the hub's.
     pub(super) fn offers_review(&self) -> bool {
-        self.projects.iter().any(|p| !self.review_off.contains(p))
+        self.projects.iter().any(|p| {
+            !self.review_off.contains(p) && self.board_state(p) != LocalTaskBoardState::Promoted
+        })
     }
 
     pub(super) fn projects(&self) -> impl Iterator<Item = &str> {
@@ -2637,8 +2640,10 @@ mod tests {
             .unwrap();
     }
 
+    /// ADR-0185; ADR-0196 (fork): specialists survive a restart, and do not stop a hand-over: the team goes without them (the
+    /// hand-over cannot carry them) and they are kept beside the store first.
     #[test]
-    fn specialists_survive_restart_and_block_lossy_handover() {
+    fn specialists_survive_restart_and_are_kept_aside_at_handover() {
         use agora_core::team::specialists::{Change, Definition};
         let dir = fresh_dir("specialists");
         let (mut board, mesh) = reopen(&dir);
@@ -2664,10 +2669,21 @@ mod tests {
             project_id: "p".into(),
             transfer_id: vec![1; 16],
         };
-        assert!(restored
+        let taken = restored
             .prepare_transfer(&request, [9; 32], true, &mesh, |_| Ok(None), |_, _| {}, 1)
-            .is_err());
-        assert_eq!(restored.board_state("p"), LocalTaskBoardState::Writable);
+            .unwrap();
+        assert_eq!(taken.team.map(|t| t.members.len()), Some(0));
+        assert_eq!(restored.board_state("p"), LocalTaskBoardState::Frozen);
+        assert!(restored.keep_specialists_aside("p", None, 2).is_err());
+        restored
+            .keep_specialists_aside("p", Some(dir.as_path()), 2)
+            .unwrap();
+        restored
+            .keep_specialists_aside("p", Some(dir.as_path()), 3)
+            .unwrap();
+        assert_eq!(rows_aside::count(&dir).unwrap(), 1, "kept once");
+        let kept = std::fs::read_to_string(dir.join(rows_aside::FILE)).unwrap();
+        assert!(kept.contains("team_specialists") && kept.contains("specialists"));
         stored["teams"][0]
             .as_object_mut()
             .unwrap()

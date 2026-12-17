@@ -521,6 +521,90 @@ fn a_team_goes_with_its_board_only_to_a_hub_that_agreed_on_teams() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// ADR-0196 (fork): a project this node holds for its team alone (Review off) is handed over, with its team, to a hub that agreed on
+/// teams; once the hub accepts, the project is no longer Review-off (on disk too) nor durable here, so its agents' team and board
+/// calls go to the hub; and the node offers the durable join for such a board.
+#[test]
+fn a_team_only_project_is_handed_over_and_leaves_review_off() {
+    use agora_protocol::v1::{BoardJoinCommit, BoardJoinOutcome, BoardJoinV2};
+    let dir = std::env::temp_dir().join(format!("team-only-handover-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let server = MeshServer::new(&dir, Limits::default()).unwrap();
+    // No Review project: the board appears with the team-only one.
+    server.open_local_boards(&dir, "n", &Default::default());
+    server.set_team_writer(true);
+    let who = agora_core::team::AgentIdentity {
+        node: agora_core::NodeId::new("n"),
+        agent: AgentId::new("a"),
+        first_run: agora_core::RunId::new([1; 16]),
+    };
+    // A role on a project the board does not hold adopts it for its team alone.
+    server
+        .change_team(
+            &TeamRequest {
+                project: "r".into(),
+                expected: 0,
+                identity: who,
+                command: TeamCommand::SetRole {
+                    role: Some(agora_core::team::Role::Developer),
+                    run: None,
+                },
+            },
+            |_| true,
+        )
+        .unwrap();
+    let without_review = |server: &MeshServer| {
+        server
+            .local_boards
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .without_review("r")
+    };
+    assert!(without_review(&server));
+    assert!(server.mesh.lock().unwrap().durable_board("r"));
+    assert!(!server.has_local_boards() && server.offers_board_join());
+    server.hub_welcomed(&[agora_protocol::handshake::TEAM_V1.to_string()]);
+    let redact = |_: &mut String, _: usize| {};
+    let taken = server
+        .prepare_local_promotion(
+            &BoardJoinV2 {
+                project_id: "r".into(),
+                transfer_id: vec![3; 16],
+            },
+            [9; 32],
+            redact,
+        )
+        .unwrap();
+    assert_eq!(taken.team.map(|t| t.team_version), Some(1));
+    server
+        .commit_local_promotion(
+            &BoardJoinCommit {
+                project_id: "r".into(),
+                transfer_id: vec![3; 16],
+                outcome: BoardJoinOutcome::Accepted as i32,
+                decided_at_ms: 5,
+                ..Default::default()
+            },
+            [9; 32],
+        )
+        .unwrap();
+    assert!(!without_review(&server));
+    assert!(!server.mesh.lock().unwrap().durable_board("r"));
+    assert!(server.is_shared("r"));
+    let stored = std::fs::read_to_string(dir.join("local-task-boards.json")).unwrap();
+    assert!(!stored.contains("\"review_off\""), "{stored}");
+    drop(server);
+    // Opened again from disk, the handed-over project offers no Review here (its Review is the hub's).
+    let server = MeshServer::new(&dir, Limits::default()).unwrap();
+    server.open_local_boards(&dir, "n", &Default::default());
+    assert!(server.local_boards.lock().unwrap().is_some());
+    assert!(!server.has_local_boards());
+    drop(server);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The runs the supervisor runs agents under: a under 0xa1, b under 0xb1, c under 0xc1, or another run when `moved`.
 struct Runs(std::sync::atomic::AtomicBool);
 impl TakeNextGate for Runs {
