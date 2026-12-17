@@ -1,1 +1,0 @@
-- A tab strip scrolled by hand comes to rest at a whole tab, so the row never starts with an empty gap.

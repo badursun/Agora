@@ -1,1 +1,0 @@
-- **Start again** on a stopped agent lets you choose again how it acts (asking, or acting without asking after a confirmation), its model and its effort, and brings back the same agent in its last conversation with them (ADR-0192).

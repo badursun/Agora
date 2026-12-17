@@ -1,1 +1,0 @@
-- A message now wakes an agent that was just started or restarted (for example on an earlier conversation) without waiting for its first turn; `mesh.wait_first_turn = on` in the machine's policy brings the wait back.

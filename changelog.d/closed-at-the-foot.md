@@ -1,1 +1,0 @@
-- Closed agents sit in one folded group at the foot of the agent list, above Add a project; a click opens their list upward.

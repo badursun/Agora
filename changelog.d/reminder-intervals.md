@@ -1,1 +1,0 @@
-- A machine's page has Reminders: how long an agent holding a task may sit idle before Agora reminds it, and how often the leader gets its check-in (Off, or 5 to 240 minutes). Longer intervals keep the agent's last reply in view.

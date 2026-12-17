@@ -6,6 +6,31 @@ Each release lists what a person using Agora can now do. The reasons are in `doc
 
 _Nothing yet._
 
+## 0.3.79
+
+- A project you work on from more than one machine now has one team: once the project is open on two machines, each machine's team
+  joins the shared one, also with Review off. There is one leader; a second machine's leader joins as a developer so you can choose,
+  and agents that have stopped are left out. (ADR-0196)
+- A click on a board card opens its details, where it has any; before, it only selected the card.
+- The reminder to an agent that holds a card and sits idle now also tells it to close the card if the work is already done.
+- A new role, UI/UX Designer, and a Roles place in the side bar: each role with what it is for and Agora's instructions for it, and
+  for a chosen project the project's own text for each role, written and changed there. (ADR-0195)
+- A machine's own board now tells you what waits on you: an agent can mark a card as waiting on you, and a finished card with a
+  closing checklist (or every finished card, if you turn it on) waits for your approval. Approve or reject it from the card's
+  details or from the machine's Telegram bot with one press; a reply in Telegram is written on the card. Cards show how long they
+  have been held, their checklist (done, reviewer, leader) and how often they came back, the board's top line lists what waits on
+  you and what comes next, and a machine can limit how many cards one agent holds at once. (ADR-0194)
+- Closed agents sit in one folded group at the foot of the agent list, above Add a project; a click opens their list upward.
+- An agent reading its messages now gets the ones it has not read yet first. Before, an agent with many messages got the
+  oldest ones again, which it had already answered, and kept being told it had unread messages. (t-1797420158970544)
+- A project's + in the Agents list opens the start window on that project's machine and folder, with its usual agent chosen, so you pick permissions and settings before it starts; it no longer starts the last agent by itself.
+- A tab strip scrolled by hand comes to rest at a whole tab, so the row never starts with an empty gap.
+- A machine's page has Reminders: how long an agent holding a task may sit idle before Agora reminds it, and how often the leader gets its check-in (Off, or 5 to 240 minutes). Longer intervals keep the agent's last reply in view.
+- Continuing a closed agent's own conversation from the start window brings that agent back under its own id (agent-20 stays agent-20), as Start again does, instead of making a new agent.
+- Each machine can have its own Telegram bot (Machines › machine › Telegram): its project leaders' questions reach your Telegram chat, and replying to a question's message answers it. The bot token stays on that machine, and only your own Telegram account can answer.
+- A message now wakes an agent that was just started or restarted (for example on an earlier conversation) without waiting for its first turn; `mesh.wait_first_turn = on` in the machine's policy brings the wait back.
+- **Start again** on a stopped agent lets you choose again how it acts (asking, or acting without asking after a confirmation), its model and its effort, and brings back the same agent in its last conversation with them (ADR-0192).
+
 ## 0.3.78
 
 - Agents on a shared project can still add, update and finish tasks while the hub is out of reach; the calls are kept in order and sent when it is back. The leader's check-in now counts the shared board, and a project shows one board in the window.

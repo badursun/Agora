@@ -1,1 +1,0 @@
-- Each machine can have its own Telegram bot (Machines › machine › Telegram): its project leaders' questions reach your Telegram chat, and replying to a question's message answers it. The bot token stays on that machine, and only your own Telegram account can answer.
