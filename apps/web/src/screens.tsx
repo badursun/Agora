@@ -1,7 +1,7 @@
 import { StartApproval } from './components/StartApproval';
 import type { AgentUpdates, MachineKind } from './components/MachineAgentUpdates';
-import type { TelegramActions } from './components/MachineTelegram';
-import type { ReminderActions } from './components/MachineReminders';
+import type { TelegramActions } from './net/machineTabs';
+import type { ReminderActions } from './net/machineTabs';
 import type { WorkspaceActions } from './components/WorkspaceCleanup';
 import type { UpdateActions } from './net/nodeUpdate';
 import type { InstallActions } from './components/AgentInstall';

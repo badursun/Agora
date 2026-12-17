@@ -1,7 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, Suspense, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { agora } from '../gen/agora.js';
-import { DeskPanel } from './BoardDesk';
 import { t } from '../i18n';
 import { boardEditError, PRIORITIES, priorityKey, type BoardEditApi, type ClaimRevision, type FinishTarget } from '../net/boardEdit';
 import { giveAsk, giveCandidates, giveTaskOf } from '../net/give';
@@ -25,6 +24,9 @@ import { RouteAdviceSection } from './ProjectQuotaView';
 import { CheckpointSection } from './TaskCheckpoint';
 import { leaderOfLine } from '../net/taskTransfer';
 import { useQuotaViewAccess } from '../net/quotaView';
+import { lazyPart, PartBoundary } from './UpdatedNotice';
+// Fork (t-1797507405541017): the card desk's part of the details loads when a card with one opens.
+const DeskPanel = lazyPart(() => import('./BoardDeskPanel'));
 
 export const BoardEditContext = createContext<BoardEditApi | undefined>(undefined);
 
@@ -351,7 +353,7 @@ function TaskDetails({ api, board, task, close, intent, onOpened }: { api: Board
       </section>}
     </>}
     {/* ADR-0194 (fork): what the machine keeps beside a card of its own board. */}
-    <DeskPanel task={task} node={board.writer?.id} projectId={board.projectId} />
+    <PartBoundary><Suspense fallback={null}><DeskPanel task={task} node={board.writer?.id} projectId={board.projectId} /></Suspense></PartBoundary>
     {problem && <p role="alert" className="m-0 text-sm text-danger">{t(problem)}</p>}
     {confirm ? <div className="grid gap-2 rounded-m border border-line bg-surface-1 p-3">
       <p className="m-0 text-sm">{claimChanged ? t('board-task-claim-changed') : confirmLine(confirm)}</p>

@@ -2,24 +2,11 @@ import { useEffect, useState } from 'react';
 import { t } from '../i18n';
 import type { MachineModel } from '../net/view';
 import { Button } from './kit';
+import { TASK_DESK_CAPABILITY, type ReminderActions, type Reminders } from '../net/machineTabs';
+
+export { REMINDERS_CAPABILITY, TASK_DESK_CAPABILITY, canSetReminders, type ReminderActions, type Reminders } from '../net/machineTabs';
 
 // Fork (t-1797420158970111): how often Agora types its reminders into this machine's agents, on the machine's page. Minutes, 0 for off.
-
-export const REMINDERS_CAPABILITY = 'node.mesh_reminders.v1';
-
-/** ADR-0194 (fork): the machine keeps its board's desk, and takes the claim limit and approval with the reminders. */
-export const TASK_DESK_CAPABILITY = 'node.task_desk.v1';
-
-export interface Reminders { idleMinutes: number; leaderMinutes: number; claimLimit?: number; approval?: boolean }
-
-export interface ReminderActions {
-  load: (node: string) => Promise<Reminders>;
-  save: (node: string, r: Reminders) => Promise<Reminders>;
-}
-
-export function canSetReminders(m: MachineModel): boolean {
-  return !!m.online && !!m.capabilities?.includes(REMINDERS_CAPABILITY);
-}
 
 /** The choices offered; a value set in the policy file that is not one of them is offered too. */
 const CHOICES = [0, 5, 10, 15, 30, 60, 120, 240];

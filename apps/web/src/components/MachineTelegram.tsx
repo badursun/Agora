@@ -2,36 +2,16 @@ import { useEffect, useState } from 'react';
 import { getLanguage, t } from '../i18n';
 import type { MachineModel } from '../net/view';
 import { Button } from './kit';
+import { TELEGRAM_CAPABILITY, type TelegramActions, type TelegramChange, type TelegramView } from '../net/machineTabs';
+
+export { TELEGRAM_CAPABILITY, canTelegram, type TelegramActions, type TelegramChange, type TelegramView } from '../net/machineTabs';
 
 // ADR-0193 (fork): a machine's own Telegram bot for its leaders' questions, on the machine's page. The token is write only: the machine
 // says whether one is set and its last four characters, never the token.
 
-export const TELEGRAM_CAPABILITY = 'node.telegram.v1';
 
 /** `TelegramState`. */
 export const TelegramStates = { off: 1, notSet: 2, working: 3, refused: 4, unreachable: 5 } as const;
-
-export interface TelegramView {
-  enabled: boolean;
-  tokenSet: boolean;
-  tokenHint: string;
-  ownerUserId: string;
-  state: number;
-  language: string;
-}
-
-export interface TelegramChange { enabled: boolean; botToken: string; ownerUserId: string; language: string }
-
-/** What reads and changes a machine's bridge (signed by this device; the machine answers its owner only). */
-export interface TelegramActions {
-  load: (node: string) => Promise<TelegramView>;
-  save: (node: string, change: TelegramChange) => Promise<TelegramView>;
-  test: (node: string) => Promise<TelegramView>;
-}
-
-export function canTelegram(m: MachineModel): boolean {
-  return !!m.online && !!m.capabilities?.includes(TELEGRAM_CAPABILITY);
-}
 
 /** A bot token's shape, as the machine checks it. */
 export function tokenShape(token: string): boolean {

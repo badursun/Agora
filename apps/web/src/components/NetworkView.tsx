@@ -1,8 +1,8 @@
 import { copyOrSay } from '../net/copyRefused';
-import { MachineTelegram, canTelegram, type TelegramActions } from './MachineTelegram';
-import { MachineReminders, canSetReminders, type ReminderActions } from './MachineReminders';
+import { canSetReminders, canTelegram, type ReminderActions, type TelegramActions } from '../net/machineTabs';
+import { lazyPart, PartBoundary } from './UpdatedNotice';
 import { MachineAgentUpdates, UpdateAllAgentsButton, type AgentUpdates } from './MachineAgentUpdates';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { StandbyFollowingLine, StandbyWarning, takeOverItems, TakeOverConfirm, TakeOverLine, type TakeOverAsk } from './StandbyGrant';
 import { useTakeOverAccess } from '../net/standbyGrant';
 import { useStartGrantAccess } from '../net/startGrant';
@@ -44,6 +44,9 @@ import { projectNames } from '../net/chatRooms';
 import { machinesHash } from '../net/paletteExtras';
 import { MachineFlow } from './MachineFlow';
 import { MachineTypingLine } from './MachineTyping';
+// Fork (t-1797507405541017): the machine page's Telegram and Reminders tabs load when they are opened.
+const MachineTelegram = lazyPart(() => import('./MachineTelegram').then((m) => ({ default: m.MachineTelegram })));
+const MachineReminders = lazyPart(() => import('./MachineReminders').then((m) => ({ default: m.MachineReminders })));
 
 // My machines (redesign PR 9): every machine your Agora knows, as a card. What is connected now, what runs there, when it was last
 // heard, and the two things to do on it. A machine that asks to join is a request card at the top, with the same two presses as
@@ -172,9 +175,9 @@ export function NetworkView({ machines: all, agents, hubName, onForget, focus, n
     ...(agentUpdates ? [{ id: 'agent-updates', title: t('machine-section-agent-updates'), body: <MachineSection title={t('machine-section-agent-updates')}>
       <MachineAgentUpdates key={focusedOnline.id} machine={focusedOnline} updates={agentUpdates} /></MachineSection> }] : []),
     ...(reminders && canSetReminders(focusedOnline) ? [{ id: 'reminders', title: t('machine-section-reminders'), body: <MachineSection title={t('machine-section-reminders')}>
-      <MachineReminders key={focusedOnline.id} machine={focusedOnline} actions={reminders} /></MachineSection> }] : []),
+      <PartBoundary><Suspense fallback={null}><MachineReminders key={focusedOnline.id} machine={focusedOnline} actions={reminders} /></Suspense></PartBoundary></MachineSection> }] : []),
     ...(telegram && canTelegram(focusedOnline) ? [{ id: 'telegram', title: t('machine-section-telegram'), body: <MachineSection title={t('machine-section-telegram')}>
-      <MachineTelegram key={focusedOnline.id} machine={focusedOnline} actions={telegram} /></MachineSection> }] : []),
+      <PartBoundary><Suspense fallback={null}><MachineTelegram key={focusedOnline.id} machine={focusedOnline} actions={telegram} /></Suspense></PartBoundary></MachineSection> }] : []),
   ] : [];
   const canAdd = owner ?? !!pairing;
   return <div className="machines">
