@@ -32,7 +32,7 @@ import { FOLDER_CREATE_CAPABILITY, GIT_CLONE_CAPABILITY, type FolderActions } fr
 import { AccountPick } from './AccountPick';
 import type { AccountRow } from '../net/accounts';
 import { SessionPick } from './SessionPick';
-import { startable as sessionStartable, type SessionRow } from '../net/sessions';
+import { freeOfEnded, startable as sessionStartable, type SessionRow } from '../net/sessions';
 import { recall, remember } from './launchMemory';
 import { anyAgent, pickKind, rememberKind, rememberedKind, type ReadyPreset } from '../readyAgent/presets';
 import { firstMessageFor, type FirstMessage } from '../readyAgent/instruction';
@@ -110,7 +110,7 @@ const AGAIN_RELIST_MS = 1500;
 
 
 
-export function StartAgent({ prompts, projects, machines, initialNode, initialPath, initialKind, forTask, ready, readyIntro, again, onAddAgent, trust, askApproval, loadKinds, loadAccounts, loadSessions, onOpenAgent, inspect, list, folders, forgetFolder, stacked, onStart, onClose }: {
+export function StartAgent({ prompts, projects, machines, initialNode, initialPath, initialKind, forTask, ready, readyIntro, again, onAddAgent, trust, askApproval, loadKinds, loadAccounts, loadSessions, onOpenAgent, ended, inspect, list, folders, forgetFolder, stacked, onStart, onClose }: {
   prompts?: SharedSource;
   projects: readonly ProjectChoice[];
   machines: readonly MachineModel[];
@@ -147,6 +147,9 @@ export function StartAgent({ prompts, projects, machines, initialNode, initialPa
   // opening an agent of that machine that holds one ("Go to it").
   loadSessions?: (node: string, path: string, kind: string, account: string) => Promise<SessionRow[]>;
   onOpenAgent?: (node: string, agentId: string) => void;
+  // Fork (t-1797364488373636): whether this window knows an agent of that machine as ended (closed, not stopped by a restart): a conversation
+  // the machine names it as holding is offered as free (`freeOfEnded`), never as "Go to its agent" to a closed agent.
+  ended?: (node: string, agentId: string) => boolean;
   inspect: (node: string, path: string, createIdentity: boolean) => Promise<DirectoryInfo>;
   // ADR-0053: the sub-folders of a folder on the machine (empty path: its home folder). Missing, or refused by an older machine: the path is typed.
   list?: (node: string, path: string) => Promise<DirectoryListing>;
@@ -236,7 +239,8 @@ export function StartAgent({ prompts, projects, machines, initialNode, initialPa
     }
     if (!loadSessions || !kindTakesSessions || !sessionFolder) { setSessions([]); return; }
     setSessions('loading');
-    loadSessions(node, sessionFolder, kind, account).then((rows) => {
+    loadSessions(node, sessionFolder, kind, account).then((listed) => {
+      const rows = ended ? freeOfEnded(listed, (id) => ended(node, id)) : listed;
       if (sessionGen.current !== gen) return;
       setListedAt(Date.now());
       setSessions(rows);
