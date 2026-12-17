@@ -2085,6 +2085,21 @@ impl MeshServer {
 
     /// ADR-0167 Amendment A: the project each of `agents` registered with (empty when unknown), and that project's bound leader
     /// (`(node, agent)`), read before the broker's lock is taken for [`Self::unread_from_leader`].
+    /// Fork (2026-12-17): `agent`'s project leader by role, bound to a run or not (Telegram's questions); see [`Self::leaders_of`].
+    pub fn agent_role_leader(&self, agent: &AgentId) -> Option<(String, String)> {
+        let project = {
+            let m = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
+            m.agent_info(agent)
+                .map(|i| i.project.clone())
+                .unwrap_or_default()
+        };
+        if project.is_empty() {
+            return None;
+        }
+        self.role_leader_of(&project)
+            .or_else(|| self.hub_leader_of(agent, &project))
+    }
+
     pub fn leaders_of(&self, agents: &[AgentId]) -> Vec<Option<(String, String)>> {
         let projects: Vec<String> = {
             let m = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
@@ -2336,12 +2351,38 @@ impl MeshServer {
         agent: &AgentId,
         leader: &(String, String),
     ) -> (usize, u64, u64) {
-        let (node, id) = leader;
-        let carried = format!("{node}/{id}");
+        self.unread_waking(agent, Some(leader))
+    }
+
+    /// Fork (2026-12-17, the owner): what wakes `agent` under `mesh.wake_terminal = leader`: its leader's items, the owner's own
+    /// (an answer to its question, a person's message: `kind` `person`) with or without a leader known, and, for the leader itself,
+    /// every direct item (its team writes to it).
+    pub fn unread_waking(
+        &self,
+        agent: &AgentId,
+        leader: Option<&(String, String)>,
+    ) -> (usize, u64, u64) {
         let m = self.mesh.lock().unwrap_or_else(|e| e.into_inner());
+        let own_node = m.agent_info(agent).map(|i| i.node.clone());
+        let is_leader = leader.is_some_and(|(node, id)| {
+            id.as_str() == agent.as_str() && own_node.as_deref() == Some(node.as_str())
+        });
         m.unread_direct_from(agent, |p| {
-            p.node == *node && (p.from.as_str() == id || p.from.as_str() == carried)
+            is_leader
+                || p.kind == "person"
+                || leader.is_some_and(|(node, id)| {
+                    p.node == *node
+                        && (p.from.as_str() == id || p.from.as_str() == format!("{node}/{id}"))
+                })
         })
+    }
+
+    /// Fork (2026-12-17): the leader the wake rule goes by: the bound one, else the leader by role (unbound after a restart).
+    pub fn wake_leader_of(&self, agent: &AgentId) -> Option<(String, String)> {
+        self.leaders_of(std::slice::from_ref(agent))
+            .pop()
+            .flatten()
+            .or_else(|| self.agent_role_leader(agent))
     }
 
     pub(crate) fn set_wake_rules(
@@ -3439,18 +3480,9 @@ impl MeshServer {
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner())
                                     .clone();
-                                let preview = suggest_slot
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .clone();
-                                let questions = questions_slot
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .clone();
-                                let desk = desk_slot
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .clone();
+                                let preview = Arc::clone(&suggest_slot);
+                                let questions = Arc::clone(&questions_slot);
+                                let desk = Arc::clone(&desk_slot);
                                 let reports = report_slot
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner())
@@ -3487,9 +3519,9 @@ impl MeshServer {
                                                 helpers,
                                                 launch,
                                                 reports,
-                                                preview,
-                                                questions,
-                                                desk,
+                                                preview: &preview,
+                                                questions: &questions,
+                                                desk: &desk,
                                                 typed: &typed,
                                                 stands: &stands,
                                                 typed_at: &typed_at,

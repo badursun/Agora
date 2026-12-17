@@ -1127,7 +1127,8 @@ pub(super) fn look_for_notices(
             .collect();
         if !only_line.is_empty() {
             let asked: Vec<AgentId> = only_line.iter().map(|&i| running[i].id.clone()).collect();
-            let leaders = mesh.leaders_of(&asked);
+            let leaders: Vec<Option<(String, String)>> =
+                asked.iter().map(|a| mesh.wake_leader_of(a)).collect();
             for (&i, leader) in only_line.iter().zip(leaders) {
                 if let Some((_, Some(u))) = facts.get_mut(i) {
                     // ADR-0180: the reason matters on a local board too.
@@ -1135,9 +1136,8 @@ pub(super) fn look_for_notices(
                     if leader.is_none() && u.direct > 0 {
                         no_leader[i] = Some((u.direct, u.direct_newest));
                     }
-                    let (direct, newest, oldest) = leader
-                        .as_ref()
-                        .map_or((0, 0, 0), |l| mesh.unread_from_leader(&running[i].id, l));
+                    let (direct, newest, oldest) =
+                        mesh.unread_waking(&running[i].id, leader.as_ref());
                     u.direct = direct;
                     u.direct_newest = newest;
                     u.direct_oldest_at_ms = oldest;

@@ -1261,6 +1261,16 @@ fn the_leader_view_counts_only_the_bound_leaders_items_addressed_to_the_agent() 
         0,
         "another node's agent of the same name"
     );
+    // Fork (2026-12-17): the owner's own message wakes too, with or without a leader known.
+    server
+        .deliver_person_here("person:owner", "", &b, "q-1: yes", "")
+        .unwrap();
+    assert_eq!(server.unread_waking(&b, Some(&leader)).0, 3);
+    assert_eq!(server.unread_waking(&b, None).0, 1);
+    // The leader itself wakes for every direct item from its team.
+    send(&mut c, "a", "to the leader");
+    assert_eq!(server.unread_waking(&AgentId::new("a"), Some(&leader)).0, 1);
+    assert_eq!(server.wake_leader_of(&b), Some(leader.clone()));
     drop(server);
     let _ = std::fs::remove_dir_all(dir);
 }

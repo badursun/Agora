@@ -47,6 +47,8 @@ never leave the node.
        SHA-256 hex or empty]. So a hub can neither swap the token for its own bot nor change the user id.
 4. **What goes out.** The node sends every open question of an agent that is its project's **leader** (the node's mesh `leaders_of`,
    which also knows a shared project's leader from the hub's kept team statement) to the owner's private chat with the bot.
+   Amended 2026-12-17 (the owner): the leader by role counts, whether or not its role is bound to its current run (a node restart
+   or a new session leaves it unbound); on a shared project the hub still names only a bound leader.
    - The message is plain text with no formatting mode, cut to Telegram's 4096 characters.
    - It holds the machine, the project, the agent, the card, the question and why it is asked, then "Reply to this message to answer."
    - Its words come from `locales/<lang>/notify.ftl` in the language the window sent (the machine's own when none).

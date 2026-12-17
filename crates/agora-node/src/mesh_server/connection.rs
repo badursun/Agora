@@ -158,11 +158,13 @@ pub(super) struct Links<'a> {
     /// ADR-0118: the agents' own state reports.
     pub(super) reports: Option<Arc<dyn StateReports>>,
     /// ADR-0088: the agents' preview suggestions.
-    pub(super) preview: Option<Arc<dyn PreviewSuggest>>,
+    /// Fork (2026-12-17): this and the two below are read at each line, not when the connection opens: an agent the node takes up at
+    /// its start connects before the node has set them, and such a connection had no `ask_person`, `my_questions` or desk tools.
+    pub(super) preview: &'a Mutex<Option<Arc<dyn PreviewSuggest>>>,
     /// ADR-0187 (fork): the questions to the person.
-    pub(super) questions: Option<Arc<crate::person_questions::Questions>>,
+    pub(super) questions: &'a Mutex<Option<Arc<crate::person_questions::Questions>>>,
     /// ADR-0194 (fork): the cards' desk.
-    pub(super) desk: Option<Arc<crate::task_desk::Desk>>,
+    pub(super) desk: &'a Mutex<Option<Arc<crate::task_desk::Desk>>>,
     /// [`AgentServer::typed`].
     pub(super) typed: &'a AtomicU64,
     /// t-6331: the agent's stands so far ([`StandSignals::stands`]), and when a person last typed ([`StandSignals::typed_at`]).
@@ -963,11 +965,22 @@ fn route_inner(
     if let Some(msg) = take_next_reply(&s.conn, text, mesh, links) {
         return Step::Reply(msg);
     }
-    s.conn.set_questions(links.questions.is_some());
+    let questions = links
+        .questions
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let desk_now = links.desk.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let preview_now = links
+        .preview
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    s.conn.set_questions(questions.is_some());
     // ADR-0194 (fork): the cards' desk, on a project this node's own board writes.
     s.conn
-        .set_desk(links.desk.is_some() && checkpoint_project.is_some());
-    if let (Some(desk), Some(p)) = (&links.desk, checkpoint_project) {
+        .set_desk(desk_now.is_some() && checkpoint_project.is_some());
+    if let (Some(desk), Some(p)) = (&desk_now, checkpoint_project) {
         if let Some(msg) = super::desk_tools::desk_reply(
             &s.conn,
             text,
@@ -980,13 +993,13 @@ fn route_inner(
             return Step::Reply(msg);
         }
     }
-    if let Some(q) = &links.questions {
+    if let Some(q) = &questions {
         if let Some(msg) = questions_reply(&s.conn, text, mesh, q) {
             return Step::Reply(msg);
         }
     }
-    s.conn.set_preview(links.preview.is_some());
-    if let Some(p) = &links.preview {
+    s.conn.set_preview(preview_now.is_some());
+    if let Some(p) = &preview_now {
         if let Some(msg) = preview_reply(&s.conn, text, p.as_ref()) {
             return Step::Reply(msg);
         }

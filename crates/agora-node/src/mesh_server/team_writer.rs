@@ -90,6 +90,18 @@ impl MeshServer {
             .map(|(n, a, _)| (n, a))
     }
 
+    /// Fork (2026-12-17): `project`'s leader, bound to a run or not, by the team this node's board writes; else as
+    /// [`Self::bound_leader_of`]. For the owner's Telegram: an agent holding the leader role may ask the owner there.
+    pub(crate) fn role_leader_of(&self, project: &str) -> Option<(String, String)> {
+        let local = self.local_team(project);
+        if local.version() > 0 {
+            return local
+                .leader()
+                .map(|(id, _)| (id.node.as_str().to_string(), id.agent.as_str().to_string()));
+        }
+        self.bound_leader_of(project)
+    }
+
     /// ADR-0170 (t-5861): whether `agent` of this node (`node`), running as `run`, is `project`'s leader bound to that run (ADR-0155): by the
     /// team this node's board writes, else by the hub's newest statement this node kept. No team known: no leader.
     pub(crate) fn is_bound_leader(

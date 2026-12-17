@@ -272,7 +272,9 @@ notice before its first turn for direct mail from the bound leader. The run must
 The node rechecks the leader's unread item before delivery. Fresh starts and per-run enrollment keep their first-turn rule.
 
 **The machine's line (Amendment A).** The node policy line `mesh.wake_terminal = off | leader | any` (default `leader`) is the
-owner's consent to wake this machine's terminal agents of a kind above without a per-run enrollment: under `leader`, only for items
+owner's consent to wake this machine's terminal agents of a kind above without a per-run enrollment (fork, 2026-12-17: under
+`leader` the owner's own items, kind `person`, always wake; the leader itself wakes for every direct item; and a leader by role not
+bound to its run counts when no bound one is known): under `leader`, only for items
 addressed to the agent whose sender is its project's leader bound to a run (ADR-0155: by the team this node's board writes, else by
 the hub's newest team statement this node kept (ADR-0175 decision 5, t-6332: every node with a mesh keeps it, `team.statement.v1`;
 before that, a node without a board of its own was never given one), else (a hub or a node from before t-6332) by the hub's board's
