@@ -1036,15 +1036,11 @@ impl Node for NodeView {
             return false;
         };
         let id = agora_core::AgentId::new(agent);
-        let Some((node, leader)) = mesh
-            .leaders_of(std::slice::from_ref(&id))
-            .into_iter()
-            .next()
-            .flatten()
-        else {
+        // Fork (2026-12-17, the owner): the project's leader by role asks the owner on Telegram, bound to its run or not.
+        let Some((node, leader)) = mesh.agent_role_leader(&id) else {
             return false;
         };
-        // As the leader's check-in decides it: the bound leader is this agent, registered here under that node.
+        // The leader is this agent, registered here under that node.
         leader == agent
             && mesh
                 .mesh()

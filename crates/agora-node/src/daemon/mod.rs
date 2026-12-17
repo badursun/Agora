@@ -683,13 +683,9 @@ fn mail_seen(
         (0, 0)
     } else if !enrolled && wake == WakeTerminal::Leader {
         // With no leader known here nothing is said (the notice look logs `no_leader` for the run).
-        match mesh.leaders_of(std::slice::from_ref(agent)).pop().flatten() {
-            Some(leader) => {
-                let (count, newest, _) = mesh.unread_from_leader(agent, &leader);
-                (count, newest)
-            }
-            None => (0, 0),
-        }
+        let leader = mesh.wake_leader_of(agent);
+        let (count, newest, _) = mesh.unread_waking(agent, leader.as_ref());
+        (count, newest)
     } else {
         mesh.unread_of(std::slice::from_ref(agent))
             .pop()

@@ -1684,17 +1684,13 @@ pub fn deliver(
                     if leader_checked {
                         let still_waiting = mesh.upgrade().is_some_and(|mesh| {
                             let agent = &attempt.agent;
-                            mesh.leaders_of(std::slice::from_ref(agent))
-                                .pop()
-                                .flatten()
-                                .is_some_and(|leader| {
-                                    let (count, newest, _) =
-                                        mesh.unread_from_leader(agent, &leader);
-                                    count > 0
-                                        && newest == attempt.newest
-                                        && mesh.reach_of(std::slice::from_ref(agent)).get(agent)
-                                            == Some(&agora_mesh::broker::REACH_WAKE)
-                                })
+                            Some(mesh.wake_leader_of(agent)).is_some_and(|leader| {
+                                let (count, newest, _) = mesh.unread_waking(agent, leader.as_ref());
+                                count > 0
+                                    && newest == attempt.newest
+                                    && mesh.reach_of(std::slice::from_ref(agent)).get(agent)
+                                        == Some(&agora_mesh::broker::REACH_WAKE)
+                            })
                         });
                         if !still_waiting {
                             return Outcome::Skipped(Skip::Consent);
