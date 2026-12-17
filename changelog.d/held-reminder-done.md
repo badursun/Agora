@@ -1,0 +1,1 @@
+- The reminder to an agent that holds a card and sits idle now also tells it to close the card if the work is already done.
