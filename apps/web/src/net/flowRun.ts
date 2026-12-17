@@ -57,6 +57,7 @@ const ROLE: Record<number, TeamRoleName> = {
   [agora.v1.TeamRole.TEAM_ROLE_REVIEWER]: 'reviewer',
   [agora.v1.TeamRole.TEAM_ROLE_COMMUNICATIONS]: 'communications',
   [agora.v1.TeamRole.TEAM_ROLE_BOARD_KEEPER]: 'board_keeper',
+  [agora.v1.TeamRole.TEAM_ROLE_DESIGNER]: 'designer',
 };
 const num = (v: number | { toString(): string } | null | undefined): number => (v == null ? 0 : Number(v.toString()));
 const big = (v: number | { toString(): string } | null | undefined): bigint | undefined => {

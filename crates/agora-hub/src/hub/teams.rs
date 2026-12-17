@@ -64,6 +64,7 @@ fn role_of(value: i32) -> Option<Role> {
         v1::TeamRole::Reviewer => Some(Role::Reviewer),
         v1::TeamRole::Communications => Some(Role::Communications),
         v1::TeamRole::BoardKeeper => Some(Role::BoardKeeper),
+        v1::TeamRole::Designer => Some(Role::Designer),
         v1::TeamRole::Unspecified => None,
     }
 }

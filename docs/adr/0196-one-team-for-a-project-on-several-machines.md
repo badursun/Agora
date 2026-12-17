@@ -1,6 +1,7 @@
 # 0196. One team for a project on several machines (fork, amends ADR-0155 notes 3d-2 and 3d-3)
 
-Status: Proposed
+Status: Accepted
+Accepted: 2026-12-17 (the owner: "ekip birleşimi gayet iyi. Bir projede 2+ makinede birlikte iş gücü iyi olur")
 Date: 2026-12-17
 
 ## Context

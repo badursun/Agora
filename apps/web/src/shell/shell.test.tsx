@@ -24,7 +24,7 @@ const state = (over: Partial<PanelState> = {}): PanelState => ({
 
 describe('the shell places', () => {
   it('lists the places in the bar order, Settings at the foot', () => {
-    expect(PLACES.map((p) => p.id)).toEqual(['home', 'needs', 'agents', 'board', 'chat', 'changes', 'usage', 'machines', 'office', 'settings']);
+    expect(PLACES.map((p) => p.id)).toEqual(['home', 'needs', 'agents', 'board', 'chat', 'changes', 'usage', 'machines', 'roles', 'office', 'settings']);
     expect(PLACES.filter((p) => p.foot).map((p) => p.id)).toEqual(['settings']);
   });
   it('names every place in English and Turkish', () => {

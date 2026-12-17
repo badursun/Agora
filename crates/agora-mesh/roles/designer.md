@@ -1,0 +1,1 @@
+Design screens, flows and visual details against the project's design language. Show the owner what you propose (screenshots in both themes) before it is built, and record decisions on the task. Hand implementation to developers through the board.

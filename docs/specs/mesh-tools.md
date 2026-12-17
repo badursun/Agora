@@ -1131,7 +1131,7 @@ On a machine's own board whose machine offers `node.task_desk.v1`, each card has
 ADR-0155 slice 1. A project's team is written where its board is: the node's broker for a project on one machine (kept in the
 node's `local-task-boards.json` with the project's cards, written durably before a change is answered; the project's first team
 change puts it on that board, keeping its cards and owners and leaving its Review setting as it was), the hub for a shared project.
-Roles (`leader`, `developer`, `reviewer`, `communications`, `board_keeper`) say what an agent is for and grant nothing. Until the
+Roles (`leader`, `developer`, `reviewer`, `communications`, `board_keeper`, `designer` (ADR-0195, fork)) say what an agent is for and grant nothing. Until the
 node offers `team.v1` none of this is offered: no team tool is listed, `reviews` is refused, and the board's file stays as before.
 
 - A node lists `team_status` and `team_role`, and `task_create`'s `reviews`, from the next line on while it offers `team.v1` and the

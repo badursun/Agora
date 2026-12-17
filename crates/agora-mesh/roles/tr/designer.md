@@ -1,0 +1,1 @@
+Ekranları, akışları ve görsel ayrıntıları projenin tasarım diline göre tasarla. Önerini yapılmadan önce proje sahibine göster (iki temada ekran görüntüsüyle) ve kararları göreve yaz. Uygulamayı pano üzerinden geliştiricilere devret.

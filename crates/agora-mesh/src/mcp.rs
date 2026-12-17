@@ -207,7 +207,7 @@ pub fn quota_tools() -> [Value; 2] {
                     ("task_id", string("The task")),
                     ("kind", string("The agent kind wanted (claude-code, codex, ...); a match, not a filter")),
                     ("role", json!({"type": "string",
-                                    "enum": ["leader", "developer", "reviewer", "communications", "board_keeper"],
+                                    "enum": ["leader", "developer", "reviewer", "communications", "board_keeper", "designer"],
                                     "description": "The team role wanted; a match, not a filter"})),
                 ],
                 &["task_id"],
@@ -289,11 +289,13 @@ pub fn default_role_instructions(role: agora_core::team::Role, language: &str) -
         (Role::Reviewer, "tr") => include_str!("../roles/tr/reviewer.md"),
         (Role::Communications, "tr") => include_str!("../roles/tr/communications.md"),
         (Role::BoardKeeper, "tr") => include_str!("../roles/tr/board_keeper.md"),
+        (Role::Designer, "tr") => include_str!("../roles/tr/designer.md"),
         (Role::Leader, _) => include_str!("../roles/leader.md"),
         (Role::Developer, _) => include_str!("../roles/developer.md"),
         (Role::Reviewer, _) => include_str!("../roles/reviewer.md"),
         (Role::Communications, _) => include_str!("../roles/communications.md"),
         (Role::BoardKeeper, _) => include_str!("../roles/board_keeper.md"),
+        (Role::Designer, _) => include_str!("../roles/designer.md"),
     }
 }
 
@@ -2165,6 +2167,7 @@ mod tests {
             Role::Reviewer,
             Role::Communications,
             Role::BoardKeeper,
+            Role::Designer,
         ] {
             let en = default_role_instructions(role, "en").trim_end();
             for language in ROLE_LANGUAGES {

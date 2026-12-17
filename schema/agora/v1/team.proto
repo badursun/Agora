@@ -10,6 +10,7 @@ enum TeamRole {
   TEAM_ROLE_REVIEWER = 3;
   TEAM_ROLE_COMMUNICATIONS = 4;
   TEAM_ROLE_BOARD_KEEPER = 5;
+  TEAM_ROLE_DESIGNER = 6; // ADR-0195 (fork): screens, flows and visual quality ("UI/UX Designer")
 }
 
 // The first run from the authenticated node ledger distinguishes different agents that had the same local id.

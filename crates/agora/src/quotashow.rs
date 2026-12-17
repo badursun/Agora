@@ -165,6 +165,7 @@ fn role(word: &str) -> Option<i32> {
         agora_core::team::Role::Reviewer => TeamRole::Reviewer,
         agora_core::team::Role::Communications => TeamRole::Communications,
         agora_core::team::Role::BoardKeeper => TeamRole::BoardKeeper,
+        agora_core::team::Role::Designer => TeamRole::Designer,
     } as i32)
 }
 
@@ -295,6 +296,7 @@ mod tests {
     fn role_words_and_minutes() {
         assert_eq!(role("leader"), Some(v1::TeamRole::Leader as i32));
         assert_eq!(role("board_keeper"), Some(v1::TeamRole::BoardKeeper as i32));
+        assert_eq!(role("designer"), Some(v1::TeamRole::Designer as i32));
         assert_eq!(role("boss"), None);
         assert_eq!(minutes(0, 125_000), 2);
         assert_eq!(minutes(10, 5), 0);

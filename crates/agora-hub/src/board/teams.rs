@@ -374,6 +374,7 @@ fn wire_role(role: Role) -> agora_protocol::v1::TeamRole {
         Role::Reviewer => W::Reviewer,
         Role::Communications => W::Communications,
         Role::BoardKeeper => W::BoardKeeper,
+        Role::Designer => W::Designer,
     }
 }
 
@@ -734,6 +735,7 @@ pub(crate) fn joined_team(
                 agora_protocol::v1::TeamRole::Reviewer => Role::Reviewer,
                 agora_protocol::v1::TeamRole::Communications => Role::Communications,
                 agora_protocol::v1::TeamRole::BoardKeeper => Role::BoardKeeper,
+                agora_protocol::v1::TeamRole::Designer => Role::Designer,
                 agora_protocol::v1::TeamRole::Unspecified => return None,
             };
             let binding = match m.bound_run_id.len() {
