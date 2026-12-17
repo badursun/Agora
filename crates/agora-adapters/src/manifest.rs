@@ -39,7 +39,8 @@ use serde::Deserialize;
 /// 39: [update] explicit check result templates (ADR-0181).
 /// 40: `[sessions] names` and `name_index`, the name a person gave a session in the tool (fork, t-1797364488373029).
 /// 41: `[sessions] rename` and `name_index.time`, the node writes a new name the way the tool does (fork, ADR-0190).
-pub const ENGINE_VERSION: u32 = 41;
+/// 42: `{{` and `}}` in `[mcp]` values are a literal brace, so a value may hold JSON (fork: opencode's inline configuration).
+pub const ENGINE_VERSION: u32 = 42;
 
 /// Longest stable agent-kind id. Kinds are ASCII, so this is both bytes and characters.
 pub const MAX_KIND_BYTES: usize = 64;

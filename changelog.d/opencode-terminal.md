@@ -1,0 +1,1 @@
+- OpenCode can run as a terminal agent ("OpenCode (terminal)"), in its own screen with the team tools, next to the chat kind.

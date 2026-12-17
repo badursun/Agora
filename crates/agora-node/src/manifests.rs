@@ -40,6 +40,10 @@ pub const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../../manifests/agents/opencode-acp.toml"),
     ),
     (
+        "opencode-tui.toml",
+        include_str!("../../../manifests/agents/opencode-tui.toml"),
+    ),
+    (
         "wrongstack-acp.toml",
         include_str!("../../../manifests/agents/wrongstack-acp.toml"),
     ),

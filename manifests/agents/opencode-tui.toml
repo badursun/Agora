@@ -1,0 +1,73 @@
+kind = "opencode-tui"
+display_name = "OpenCode (terminal)"
+version = "2026.12.17.1"
+min_engine = 42
+
+# Fork (2026-12-17): opencode in its own terminal screen (its TUI), beside `opencode-acp` (the same program as an ACP server, shown as a
+# chat). Checked with opencode 2.4.3 on Linux. `--standalone` runs the agent with a server of its own instead of opencode's background
+# service: only then does it read the configuration the node gives it in the environment (`opencode debug config --standalone` lists
+# OPENCODE_CONFIG_CONTENT's document; the background service keeps its own environment). The model is the person's opencode choice
+# (`model` in ~/.config/opencode/opencode.json, or the TUI's model picker); the login is opencode's own (`opencode auth`).
+# The input box: a blank row, the typed text on one row, a blank row, then the agent and model row over the box's bottom edge. The
+# placeholder of an empty box on a new session (`Ask anything… "…"`) is not text (the [[typed]] rule refuses it).
+input_box = '┃[^\S\n]*\n[^\S\n]*┃[^\S\n]{2}([^\n]*?)[^\S\n]*\n[^\S\n]*┃[^\S\n]*\n[^\S\n]*┃[^\S\n]+\S[^\n]*\n[^\S\n]*╹▀{10,}'
+
+[process]
+names = ["opencode"]
+launch = ["opencode", "--standalone"]
+
+# ADR-0059: `--auto` approves every permission not explicitly denied (`opencode --help`, 2.4.3).
+[[launch.option]]
+id = "skip-permissions"
+label = "option-skip-permissions"
+args = ["--auto"]
+skips_permissions = true
+
+# The node's mesh server as opencode's own inline configuration (engine 42: doubled braces are literal). opencode 2.4.3 reads
+# `mcp.<name>` with `type = "local"` and `command` (the program and its arguments), and keeps the person's own servers beside it.
+[mcp]
+method = "env"
+[mcp.env]
+OPENCODE_CONFIG_CONTENT = '{{"mcp":{{"agora-mesh":{{"type":"local","command":[{mcp_command_toml},"mesh","stdio","--socket",{socket_toml}]}}}}}}'
+
+# The screen rules are opencode-acp's (captured from opencode 2.4.3's own screens, fixtures/opencode-acp, 120x40); `idle_2_4_3_linux`
+# and `typed` were captured on Linux (opencode 2.4.3, `--standalone`, 120x40).
+[[rules]]
+id = "permission_required"
+state = "blocked"
+priority = 900
+region = "bottom_non_empty_lines(12)"
+all = [{ contains = "Allow once" }, { contains = "Always allow" }, { contains = "enter confirm" }]
+
+[[rules]]
+id = "esc_interrupt"
+state = "working"
+priority = 800
+region = "bottom_non_empty_lines(12)"
+contains = "esc interrupt"
+
+[[rules]]
+id = "prompt_footer"
+state = "idle"
+priority = 100
+region = "bottom_non_empty_lines(12)"
+contains = "ctrl+p commands"
+
+# ADR-0057: an empty box between turns: the blank row, an empty row (or a new session's placeholder), the blank row, the agent and model
+# row, the box's bottom edge, and the footer with `ctrl+p commands`; never while a turn runs or a permission waits.
+[[ready]]
+id = "empty_prompt_box"
+state = "idle"
+priority = 100
+region = "bottom_non_empty_lines(12)"
+regex = '┃[^\S\n]*\n[^\S\n]*┃(?:[^\S\n]*|[^\S\n]+Ask anything…[^\n]*)\n[^\S\n]*┃[^\S\n]*\n[^\S\n]*┃[^\S\n]+\S[^\n]*\n[^\S\n]*╹▀{10,}[^\n]*\n[^\n]*ctrl\+p commands'
+not = [{ contains = "esc interrupt" }, { contains = "Allow once" }]
+
+# The same box holding typed text (one row or more), not the placeholder.
+[[typed]]
+id = "typed_prompt_box"
+state = "idle"
+priority = 100
+region = "bottom_non_empty_lines(12)"
+regex = '┃[^\S\n]*\n(?:[^\S\n]*┃[^\S\n]+\S[^\n]*\n)+[^\S\n]*┃[^\S\n]*\n[^\S\n]*┃[^\S\n]+\S[^\n]*\n[^\S\n]*╹▀{10,}[^\n]*\n[^\n]*ctrl\+p commands'
+not = [{ contains = "esc interrupt" }, { contains = "Allow once" }, { regex = '┃[^\S\n]+Ask anything…' }]
