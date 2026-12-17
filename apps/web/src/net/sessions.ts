@@ -48,3 +48,11 @@ export function sessionsOf(list: readonly Wire[] | null | undefined): SessionRow
 
 /** Whether a row can be picked for a new start: not one an agent of the machine runs or holds. */
 export const startable = (row: SessionRow): boolean => row.state === 'none' || row.state === 'recent';
+
+/** Fork (t-1797364488373636): the rows with a holder this window knows as ended (closed, and not stopped by a restart, which its own card
+ *  resumes) offered as free: a list read a moment before that agent's stop named it, and "Go to its agent" then opened a closed agent that
+ *  could neither run nor resume the conversation. The machine still refuses a start on a conversation one of its agents holds
+ *  (`agent.session_in_use`), checked when it starts, so this only lets the person try. */
+export function freeOfEnded(rows: readonly SessionRow[], ended: (agentId: string) => boolean): SessionRow[] {
+  return rows.map((r) => (!startable(r) && r.agentId && ended(r.agentId) ? { ...r, state: 'none', agentId: '' } : r));
+}

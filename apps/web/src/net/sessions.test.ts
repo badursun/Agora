@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSessionId, sessionsOf, startable } from './sessions';
+import { freeOfEnded, isSessionId, sessionsOf, startable } from './sessions';
 
 describe('earlier conversations from a machine (ADR-0154)', () => {
   const A = '01a2335a-a458-7e32-96fc-14e39da685ba', B = '01a23366-4373-7921-842f-9a81414008d1';
@@ -33,5 +33,29 @@ describe('earlier conversations from a machine (ADR-0154)', () => {
     expect(isSessionId('-x')).toBe(false);
     expect(isSessionId('a b')).toBe(false);
     expect(isSessionId('')).toBe(false);
+  });
+});
+
+// Fork (t-1797364488373636): a conversation the machine names as held by an agent this window knows as closed was shown with "Go to its
+// agent", which opened a closed agent that could neither run nor resume it (seen on minipc, 2026-12-16).
+describe('a conversation held by an agent the window knows as ended', () => {
+  const rows = sessionsOf([
+    { sessionId: 's-closed', title: 'Closed', openState: 2, openAgentId: 'agent-7' },
+    { sessionId: 's-running', title: 'Running', openState: 2, openAgentId: 'agent-8' },
+    { sessionId: 's-restart', title: 'Restart', openState: 3, openAgentId: 'agent-9' },
+    { sessionId: 's-free', title: 'Free', openState: 1 },
+  ]);
+
+  it('is offered as free, and only that one', () => {
+    const out = freeOfEnded(rows, (id) => id === 'agent-7');
+    expect(out.map((r) => [r.id, r.state, r.agentId])).toEqual([
+      ['s-closed', 'none', ''], ['s-running', 'running', 'agent-8'], ['s-restart', 'interrupted', 'agent-9'], ['s-free', 'none', ''],
+    ]);
+    expect(startable(out[0]!)).toBe(true);
+    expect(out[0]!.title).toBe('Closed');
+  });
+
+  it('keeps every row as the machine said when no holder is known as ended', () => {
+    expect(freeOfEnded(rows, () => false)).toEqual(rows);
   });
 });

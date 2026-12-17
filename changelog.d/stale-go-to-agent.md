@@ -1,0 +1,1 @@
+- In Start an agent's earlier conversations, a conversation of an agent you closed is offered to continue again instead of "Go to its agent", which opened the closed agent.
