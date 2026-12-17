@@ -725,9 +725,13 @@ fn a_direct_message_reaches_the_agent_through_its_own_hooks_and_nothing_of_it_bu
     send_message(&mut r, &mut w, "#demo", "to everyone");
     std::fs::write(home.join("go3"), "").unwrap();
     let lines = wait_hook_lines(&log, 6);
+    // Fork (2026-12-15): a channel post wakes too (`Broker::unread`), so the count grows to two.
+    let line_2 =
+        "You have 2 unread Agora mesh messages; read them with the inbox tool before you go on.";
     assert_eq!(
-        lines[5], "HOOK[PostToolUse]:",
-        "a channel post says nothing"
+        json_of(&lines[5], "PostToolUse"),
+        serde_json::json!({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": line_2}}),
+        "a channel post counts too"
     );
     let all = hook_log(&log).join("\n");
     assert!(

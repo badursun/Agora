@@ -605,12 +605,12 @@ fn a_message_delivered_before_its_node_restarts_is_still_in_the_kept_agents_inbo
         )
         .expect("delivered");
     let later = mesh_call(&socket, "inbox", serde_json::json!({})).expect("the inbox");
+    // Fork (2026-12-16): a plain inbox call starts at what is unread, so it lists the new message only, numbered after the kept ones.
     let ids = inbox_ids(&later);
-    assert_eq!(&ids[..kept.len()], kept.as_slice(), "{later}");
-    assert_eq!(ids.len(), kept.len() + 1, "{later}");
+    assert_eq!(ids.len(), 1, "{later}");
     assert!(
-        ids.windows(2).all(|w| number(&w[0]) < number(&w[1])),
-        "in number order: {ids:?}"
+        kept.iter().all(|k| number(k) < number(&ids[0])),
+        "numbered after what was restored: {kept:?} {ids:?}"
     );
     assert!(later.to_string().contains("and one more"));
     // The run ends: its inbox file goes.
