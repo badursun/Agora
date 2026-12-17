@@ -779,5 +779,6 @@ Sources: #1150 (the low-priority list from the 2026-11-23 reviews onward), #1125
   needs the same. Tokens per card (decision 5), the owner's live edit of a held card's title and detail with a message to the holder
   (decision 3), and the full Next view (decision 7; the board's top line stands in) are not built.
 - Fork (2026-12-17): the web budgets were raised (window gzip 732 → 740 kB, dist 1.58 → 1.595 MB) for the owner's features of
-  2026-12-16 (card desk, machine tabs, Telegram, reminders). Win the room back, for example by loading the card desk and the machine
-  page's settings tabs on demand, then lower them again.
+  2026-12-16. The card desk's details and the machine page's Telegram and Reminders tabs now load on demand, which made room for the
+  Board cover and Archive of the same day (window 737.3 kB, dist 1.5935 MB): there is still little room. The next large feature should
+  bring its own saving (another place loaded on demand); `check-web-size` counts every dist file, so only the window's chunks gain.

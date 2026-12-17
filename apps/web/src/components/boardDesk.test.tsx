@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
 import { actWords, setDeskActor } from '../net/desk';
 import type { BoardTaskModel } from '../net/view';
-import { DeskChips, DeskPanel, checklistCount, spanText } from './BoardDesk';
+import { DeskChips, checklistCount, spanText } from './BoardDesk';
+import { DeskPanel } from './BoardDeskPanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
