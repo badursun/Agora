@@ -157,21 +157,28 @@ fn the_owners_edits_of_a_machines_own_board_are_kept_across_a_restart() {
     assert_eq!(fields(&s, &done).stage, TaskStage::Todo as i32);
 }
 
-/// t-6186, t-6360: a machine's board keeps no archive, so Archive is refused and nothing changes; a project this board does not write is
-/// `board.unavailable`.
 #[test]
-fn archive_is_refused_on_a_machines_own_board() {
-    let d = dir("refused");
+fn archive_on_a_machines_own_board_keeps_the_card_archived_across_a_restart() {
+    // Fork (t-1797507405541014): a machine's board archives as the shared board does; the window gets the row with `archived` set.
+    let d = dir("archived");
     let s = server(&d.0);
     let id = s
         .edit_own_board("p", create("first", TaskStage::Todo), 1)
         .unwrap();
-    let invalid = (ErrorCode::ProtocolInvalidMessage, "edit".to_owned());
-    let archive = Edit::Archive(BoardTaskArchive {
-        task_id: id.clone(),
-        archived: true,
-    });
-    assert_eq!(code(s.edit_own_board("p", archive, 2)), invalid);
+    let archive = |archived| {
+        Edit::Archive(BoardTaskArchive {
+            task_id: id.clone(),
+            archived,
+        })
+    };
+    s.edit_own_board("p", archive(true), 2).unwrap();
+    assert!(fields(&s, &id).archived);
+    assert!(sent_row(&s, &id).is_some_and(|row| row.fields.is_some_and(|f| f.archived)));
+    drop(s);
+    let s = server(&d.0);
+    assert!(fields(&s, &id).archived, "kept across a restart");
+    s.edit_own_board("p", archive(false), 3).unwrap();
+    assert!(!fields(&s, &id).archived);
     assert_eq!(task(&s, &id).status, agora_mesh::broker::TaskStatus::Open);
     assert_eq!(
         code(s.edit_own_board("elsewhere", create("x", TaskStage::Todo), 3)).0,
@@ -182,7 +189,7 @@ fn archive_is_refused_on_a_machines_own_board() {
         code(s.edit_own_board(
             "p",
             Edit::Reopen(BoardTaskReopen {
-                task_id: id,
+                task_id: id.clone(),
                 stage: TaskStage::Todo as i32,
             }),
             4,

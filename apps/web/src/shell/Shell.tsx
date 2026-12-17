@@ -4,7 +4,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { getLanguage, t } from '../i18n';
 import { Icon } from '../components/Icon';
 import { badgeText } from '../components/rail';
-import type { Crumb, Place, PlaceProps } from './place';
+import type { Crumb, Place, PlaceId, PlaceProps } from './place';
 import { SIDE_DEFAULT, SIDE_MIN, saveSideWidth, shownSideWidth, sideMax, useBarVariant, useSideWidth } from './nav';
 import { SideFold } from './sideHead';
 import { Resizer } from '../components/Resizer';
@@ -33,6 +33,13 @@ const topDrag = (): { 'data-tauri-drag-region'?: '' } => (IS_MAC && inDesktopApp
 // `aside`: the right sidebar (t-3974 part 1), beside the main area and never over it; the window draws it in the `shell-end` column.
 // `sideRoom`: the widest the second area may be drawn and dragged so the panes keep their floor beside the right sidebar (t-4132,
 // `sideCap`); without it, its own cap.
+/** Fork (t-1797507405541114): the project of the agent chosen now (Agents' item), else the project chosen in Agents, for the Board to open
+ *  on; none when neither is known. */
+function chosenProject({ state, nav, host }: PlaceProps): string | undefined {
+  const agent = nav.place === 'agents' && nav.item !== undefined ? state.fleet.find((a) => a.id === nav.item) : undefined;
+  return agent?.projectId || host.project?.id || undefined;
+}
+
 export function Shell({ places, props, start, search, end, status, side = true, onSide, aside, sideRoom }: { places: readonly Place[]; props: PlaceProps; start: ReactNode; search?: ReactNode; end: ReactNode; status?: ReactNode; side?: boolean; onSide?: (open: boolean) => void; aside?: ReactNode; sideRoom?: number }) {
   const variant = useBarVariant();
   const ownFrame = useContext(WindowFrame);
@@ -80,6 +87,24 @@ export function Shell({ places, props, start, search, end, status, side = true, 
     setHealthShown(true);
     if (!now.side) now.onSide?.(true);
   }, []);
+  // Fork (t-1797507405541114): the Board covers the window (the top bar, the places and the status line), with its own head; closing it
+  // goes back to the place the person came from.
+  const cover = place?.id === 'board';
+  const before = useRef<PlaceId>('agents');
+  useEffect(() => { if (place && place.id !== 'board') before.current = place.id; }, [place]);
+  const closeCover = useCallback(() => props.nav.go(before.current), [props.nav]);
+  useEffect(() => {
+    if (!cover) return;
+    const onKey = (e: KeyboardEvent) => {
+      // Escape closes the Board only when nothing over it (a card's details, a menu) takes it.
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      const at = e.target as HTMLElement | null;
+      if (at && at.closest('input, textarea, select, [contenteditable="true"]')) return;
+      closeCover();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cover, closeCover]);
   if (!place) return null;
   const { Main } = place;
   // t-5470: a place whose second area would be empty has none (its icon then folds nothing).
@@ -109,7 +134,7 @@ export function Shell({ places, props, start, search, end, status, side = true, 
     return (
       <button key={p.id} type="button" className={`shell-place${p.foot ? ' shell-place--foot' : ''}`} aria-current={here ? 'page' : undefined}
         aria-label={n > 0 ? `${name}, ${n}` : name} title={name} aria-expanded={here && second ? side : undefined}
-        onClick={() => { if (healthOn) { setHealthShown(false); if (here) return; } if (here && second && onSide) onSide(!side); else { props.nav.go(p.id); if (!side && !p.empty?.(props.state)) onSide?.(true); } }}>
+        onClick={() => { if (healthOn) { setHealthShown(false); if (here) return; } if (here && second && onSide) onSide(!side); else { const item = p.id === 'board' ? chosenProject(props) : undefined; if (item) props.nav.go(p.id, item); else props.nav.go(p.id); if (!side && !p.empty?.(props.state)) onSide?.(true); } }}>
         <Icon name={p.icon} className="size-5" />
         <em aria-hidden>{shown}</em>
         {n > 0 && <span key={n} aria-hidden className={`shell-badge${p.tone === 'needs' ? ' shell-badge--needs' : ''}${p.tone === 'warn' ? ' shell-badge--warn' : ''}`}>{p.tone === 'warn' ? '!' : badgeText(n)}</span>}
@@ -117,7 +142,17 @@ export function Shell({ places, props, start, search, end, status, side = true, 
     );
   };
   return (
-    <div className="shell" data-shell-place={place.id} data-bar={variant} data-link={props.state.link}>
+    <div className="shell" data-shell-place={place.id} data-bar={variant} data-link={props.state.link} data-cover={cover ? '' : undefined}>
+      {cover && <header className="shell-cover-head" data-board-cover-head="" {...topDrag()}>
+        <Icon name="board" className="size-4 text-muted" />
+        <span className="shell-crumb__place">{t(place.labelKey)}</span>
+        {trail.length > 0 && <span className="truncate text-muted">{trail[trail.length - 1]?.label}</span>}
+        <span className="flex-1" />
+        <button type="button" className="shell-cover-close" aria-label={t('shell-board-close')} title={t('shell-board-close')} data-board-cover-close="" onClick={closeCover}>
+          <Icon name="close" className="size-4" />
+        </button>
+        {ownFrame && <WindowButtons />}
+      </header>}
       <header className="shell-top" data-own-frame={ownFrame ? '' : undefined} data-fold={fold > 0 ? String(fold) : undefined} {...topDrag()}>
         <div className="shell-top__start" {...topDrag()}>
         {start}
@@ -160,7 +195,7 @@ export function Shell({ places, props, start, search, end, status, side = true, 
         <div className="shell-side__edge"><Resizer side="start" value={sideWidth} min={SIDE_MIN} max={room} reset={SIDE_DEFAULT} onChange={saveSideWidth} /></div>
       </div>}
       <main data-place={place.id} className={`shell-main${healthOn || Second ? '' : ' shell-main--wide'}`} aria-label={t(place.labelKey)}><Main key={place.id} {...props} /></main>
-      {aside}
+      {!cover && aside}
       <footer className="shell-status" data-region="status-line" aria-label={t('console-activity')}>
         <button type="button" onClick={() => props.nav.go('machines')}><span aria-hidden className={`shell-dot ${online > 0 ? 'shell-dot--on' : ''}`} />{machinesWords}</button>
         {working > 0 && <button type="button" aria-label={t('shell-status-working-name', { count: working })} onClick={() => props.nav.go('agents')}><span aria-hidden className="shell-dot shell-dot--working" />{t('shell-status-working', { count: working })}</button>}

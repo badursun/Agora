@@ -93,21 +93,32 @@ describe('the window shell', () => {
     expect(side().textContent).toContain('Nothing else waits.');
   });
 
-  it('remembers it folded on Board, open on Home, across places and a reload', async () => {
-    localStorage.setItem('agora.shell.place', 'board');
+  it('remembers it folded on Machines, open on Home (fork: Board covers the window, t-1797507405541114), across places and a reload', async () => {
+    localStorage.setItem('agora.shell.place', 'machines');
     draw([]);
     expect(side().getAttribute('data-open')).toBe('true'); // the default: open
     act(() => sidebarSwitch().click());
     expect(side().getAttribute('data-open')).toBe('false');
     go('Home');
     expect(side().getAttribute('data-open')).toBe('true');
-    go('Board');
+    go('Machines');
     expect(side().getAttribute('data-open')).toBe('false');
     act(() => root.unmount());
     root = createRoot(host);
     forgetLoaded();
     draw([]);
     expect(side().getAttribute('data-open')).toBe('false');
-    expect(JSON.parse(localStorage.getItem('agora.shell.sidebar.v1') ?? '{}')).toEqual({ board: false });
+    expect(JSON.parse(localStorage.getItem('agora.shell.sidebar.v1') ?? '{}')).toEqual({ machines: false });
+  });
+  it('Board covers the window, without the right side panel, and its close goes back where the person was (fork, t-1797507405541114)', () => {
+    localStorage.setItem('agora.shell.place', 'home');
+    draw([]);
+    go('Board');
+    const shell = document.querySelector('.shell') as HTMLElement;
+    expect(shell.hasAttribute('data-cover')).toBe(true);
+    expect(document.querySelector('.shell-end')).toBeNull();
+    act(() => (document.querySelector('[data-board-cover-close]') as HTMLButtonElement).click());
+    expect(document.querySelector('.shell')?.getAttribute('data-shell-place')).toBe('home');
+    expect(document.querySelector('.shell')?.hasAttribute('data-cover')).toBe(false);
   });
 });

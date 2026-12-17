@@ -110,9 +110,16 @@ pub fn valid_agent_task_fields(fields: &TaskFields) -> bool {
 /// person's id), its place (`rank`), its stage (the Backlog or To do), and the keeper's reading `waits`. Archive stays the shared
 /// board's: a machine's board keeps its done cards by retention.
 pub fn valid_local_board_fields(fields: &TaskFields) -> bool {
+    // Fork (t-1797507405541014, 2026-12-17): a machine's board archives as the shared board does, so it keeps `archived` and the
+    // `waits_on_archived` an archived dependency gives the cards that wait on it.
+    let kept = TaskFields {
+        archived: false,
+        waits_on_archived: false,
+        ..fields.clone()
+    };
     (fields.created_by.is_empty() || person_id(&fields.created_by))
         && stage(fields.stage).is_ok()
-        && valid_kept_task_fields(fields)
+        && valid_kept_task_fields(&kept)
 }
 
 /// A person's id as a board names its creator: bounded, visible, and never an agent's (`node/agent`).
@@ -2255,13 +2262,6 @@ mod tests {
                 },
             ),
             (
-                "archived",
-                TaskFields {
-                    archived: true,
-                    ..Default::default()
-                },
-            ),
-            (
                 "unbounded labels",
                 TaskFields {
                     labels: vec![" docs".into()],
@@ -2271,6 +2271,12 @@ mod tests {
         ] {
             assert!(!valid_local_board_fields(&bad), "{name}");
         }
+        // Fork (t-1797507405541014): a machine's board keeps its archived cards and the wait on them.
+        assert!(valid_local_board_fields(&TaskFields {
+            archived: true,
+            waits_on_archived: true,
+            ..Default::default()
+        }));
         let shown = local_board_row_fields(&kept, "laptop").unwrap();
         assert_eq!(
             shown,

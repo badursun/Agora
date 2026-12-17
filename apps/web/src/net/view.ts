@@ -492,6 +492,8 @@ export interface View {
   reviews: Map<string, TaskReviewModel>;
   reviewProjects: Set<string>;
   tasks: Map<string, TaskV>; // the shared board's tasks seen since this window opened (ADR-0039)
+  /** Fork (t-1797507405541113): the shared board's archived tasks this window saw go off the board, for the board's Archive. */
+  archived?: Map<string, TaskV>;
   localReviewBoards?: Map<string, LocalBoardV>;
   leases: Map<string, LeaseV>;
   withTerminal: Set<string>; // agents that have a terminal; the others (chat agents) are talked to with prompts
@@ -1435,11 +1437,19 @@ function applyAt(v: View, pos: number, ev: Ev): void {
       const b = e.taskFieldsChanged;
       if (producer !== 'hub') break;
       const key = `${b.projectId ?? ''}/${b.taskId ?? ''}`;
-      if (b.fields?.archived) {
+      if (b.purged) {
+        v.archived?.delete(key);
+        v.tasks.delete(key);
+        v.reviews.delete(key);
+      } else if (b.fields?.archived) {
+        const gone = v.tasks.get(key);
+        // Fork (t-1797507405541113): kept aside for the board's Archive, where the owner can bring it back.
+        if (gone) (v.archived ??= new Map()).set(key, { ...gone, fields: b.fields });
         v.tasks.delete(key);
         v.reviews.delete(key);
       } else {
-        const task = v.tasks.get(key);
+        const task = v.tasks.get(key) ?? v.archived?.get(key);
+        v.archived?.delete(key);
         if (task && b.fields) v.tasks.set(key, { ...task, shared: true, fields: b.fields });
       }
       break;
@@ -1485,6 +1495,8 @@ function applyAt(v: View, pos: number, ev: Ev): void {
       const parentTaskId = v.tasks.get(key)?.parentTaskId;
       if (producer !== 'hub' && (parentTaskId || v.reviews.has(key) || v.tasks.get(key)?.anchor || v.tasks.get(key)?.fields || v.tasks.get(key)?.shared)) break;
       const before = v.tasks.get(key);
+      // Fork (t-1797507405541113): a card the hub states again is back on the board, out of the Archive.
+      if (producer === 'hub') v.archived?.delete(key);
       const ownerId = b.claimedByAgentId ? qb(b.claimedByAgentId) : '';
       // ADR-0169 Amendment A: the hub states a shared card's run with each change of it (absent: in none), and states it again, the card
       // otherwise as it stands, when only its run moved. That restatement moves the run only: the card's checkpoint and anchor stay.
@@ -2043,7 +2055,11 @@ export interface BoardFolderModel { nodeId: string; machine: string; path: strin
  */
 export interface BoardModel { teamWriter?: string | null; shared?: boolean;
   /** t-6238: a machine's own board that holds the project's team alone (Review off); see `projectBoard`. */
-  teamOnly?: boolean; machineIds?: readonly string[]; projectId: string; project: string; writer?: { id: string; name: string }; frozen?: boolean; reviewEnabled?: boolean; folders: BoardFolderModel[]; tasks: BoardTaskModel[]; leases: BoardLeaseModel[] }
+  teamOnly?: boolean; machineIds?: readonly string[]; projectId: string; project: string; writer?: { id: string; name: string }; frozen?: boolean; reviewEnabled?: boolean; folders: BoardFolderModel[]; tasks: BoardTaskModel[]; leases: BoardLeaseModel[];
+  /** Fork (t-1797507405541113): the shared board's archived tasks this window knows, newest last. */
+  archived?: ArchivedTaskModel[] }
+
+export interface ArchivedTaskModel { id: string; taskId: string; title: string; done: boolean }
 
 export function boardKey(board: BoardModel): string {
   return boardWriterKey(board.projectId, board.writer?.id);
@@ -2222,7 +2238,10 @@ export function boards(v: View, workspaceIds: ReadonlyMap<string, string> = new 
       progress.set(row.parentTaskId, count);
     }
     const tasks: BoardTaskModel[] = [];
+    const archived: ArchivedTaskModel[] = [];
     for (const [taskId, row] of local.tasks) {
+      // Fork (t-1797507405541014): an archived card of a machine's board goes to the board's Archive.
+      if (row.fields?.archived) { archived.push({ id: keyOf(taskId), taskId, title: row.title ?? '', done: !!row.done }); continue; }
       const ownerId = row.claimedByAgentId ?? '';
       const owner = agents.get(ownerId);
       const review = row.review && reviewOf(row.review);
@@ -2251,7 +2270,7 @@ export function boards(v: View, workspaceIds: ReadonlyMap<string, string> = new 
       writer: machine, reviewEnabled: !local.teamOnly, ...(local.teamOnly ? { teamOnly: true } : {}),
       frozen: local.state === states.LOCAL_TASK_BOARD_STATE_FROZEN,
       folders: [...(context?.folders.values() ?? [])].filter(folder => folder.nodeId === local.writer),
-      tasks, leases: [],
+      tasks, leases: [], ...(archived.length ? { archived } : {}),
     });
   }
   // t-6238 (t-2981's leftover): a machine's board that holds the project's team alone (Review off) is the project's one board. The
@@ -2265,6 +2284,12 @@ export function boards(v: View, workspaceIds: ReadonlyMap<string, string> = new 
     if (locals.get(m.projectId) !== 1 || !copy || copy.tasks.length > 0 || copy.shared) continue;
     m.leases = copy.leases;
     by.delete(m.projectId);
+  }
+  // Fork (t-1797507405541113): the archived tasks go to their project's board, for its Archive: the hub's copy, else the one machine
+  // board that stands for the project.
+  for (const [id, t] of v.archived ?? []) {
+    const b = by.get(t.projectId) ?? projectBoard(localModels, t.projectId) ?? board(t.projectId);
+    (b.archived ??= []).push({ id, taskId: id.slice(t.projectId.length + 1), title: t.title, done: t.done });
   }
   const shownLocal = new Set(localModels.map((m) => m.projectId));
   for (const b of by.values()) {

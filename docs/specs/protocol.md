@@ -3763,10 +3763,11 @@ when its hub sent it; an older hub's window shows no To do and offers no Reopen.
 
 A node that writes its own board (ADR-0095 Amendment A) offers `board.stage.v1` on its link too (t-6186): it takes the owner's
 `BoardEdit` for that board, sent by the hub to the node the command names (else `protocol.capability_missing`), under the grant's
-project. It takes `create`, `change`, `place` and `reopen`; it refuses `archive`, and `finish` unless it offers `board.finish.v1`
+project. It takes `create`, `change`, `place`, `reopen` and (fork, 2026-12-17) `archive`, kept as the card's `archived` field and sent
+with its row; it refuses `finish` unless it offers `board.finish.v1`
 (below) (`protocol.invalid_message`, `field: edit`), and an edit whose card its own store could not read back. The hub publishes the
 word to windows (`PUBLISHED_CAPABILITIES`), so the owner's window offers To do, Reopen, Add inside To do and Move up or down on that
-machine's board, and sends those edits to it. That board has no Archive or history.
+machine's board, and sends those edits to it. That board has no history; its archived cards are in the window's Archive (fork).
 
 Such a node also offers `task.read.local.v1` (t-6381): it answers a `TaskRead` for a card on that board, sent by the hub to the node
 named as `target_node`, under the grant's project. The answer is the card's detail as plain text (at most 16 KiB, the node's secrets

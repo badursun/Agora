@@ -2961,8 +2961,8 @@ impl MeshServer {
     /// ADR-0163 (t-6186, t-6360): the owner's edit of a card on this node's own board, as the hub's board takes it on the shared board: a
     /// new card (with its stage; it names no creator, since the forwarded command names no person), a change of its text, labels,
     /// priority or stage, its place among the open cards, a reopen, and (t-6360) a person's Mark done or Send to review (`Edit::Finish`,
-    /// releasing any active claim at `claim_revision` in the same durable commit). A machine's board keeps no archive (it trims its done
-    /// cards), so Archive is refused. A new card past the shared board's bound is `board.full`: nothing is archived to make room. Made
+    /// releasing any active claim at `claim_revision` in the same durable commit). Fork (t-1797507405541014): Archive and its undo
+    /// too, as the shared board takes them. A new card past the shared board's bound is `board.full`: nothing is archived to make room. Made
     /// under the one board lock the flow driver reads, so a flow sees the change at its next pass.
     #[cfg(test)]
     pub(crate) fn edit_own_board(
@@ -2986,9 +2986,8 @@ impl MeshServer {
         use agora_protocol::{Error, ErrorCode};
         let project = agora_core::fold_project_id(project);
         let project = project.as_ref();
-        if matches!(edit, Edit::Archive(_)) {
-            return Err(Error::new(ErrorCode::ProtocolInvalidMessage).with("field", "edit"));
-        }
+        // Fork (t-1797507405541014, 2026-12-17): the owner archives a machine board's cards too, as on the shared board: the card keeps
+        // its row with `archived` set (off `task_list` and the board, in the window's Archive) until the board's archive bound drops it.
         if !self
             .mesh
             .lock()

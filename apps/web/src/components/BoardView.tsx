@@ -33,7 +33,7 @@ import { blockedByFlow } from '../flows/flow';
 import { FlowPage } from '../flows/FlowPage';
 import { flowKey as flowKeyOf, useProjectFlow } from '../flows/flowSource';
 import { hubNow } from '../net/hubClock';
-import { ArchiveDone, archivableDone } from './ArchiveDone';
+import { ArchiveDone, ArchiveList, archivableDone } from './ArchiveDone';
 import { boardEditError, PRIORITIES, priorityKey, type BoardEditApi } from '../net/boardEdit';
 import { BoardEditContext, BoardTaskDialog, openableHolder, taskIsStale, type TaskIntent } from './BoardTaskDetails';
 import { BoardRecoverNotice, asksRecovery } from './BoardRecover';
@@ -478,7 +478,7 @@ export function BoardColumns({ board, onNavigate, queryKey, onOpenFlow }: { boar
   }, [anyClaims]);
   const dialogTask = dialog?.task ? board.tasks.find(task => task.id === dialog.task) : undefined;
   // t-6381 (#1279): a card on a machine's own board opens its details read from that machine, read-only: the hub board's edits
-  // (Edit task, Archive, the backlog moves) are not offered there, since that board keeps no Archive and its moves are on the card.
+  // (Edit task, Archive, the backlog moves) are not offered there: its moves are on the card, and its Archive is the Done column's (fork).
   // t-6432: a person's Mark done or Send to review moved there from the card is asked in them, at the claim revision read.
   const detailsApi = useMemo(() => writerId && api
     ? { ...(api.read ? { read: api.read } : {}), ...(api.finish ? { finish: api.finish } : {}) }
@@ -657,7 +657,8 @@ export function BoardColumns({ board, onNavigate, queryKey, onOpenFlow }: { boar
               {!tabLane && <LaneHead lane={lane} id={headId} colours={colours} onAdd={lane.by === 'column' && lane.column === 'todo' ? addTodo : undefined} />}
               {/* A phone's tabs draw no head: the To do tab's panel has the add at its top. */}
               {tabLane && lane.by === 'column' && lane.column === 'todo' && addTodo && <AddToTodo onAdd={addTodo} row />}
-              {lane.by === 'column' && lane.column === 'done' && board.shared && !board.frozen && api?.edit && <ArchiveDone projectId={board.projectId} ids={archivableDone(board.tasks)} edit={api.edit} />}
+              {lane.by === 'column' && lane.column === 'done' && (board.shared || !!board.writer) && !board.frozen && api?.edit && <ArchiveDone projectId={board.projectId} ids={archivableDone(board.tasks)} edit={api.edit} />}
+              {lane.by === 'column' && lane.column === 'done' && board.archived && <ArchiveList projectId={board.projectId} tasks={board.archived} edit={board.frozen ? undefined : api?.edit} />}
               <div data-lane-scroll="" className="-mx-1 grid min-h-0 flex-1 content-start gap-2 overflow-y-auto overscroll-y-contain px-1 py-0.5 [scrollbar-width:thin]">
               {lane.total === 0 && lane.by === 'column' ? <p className="m-0 rounded-s border border-dashed border-line px-3 py-4 text-center text-caption text-muted">{t(`board-col-${lane.column}-empty`)}</p> : <ul className="m-0 grid list-none gap-2 p-0">
                 {lane.cards.map((task) => {
