@@ -25,15 +25,18 @@ pub enum Role {
     Reviewer,
     Communications,
     BoardKeeper,
+    /// ADR-0195 (fork): screens, flows and visual quality ("UI/UX Designer").
+    Designer,
 }
 
 impl Role {
-    pub const ALL: [Role; 5] = [
+    pub const ALL: [Role; 6] = [
         Role::Leader,
         Role::Developer,
         Role::Reviewer,
         Role::Communications,
         Role::BoardKeeper,
+        Role::Designer,
     ];
 
     /// The role's stable word (an identifier, not display text).
@@ -44,6 +47,7 @@ impl Role {
             Role::Reviewer => "reviewer",
             Role::Communications => "communications",
             Role::BoardKeeper => "board_keeper",
+            Role::Designer => "designer",
         }
     }
 

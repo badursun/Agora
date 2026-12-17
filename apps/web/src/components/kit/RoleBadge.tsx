@@ -14,7 +14,7 @@ export function roleWords(role: TeamRoleName | undefined, away?: RoleAway): stri
 }
 
 export const roleIcons: Record<TeamRoleName, IconName> = {
-  leader: 'agents', developer: 'code', reviewer: 'check', communications: 'chat', board_keeper: 'board',
+  leader: 'agents', developer: 'code', reviewer: 'check', communications: 'chat', board_keeper: 'board', designer: 'palette',
 };
 
 export function RoleBadge({ role, away, compact, fit, className }: { role?: TeamRoleName; away?: RoleAway; compact?: boolean; fit?: 'row'; className?: string }) {

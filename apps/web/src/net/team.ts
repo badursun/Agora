@@ -5,7 +5,7 @@ import { agora } from '../gen/agora.js';
 
 export const TEAM_CAPABILITY = 'team.v1';
 
-export const TEAM_ROLES = ['leader', 'developer', 'reviewer', 'communications', 'board_keeper'] as const;
+export const TEAM_ROLES = ['leader', 'developer', 'reviewer', 'communications', 'board_keeper', 'designer'] as const;
 export type TeamRoleName = typeof TEAM_ROLES[number];
 
 const ROLE_OF: Record<number, TeamRoleName> = {
@@ -14,6 +14,7 @@ const ROLE_OF: Record<number, TeamRoleName> = {
   [agora.v1.TeamRole.TEAM_ROLE_REVIEWER]: 'reviewer',
   [agora.v1.TeamRole.TEAM_ROLE_COMMUNICATIONS]: 'communications',
   [agora.v1.TeamRole.TEAM_ROLE_BOARD_KEEPER]: 'board_keeper',
+  [agora.v1.TeamRole.TEAM_ROLE_DESIGNER]: 'designer',
 };
 
 export const WIRE_ROLE: Record<TeamRoleName, agora.v1.TeamRole> = {
@@ -22,6 +23,7 @@ export const WIRE_ROLE: Record<TeamRoleName, agora.v1.TeamRole> = {
   reviewer: agora.v1.TeamRole.TEAM_ROLE_REVIEWER,
   communications: agora.v1.TeamRole.TEAM_ROLE_COMMUNICATIONS,
   board_keeper: agora.v1.TeamRole.TEAM_ROLE_BOARD_KEEPER,
+  designer: agora.v1.TeamRole.TEAM_ROLE_DESIGNER,
 };
 
 /** The role a wire value names; `undefined` for unspecified or a value this window does not know. */
@@ -246,7 +248,7 @@ export interface TeamAgentLike { id: string; machineId?: string; runId?: Uint8Ar
 
 export interface TeamRow<A extends TeamAgentLike> { member: TeamMemberV; agent?: A; state: TeamMemberState }
 
-const ROLE_ORDER: Record<TeamRoleName, number> = { leader: 0, developer: 1, reviewer: 2, communications: 3, board_keeper: 4 };
+const ROLE_ORDER: Record<TeamRoleName, number> = { leader: 0, developer: 1, reviewer: 2, communications: 3, board_keeper: 4, designer: 5 };
 
 /**
  * ADR-0155 point 10, the Board's role badges: each agent tile id (`<node>/<agent>`) the team gives a role to, as `teamRows` matches it

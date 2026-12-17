@@ -10,7 +10,7 @@ import { Icon, type IconName } from './Icon';
 
 const specialties = {
   developer: ['architect', 'design', 'test'], reviewer: ['audit'], leader: ['release'],
-  communications: ['writer'], board_keeper: ['triage'],
+  communications: ['writer'], board_keeper: ['triage'], designer: ['design'],
 } as const satisfies Record<TeamRoleName, readonly string[]>;
 const icons: Record<typeof specialties[TeamRoleName][number], IconName> = {
   architect: 'stack', design: 'palette', test: 'code', audit: 'search', release: 'branch', writer: 'pencil', triage: 'board',

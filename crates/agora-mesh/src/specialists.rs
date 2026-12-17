@@ -65,6 +65,7 @@ fn wire_role(role: Role) -> TeamRole {
         Role::Reviewer => TeamRole::Reviewer,
         Role::Communications => TeamRole::Communications,
         Role::BoardKeeper => TeamRole::BoardKeeper,
+        Role::Designer => TeamRole::Designer,
     }
 }
 

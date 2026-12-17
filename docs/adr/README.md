@@ -211,4 +211,5 @@ Date: YYYY-MM-DD
 | 0192 | Choose permissions, model and effort again when restarting an ended agent (fork, amends ADR-0179) | Accepted |
 | 0193 | A leader's questions reach the owner on Telegram, and a reply answers them (fork, extends ADR-0187) | Accepted |
 | 0194 | A board the owner can follow: waiting on you, a closing checklist, decisions on Telegram (fork) | Accepted |
-| 0196 | One team for a project on several machines (fork, amends ADR-0155 notes 3d-2 and 3d-3) | Proposed |
+| 0195 | A Designer role, and a Roles place where the owner reads and writes what each role is told (fork) | Accepted |
+| 0196 | One team for a project on several machines (fork, amends ADR-0155 notes 3d-2 and 3d-3) | Accepted |

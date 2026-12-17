@@ -528,6 +528,7 @@ pub(crate) fn wire_role(role: Role) -> v1::TeamRole {
         Role::Reviewer => v1::TeamRole::Reviewer,
         Role::Communications => v1::TeamRole::Communications,
         Role::BoardKeeper => v1::TeamRole::BoardKeeper,
+        Role::Designer => v1::TeamRole::Designer,
     }
 }
 
@@ -540,6 +541,7 @@ pub(crate) fn role_of(value: i32) -> Option<Role> {
         v1::TeamRole::Reviewer => Some(Role::Reviewer),
         v1::TeamRole::Communications => Some(Role::Communications),
         v1::TeamRole::BoardKeeper => Some(Role::BoardKeeper),
+        v1::TeamRole::Designer => Some(Role::Designer),
     }
 }
 

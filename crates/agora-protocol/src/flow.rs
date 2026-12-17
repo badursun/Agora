@@ -32,6 +32,7 @@ fn role_word(role: i32) -> Option<&'static str> {
         TeamRole::Reviewer => "reviewer",
         TeamRole::Communications => "communications",
         TeamRole::BoardKeeper => "board_keeper",
+        TeamRole::Designer => "designer",
         TeamRole::Unspecified => return None,
     })
 }

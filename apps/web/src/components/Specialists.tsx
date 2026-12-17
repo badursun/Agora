@@ -8,18 +8,20 @@ import { roleOf, runBytes, runHex, TEAM_ROLES, WIRE_ROLE, type TeamV, type TeamR
 import { uint64 } from '../net/teamActions';
 import { Icon } from './Icon';
 import type { TeamSource } from './ProjectTeam';
-import { Button } from './kit';
+import { Button, RoleBadge } from './kit';
 
 import { specialistIcons as icons, specialistIcon as badge } from './RoleBrief';
 
 type Catalogue = agora.v1.SpecialistCatalogue.$Properties;
 type Definition = agora.v1.SpecialistDefinition.$Properties;
 type Request = agora.v1.SpecialistRequest.$Properties;
-type Props = { project: string; node: string; version: string; rows: TeamRow<AgentTileModel>[]; send: NonNullable<TeamSource['send']> };
+type Props = { project: string; node: string; version: string; rows: TeamRow<AgentTileModel>[]; send: NonNullable<TeamSource['send']>;
+  /** ADR-0195 (fork): the Roles place: each role with Agora's own instructions beside the project's text, and no specialists. */
+  about?: boolean };
 const field = 'rounded-m border border-line bg-surface-0 p-2 text-sm text-ink min-w-0';
 
 
-export default function Specialists({ project, node, version, rows, send }: Props) {
+export default function Specialists({ project, node, version, rows, send, about }: Props) {
   const [data, setData] = useState<Catalogue>();
   const [draft, setDraft] = useState<Definition>();
   // ADR-0188 (fork): the role whose project text is being edited, and the text.
@@ -65,16 +67,16 @@ export default function Specialists({ project, node, version, rows, send }: Prop
   }
   const bytes = new TextEncoder().encode(draft?.instructions ?? '').length;
   return <section className="grid gap-3 rounded-m border border-line bg-surface-1 p-3 text-sm" aria-busy={busy}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    {!about && <div className="flex flex-wrap items-center justify-between gap-2">
       <strong className="flex items-center gap-2"><Icon name="stack" />{t('specialists-title')}</strong>
       <Button disabled={!ready || !!draft || (data?.definitions?.length ?? 0) >= 32}
         onClick={() => setDraft({ base: WIRE_ROLE.developer, icon: 'code' })}>{t('specialists-add')}</Button>
-    </div>
+    </div>}
     {failed && <div role="alert">{t('specialists-error')}</div>}
     {(failed || (!ready && data && !busy)) && <Button onClick={() => reload(n => n + 1)}>{t('specialists-refresh')}</Button>}
     <div className="grid gap-2" data-role-texts="">
-      <strong>{t('role-texts-title')}</strong>
-      <p className="m-0 text-xs text-muted">{t('role-texts-help')}</p>
+      {!about && <strong>{t('role-texts-title')}</strong>}
+      {!about && <p className="m-0 text-xs text-muted">{t('role-texts-help')}</p>}
       {TEAM_ROLES.map(role => {
         const wire = WIRE_ROLE[role];
         const text = data?.roleTexts?.find(r => r.role === wire)?.text ?? '';
@@ -82,12 +84,17 @@ export default function Specialists({ project, node, version, rows, send }: Prop
         const size = new TextEncoder().encode(roleDraft?.text ?? '').length;
         return <article key={role} data-role-text={role} className="grid min-w-0 gap-2 rounded-m border border-line bg-surface-0 p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <strong className="me-auto">{t(`team-role-${role}`)}</strong>
+            {about ? <span className="me-auto"><RoleBadge role={role} /></span> : <strong className="me-auto">{t(`team-role-${role}`)}</strong>}
             {!editing && <Button disabled={!ready || !!roleDraft || !!draft} onClick={() => setRoleDraft({ role: wire, text })}>
               {t(text ? 'tool-edit' : 'role-texts-add')}</Button>}
             {!editing && text && <Button variant="danger-ghost" disabled={!ready || !!roleDraft || !!draft}
               onClick={() => { if (window.confirm(t('role-texts-confirm-clear'))) void save({ roleTextClear: wire }); }}>{t('tool-delete')}</Button>}
           </div>
+          {about && <details className="min-w-0" data-role-built-in={role}>
+            <summary className="cursor-pointer text-xs font-semibold text-muted">{t('roles-built-in')}</summary>
+            <p className="m-0 mt-1 whitespace-pre-wrap text-sm wrap-anywhere">{t(`team-role-${role}-about`)}</p>
+          </details>}
+          {about && <span className="text-xs font-semibold text-muted">{t('roles-project-text')}</span>}
           {!editing && (text
             ? <p className="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words text-muted">{visible(text)}</p>
             : <p className="m-0 text-xs text-muted">{t('role-texts-none')}</p>)}
@@ -130,7 +137,7 @@ export default function Specialists({ project, node, version, rows, send }: Prop
         <Button variant="primary" type="submit" disabled={!ready || bytes > 8192 || !draft.name?.trim() || !draft.instructions?.trim()}>{t('layout-save')}</Button>
       </div>
     </form>}
-    {data?.definitions?.map(d => {
+    {!about && data?.definitions?.map(d => {
       const base = roleOf(d.base);
       const assigned = data.assignments?.filter(a => String(a.role?.id) === String(d.role?.id)) ?? [];
       const available = rows.filter(r => r.state === 'live' && r.member.role === base && r.member.boundRun &&

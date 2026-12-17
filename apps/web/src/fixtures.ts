@@ -434,7 +434,8 @@ export const demoBoards: BoardModel[] = [
 ];
 // ADR-0194 (fork): under `?demo-desk`, api-tests is the Build server's own board and its cards carry a desk: one waits for approval with
 // a checklist, one is held with its clock running.
-export const demoDeskOn = () => { try { return new URLSearchParams(location.search).has('demo-desk'); } catch { return false; } };
+// On in the demo (the board's desk is how a card reads now); `?no-demo-desk` shows the cards without it. Never in tests.
+export const demoDeskOn = () => { try { return import.meta.env.MODE !== 'test' && !new URLSearchParams(location.search).has('no-demo-desk'); } catch { return false; } };
 if (demoDeskOn()) {
   const now = Date.now();
   const board = demoBoards[1]!;
@@ -452,6 +453,24 @@ if (demoDeskOn()) {
     approved: false, reviewerNeeded: true,
   };
   retry!.desk = { checklist: [], notes: [], clock: { claimedSinceMs: 0, returns: 0 }, approved: false, reviewerNeeded: true };
+  // login-fix: amber works on the cookie card (one item done of three); the rename waits for you.
+  const login = demoBoards[0]!.tasks;
+  login[0]!.desk = {
+    checklist: [
+      { text: 'The session survives a server restart', done: mark('a1', 20, 'tests/session_restart.rs passes'), reviewer: null, leader: null },
+      { text: 'Old cookies are still read', done: null, reviewer: null, leader: null },
+      { text: 'The change is described in docs/auth.md', done: null, reviewer: null, leader: null },
+    ],
+    notes: [{ atMs: now - 25 * 60_000, by: 'a1', text: 'The store keeps the cookie now; checking old cookies next.' }],
+    clock: { claimedSinceMs: now - 75 * 60_000, claimedMs: 0, waitingMs: 0, reviewMs: 0, returns: 0, phaseSinceMs: now - 75 * 60_000 },
+    approved: false, reviewerNeeded: false,
+  };
+  login[4]!.desk = {
+    wait: { approval: true, reason: '', sinceMs: now - 12 * 60_000, agentId: 'a1', summary: 'Renamed session.rs to session_store.rs and updated every import; all tests pass.', refs: ['commit 4b1e0c2'] },
+    checklist: [{ text: 'Every import uses the new name', done: mark('a1', 14, 'cargo check: ok'), reviewer: null, leader: null }],
+    notes: [], clock: { claimedSinceMs: now - 50 * 60_000, claimedMs: 38 * 60_000, waitingMs: 12 * 60_000, reviewMs: 0, returns: 0, phaseSinceMs: now - 12 * 60_000 },
+    approved: false, reviewerNeeded: false,
+  };
 }
 // t-6005: under `?demo-flow`, login-fix runs a flow (flows/flowDemo.ts).
 if (demoFlowOn()) {

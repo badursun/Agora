@@ -306,7 +306,7 @@ mod tests {
 
     fn design() -> Definition {
         Definition {
-            name: "Designer".into(),
+            name: "Brand designer".into(),
             icon: "palette".into(),
             base: Role::Developer,
             instructions: "Check both themes.".into(),

@@ -32,6 +32,7 @@ fn role_of(word: &str) -> Option<Option<v1::TeamRole>> {
         "reviewer" => v1::TeamRole::Reviewer,
         "communications" => v1::TeamRole::Communications,
         "board_keeper" => v1::TeamRole::BoardKeeper,
+        "designer" => v1::TeamRole::Designer,
         "none" => return Some(None),
         _ => return None,
     }))
@@ -45,6 +46,7 @@ fn role_word(role: v1::TeamRole) -> &'static str {
         v1::TeamRole::Reviewer => "reviewer",
         v1::TeamRole::Communications => "communications",
         v1::TeamRole::BoardKeeper => "board_keeper",
+        v1::TeamRole::Designer => "designer",
         v1::TeamRole::Unspecified => "none",
     }
 }

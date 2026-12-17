@@ -289,6 +289,11 @@ const HUB_CAPABILITIES: &[&str] = &[
     agora_protocol::handshake::SESSION_NAME_V1,
     // ADR-0192 (fork): agreeing on it tells the window which machines take a restart with new launch choices.
     agora_protocol::handshake::RESTART_CHOOSE_V1,
+    // Fork: the hub routes a machine's Telegram settings, its reminder intervals and the owner's card desk actions (ADR-0194) to the
+    // machines that offer them, from the unscoped owner only.
+    agora_protocol::handshake::TELEGRAM_V1,
+    agora_protocol::handshake::MESH_REMINDERS_V1,
+    agora_protocol::handshake::TASK_DESK_V1,
     // ADR-0168: the hub relays `chat.subscribe` as before; agreeing on it tells the window which machines show a terminal agent's
     // conversation.
     agora_protocol::handshake::CHAT_TRANSCRIPT_V1,

@@ -254,6 +254,17 @@ const demoInspect = async (path: string) => ({ path, projectId: 'demo', gitRoot:
 /** ADR-0193 (fork): the development page's machine page with the Telegram and Reminders sections (unless `?demo-no-telegram`). */
 const demoTelegram = () => { try { return !new URLSearchParams(location.search).has('demo-no-telegram'); } catch { return false; } };
 
+// ADR-0195 (fork): the demo's project texts for each role, kept in memory (the Roles place's Edit works in the demo).
+const demoTexts = new Map<string, { role: number; text: string }[]>();
+async function demoRoleTexts({ body }: { node: string; body: CommandBody }): Promise<unknown> {
+  const r = body.specialistRequest;
+  if (!r?.projectId) return {};
+  const texts = demoTexts.get(r.projectId) ?? [];
+  if (r.roleTextSet?.role) demoTexts.set(r.projectId, [...texts.filter((x) => x.role !== r.roleTextSet!.role), { role: r.roleTextSet.role, text: r.roleTextSet.text ?? '' }]);
+  if (r.roleTextClear) demoTexts.set(r.projectId, texts.filter((x) => x.role !== r.roleTextClear));
+  return { specialistCatalogue: { projectId: r.projectId, teamVersion: 0, roleTexts: demoTexts.get(r.projectId) ?? [], definitions: [], assignments: [] } };
+}
+
 export function App() {
   const language = useSyncExternalStore(subscribeLanguage, getLanguage);
   const [hash, go] = useHash();
@@ -1399,6 +1410,9 @@ export function App() {
   const flowSource = demoFlowSource ?? liveFlowSourceValue;
   const teamSource = useMemo<TeamSource | undefined>(() => {
     // The development demo: roles on its agents (the Agents tab's role labels), no team to change.
+    // ADR-0195 (fork): the demo writes each role's project text in memory, so the Roles place can be tried (not in tests).
+    if (import.meta.env.DEV && !hub && import.meta.env.MODE !== 'test') return { agents, online: new Set(), speaks: () => true, specialists: true, send: demoRoleTexts, demoRoles: new Map<string, AgentRoleV>([
+      ['a1', { role: 'leader' }], ['a9', { role: 'developer' }], ['a2', { role: 'leader' }], ['a3', { role: 'reviewer' }], ['a10', { role: 'developer', away: 'not-running' }]]) };
     if (import.meta.env.DEV && !hub) return { agents, online: new Set(), speaks: () => false, demoRoles: new Map<string, AgentRoleV>([
       ['a1', { role: 'leader' }], ['a9', { role: 'developer' }], ['a2', { role: 'leader' }], ['a3', { role: 'reviewer' }], ['a10', { role: 'developer', away: 'not-running' }]]) };
     if (!hub || !live || link !== 'live') return undefined;

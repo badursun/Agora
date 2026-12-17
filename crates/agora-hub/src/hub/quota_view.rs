@@ -360,6 +360,7 @@ fn role_word(role: i32) -> &'static str {
                 Some(agora_core::team::Role::Communications)
             }
             agora_protocol::v1::TeamRole::BoardKeeper => Some(agora_core::team::Role::BoardKeeper),
+            agora_protocol::v1::TeamRole::Designer => Some(agora_core::team::Role::Designer),
             agora_protocol::v1::TeamRole::Unspecified => None,
         })
         .map_or("", agora_core::team::Role::as_str)
@@ -373,6 +374,7 @@ fn role_of_word(word: &str) -> Option<i32> {
         agora_core::team::Role::Reviewer => TeamRole::Reviewer,
         agora_core::team::Role::Communications => TeamRole::Communications,
         agora_core::team::Role::BoardKeeper => TeamRole::BoardKeeper,
+        agora_core::team::Role::Designer => TeamRole::Designer,
     } as i32)
 }
 

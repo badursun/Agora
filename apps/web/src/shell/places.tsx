@@ -3,7 +3,7 @@
 // the map's 3D Office. Usage and Settings are agent-199's (places/usage, places/settings).
 import { SideHead } from './sideHead';
 import { MainHead } from './mainHead';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getLanguage, t } from '../i18n';
 import { Details } from '../components/Inspector';
 import { AskTimes } from '../components/AskTimes';
@@ -35,6 +35,8 @@ import { contextMenu } from '../layout/ContextMenu';
 import { useAgentMenu } from '../components/agentMenu';
 import { machineRowMenu } from '../components/NetworkView';
 import { offlineWord } from '../components/JoinAgain';
+import { RolesPage, teamBoards } from '../components/RolesPage';
+import { TeamContext } from '../components/ProjectTeam';
 
 // What needs you: every request, and every agent that waits without one (the same count as the window's status line).
 export function needsCount(s: Pick<PanelState, 'approvals' | 'fleet'>): number {
@@ -424,6 +426,28 @@ function ChangesMain(p: PlaceProps) {
   return <DetailsMain {...p} state={{ ...p.state, changed }} tab="changes" head={<MainHead title={title} facts={facts} />} />;
 }
 
+// ADR-0195 (fork): Roles: every role, what it is for and Agora's instructions, and a chosen project's own text for each role.
+function RolesSecond({ state, nav }: PlaceProps) {
+  const source = useContext(TeamContext);
+  const teams = teamBoards(useListedBoards(state).listed, source ? (b) => source.speaks(b) : undefined);
+  const shown = nav.item && teams.some((b) => b.projectId === nav.item) ? nav.item : teams[0]?.projectId;
+  return <>
+    <SideTitle labelKey="shell-place-roles" />
+    {teams.length > 0 && <Group label={t('shell-group-projects')} />}
+    <div className="shell-list" data-roles-projects="">
+      {teams.map((b) => <ListRow key={b.projectId} current={shown === b.projectId} onClick={() => nav.go('roles', b.projectId)}
+        leading={<Icon name="folder" className="size-4 text-muted" />} label={<Two name={b.project} line={b.writer?.name ?? ''} />} />)}
+      {teams.length === 0 && <SideCalm line={t('roles-no-projects')} hint={t('roles-no-projects-hint')} />}
+    </div>
+  </>;
+}
+
+function RolesMain({ state, nav }: PlaceProps) {
+  const { listed } = useListedBoards(state);
+  return <RolesPage boards={listed} chosen={nav.item} onChoose={(id) => nav.go('roles', id)}
+    onTeam={(id) => { nav.go('board', id); openBoardPage(id, 'team'); }} />;
+}
+
 // Office: the map's 3D Office in the main area (the map's own switch still offers the flat map).
 const MAP_VIEW_KEY = 'agora.map.view';
 function OfficeMain({ host }: PlaceProps) {
@@ -440,6 +464,7 @@ export const PLACES: readonly Place[] = [
   { id: 'changes', icon: 'diff', labelKey: 'ide-tab-changes', count: (s) => s.changed.length, itemLabel: changesLabel, Second: ChangesSecond, Main: ChangesMain },
   usagePlace,
   machinesPlace,
+  { id: 'roles', icon: 'person', labelKey: 'shell-place-roles', itemLabel: (s, id) => namedBoards(s).find((b) => b.projectId === id)?.project, Second: RolesSecond, Main: RolesMain },
   { id: 'office', icon: 'office', labelKey: 'shell-place-office', Main: OfficeMain },
   settingsPlace,
 ];

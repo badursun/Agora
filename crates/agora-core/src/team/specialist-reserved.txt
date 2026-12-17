@@ -3,3 +3,6 @@ geliştirici
 inceleyen
 iletişim
 panosorumlusu
+tasarimci
+ui/uxtasarimci
+ui/uxdesigner

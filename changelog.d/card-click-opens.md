@@ -1,0 +1,1 @@
+- A click on a board card opens its details, where it has any; before, it only selected the card.

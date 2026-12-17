@@ -588,9 +588,11 @@ impl LeaderNudge {
 
 /// Fork (2026-12-16, t-1797364488373062): the reminder to an agent that holds a task and sits idle. The task's title is not
 /// repeated (it is another agent's text); the agent reads its board.
-pub const HELD_TEXT: &str = "[Agora] You hold a claimed task on the board and have been idle for a while. Call task_list, then go on \
-     with your task now. If you are blocked, tell your project's leader why (send_message); if you will not finish it, give it back \
-     with task_release and a reason.";
+/// Fork (owner, 2026-12-17): it names the way out for an agent that finished the work and forgot to close the card.
+pub const HELD_TEXT: &str = "[Agora] You hold a claimed task on the board and have been idle for a while. Call task_list to read it \
+     as it stands now. If the work is already done, close it with task_complete and a short summary with refs (commits, paths). \
+     Otherwise go on with it now. If you are blocked, tell your project's leader why (send_message); if you will not finish it, \
+     give it back with task_release and a reason.";
 
 /// Fork (2026-12-16): the check-in's words, for the leader (an agent, so English as every notice the node types; no person reads it
 /// as product text).
