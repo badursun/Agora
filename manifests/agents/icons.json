@@ -5,6 +5,7 @@
     "claude-code": "claude-acp",
     "codex": "codex-acp",
     "opencode-acp": "opencode",
+    "opencode-tui": "opencode",
     "claude": "claude-acp",
     "claude-acp": "claude-acp",
     "codex-acp": "codex-acp",

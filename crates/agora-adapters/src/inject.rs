@@ -63,8 +63,20 @@ impl std::error::Error for InjectError {}
 fn expand(template: &str, vars: &[(&str, String)]) -> Result<String, InjectError> {
     let mut out = String::new();
     let mut rest = template;
-    while let Some(open) = rest.find('{') {
+    while let Some(open) = rest.find(['{', '}']) {
         out.push_str(&rest[..open]);
+        // Fork (engine 42): `{{` and `}}` are a literal brace, so a value may hold JSON (opencode's OPENCODE_CONFIG_CONTENT).
+        if rest[open..].starts_with("{{") || rest[open..].starts_with("}}") {
+            out.push_str(&rest[open..open + 1]);
+            rest = &rest[open + 2..];
+            continue;
+        }
+        if rest[open..].starts_with('}') {
+            // A lone closing brace is literal text.
+            out.push('}');
+            rest = &rest[open + 1..];
+            continue;
+        }
         let after = &rest[open + 1..];
         let Some(close) = after.find('}') else {
             // A lone brace is literal text.
@@ -1042,6 +1054,18 @@ mod tests {
         assert_eq!(
             plan(&s, Path::new("/w"), &ep()).unwrap().env,
             [("X".into(), "a{b".into())]
+        );
+        // Engine 42: doubled braces are literal, so JSON fits beside placeholders.
+        let s = spec("method = \"env\"\n[mcp.env]\nX = '{{\"s\":[{socket_toml}]}} }'\n");
+        assert_eq!(
+            plan(&s, Path::new("/w"), &ep()).unwrap().env,
+            [(
+                "X".into(),
+                format!(
+                    "{{\"s\":[{}]}} }}",
+                    toml_string(&ep().socket.to_string_lossy())
+                )
+            )]
         );
     }
 
